@@ -72,7 +72,7 @@ Status diperbarui berdasarkan source code di branch `development`. Checklist han
 - [x] No escrow or custody of customer funds in MVP.
 
 ## Phase 6 — Admin Control Center
-- [x] Listing approval and rejection.
+- [x] Listing approval and rejection with mandatory reason for rejection.
 - [x] User activation/deactivation.
 - [x] Admin can review users, listings, RFQs, quotations, and orders.
 - [x] Important administrative actions recorded in audit log.
