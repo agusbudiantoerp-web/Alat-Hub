@@ -26,6 +26,9 @@ CREATE TABLE IF NOT EXISTS listings (
  kind TEXT NOT NULL CHECK(kind IN ('equipment','parts')), title TEXT NOT NULL,
  description TEXT NOT NULL, category TEXT NOT NULL, brand TEXT DEFAULT '',
  model TEXT DEFAULT '', location TEXT NOT NULL, price REAL, price_unit TEXT NOT NULL,
+ condition TEXT DEFAULT '', part_number TEXT DEFAULT '', stock REAL,
+ capacity TEXT DEFAULT '', manufacture_year INTEGER, warranty TEXT DEFAULT '',
+ availability TEXT NOT NULL DEFAULT 'available',
  status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected','inactive')),
  created_at TEXT NOT NULL
 );
@@ -93,8 +96,23 @@ def audit(action, entity, entity_id=None, detail=""):
                  (session.get("uid"), action, entity, entity_id, detail[:500], datetime.now(timezone.utc).isoformat()))
 
 def init_db():
-    db().executescript(SCHEMA)
-    db().commit()
+    conn=db()
+    conn.executescript(SCHEMA)
+    # Idempotent additive migrations for databases created by earlier AlatHub iterations.
+    existing={row["name"] for row in conn.execute("PRAGMA table_info(listings)").fetchall()}
+    additions={
+        "condition":"TEXT DEFAULT ''",
+        "part_number":"TEXT DEFAULT ''",
+        "stock":"REAL",
+        "capacity":"TEXT DEFAULT ''",
+        "manufacture_year":"INTEGER",
+        "warranty":"TEXT DEFAULT ''",
+        "availability":"TEXT NOT NULL DEFAULT 'available'",
+    }
+    for name, definition in additions.items():
+        if name not in existing:
+            conn.execute(f"ALTER TABLE listings ADD COLUMN {name} {definition}")
+    conn.commit()
 
 @app.before_request
 def prepare():
@@ -197,17 +215,34 @@ def logout():
 @app.route("/marketplace")
 def marketplace():
     kind=request.args.get("kind","")
-    sql="SELECT l.*,u.company FROM listings l JOIN users u ON u.id=l.supplier_id WHERE l.status='approved'"
+    q=request.args.get("q","").strip()
+    location=request.args.get("location","").strip()
+    page_no=max(1,request.args.get("page",1,type=int))
+    per_page=12
+    where=" FROM listings l JOIN users u ON u.id=l.supplier_id WHERE l.status='approved'"
     args=[]
-    if kind in ("equipment","parts"): sql+=" AND l.kind=?"; args.append(kind)
-    rows=db().execute(sql+" ORDER BY l.id DESC",args).fetchall()
-    return page("Marketplace", """<h1>Marketplace</h1><p><a href=/marketplace>Semua</a> · <a href=/marketplace?kind=equipment>Alat berat</a> · <a href=/marketplace?kind=parts>Spare part</a></p><div class=grid>{% for x in rows %}<div class=card><span class=pill>{{x.kind}}</span><h3><a href=/listing/{{x.id}}>{{x.title}}</a></h3><p>{{x.category}} · {{x.location}}</p><p>{{x.company}}</p><b>{{'Rp {:,.0f}'.format(x.price) if x.price else 'Hubungi pemasok'}} / {{x.price_unit}}</b></div>{% else %}<p>Belum ada listing yang disetujui.</p>{% endfor %}</div>""",rows=rows)
+    if kind in ("equipment","parts"):
+        where+=" AND l.kind=?"; args.append(kind)
+    if q:
+        where+=" AND (l.title LIKE ? OR l.brand LIKE ? OR l.model LIKE ? OR l.category LIKE ? OR l.part_number LIKE ?)"
+        args.extend([f"%{q}%"]*5)
+    if location:
+        where+=" AND l.location LIKE ?"; args.append(f"%{location}%")
+    conn=db()
+    total=conn.execute("SELECT COUNT(*)"+where,args).fetchone()[0]
+    rows=conn.execute("SELECT l.*,u.company"+where+" ORDER BY l.id DESC LIMIT ? OFFSET ?",args+[per_page,(page_no-1)*per_page]).fetchall()
+    pages=max(1,(total+per_page-1)//per_page)
+    return page("Marketplace", """<h1>Marketplace</h1>
+    <form method=get class=card><div class=grid><div><label>Kata kunci</label><input name=q value="{{q}}" placeholder="Nama alat, brand, model, part number"></div><div><label>Jenis</label><select name=kind><option value="">Semua</option><option value=equipment {% if kind=='equipment' %}selected{% endif %}>Alat berat</option><option value=parts {% if kind=='parts' %}selected{% endif %}>Spare part</option></select></div><div><label>Lokasi</label><input name=location value="{{location}}" placeholder="Kota / provinsi"></div></div><button>Cari listing</button> <a href=/marketplace>Reset</a></form>
+    <p class=muted>{{total}} listing ditemukan · Halaman {{page_no}} dari {{pages}}</p>
+    <div class=grid>{% for x in rows %}<div class=card><span class=pill>{{'Alat berat' if x.kind=='equipment' else 'Spare part'}}</span><h3><a href=/listing/{{x.id}}>{{x.title}}</a></h3><p>{{x.category}} · {{x.brand}} {{x.model}}</p><p>{{x.location}} · {{x.company}}</p>{% if x.part_number %}<p>Part number: {{x.part_number}}</p>{% endif %}<b>{{'Rp {:,.0f}'.format(x.price) if x.price else 'Hubungi pemasok'}} / {{x.price_unit}}</b></div>{% else %}<p>Belum ada listing yang sesuai pencarian.</p>{% endfor %}</div>
+    {% if pages>1 %}<p>{% if page_no>1 %}<a href="{{url_for('marketplace',kind=kind,q=q,location=location,page=page_no-1)}}">← Sebelumnya</a>{% endif %} {% if page_no<pages %}<a href="{{url_for('marketplace',kind=kind,q=q,location=location,page=page_no+1)}}">Berikutnya →</a>{% endif %}</p>{% endif %}""",rows=rows,kind=kind,q=q,location=location,total=total,page_no=page_no,pages=pages)
 
 @app.route("/listing/<int:listing_id>")
 def listing_detail(listing_id):
     x=db().execute("SELECT l.*,u.company FROM listings l JOIN users u ON u.id=l.supplier_id WHERE l.id=?",(listing_id,)).fetchone()
     if not x or (x["status"]!="approved" and (not current_user() or (current_user()["role"]!="admin" and current_user()["id"]!=x["supplier_id"]))): abort(404)
-    return page(x["title"],"""<div class=card><span class=pill>{{x.kind}}</span><h1>{{x.title}}</h1><p>{{x.description}}</p><p>{{x.category}} · {{x.brand}} {{x.model}}</p><p>Lokasi: {{x.location}}</p><h2>{{'Rp {:,.0f}'.format(x.price) if x.price else 'Harga berdasarkan permintaan'}} / {{x.price_unit}}</h2><p>Pemasok: {{x.company}}</p></div>""",x=x)
+    return page(x["title"],"""<div class=card><span class=pill>{{x.kind}}</span><h1>{{x.title}}</h1><p>{{x.description}}</p><p>{{x.category}} · {{x.brand}} {{x.model}}</p><p>Lokasi: {{x.location}}</p><p>Kondisi: {{x.condition or 'Tidak disebutkan'}} · Ketersediaan: {{x.availability}}</p>{% if x.part_number %}<p>Part number: {{x.part_number}} · Stok: {{x.stock if x.stock is not none else 'Konfirmasi pemasok'}}</p>{% endif %}{% if x.capacity %}<p>Kapasitas: {{x.capacity}}</p>{% endif %}{% if x.manufacture_year %}<p>Tahun produksi: {{x.manufacture_year}}</p>{% endif %}{% if x.warranty %}<p>Garansi: {{x.warranty}}</p>{% endif %}<h2>{{'Rp {:,.0f}'.format(x.price) if x.price else 'Harga berdasarkan permintaan'}} / {{x.price_unit}}</h2><p>Pemasok: {{x.company}}</p></div>""",x=x)
 
 @app.route("/listing/new",methods=["GET","POST"])
 @role_required("supplier")
@@ -221,10 +256,19 @@ def listing_new():
         try: price_value=float(price) if price else None
         except ValueError: price_value=None
         if price and (price_value is None or price_value<0): flash("Harga tidak valid."); return redirect(url_for("listing_new"))
-        cur=db().execute("""INSERT INTO listings(supplier_id,kind,title,description,category,brand,model,location,price,price_unit,created_at)
-          VALUES(?,?,?,?,?,?,?,?,?,?,?)""",(current_user()["id"],kind,title,desc,f["category"],f.get("brand",""),f.get("model",""),loc,price_value,f["price_unit"],datetime.now(timezone.utc).isoformat()))
+        try:
+            stock=float(f.get("stock","")) if f.get("stock","").strip() else None
+            year=int(f.get("manufacture_year","")) if f.get("manufacture_year","").strip() else None
+        except ValueError:
+            flash("Stok atau tahun produksi tidak valid."); return redirect(url_for("listing_new"))
+        if stock is not None and stock < 0:
+            flash("Stok tidak boleh negatif."); return redirect(url_for("listing_new"))
+        if year is not None and not (1950 <= year <= date.today().year + 1):
+            flash("Tahun produksi tidak valid."); return redirect(url_for("listing_new"))
+        cur=db().execute("""INSERT INTO listings(supplier_id,kind,title,description,category,brand,model,location,price,price_unit,condition,part_number,stock,capacity,manufacture_year,warranty,availability,created_at)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",(current_user()["id"],kind,title,desc,f["category"],f.get("brand",""),f.get("model",""),loc,price_value,f["price_unit"],f.get("condition",""),f.get("part_number",""),stock,f.get("capacity",""),year,f.get("warranty",""),f.get("availability","available"),datetime.now(timezone.utc).isoformat()))
         audit("listing_submitted","listing",cur.lastrowid); db().commit(); flash("Listing dikirim untuk moderasi admin."); return redirect(url_for("dashboard"))
-    return page("Tambah listing", """<div class=card><h1>Tambah listing</h1><form method=post><input type=hidden name=_csrf value="{{csrf}}"><label>Jenis</label><select name=kind><option value=equipment>Alat berat</option><option value=parts>Spare part</option></select><label>Nama produk</label><input name=title required><label>Kategori</label><input name=category required><label>Brand</label><input name=brand><label>Model / part number</label><input name=model><label>Deskripsi / spesifikasi</label><textarea name=description required></textarea><label>Lokasi</label><input name=location required><label>Harga (IDR, opsional)</label><input name=price type=number min=0 step=0.01><label>Satuan harga</label><input name=price_unit placeholder="per hari / per unit / per set" required><button>Kirim untuk moderasi</button></form></div>""")
+    return page("Tambah listing", """<div class=card><h1>Tambah listing</h1><form method=post><input type=hidden name=_csrf value="{{csrf}}"><label>Jenis</label><select name=kind><option value=equipment>Alat berat</option><option value=parts>Spare part</option></select><label>Nama produk</label><input name=title required><label>Kategori</label><input name=category required><label>Brand</label><input name=brand><label>Model / part number</label><input name=model><label>Deskripsi / spesifikasi</label><textarea name=description required></textarea><label>Lokasi kota / provinsi</label><input name=location required><label>Kondisi barang / unit</label><input name=condition placeholder="Baru / bekas / siap operasi"><label>Part number (khusus spare part)</label><input name=part_number><label>Stok (khusus spare part)</label><input name=stock type=number min=0 step=1><label>Kapasitas / spesifikasi utama alat</label><input name=capacity><label>Tahun produksi (jika relevan)</label><input name=manufacture_year type=number min=1950><label>Garansi</label><input name=warranty><label>Ketersediaan</label><select name=availability><option value=available>Tersedia</option><option value=limited>Terbatas</option><option value=on_request>By request</option></select><label>Harga (IDR, opsional)</label><input name=price type=number min=0 step=0.01><label>Satuan harga</label><input name=price_unit placeholder="per hari / per unit / per set" required><button>Kirim untuk moderasi</button></form></div>""")
 
 @app.route("/rfq/new",methods=["GET","POST"])
 @role_required("buyer")
