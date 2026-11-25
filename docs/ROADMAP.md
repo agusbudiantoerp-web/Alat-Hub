@@ -38,7 +38,8 @@ Status diperbarui berdasarkan source code di branch `development`. Checklist han
 - [x] Part number, stok, dan garansi.
 - [ ] Structured province/city master data dan service coverage.
 - [ ] Equipment sale/rental terms, mobilization, and delivery details.
-- [ ] Listing images and document upload with file validation.
+- [x] Listing image upload with format, size, and dimension validation; private pending-image access.
+- [ ] Company legal document upload with file validation.
 - [x] Public visibility limited to approved listings.
 
 ## Phase 4 — RFQ and quotation engine
