@@ -1216,3 +1216,57 @@ def test_draft_invoice_void_does_not_write_audit_when_status_update_is_ignored(c
         events=db().execute("SELECT to_status FROM billing_invoice_events WHERE invoice_id=? ORDER BY id",(invoice_id,)).fetchall()
         assert [e["to_status"] for e in events]==["draft"]
         assert db().execute("SELECT COUNT(*) FROM audit_logs WHERE action='billing_draft_voided' AND entity_id=?",(invoice_id,)).fetchone()[0]==0
+
+
+def test_admin_can_issue_draft_invoice_with_due_date_and_snapshot(client):
+    register(client,"Issue Invoice Supplier","issue-invoice@example.com","supplier")
+    with flask_app.app_context():
+        sid=db().execute("SELECT id FROM users WHERE email=?",( "issue-invoice@example.com",)).fetchone()["id"]
+    add_admin()
+    login(client,"admin@example.com")
+    client.post("/admin/billing",data={
+        "_csrf":csrf(client),"supplier_id":str(sid),"invoice_type":"supplier_plan",
+        "description":"Monthly supplier membership invoice","subtotal_amount":"1200000","tax_amount":"0"
+    })
+    with flask_app.app_context():
+        invoice=db().execute("SELECT id,invoice_number FROM billing_invoices WHERE supplier_id=?",(sid,)).fetchone()
+        iid=invoice["id"]
+        draft_number=invoice["invoice_number"]
+    response=client.post("/admin/billing",data={
+        "_csrf":csrf(client),"action":"issue_draft","invoice_id":str(iid),"due_days":"21"
+    },follow_redirects=True)
+    assert response.status_code==200
+    assert b"Invoice komersial diterbitkan" in response.data
+    with flask_app.app_context():
+        invoice=db().execute("SELECT * FROM billing_invoices WHERE id=?",(iid,)).fetchone()
+        assert invoice["status"]=="issued"
+        assert invoice["invoice_number"].startswith("INV-")
+        assert invoice["invoice_number"]!=draft_number
+        assert invoice["issued_at"] and invoice["due_at"]
+        snapshot=json.loads(invoice["snapshot_json"])
+        assert snapshot["invoice_number"]==invoice["invoice_number"]
+        assert snapshot["commercial_status"]=="issued"
+        assert "bukan Faktur Pajak" in snapshot["tax_invoice_note"]
+        events=db().execute("SELECT from_status,to_status FROM billing_invoice_events WHERE invoice_id=? ORDER BY id",(iid,)).fetchall()
+        assert [(e["from_status"],e["to_status"]) for e in events]==[(None,"draft"),("draft","issued")]
+        assert db().execute("SELECT COUNT(*) FROM audit_logs WHERE action='billing_invoice_issued' AND entity_id=?",(iid,)).fetchone()[0]==1
+
+
+def test_invoice_issue_rejects_invalid_due_days_and_non_draft(client):
+    register(client,"Invalid Issue Supplier","invalid-issue@example.com","supplier")
+    with flask_app.app_context():
+        sid=db().execute("SELECT id FROM users WHERE email=?",( "invalid-issue@example.com",)).fetchone()["id"]
+    add_admin()
+    login(client,"admin@example.com")
+    client.post("/admin/billing",data={
+        "_csrf":csrf(client),"supplier_id":str(sid),"invoice_type":"supplier_plan",
+        "description":"Invoice for invalid issue test","subtotal_amount":"200000","tax_amount":"0"
+    })
+    with flask_app.app_context():
+        iid=db().execute("SELECT id FROM billing_invoices WHERE supplier_id=?",(sid,)).fetchone()["id"]
+    bad=client.post("/admin/billing",data={
+        "_csrf":csrf(client),"action":"issue_draft","invoice_id":str(iid),"due_days":"0"
+    },follow_redirects=True)
+    assert b"Jatuh tempo harus antara 1 sampai 90 hari" in bad.data
+    with flask_app.app_context():
+        assert db().execute("SELECT status FROM billing_invoices WHERE id=?",(iid,)).fetchone()["status"]=="draft"
