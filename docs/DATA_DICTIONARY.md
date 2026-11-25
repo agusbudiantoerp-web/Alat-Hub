@@ -9,6 +9,7 @@ Akun buyer, supplier, dan admin.
 - `password_hash`: hash Werkzeug; tidak menyimpan password asli.
 - `role`: buyer, supplier, admin.
 - `company`: nama perusahaan/organisasi.
+- `phone`: nomor kontak opsional; dibagikan kepada pihak lawan transaksi setelah quotation diterima dan order terbentuk.
 - `active`: 1 aktif, 0 dinonaktifkan.
 
 ## listings
