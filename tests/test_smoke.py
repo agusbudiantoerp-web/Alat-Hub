@@ -339,3 +339,12 @@ def test_user_can_update_company_contact(client):
         user=db().execute("SELECT company,phone FROM users WHERE email='buyer@example.com'").fetchone()
         assert user["company"]=="New Company"
         assert user["phone"]=="+6289876543210"
+
+def test_hsts_is_enabled_with_secure_cookie_configuration(client):
+    previous=flask_app.config["SESSION_COOKIE_SECURE"]
+    flask_app.config["SESSION_COOKIE_SECURE"]=True
+    try:
+        response=client.get("/")
+        assert "Strict-Transport-Security" in response.headers
+    finally:
+        flask_app.config["SESSION_COOKIE_SECURE"]=previous
