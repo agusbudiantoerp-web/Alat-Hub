@@ -62,3 +62,9 @@ Pengujian penerimaan dilakukan satu putaran setelah implementasi dinyatakan leng
 - [ ] Deploy staging dan smoke test URL publik sebelum peluncuran.
 
 Catatan: escrow, pembayaran, chat real-time, verifikasi perusahaan eksternal, notifikasi email/WhatsApp, serta integrasi logistik bukan bagian dari MVP tahap ini.
+
+## I. Paket supplier dan entitlement
+- [ ] Admin dapat menetapkan Starter/Growth/Enterprise, perubahan tercatat di audit log dan notifikasi.
+- [ ] Starter membatasi pembuatan listing pada 10; Growth 50; Enterprise tidak dibatasi.
+- [ ] Supplier yang sudah melebihi cap setelah downgrade tetap dapat mengelola listing lama tetapi tidak membuat listing baru sampai jumlahnya di bawah cap.
+- [ ] Tidak ada billing/pembayaran otomatis; status paket harus dijelaskan sebagai penetapan admin manual.
