@@ -3,7 +3,7 @@ import click
 from datetime import datetime, date, timezone
 from zoneinfo import ZoneInfo
 from functools import wraps
-from flask import Flask, g, request, redirect, url_for, session, flash, abort, render_template_string, send_from_directory, Response
+from flask import Flask, g, request, redirect, url_for, session, flash, abort, render_template_string, send_from_directory, send_file, Response
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.middleware.proxy_fix import ProxyFix
 from PIL import Image, UnidentifiedImageError
@@ -98,6 +98,21 @@ CREATE TABLE IF NOT EXISTS quotes (
  created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
  UNIQUE(rfq_id, supplier_id)
 );
+CREATE TABLE IF NOT EXISTS company_verification_documents (
+ id INTEGER PRIMARY KEY,
+ user_id INTEGER NOT NULL REFERENCES users(id),
+ document_type TEXT NOT NULL CHECK(document_type IN ('nib','npwp','deed','other')),
+ stored_filename TEXT NOT NULL UNIQUE,
+ original_filename TEXT NOT NULL,
+ mime_type TEXT NOT NULL,
+ status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected')),
+ review_note TEXT DEFAULT '',
+ uploaded_at TEXT NOT NULL,
+ reviewed_at TEXT,
+ reviewer_id INTEGER REFERENCES users(id)
+);
+CREATE INDEX IF NOT EXISTS idx_company_docs_user ON company_verification_documents(user_id,status);
+CREATE INDEX IF NOT EXISTS idx_company_docs_review ON company_verification_documents(status,uploaded_at);
 CREATE TABLE IF NOT EXISTS notifications (
  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),
  title TEXT NOT NULL, message TEXT NOT NULL, link TEXT DEFAULT '/dashboard',
@@ -196,6 +211,7 @@ def init_db():
         (1,"initial marketplace schema"),
         (2,"listing and RFQ additive fields"),
         (3,"multiple order attempts per RFQ"),
+        (4,"private supplier company verification documents"),
     ]
     for version,name in migration_rows:
         conn.execute(
@@ -406,6 +422,99 @@ def register():
         except sqlite3.IntegrityError:
             flash("Email sudah terdaftar.")
     return page("Daftar", """<div class=card><h1>Daftar AlatHub</h1><form method=post><input type=hidden name=_csrf value="{{csrf}}"><label>Nama perusahaan</label><input name=company required><label>Nomor telepon / WhatsApp</label><input name=phone type=tel placeholder="+62..." required><label>Email</label><input name=email type=email required><label>Peran</label><select name=role><option value=buyer>Pembeli</option><option value=supplier>Pemasok</option></select><label>Kata sandi (min. 10 karakter)</label><input name=password type=password minlength=10 required><button>Buat akun</button></form></div>""")
+
+@app.route("/supplier/verification",methods=["GET","POST"])
+@role_required("supplier")
+def supplier_verification():
+    if request.method=="POST":
+        upload=request.files.get("document")
+        doc_type=request.form.get("document_type","")
+        if doc_type not in ("nib","npwp","deed","other") or not upload or not upload.filename:
+            flash("Pilih jenis dokumen dan lampirkan file.")
+            return redirect(url_for("supplier_verification"))
+        original=os.path.basename(upload.filename).strip()[:180]
+        extension=os.path.splitext(original)[1].lower()
+        allowed={".pdf":"application/pdf",".jpg":"image/jpeg",".jpeg":"image/jpeg",".png":"image/png"}
+        if extension not in allowed:
+            flash("Dokumen hanya menerima PDF, JPG, atau PNG.")
+            return redirect(url_for("supplier_verification"))
+        raw=upload.stream.read(5*1024*1024+1)
+        if len(raw)>5*1024*1024:
+            flash("Ukuran dokumen maksimal 5 MB.")
+            return redirect(url_for("supplier_verification"))
+        mime=allowed[extension]
+        if mime=="application/pdf":
+            if not raw.startswith(b"%PDF-"):
+                flash("File PDF tidak valid.")
+                return redirect(url_for("supplier_verification"))
+        else:
+            try:
+                img=Image.open(__import__("io").BytesIO(raw))
+                if (mime=="image/jpeg" and img.format!="JPEG") or (mime=="image/png" and img.format!="PNG"):
+                    raise ValueError()
+                if img.width*img.height>25000000: raise ValueError()
+                img.verify()
+            except Exception:
+                flash("File gambar tidak valid.")
+                return redirect(url_for("supplier_verification"))
+        stored=uuid.uuid4().hex+extension
+        folder=os.path.join(app.config["UPLOAD_FOLDER"],"private","company-documents")
+        os.makedirs(folder,exist_ok=True)
+        target=os.path.join(folder,stored)
+        with open(target,"xb") as stream: stream.write(raw)
+        db().execute("""INSERT INTO company_verification_documents
+            (user_id,document_type,stored_filename,original_filename,mime_type,status,uploaded_at)
+            VALUES(?,?,?,?,?,'pending',?)""",
+            (current_user()["id"],doc_type,stored,original,mime,datetime.now(timezone.utc).isoformat()))
+        audit("company_document_uploaded","company_document",None,doc_type)
+        db().commit()
+        flash("Dokumen terkirim dan menunggu pemeriksaan admin.")
+        return redirect(url_for("supplier_verification"))
+    docs=db().execute("SELECT * FROM company_verification_documents WHERE user_id=? ORDER BY id DESC",
+                      (current_user()["id"],)).fetchall()
+    return page("Verifikasi perusahaan","""<div class=card><h1>Verifikasi perusahaan supplier</h1>
+    <p>Status verifikasi ditentukan setelah admin memeriksa dokumen. Dokumen hanya dapat dilihat oleh pemilik akun dan admin.</p>
+    <form method=post enctype=multipart/form-data><input type=hidden name=_csrf value="{{csrf}}">
+    <label>Jenis dokumen</label><select name=document_type required><option value=nib>NIB</option><option value=npwp>NPWP</option><option value=deed>Akta perusahaan</option><option value=other>Dokumen pendukung lain</option></select>
+    <label>File (PDF/JPG/PNG, maksimal 5 MB)</label><input type=file name=document accept=".pdf,.jpg,.jpeg,.png" required><button>Kirim dokumen</button></form></div>
+    <div class=card><h2>Riwayat dokumen</h2><table><tr><th>Jenis</th><th>File</th><th>Status</th><th>Catatan admin</th></tr>
+    {% for d in docs %}<tr><td>{{d.document_type|upper}}</td><td><a href="{{url_for('company_document_download',document_id=d.id)}}">{{d.original_filename}}</a></td><td>{{d.status}}</td><td>{{d.review_note or '—'}}</td></tr>{% else %}<tr><td colspan=4>Belum ada dokumen.</td></tr>{% endfor %}</table></div>""",docs=docs)
+
+@app.get("/company-document/<int:document_id>")
+@login_required
+def company_document_download(document_id):
+    me=current_user()
+    doc=db().execute("SELECT * FROM company_verification_documents WHERE id=?",(document_id,)).fetchone()
+    if not doc: abort(404)
+    if me["role"]!="admin" and doc["user_id"]!=me["id"]: abort(403)
+    folder=os.path.join(app.config["UPLOAD_FOLDER"],"private","company-documents")
+    path=os.path.join(folder,doc["stored_filename"])
+    if not os.path.isfile(path): abort(404)
+    return send_file(path,mimetype=doc["mime_type"],as_attachment=True,download_name=doc["original_filename"],conditional=True)
+
+@app.post("/admin/company-document/<int:document_id>/<action>")
+@role_required("admin")
+def review_company_document(document_id,action):
+    if action not in ("approved","rejected"): abort(404)
+    doc=db().execute("SELECT * FROM company_verification_documents WHERE id=?",(document_id,)).fetchone()
+    if not doc: abort(404)
+    if doc["status"]!="pending":
+        flash("Dokumen ini sudah diperiksa.")
+        return redirect(url_for("dashboard"))
+    note=request.form.get("reason","").strip()[:500]
+    if action=="rejected" and len(note)<10:
+        flash("Alasan penolakan wajib diisi minimal 10 karakter.")
+        return redirect(url_for("dashboard"))
+    db().execute("""UPDATE company_verification_documents SET status=?,review_note=?,reviewed_at=?,reviewer_id=?
+        WHERE id=? AND status='pending'""",
+        (action,note,datetime.now(timezone.utc).isoformat(),current_user()["id"],document_id))
+    notify_user(doc["user_id"],"Hasil verifikasi perusahaan",
+                "Dokumen perusahaan disetujui." if action=="approved" else "Dokumen perusahaan ditolak. Alasan: "+note,
+                "/supplier/verification")
+    audit("company_document_"+action,"company_document",document_id,note)
+    db().commit()
+    flash("Hasil pemeriksaan dokumen disimpan.")
+    return redirect(url_for("dashboard"))
 
 @app.route("/profile",methods=["GET","POST"])
 @login_required
