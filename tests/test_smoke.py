@@ -158,9 +158,12 @@ def test_supplier_matching_and_quote_decision(client):
         assert quote["status"] == "accepted"
         assert db().execute("SELECT COUNT(*) AS n FROM quotes WHERE rfq_id=?",(rfq_id,)).fetchone()["n"] == 2
         assert quote["valid_until"] == "2099-12-31"
-        assert quote["lead_time"] == "5 hari"\n        assert '"mobilization_cost": 650000.0' in quote["commercial_terms"]\n        assert '"fuel_included": true' in quote["commercial_terms"]\n        assert '"warranty_terms": "Garansi 60 hari"' in quote["commercial_terms"]
-        order1=db().execute("SELECT id,status FROM orders WHERE quote_id=1").fetchone()
+        assert quote["lead_time"] == "5 hari"
+        assert '"mobilization_cost": 650000.0' in quote["commercial_terms"]\n        assert '"fuel_included": true' in quote["commercial_terms"]\n        assert '"warranty_terms": "Garansi 60 hari"' in quote["commercial_terms"]
+        order1=db().execute("SELECT id,status,accepted_snapshot FROM orders WHERE quote_id=1").fetchone()
         assert order1["status"] == "awaiting_supplier_confirmation"
+        assert '"price": 2400000.0' in order1["accepted_snapshot"]
+        assert '"mobilization_cost": 650000.0' in order1["accepted_snapshot"]
         order1_id=order1["id"]
 
     # If the selected supplier declines, RFQ reopens and the buyer can choose the alternative.
@@ -201,6 +204,27 @@ def test_supplier_matching_and_quote_decision(client):
         assert statuses[order2_id] == "completed"
         assert events["n"] == 4
         assert db().execute("SELECT status FROM rfqs WHERE id=?",(rfq_id,)).fetchone()["status"] == "awarded"
+
+    # Buyer opens a dispute after completion; admin investigates and resolves it.
+    dispute=buyer.post(f"/order/{order2_id}/dispute",data={
+        "_csrf":csrf(buyer),"category":"quality",
+        "description":"Kondisi unit saat diterima tidak sesuai dengan spesifikasi yang disepakati."
+    },follow_redirects=True)
+    assert dispute.status_code==200 and b"Sengketa berhasil dicatat" in dispute.data
+    with flask_app.app_context():
+        dispute_id=db().execute("SELECT id FROM order_disputes WHERE order_id=?",(order2_id,)).fetchone()["id"]
+    add_admin()
+    admin=flask_app.test_client()
+    login(admin,"admin@example.com")
+    assert b"Penanganan sengketa order" in admin.get("/admin/disputes").data
+    result=admin.post("/admin/disputes",data={
+        "_csrf":csrf(admin),"dispute_id":str(dispute_id),"status":"resolved",
+        "resolution":"Kedua pihak telah memberikan bukti dan penyelesaian disepakati bersama."
+    },follow_redirects=True)
+    assert result.status_code==200 and b"Status sengketa diperbarui" in result.data
+    with flask_app.app_context():
+        d=db().execute("SELECT status,resolved_by FROM order_disputes WHERE id=?",(dispute_id,)).fetchone()
+        assert d["status"]=="resolved" and d["resolved_by"] is not None
 
 def test_admin_rejection_requires_reason_and_notifies_supplier(client):
     register(client,"Supplier Co","supplier@example.com","supplier")
