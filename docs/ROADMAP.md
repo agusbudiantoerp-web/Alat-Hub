@@ -91,7 +91,8 @@ Status diperbarui berdasarkan source code di branch `development`. Checklist han
 - [x] Render deployment configuration and persistent disk declaration.
 - [x] Production environment variables and secret generation declaration.
 - [ ] PostgreSQL migration.
-- [ ] Automated backup and restore procedure.
+- [x] SQLite online backup command, guarded restore, integrity checks, and pre-restore snapshot.
+- [ ] Scheduled off-site backup, retention policy, encryption/key management, and restore drills.
 - [ ] Structured logging, monitoring, and alerting.
 - [x] Draft privacy notice, terms, and FAQ pages.
 - [ ] Legal review, final supplier/buyer policies, and support contact.
