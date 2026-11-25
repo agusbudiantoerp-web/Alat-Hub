@@ -419,3 +419,14 @@ def test_local_demo_seed_creates_sample_rental_listing(client, monkeypatch):
         listing=db().execute("SELECT deal_type,price_unit FROM listings WHERE title='Excavator 20 Ton'").fetchone()
         assert listing["deal_type"] == "rent"
         assert listing["price_unit"] == "per hari"
+
+def test_marketplace_pagination_preserves_rental_filter(client):
+    register(client,"Rental Supplier","rental@example.com","supplier")
+    for _ in range(13):
+        add_listing("rental@example.com","Excavator","equipment","approved","rent")
+    first=client.get("/marketplace?deal_type=rent")
+    assert first.status_code == 200
+    assert b"deal_type=rent" in first.data
+    second=client.get("/marketplace?deal_type=rent&page=2")
+    assert b"13 listing ditemukan" in second.data
+    assert b"Halaman 2 dari 2" in second.data
