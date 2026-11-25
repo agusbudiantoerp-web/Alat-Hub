@@ -178,7 +178,7 @@ BASE = """
 <!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{{ title }} · AlatHub</title><style>
 :root{font-family:Arial,sans-serif;color:#172033;background:#f4f6fa}body{margin:0}header{background:#10243a;color:white;padding:16px 5%;display:flex;justify-content:space-between;gap:15px;flex-wrap:wrap}a{color:#087e8b;text-decoration:none}header a{color:white;margin-right:14px}.wrap{max-width:1100px;margin:28px auto;padding:0 18px}.card{background:white;border:1px solid #e1e6ee;border-radius:12px;padding:18px;margin:12px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}input,select,textarea{box-sizing:border-box;width:100%;padding:11px;margin:6px 0 14px;border:1px solid #ccd4df;border-radius:7px}button,.btn{background:#087e8b;color:white;border:0;border-radius:7px;padding:10px 15px;cursor:pointer;display:inline-block}small,.muted{color:#657386}.pill{background:#e8f4f5;border-radius:20px;padding:4px 9px;font-size:12px}label{font-weight:600}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:10px;border-bottom:1px solid #e4e9ef}footer{padding:25px;text-align:center;color:#778}h1{font-size:30px}.flash{padding:12px;background:#fff4d6;border-radius:8px;margin:10px 0}
-</style></head><body><header><strong>AlatHub</strong><nav><a href="/">Beranda</a><a href="/marketplace">Marketplace</a><a href="/about">Tentang</a><a href="/faq">FAQ</a>{% if me %}<a href="/dashboard">Dashboard</a><form style="display:inline" method="post" action="/logout"><input type="hidden" name="_csrf" value="{{csrf}}"><button>Keluar</button></form>{% else %}<a href="/login">Masuk</a><a href="/register">Daftar</a>{% endif %}</nav></header><main class="wrap">
+</style></head><body><header><strong>AlatHub</strong><nav><a href="/">Beranda</a><a href="/marketplace">Marketplace</a><a href="/about">Tentang</a><a href="/faq">FAQ</a>{% if me %}<a href="/dashboard">Dashboard</a><a href="/profile">Profil</a><form style="display:inline" method="post" action="/logout"><input type="hidden" name="_csrf" value="{{csrf}}"><button>Keluar</button></form>{% else %}<a href="/login">Masuk</a><a href="/register">Daftar</a>{% endif %}</nav></header><main class="wrap">
 {% for m in get_flashed_messages() %}<div class="flash">{{m}}</div>{% endfor %}{{body|safe}}</main><footer>AlatHub · Marketplace B2B alat berat dan suku cadang Indonesia<br><a href="/terms">Syarat dan Ketentuan</a> · <a href="/privacy">Kebijakan Privasi</a></footer></body></html>
 """
 def page(title, body, **ctx):
@@ -231,15 +231,32 @@ def register():
         role=request.form.get("role","")
         password=request.form.get("password","")
         phone_digits="".join(ch for ch in phone if ch.isdigit())
-        if not email or "@" not in email or not company or role not in ("buyer","supplier") or len(password)<10 or (phone and (len(phone_digits)<8 or len(phone_digits)>15)):
-            flash("Periksa data. Kata sandi minimal 10 karakter."); return redirect(url_for("register"))
+        if not email or "@" not in email or not company or role not in ("buyer","supplier") or len(password)<10 or not phone or len(phone_digits)<8 or len(phone_digits)>15:
+            flash("Lengkapi data perusahaan, email, nomor telepon valid, dan kata sandi minimal 10 karakter."); return redirect(url_for("register"))
         try:
             db().execute("INSERT INTO users(email,password_hash,role,company,phone,created_at) VALUES(?,?,?,?,?,?)",
                          (email,generate_password_hash(password),role,company,phone,datetime.now(timezone.utc).isoformat()))
             db().commit(); flash("Akun dibuat. Silakan masuk."); return redirect(url_for("login"))
         except sqlite3.IntegrityError:
             flash("Email sudah terdaftar.")
-    return page("Daftar", """<div class=card><h1>Daftar AlatHub</h1><form method=post><input type=hidden name=_csrf value="{{csrf}}"><label>Nama perusahaan</label><input name=company required><label>Nomor telepon / WhatsApp (opsional)</label><input name=phone type=tel placeholder="+62..."><label>Email</label><input name=email type=email required><label>Peran</label><select name=role><option value=buyer>Pembeli</option><option value=supplier>Pemasok</option></select><label>Kata sandi (min. 10 karakter)</label><input name=password type=password minlength=10 required><button>Buat akun</button></form></div>""")
+    return page("Daftar", """<div class=card><h1>Daftar AlatHub</h1><form method=post><input type=hidden name=_csrf value="{{csrf}}"><label>Nama perusahaan</label><input name=company required><label>Nomor telepon / WhatsApp</label><input name=phone type=tel placeholder="+62..." required><label>Email</label><input name=email type=email required><label>Peran</label><select name=role><option value=buyer>Pembeli</option><option value=supplier>Pemasok</option></select><label>Kata sandi (min. 10 karakter)</label><input name=password type=password minlength=10 required><button>Buat akun</button></form></div>""")
+
+@app.route("/profile",methods=["GET","POST"])
+@login_required
+def profile():
+    if request.method=="POST":
+        company=request.form.get("company","").strip()
+        phone=request.form.get("phone","").strip()
+        digits="".join(ch for ch in phone if ch.isdigit())
+        if not company or len(digits)<8 or len(digits)>15:
+            flash("Nama perusahaan dan nomor telepon valid wajib diisi.")
+            return redirect(url_for("profile"))
+        db().execute("UPDATE users SET company=?,phone=? WHERE id=?",(company,phone,current_user()["id"]))
+        audit("profile_updated","user",current_user()["id"])
+        db().commit()
+        flash("Profil berhasil diperbarui.")
+        return redirect(url_for("profile"))
+    return page("Profil", """<div class=card><h1>Profil perusahaan</h1><form method=post><input type=hidden name=_csrf value="{{csrf}}"><label>Nama perusahaan</label><input name=company value="{{me.company}}" required><label>Nomor telepon / WhatsApp</label><input name=phone type=tel value="{{me.phone}}" required><button>Simpan profil</button></form></div>""")
 
 @app.route("/login", methods=["GET","POST"])
 def login():
