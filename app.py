@@ -138,7 +138,47 @@ def init_db():
         if name not in existing:
             conn.execute(f"ALTER TABLE listings ADD COLUMN {name} {definition}")
     conn.commit()
+    migrate_order_attempts(conn)
+    conn.commit()
     _initialized_databases.add(path)
+
+def migrate_order_attempts(conn):
+    # Earlier MVP versions allowed only one order per RFQ. Rebuild the two
+    # related tables so a declined supplier can be replaced by another supplier.
+    unique_rfq=False
+    for idx in conn.execute("PRAGMA index_list(orders)").fetchall():
+        if idx["unique"]:
+            cols=[row["name"] for row in conn.execute(f'PRAGMA index_info("{idx["name"]}")').fetchall()]
+            if cols==["rfq_id"]:
+                unique_rfq=True
+                break
+    if not unique_rfq:
+        return
+    conn.execute("PRAGMA foreign_keys=OFF")
+    conn.execute("BEGIN")
+    conn.execute("ALTER TABLE order_events RENAME TO order_events_legacy")
+    conn.execute("ALTER TABLE orders RENAME TO orders_legacy")
+    conn.execute("""CREATE TABLE orders (
+        id INTEGER PRIMARY KEY, rfq_id INTEGER NOT NULL REFERENCES rfqs(id),
+        quote_id INTEGER NOT NULL UNIQUE REFERENCES quotes(id),
+        buyer_id INTEGER NOT NULL REFERENCES users(id),
+        supplier_id INTEGER NOT NULL REFERENCES users(id),
+        status TEXT NOT NULL CHECK(status IN ('awaiting_supplier_confirmation','confirmed','in_progress','completed','cancelled','declined')),
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    )""")
+    conn.execute("""CREATE TABLE order_events (
+        id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id),
+        actor_id INTEGER REFERENCES users(id), from_status TEXT, to_status TEXT NOT NULL,
+        note TEXT DEFAULT '', created_at TEXT NOT NULL
+    )""")
+    conn.execute("INSERT INTO orders SELECT id,rfq_id,quote_id,buyer_id,supplier_id,status,created_at,updated_at FROM orders_legacy")
+    conn.execute("INSERT INTO order_events SELECT id,order_id,actor_id,from_status,to_status,note,created_at FROM order_events_legacy")
+    conn.execute("DROP TABLE order_events_legacy")
+    conn.execute("DROP TABLE orders_legacy")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_orders_buyer ON orders(buyer_id,status)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_orders_supplier ON orders(supplier_id,status)")
+    conn.commit()
+    conn.execute("PRAGMA foreign_keys=ON")
 
 @app.before_request
 def prepare():
