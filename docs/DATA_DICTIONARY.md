@@ -42,7 +42,7 @@ Penawaran supplier untuk satu RFQ.
 
 ## orders
 Order dibuat otomatis saat buyer menerima quotation yang masih berlaku.
-- `rfq_id` dan `quote_id`: masing-masing unik untuk mencegah order ganda.
+- `quote_id`: unik sehingga satu quotation hanya menghasilkan satu order. Satu RFQ dapat memiliki beberapa order attempt jika pemasok sebelumnya menolak.
 - `buyer_id`, `supplier_id`: pihak terkait.
 - `status`: awaiting_supplier_confirmation, confirmed, in_progress, completed, cancelled, declined.
 
