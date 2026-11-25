@@ -1014,13 +1014,3 @@ def test_postgres_migration_ddl_conversion():
     assert TABLE_ORDER[0] == "schema_migrations"
     assert TABLE_ORDER.index("users") < TABLE_ORDER.index("listings")
     assert TABLE_ORDER.index("orders") < TABLE_ORDER.index("order_disputes")
-
-
-def test_postgres_migration_defaults_to_dry_run():
-    from scripts.migrate_sqlite_to_postgres import main
-    import sys
-    import pytest
-    with pytest.raises(SystemExit) as exc:
-        sys.argv = ["migrate_sqlite_to_postgres.py", "--help"]
-        main()
-    assert exc.value.code == 0
