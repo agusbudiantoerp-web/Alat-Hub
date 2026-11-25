@@ -17,6 +17,7 @@ Branch `development` berisi implementasi MVP awal. Belum dinyatakan production-r
 2. Jalankan `run_windows.bat`.
 3. Buka `http://127.0.0.1:5000`.
 4. Database disimpan pada `instance/alathub.sqlite3`.
+5. Untuk data contoh lokal saja, jalankan `flask --app app seed-demo` dari folder project. Perintah ini membuat akun demo dan satu listing; jangan jalankan di production.
 
 ## Membuat admin
 Setelah environment aktif, jalankan `flask --app app create-admin` dan ikuti prompt. Buat admin dengan password kuat. Jangan menggunakan akun demo pada production.
@@ -34,6 +35,9 @@ Setelah environment aktif, jalankan `flask --app app create-admin` dan ikuti pro
 - `docs/DEPLOYMENT.md` — panduan deployment.
 - `docs/ACCEPTANCE_TEST.md` — daftar pengujian penerimaan.
 - `orders` dibuat otomatis setelah buyer menerima quotation; supplier dapat mengonfirmasi, memulai, dan menyelesaikan order.
+
+## Kebijakan platform
+Halaman Tentang, FAQ, Syarat dan Ketentuan, serta Kebijakan Privasi tersedia pada aplikasi. Dokumen Syarat dan Ketentuan serta Kebijakan Privasi masih berupa rancangan awal dan wajib ditinjau penasihat hukum sebelum peluncuran publik.
 
 ## Fitur yang belum termasuk MVP
 Escrow/pembayaran, chat real-time, upload dokumen legal, verifikasi eksternal perusahaan, notifikasi email/WhatsApp, dan integrasi logistik.
