@@ -777,6 +777,86 @@ def dashboard():
     {% if u.role=='admin' %}<h2>Pengguna</h2><table><tr><th>Perusahaan</th><th>Email</th><th>Role</th><th>Status</th><th>Aksi</th></tr>{% for x in users %}<tr><td>{{x.company}}</td><td>{{x.email}}</td><td>{{x.role}}</td><td>{{'Aktif' if x.active else 'Nonaktif'}}</td><td>{% if x.role!='admin' %}<form method=post action=/admin/user/{{x.id}}/toggle><input type=hidden name=_csrf value='{{csrf}}'><button>Ubah status</button></form>{% endif %}</td></tr>{% endfor %}</table>{% endif %}"""
     return page("Dashboard",body,u=u,listings=listings,rfqs=rfqs,quotes=quotes,orders=orders,order_events=order_events,users=users,stats=stats)
 
+@app.cli.command("backup-db")
+@click.option("--output", "output_path", type=click.Path(dir_okay=False), default=None,
+              help="Lokasi file backup SQLite. Default: instance/backups dengan timestamp.")
+def backup_db(output_path):
+    """Create a consistent SQLite online backup without stopping the application."""
+    import click
+    init_db()
+    source_path=app.config["DATABASE"]
+    if source_path==":memory:":
+        raise click.ClickException("Backup file tidak tersedia untuk database in-memory.")
+    if not output_path:
+        folder=os.path.join(os.path.dirname(os.path.abspath(source_path)),"backups")
+        os.makedirs(folder,exist_ok=True)
+        output_path=os.path.join(folder,"alathub-"+datetime.now(APP_TZ).strftime("%Y%m%d-%H%M%S")+".sqlite3")
+    output_path=os.path.abspath(output_path)
+    if os.path.abspath(source_path)==output_path:
+        raise click.ClickException("Lokasi backup tidak boleh sama dengan database aktif.")
+    if os.path.exists(output_path):
+        raise click.ClickException("File tujuan sudah ada; gunakan nama file backup yang berbeda.")
+    os.makedirs(os.path.dirname(output_path),exist_ok=True)
+    target=None
+    try:
+        target=sqlite3.connect(output_path)
+        db().backup(target)
+        target.execute("PRAGMA integrity_check")
+        check=target.execute("PRAGMA integrity_check").fetchone()[0]
+        if check!="ok":
+            raise click.ClickException("Backup gagal melewati integrity_check.")
+        target.close()
+        target=None
+        click.echo("Backup database berhasil: "+output_path)
+    except Exception:
+        if target: target.close()
+        if os.path.exists(output_path): os.remove(output_path)
+        raise
+
+@app.cli.command("restore-db")
+@click.argument("source_path", type=click.Path(exists=True, dir_okay=False))
+@click.option("--confirm", is_flag=True, help="Wajib untuk mengonfirmasi penggantian database aktif.")
+def restore_db(source_path,confirm):
+    """Restore a SQLite backup; automatically snapshots the current database first."""
+    import click
+    if not confirm:
+        raise click.ClickException("Restore membatalkan/mengganti data aktif. Ulangi dengan --confirm setelah memastikan file backup.")
+    init_db()
+    active_path=app.config["DATABASE"]
+    if active_path==":memory:":
+        raise click.ClickException("Restore file tidak didukung untuk database in-memory.")
+    source_path=os.path.abspath(source_path)
+    active_path=os.path.abspath(active_path)
+    if source_path==active_path:
+        raise click.ClickException("File sumber tidak boleh sama dengan database aktif.")
+    source=None
+    snapshot=None
+    try:
+        source=sqlite3.connect("file:"+source_path+"?mode=ro",uri=True)
+        if source.execute("PRAGMA integrity_check").fetchone()[0]!="ok":
+            raise click.ClickException("File sumber gagal integrity_check.")
+        tables={row[0] for row in source.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        required={"users","listings","rfqs","quotes","orders","notifications"}
+        if not required.issubset(tables):
+            raise click.ClickException("File sumber bukan backup AlatHub yang lengkap.")
+        snapshot_path=active_path+".pre-restore-"+datetime.now(APP_TZ).strftime("%Y%m%d-%H%M%S")+".sqlite3"
+        snapshot=sqlite3.connect(snapshot_path)
+        db().backup(snapshot)
+        snapshot.close()
+        snapshot=None
+        source.backup(db())
+        db().commit()
+        if db().execute("PRAGMA integrity_check").fetchone()[0]!="ok":
+            raise click.ClickException("Database hasil restore gagal integrity_check. Backup sebelum restore: "+snapshot_path)
+        click.echo("Restore berhasil. Snapshot sebelum restore: "+snapshot_path)
+    except click.ClickException:
+        raise
+    except Exception as exc:
+        raise click.ClickException("Restore gagal; periksa backup sebelum restore dan log. Detail: "+str(exc))
+    finally:
+        if source: source.close()
+        if snapshot: snapshot.close()
+
 @app.cli.command("create-admin")
 def create_admin():
     import click
