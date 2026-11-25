@@ -305,7 +305,7 @@ def home():
 
 @app.route("/robots.txt")
 def robots_txt():
-    body="User-agent: *\\nAllow: /\\nDisallow: /dashboard\\nDisallow: /profile\\nDisallow: /notifications\\nDisallow: /admin\\nDisallow: /login\\nDisallow: /register\\nDisallow: /rfq/\\nDisallow: /quote/\\nDisallow: /order/\\nSitemap: "+url_for("sitemap_xml",_external=True)+"\\n"
+    body="User-agent: *\nAllow: /\nDisallow: /dashboard\nDisallow: /profile\nDisallow: /notifications\nDisallow: /admin\nDisallow: /login\nDisallow: /register\nDisallow: /rfq/\nDisallow: /quote/\nDisallow: /order/\nSitemap: "+url_for("sitemap_xml",_external=True)+"\n"
     return Response(body,mimetype="text/plain")
 
 @app.route("/sitemap.xml")
