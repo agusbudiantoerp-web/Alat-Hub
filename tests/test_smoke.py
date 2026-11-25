@@ -1520,3 +1520,57 @@ def test_commission_policy_rejects_non_admin_and_missing_reason(client):
     assert response.status_code==302
     with flask_app.app_context():
         assert db().execute("SELECT COUNT(*) FROM platform_commission_policies").fetchone()[0]==0
+
+
+def test_completed_order_creates_commission_accrual_for_admin_review(client):
+    register(client,"Accrual Supplier","accrual-supplier@example.com","supplier")
+    add_listing("accrual-supplier@example.com","Excavator","equipment","approved")
+    buyer=flask_app.test_client()
+    register(buyer,"Accrual Buyer","accrual-buyer@example.com","buyer")
+    login(buyer,"accrual-buyer@example.com")
+    buyer.post("/rfq/new",data={"_csrf":csrf(buyer),"title":"Accrual RFQ","kind":"equipment",
+        "category":"Excavator","deal_type":"sale","quantity":"1","unit":"unit",
+        "location":"Bekasi","specification":"Excavator 20 ton"})
+    login(client,"accrual-supplier@example.com")
+    with flask_app.app_context():
+        rfq_id=db().execute("SELECT id FROM rfqs WHERE title='Accrual RFQ'").fetchone()["id"]
+        supplier_id=db().execute("SELECT id FROM users WHERE email='accrual-supplier@example.com'").fetchone()["id"]
+    client.post(f"/quote/{rfq_id}",data={"_csrf":csrf(client),"price":"100000000","price_unit":"total",
+        "lead_time":"14 hari","valid_until":"2099-12-31","notes":"Harga final"})
+    add_admin()
+    admin=flask_app.test_client()
+    login(admin,"admin@example.com")
+    admin.post("/admin/commission",data={"_csrf":csrf(admin),"rate_percent":"2.50",
+        "reason":"Tarif komisi pilot nasional"})
+    buyer.post("/quote/1/decision/accepted",data={"_csrf":csrf(buyer)})
+    with flask_app.app_context():
+        order_id=db().execute("SELECT id FROM orders WHERE rfq_id=?",(rfq_id,)).fetchone()["id"]
+        assert db().execute("SELECT COUNT(*) FROM commission_accruals WHERE order_id=?",(order_id,)).fetchone()[0]==0
+    login(client,"accrual-supplier@example.com")
+    for action in ("confirm","start","complete"):
+        result=client.post(f"/order/{order_id}/transition/{action}",data={"_csrf":csrf(client)})
+        assert result.status_code==302
+    with flask_app.app_context():
+        accrual=db().execute("SELECT * FROM commission_accruals WHERE order_id=?",(order_id,)).fetchone()
+        assert accrual["status"]=="pending_review"
+        assert accrual["basis_amount"]==100000000
+        assert accrual["rate_bps"]==250
+        assert accrual["commission_amount"]==2500000
+        accrual_id=accrual["id"]
+    assert b"Pemeriksaan akrual komisi" in admin.get("/admin/commission/accruals").data
+    response=admin.post("/admin/commission/accruals",data={"_csrf":csrf(admin),"accrual_id":str(accrual_id),
+        "action":"approve","review_note":"Nilai order dan bukti penyelesaian telah diperiksa."},follow_redirects=True)
+    assert response.status_code==200
+    with flask_app.app_context():
+        assert db().execute("SELECT status FROM commission_accruals WHERE id=?",(accrual_id,)).fetchone()["status"]=="approved"
+        assert db().execute("SELECT COUNT(*) FROM audit_logs WHERE action='commission_accrual_approved'").fetchone()[0]==1
+
+
+def test_commission_accrual_rejects_duplicate_review_and_non_admin(client):
+    register(client,"Accrual Access Buyer","accrual-access@example.com","buyer")
+    assert client.get("/admin/commission/accruals").status_code==403
+    add_admin()
+    login(client,"admin@example.com")
+    response=client.post("/admin/commission/accruals",data={"_csrf":csrf(client),"accrual_id":"999",
+        "action":"approve","review_note":"Pemeriksaan harus gagal karena data tidak ada."})
+    assert response.status_code==404
