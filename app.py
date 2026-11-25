@@ -5,8 +5,11 @@ from flask import Flask, g, request, redirect, url_for, session, flash, abort, r
 from werkzeug.security import generate_password_hash, check_password_hash
 
 app = Flask(__name__)
+_secret = os.environ.get("SECRET_KEY")
+if not _secret and (os.environ.get("FLASK_ENV") == "production" or os.environ.get("RENDER") == "true"):
+    raise RuntimeError("SECRET_KEY wajib diatur pada environment production.")
 app.config.update(
-    SECRET_KEY=os.environ.get("SECRET_KEY") or secrets.token_hex(32),
+    SECRET_KEY=_secret or secrets.token_hex(32),
     DATABASE=os.environ.get("DATABASE_PATH", "instance/alathub.sqlite3"),
     SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=os.environ.get("COOKIE_SECURE", "0") == "1",
@@ -41,6 +44,10 @@ CREATE TABLE IF NOT EXISTS quotes (
  status TEXT NOT NULL DEFAULT 'submitted',
  created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
  UNIQUE(rfq_id, supplier_id)
+);
+CREATE TABLE IF NOT EXISTS login_attempts (
+ ip TEXT PRIMARY KEY, attempts INTEGER NOT NULL DEFAULT 0,
+ window_started TEXT NOT NULL, locked_until TEXT
 );
 CREATE TABLE IF NOT EXISTS audit_logs (
  id INTEGER PRIMARY KEY, actor_id INTEGER, action TEXT NOT NULL,
@@ -146,9 +153,24 @@ def register():
 def login():
     if request.method=="POST":
         u=db().execute("SELECT * FROM users WHERE email=?",(request.form.get("email","").lower().strip(),)).fetchone()
+        ip = request.remote_addr or "unknown"
+        now = datetime.utcnow()
+        attempt = db().execute("SELECT * FROM login_attempts WHERE ip=?", (ip,)).fetchone()
+        if attempt and attempt["locked_until"] and datetime.fromisoformat(attempt["locked_until"]) > now:
+            flash("Terlalu banyak percobaan. Silakan coba kembali setelah 15 menit.")
+            return redirect(url_for("login"))
         if u and u["active"] and check_password_hash(u["password_hash"],request.form.get("password","")):
+            db().execute("DELETE FROM login_attempts WHERE ip=?", (ip,)); db().commit()
             session.clear(); session["uid"]=u["id"]; session["_csrf"]=secrets.token_urlsafe(32)
             return redirect(url_for("dashboard"))
+        if not attempt or (now - datetime.fromisoformat(attempt["window_started"])).total_seconds() > 900:
+            db().execute("INSERT OR REPLACE INTO login_attempts(ip,attempts,window_started,locked_until) VALUES(?,?,?,NULL)", (ip,1,now.isoformat()))
+        else:
+            count = attempt["attempts"] + 1
+            from datetime import timedelta
+            locked = (now + timedelta(minutes=15)).isoformat() if count >= 5 else None
+            db().execute("UPDATE login_attempts SET attempts=?,locked_until=? WHERE ip=?", (count,locked,ip))
+        db().commit()
         flash("Email atau kata sandi tidak sesuai.")
     return page("Masuk", """<div class=card><h1>Masuk</h1><form method=post><input type=hidden name=_csrf value="{{csrf}}"><label>Email</label><input name=email type=email required><label>Kata sandi</label><input name=password type=password required><button>Masuk</button></form></div>""")
 
@@ -208,6 +230,8 @@ def rfq_new():
 def quote_new(rfq_id):
     r=db().execute("SELECT * FROM rfqs WHERE id=? AND status='open'",(rfq_id,)).fetchone()
     if not r: abort(404)
+    matched = db().execute("SELECT 1 FROM listings WHERE supplier_id=? AND status='approved' AND kind=? AND lower(trim(category))=lower(trim(?)) LIMIT 1", (current_user()["id"],r["kind"],r["category"])).fetchone()
+    if not matched: abort(403)
     if request.method=="POST":
         f=request.form
         try: price=float(f.get("price","0"))
@@ -216,12 +240,17 @@ def quote_new(rfq_id):
         if price<=0 or not f.get("price_unit") or not f.get("lead_time") or not valid or valid<date.today().isoformat():
             flash("Periksa harga, satuan, lead time, dan masa berlaku penawaran."); return redirect(url_for("quote_new",rfq_id=rfq_id))
         now=datetime.utcnow().isoformat()
-        try:
+        existing=db().execute("SELECT * FROM quotes WHERE rfq_id=? AND supplier_id=?",(rfq_id,current_user()["id"])).fetchone()
+        if existing and existing["status"] != "submitted":
+            flash("Penawaran yang sudah diputuskan buyer tidak dapat direvisi."); return redirect(url_for("dashboard"))
+        if existing:
+            db().execute("UPDATE quotes SET price=?,price_unit=?,lead_time=?,valid_until=?,notes=?,updated_at=? WHERE id=?",(price,f["price_unit"],f["lead_time"],valid,f.get("notes",""),now,existing["id"]))
+            audit("quote_revised","quote",existing["id"])
+        else:
             cur=db().execute("""INSERT INTO quotes(rfq_id,supplier_id,price,price_unit,lead_time,valid_until,notes,created_at,updated_at)
              VALUES(?,?,?,?,?,?,?,?,?)""",(rfq_id,current_user()["id"],price,f["price_unit"],f["lead_time"],valid,f.get("notes",""),now,now))
-            audit("quote_submitted","quote",cur.lastrowid); db().commit(); flash("Penawaran terkirim."); return redirect(url_for("dashboard"))
-        except sqlite3.IntegrityError:
-            flash("Anda sudah mengirim penawaran untuk RFQ ini. Hubungi admin untuk revisi."); return redirect(url_for("dashboard"))
+            audit("quote_submitted","quote",cur.lastrowid)
+        db().commit(); flash("Penawaran berhasil disimpan."); return redirect(url_for("dashboard"))
     return page("Kirim penawaran", """<div class=card><h1>{{r.title}}</h1><p>{{r.quantity}} {{r.unit}} · {{r.location}}</p><form method=post><input type=hidden name=_csrf value="{{csrf}}"><label>Harga total (IDR)</label><input name=price type=number min=1 step=0.01 required><label>Satuan harga</label><input name=price_unit placeholder="total / per unit / per hari" required><label>Lead time / durasi pemenuhan</label><input name=lead_time required><label>Berlaku sampai</label><input name=valid_until type=date min="{{today}}" required><label>Catatan</label><textarea name=notes></textarea><button>Kirim penawaran</button></form></div>""",r=r,today=date.today().isoformat())
 
 @app.route("/quote/<int:quote_id>/decision/<decision>",methods=["POST"])
@@ -258,7 +287,7 @@ def dashboard():
     u=current_user(); conn=db()
     if u["role"]=="supplier":
         listings=conn.execute("SELECT * FROM listings WHERE supplier_id=? ORDER BY id DESC",(u["id"],)).fetchall()
-        rfqs=conn.execute("SELECT * FROM rfqs WHERE status='open' AND kind IN (SELECT kind FROM listings WHERE supplier_id=? AND status='approved') ORDER BY id DESC",(u["id"],)).fetchall()
+        rfqs=conn.execute("SELECT * FROM rfqs WHERE status='open' AND EXISTS (SELECT 1 FROM listings l WHERE l.supplier_id=? AND l.status='approved' AND l.kind=rfqs.kind AND lower(trim(l.category))=lower(trim(rfqs.category))) ORDER BY id DESC",(u["id"],)).fetchall()
         quotes=conn.execute("SELECT q.*,r.title FROM quotes q JOIN rfqs r ON r.id=q.rfq_id WHERE q.supplier_id=? ORDER BY q.id DESC",(u["id"],)).fetchall()
     elif u["role"]=="buyer":
         listings=[]; rfqs=conn.execute("SELECT * FROM rfqs WHERE buyer_id=? ORDER BY id DESC",(u["id"],)).fetchall()
