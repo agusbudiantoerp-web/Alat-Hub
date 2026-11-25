@@ -591,6 +591,26 @@ def test_listing_image_upload_validation_and_visibility(client,tmp_path):
     assert public.get(f"/media/{filename}").status_code == 200
     assert f"/media/{filename}".encode() in public.get("/marketplace").data
 
+    replacement_buffer=BytesIO()
+    Image.new("RGB",(64,64),(200,80,30)).save(replacement_buffer,format="JPEG")
+    replacement_buffer.seek(0)
+    token=csrf(client)
+    changed=client.post(f"/listing/{listing_id}/edit",data={
+        "_csrf":token,"kind":"equipment","deal_type":"rent","title":"Excavator with photo",
+        "category":"Excavator","description":"Unit with replacement photo","location":"Bekasi",
+        "price":"1250000","price_unit":"per day","availability":"available",
+        "image":(replacement_buffer,"replacement.jpg")
+    },follow_redirects=True)
+    assert changed.status_code == 200
+    with flask_app.app_context():
+        new_filename=db().execute("SELECT image_filename FROM listings WHERE id=?",(listing_id,)).fetchone()["image_filename"]
+    assert new_filename.endswith(".jpg") and new_filename != filename
+    assert not (tmp_path/"uploads"/filename).exists()
+    assert (tmp_path/"uploads"/new_filename).exists()
+    assert public.get(f"/media/{filename}").status_code == 404
+    assert client.get(f"/media/{new_filename}").status_code == 200
+    assert public.get(f"/media/{new_filename}").status_code == 404
+
     bad=BytesIO(b"this is not an image")
     token=csrf(client)
     rejected=client.post("/listing/new",data={
