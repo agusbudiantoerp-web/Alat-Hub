@@ -117,6 +117,20 @@ def test_supplier_matching_and_quote_decision(client):
         assert quote["status"] == "accepted"
         assert quote["valid_until"] == "2099-12-31"
         assert quote["lead_time"] == "7 hari"
+        order=db().execute("SELECT id,status FROM orders WHERE rfq_id=?",(rfq_id,)).fetchone()
+        assert order["status"] == "awaiting_supplier_confirmation"
+        order_id=order["id"]
+
+    # Supplier confirms the order, starts work, and marks it complete.
+    for action in ("confirm","start","complete"):
+        token=csrf(client)
+        result=client.post(f"/order/{order_id}/transition/{action}",data={"_csrf":token},follow_redirects=True)
+        assert result.status_code == 200
+    with flask_app.app_context():
+        order=db().execute("SELECT status FROM orders WHERE id=?",(order_id,)).fetchone()
+        events=db().execute("SELECT COUNT(*) AS n FROM order_events WHERE order_id=?",(order_id,)).fetchone()
+        assert order["status"] == "completed"
+        assert events["n"] == 4
 
 def test_admin_can_moderate_listing(client):
     register(client,"Supplier Co","supplier@example.com","supplier")
