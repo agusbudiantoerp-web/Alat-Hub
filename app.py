@@ -138,6 +138,13 @@ CREATE TABLE IF NOT EXISTS orders (
  status TEXT NOT NULL CHECK(status IN ('awaiting_supplier_confirmation','confirmed','in_progress','completed','cancelled','declined')),
  created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS order_disputes (
+ id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id), opened_by INTEGER NOT NULL REFERENCES users(id),
+ category TEXT NOT NULL CHECK(category IN ('delivery','quality','payment_terms','cancellation','other')),
+ description TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','investigating','resolved','rejected')),
+ resolution TEXT DEFAULT '', resolved_by INTEGER REFERENCES users(id), created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_order_disputes_status ON order_disputes(status,created_at);
 CREATE TABLE IF NOT EXISTS order_events (
  id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id),
  actor_id INTEGER REFERENCES users(id), from_status TEXT, to_status TEXT NOT NULL,
@@ -202,6 +209,9 @@ def init_db():
     user_columns={row["name"] for row in conn.execute("PRAGMA table_info(users)").fetchall()}
     if "phone" not in user_columns:
         conn.execute("ALTER TABLE users ADD COLUMN phone TEXT DEFAULT ''")
+    order_columns={row["name"] for row in conn.execute("PRAGMA table_info(orders)").fetchall()}
+    if "accepted_snapshot" not in order_columns:
+        conn.execute("ALTER TABLE orders ADD COLUMN accepted_snapshot TEXT NOT NULL DEFAULT '{}'")
     quote_columns={row["name"] for row in conn.execute("PRAGMA table_info(quotes)").fetchall()}
     if "commercial_terms" not in quote_columns:
         conn.execute("ALTER TABLE quotes ADD COLUMN commercial_terms TEXT NOT NULL DEFAULT '{}'")
@@ -238,6 +248,7 @@ def init_db():
         (5,"manual supplier plan assignment and listing entitlements"),
         (6,"listing reports and admin moderation"),
         (7,"structured commercial terms for quotations"),
+        (8,"accepted order commercial snapshot and disputes"),
     ]
     for version,name in migration_rows:
         conn.execute(
@@ -821,14 +832,60 @@ def quote_decision(quote_id,decision):
     if decision=="accepted":
         db().execute("UPDATE rfqs SET status='awarded' WHERE id=?",(q["rfq_id"],))
         now=datetime.now(timezone.utc).isoformat()
-        cur=db().execute("INSERT INTO orders(rfq_id,quote_id,buyer_id,supplier_id,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
-                         (q["rfq_id"],quote_id,q["buyer_id"],q["supplier_id"],"awaiting_supplier_confirmation",now,now))
+        snapshot={"quote_id":quote_id,"price":q["price"],"price_unit":q["price_unit"],"lead_time":q["lead_time"],"valid_until":q["valid_until"],"notes":q["notes"],"commercial_terms":json.loads(q["commercial_terms"] or "{}"),"accepted_at":now}
+        cur=db().execute("INSERT INTO orders(rfq_id,quote_id,buyer_id,supplier_id,status,accepted_snapshot,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
+                         (q["rfq_id"],quote_id,q["buyer_id"],q["supplier_id"],"awaiting_supplier_confirmation",json.dumps(snapshot,ensure_ascii=False),now,now))
         order_id=cur.lastrowid
         db().execute("INSERT INTO order_events(order_id,actor_id,from_status,to_status,note,created_at) VALUES(?,?,?,?,?,?)",
                      (order_id,current_user()["id"],None,"awaiting_supplier_confirmation",f"Order dibuat dari quotation #{quote_id}",now))
         audit("order_created","order",order_id)
     notify_user(q["supplier_id"],"Keputusan quotation",f"Buyer {decision} penawaran Anda untuk RFQ #{q['rfq_id']}.","/dashboard")
     audit("quote_"+decision,"quote",quote_id); db().commit(); flash("Keputusan penawaran disimpan."); return redirect(url_for("dashboard"))
+
+@app.post("/order/<int:order_id>/dispute")
+@login_required
+def open_order_dispute(order_id):
+    order=db().execute("SELECT * FROM orders WHERE id=?",(order_id,)).fetchone()
+    actor=current_user()
+    if not order or actor["id"] not in (order["buyer_id"],order["supplier_id"]): abort(404)
+    if order["status"] in ("cancelled","declined"): abort(400)
+    category=request.form.get("category","")
+    description=request.form.get("description","").strip()
+    if category not in ("delivery","quality","payment_terms","cancellation","other") or len(description)<30 or len(description)>3000:
+        flash("Kategori dan uraian sengketa minimal 30 karakter wajib diisi.")
+        return redirect(url_for("dashboard"))
+    active=db().execute("SELECT id FROM order_disputes WHERE order_id=? AND status IN ('open','investigating')",(order_id,)).fetchone()
+    if active:
+        flash("Masih ada sengketa aktif untuk order ini.")
+        return redirect(url_for("dashboard"))
+    now=datetime.now(timezone.utc).isoformat()
+    cur=db().execute("INSERT INTO order_disputes(order_id,opened_by,category,description,created_at,updated_at) VALUES(?,?,?,?,?,?)",(order_id,actor["id"],category,description,now,now))
+    other=order["supplier_id"] if actor["id"]==order["buyer_id"] else order["buyer_id"]
+    notify_user(other,"Sengketa order dibuka",f"Sengketa #{cur.lastrowid} pada order #{order_id}.","/dashboard")
+    admins=db().execute("SELECT id FROM users WHERE role='admin' AND active=1").fetchall()
+    for admin in admins: notify_user(admin["id"],"Sengketa order baru",f"Sengketa #{cur.lastrowid} pada order #{order_id}.","/admin/disputes")
+    audit("order_dispute_opened","order_dispute",cur.lastrowid,category)
+    db().commit(); flash("Sengketa berhasil dicatat."); return redirect(url_for("dashboard"))
+
+@app.route("/admin/disputes",methods=["GET","POST"])
+@role_required("admin")
+def admin_disputes():
+    if request.method=="POST":
+        dispute_id=request.form.get("dispute_id",type=int); status=request.form.get("status",""); resolution=request.form.get("resolution","").strip()[:2000]
+        if status not in ("investigating","resolved","rejected") or not dispute_id: abort(400)
+        d=db().execute("SELECT * FROM order_disputes WHERE id=?",(dispute_id,)).fetchone()
+        if not d: abort(404)
+        if d["status"] not in ("open","investigating"): abort(409)
+        if status in ("resolved","rejected") and len(resolution)<20:
+            flash("Catatan penyelesaian minimal 20 karakter."); return redirect(url_for("admin_disputes"))
+        now=datetime.now(timezone.utc).isoformat()
+        db().execute("UPDATE order_disputes SET status=?,resolution=?,resolved_by=?,updated_at=? WHERE id=?",(status,resolution,current_user()["id"],now,dispute_id))
+        notify_user(d["opened_by"],"Status sengketa diperbarui",f"Sengketa #{dispute_id}: {status}. {resolution}","/dashboard")
+        audit("order_dispute_"+status,"order_dispute",dispute_id,resolution)
+        db().commit(); flash("Status sengketa diperbarui."); return redirect(url_for("admin_disputes"))
+    rows=db().execute("SELECT d.*,o.id AS order_ref,u.company AS opener FROM order_disputes d JOIN orders o ON o.id=d.order_id JOIN users u ON u.id=d.opened_by ORDER BY CASE d.status WHEN 'open' THEN 0 WHEN 'investigating' THEN 1 ELSE 2 END,d.id DESC").fetchall()
+    body="""<h1>Penanganan sengketa order</h1>{% for d in rows %}<div class=card><b>Sengketa #{{d.id}} · Order #{{d.order_ref}}</b><p>{{d.category}} · {{d.status}} · {{d.opener}}</p><p>{{d.description}}</p>{% if d.status in ['open','investigating'] %}<form method=post><input type=hidden name=_csrf value='{{csrf}}'><input type=hidden name=dispute_id value={{d.id}}><textarea name=resolution required minlength=20 maxlength=2000 placeholder='Catatan penanganan'></textarea><button name=status value=investigating>Dalam investigasi</button> <button name=status value=resolved>Selesaikan</button> <button name=status value=rejected>Tolak</button></form>{% else %}<p>{{d.resolution}}</p>{% endif %}</div>{% else %}<p>Belum ada sengketa.</p>{% endfor %}"""
+    return page("Sengketa order",body,rows=rows)
 
 @app.route("/order/<int:order_id>/transition/<action>",methods=["POST"])
 @login_required
@@ -1044,7 +1101,7 @@ def dashboard():
             "active_orders":conn.execute("SELECT COUNT(*) FROM orders WHERE status IN ('awaiting_supplier_confirmation','confirmed','in_progress')").fetchone()[0],
         }
     body="""<h1>Dashboard {{u.company}}</h1><p class=muted>Peran: {{u.role}}</p>
-    {% if u.role=='admin' %}<p><a class=btn href=/admin/reports>Moderasi laporan listing</a></p><div class=grid><div class=card><small>Total akun</small><h2>{{stats.users}}</h2></div><div class=card><small>Supplier aktif</small><h2>{{stats.suppliers}}</h2></div><div class=card><small>Buyer aktif</small><h2>{{stats.buyers}}</h2></div><div class=card><small>Listing menunggu</small><h2>{{stats.pending_listings}}</h2></div><div class=card><small>RFQ terbuka</small><h2>{{stats.open_rfqs}}</h2></div><div class=card><small>Order berjalan</small><h2>{{stats.active_orders}}</h2></div></div>{% endif %}
+    {% if u.role=='admin' %}<p><a class=btn href=/admin/reports>Moderasi laporan listing</a> <a class=btn href=/admin/disputes>Penanganan sengketa</a></p><div class=grid><div class=card><small>Total akun</small><h2>{{stats.users}}</h2></div><div class=card><small>Supplier aktif</small><h2>{{stats.suppliers}}</h2></div><div class=card><small>Buyer aktif</small><h2>{{stats.buyers}}</h2></div><div class=card><small>Listing menunggu</small><h2>{{stats.pending_listings}}</h2></div><div class=card><small>RFQ terbuka</small><h2>{{stats.open_rfqs}}</h2></div><div class=card><small>Order berjalan</small><h2>{{stats.active_orders}}</h2></div></div>{% endif %}
     {% if u.role=='supplier' %}<p><a class=btn href=/listing/new>Tambah listing</a> <a class=btn href=/supplier/verification>Verifikasi perusahaan</a></p><p class=muted>Status dokumen perusahaan: {{supplier_doc_status.status if supplier_doc_status else 'Belum dikirim'}}</p><p class=muted>Paket: {{supplier_plan.plan_code if supplier_plan else 'starter'}} · Listing: {{supplier_listing_count}} / {{'∞' if supplier_plan and supplier_plan.plan_code=='enterprise' else 50 if supplier_plan and supplier_plan.plan_code=='growth' else 10}}</p>{% elif u.role=='buyer' %}<p><a class=btn href=/rfq/new>Buat RFQ</a></p>{% endif %}
     {% if u.role in ['supplier','admin'] %}<h2>Listing</h2><table><tr><th>Nama</th><th>Jenis</th><th>Transaksi</th><th>Status</th><th>Aksi</th></tr>{% for x in listings %}<tr><td>{{x.title}}</td><td>{{x.kind}}</td><td>{{'Sewa' if x.deal_type=='rent' else 'Jual'}}</td><td>{{x.status}}{% if x.moderation_note %}<br><small>Catatan: {{x.moderation_note}}</small>{% endif %}</td><td>{% if u.role=='supplier' %}<a href=/listing/{{x.id}}/edit>Edit listing</a>{% elif u.role=='admin' and x.status=='pending' %}{% for a in ['approved','rejected'] %}<form method=post style=display:inline action=/admin/listing/{{x.id}}/{{a}}><input type=hidden name=_csrf value='{{csrf}}'>{% if a=='rejected' %}<input name=reason placeholder='Alasan penolakan (min. 10 karakter)' required minlength=10>{% endif %}<button>{{a}}</button></form>{% endfor %}{% elif u.role=='admin' and x.status=='approved' %}<form method=post action=/admin/listing/{{x.id}}/inactive><input type=hidden name=_csrf value='{{csrf}}'><button>Nonaktifkan</button></form>{% elif u.role=='admin' and x.status in ['inactive','rejected'] %}<form method=post action=/admin/listing/{{x.id}}/approved><input type=hidden name=_csrf value='{{csrf}}'><button>Aktifkan kembali</button></form>{% endif %}</td></tr>{% endfor %}</table>{% endif %}
     <h2>RFQ</h2><div class=grid>{% for r in rfqs %}<div class=card><b>{{r.title}}</b><p>{{r.category}} · {{r.quantity}} {{r.unit}} · {{r.location}} · {{'Sewa' if r.deal_type=='rent' else 'Jual'}}</p><p>{{r.specification}}</p><small>Dibutuhkan: {{r.needed_by or 'Tanggal belum ditentukan'}} · {{r.status}}</small>{% if u.role=='supplier' %}<p><a class=btn href=/quote/{{r.id}}>Kirim penawaran</a></p>{% elif u.role=='buyer' and r.status=='open' %}<form method=post action=/rfq/{{r.id}}/cancel><input type=hidden name=_csrf value='{{csrf}}'><button>Batalkan RFQ</button></form>{% endif %}</div>{% endfor %}</div>
