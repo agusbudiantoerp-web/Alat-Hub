@@ -7,7 +7,7 @@ import sqlite3
 from io import BytesIO
 from PIL import Image
 from werkzeug.security import generate_password_hash
-from app import app as flask_app, db, init_db
+from app import app as flask_app, db, init_db, validate_database_path
 
 @pytest.fixture()
 def client(tmp_path):
@@ -1026,3 +1026,17 @@ def test_database_path_rejects_postgresql_url():
     with pytest.raises(RuntimeError, match="path file SQLite"):
         validate_database_path("mysql://localhost/alathub")
     assert validate_database_path("instance/test.sqlite3") == "instance/test.sqlite3"
+
+
+def test_security_headers_and_database_path_validation(client):
+    response=client.get("/")
+    assert response.status_code == 200
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert response.headers["X-Frame-Options"] == "DENY"
+    assert response.headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
+    assert "frame-ancestors 'none'" in response.headers["Content-Security-Policy"]
+    assert validate_database_path("instance/test.sqlite3") == "instance/test.sqlite3"
+    with pytest.raises(RuntimeError):
+        validate_database_path("postgresql://user:pass@host/db")
+    with pytest.raises(RuntimeError):
+        validate_database_path("")
