@@ -736,3 +736,22 @@ def test_in_app_notifications_are_user_scoped_and_mark_read(client):
     },follow_redirects=True)
     buyer_inbox=buyer.get("/notifications")
     assert b"Penawaran baru diterima" in buyer_inbox.data
+
+def test_marketplace_minimum_and_maximum_price_filters(client):
+    register(client,"Supplier Co","supplier@example.com","supplier")
+    add_listing("supplier@example.com","LowPrice")
+    add_listing("supplier@example.com","MiddlePrice")
+    add_listing("supplier@example.com","HighPrice")
+    with flask_app.app_context():
+        db().execute("UPDATE listings SET price=100000 WHERE title='Listing LowPrice'")
+        db().execute("UPDATE listings SET price=500000 WHERE title='Listing MiddlePrice'")
+        db().execute("UPDATE listings SET price=900000 WHERE title='Listing HighPrice'")
+        db().commit()
+    response=client.get("/marketplace?min_price=300000&max_price=700000")
+    assert response.status_code==200
+    assert b"Listing MiddlePrice" in response.data
+    assert b"Listing LowPrice" not in response.data
+    assert b"Listing HighPrice" not in response.data
+    invalid=client.get("/marketplace?min_price=not-a-number&max_price=-1")
+    assert invalid.status_code==200
+    assert b"Listing LowPrice" in invalid.data
