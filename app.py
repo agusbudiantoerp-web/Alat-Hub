@@ -184,6 +184,19 @@ CREATE TABLE IF NOT EXISTS billing_invoice_events (
  created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_invoice_events_invoice ON billing_invoice_events(invoice_id,created_at);
+CREATE TABLE IF NOT EXISTS billing_payments (
+ id INTEGER PRIMARY KEY,
+ invoice_id INTEGER NOT NULL REFERENCES billing_invoices(id),
+ amount INTEGER NOT NULL CHECK(amount>0),
+ payment_method TEXT NOT NULL CHECK(payment_method IN ('bank_transfer','cash','other')),
+ external_reference TEXT NOT NULL,
+ received_at TEXT NOT NULL,
+ recorded_by INTEGER NOT NULL REFERENCES users(id),
+ note TEXT DEFAULT '',
+ created_at TEXT NOT NULL,
+ UNIQUE(invoice_id,external_reference)
+);
+CREATE INDEX IF NOT EXISTS idx_billing_payments_invoice ON billing_payments(invoice_id,received_at);
 CREATE TRIGGER IF NOT EXISTS billing_invoice_events_no_update
 BEFORE UPDATE ON billing_invoice_events
 BEGIN
@@ -307,6 +320,7 @@ def init_db():
         (7,"structured commercial terms for quotations"),
         (8,"accepted order commercial snapshot and disputes"),
         (9,"invoice records and append-only billing status events"),
+        (10,"manual invoice payment ledger and reconciliation records"),
     ]
     for version,name in migration_rows:
         conn.execute(
@@ -1074,6 +1088,59 @@ def supplier_invoices():
 @role_required("admin")
 def admin_billing():
     conn=db()
+    if request.method=="POST" and request.form.get("action")=="record_payment":
+        try:
+            invoice_id=int(request.form.get("invoice_id",""))
+            amount=int(request.form.get("amount",""))
+        except (TypeError,ValueError):
+            abort(400)
+        method=request.form.get("payment_method","")
+        reference=request.form.get("external_reference","").strip()
+        note=request.form.get("payment_note","").strip()[:500]
+        if amount<=0 or method not in ("bank_transfer","cash","other") or len(reference)<4 or len(reference)>120:
+            flash("Nominal, metode, atau referensi pembayaran tidak valid.")
+            return redirect(url_for("admin_billing"))
+        invoice=conn.execute("SELECT * FROM billing_invoices WHERE id=?",(invoice_id,)).fetchone()
+        if not invoice: abort(404)
+        if invoice["status"] not in ("issued","partially_paid","overdue"):
+            flash("Pembayaran hanya dapat dicatat untuk invoice yang sudah diterbitkan dan belum lunas.")
+            return redirect(url_for("admin_billing"))
+        paid=conn.execute("SELECT COALESCE(SUM(amount),0) FROM billing_payments WHERE invoice_id=?",(invoice_id,)).fetchone()[0]
+        outstanding=invoice["total_amount"]-paid
+        if amount>outstanding:
+            flash("Nominal pembayaran melebihi sisa tagihan.")
+            return redirect(url_for("admin_billing"))
+        now=datetime.now(timezone.utc).isoformat()
+        try:
+            conn.execute("""INSERT INTO billing_payments
+                (invoice_id,amount,payment_method,external_reference,received_at,recorded_by,note,created_at)
+                VALUES(?,?,?,?,?,?,?,?)""",
+                (invoice_id,amount,method,reference,now,current_user()["id"],note,now))
+        except sqlite3.IntegrityError:
+            conn.rollback()
+            flash("Referensi pembayaran ini sudah pernah dicatat untuk invoice tersebut.")
+            return redirect(url_for("admin_billing"))
+        new_paid=paid+amount
+        new_status="paid" if new_paid==invoice["total_amount"] else "partially_paid"
+        updated=conn.execute("""UPDATE billing_invoices SET status=?,external_payment_reference=?,updated_at=?
+            WHERE id=? AND status IN ('issued','partially_paid','overdue')""",
+            (new_status,reference,now,invoice_id)).rowcount
+        if updated!=1:
+            conn.rollback()
+            flash("Status invoice berubah bersamaan. Pembayaran tidak dicatat; muat ulang halaman.")
+            return redirect(url_for("admin_billing"))
+        conn.execute("""INSERT INTO billing_invoice_events
+            (invoice_id,actor_id,from_status,to_status,source,external_reference,note,created_at)
+            VALUES(?,?,?,?,?,?,?,?)""",
+            (invoice_id,current_user()["id"],invoice["status"],new_status,"manual_payment",reference,
+             f"Pembayaran IDR {amount}; akumulasi IDR {new_paid}/{invoice['total_amount']}. {note}",now))
+        audit("billing_payment_recorded","billing_invoice",invoice_id,f"{amount} IDR; ref={reference}")
+        notify_user(invoice["supplier_id"],"Pembayaran invoice diperbarui",
+            f"Pembayaran IDR {amount:,} tercatat untuk {invoice['invoice_number']}. Status: {new_status}.",
+            "/billing/invoices")
+        conn.commit()
+        flash("Pembayaran berhasil dicatat secara manual. Ini bukan konfirmasi dari payment gateway.")
+        return redirect(url_for("admin_billing"))
     if request.method=="POST" and request.form.get("action")=="issue_draft":
         try:
             invoice_id=int(request.form.get("invoice_id",""))
@@ -1191,7 +1258,7 @@ def admin_billing():
     <label>Pajak (IDR; isi setelah ditinjau)</label><input type=number name=tax_amount min=0 step=1 value=0 required>
     <button>Buat draft</button></form></div>
     <h2>Daftar invoice</h2><table><tr><th>Nomor</th><th>Supplier</th><th>Jenis</th><th>Total</th><th>Status</th><th>Dibuat</th></tr>
-    {% for i in invoices %}<tr><td>{{i.invoice_number}}</td><td>{{i.company}}<br><small>{{i.email}}</small></td><td>{{i.invoice_type}}</td><td>Rp {{'{:,.0f}'.format(i.total_amount)}}</td><td>{{i.status}}</td><td>{{i.created_at[:16]}} UTC</td><td>{% if i.status=='draft' %}<form method=post class=inline><input type=hidden name=_csrf value='{{csrf}}'><input type=hidden name=action value=issue_draft><input type=hidden name=invoice_id value={{i.id}}><label>Jatuh tempo (hari)</label><input type=number name=due_days min=1 max=90 value=14 required><button>Terbitkan</button></form><form method=post><input type=hidden name=_csrf value='{{csrf}}'><input type=hidden name=action value=void_draft><input type=hidden name=invoice_id value={{i.id}}><button class=danger>Batalkan draft</button></form>{% else %}—{% endif %}</td></tr>{% else %}<tr><td colspan=6>Belum ada invoice.</td></tr>{% endfor %}</table>
+    {% for i in invoices %}<tr><td>{{i.invoice_number}}</td><td>{{i.company}}<br><small>{{i.email}}</small></td><td>{{i.invoice_type}}</td><td>Rp {{'{:,.0f}'.format(i.total_amount)}}</td><td>{{i.status}}</td><td>{{i.created_at[:16]}} UTC</td><td>{% if i.status in ('issued','partially_paid','overdue') %}<form method=post class=inline><input type=hidden name=_csrf value='{{csrf}}'><input type=hidden name=action value=record_payment><input type=hidden name=invoice_id value={{i.id}}><label>Nominal pembayaran (IDR)</label><input type=number name=amount min=1 step=1 required><label>Metode</label><select name=payment_method><option value=bank_transfer>Transfer bank</option><option value=cash>Tunai</option><option value=other>Lainnya</option></select><label>Referensi unik</label><input name=external_reference minlength=4 maxlength=120 required><label>Catatan</label><input name=payment_note maxlength=500><button>Catat pembayaran</button></form>{% elif i.status=='draft' %}<form method=post class=inline><input type=hidden name=_csrf value='{{csrf}}'><input type=hidden name=action value=issue_draft><input type=hidden name=invoice_id value={{i.id}}><label>Jatuh tempo (hari)</label><input type=number name=due_days min=1 max=90 value=14 required><button>Terbitkan</button></form><form method=post><input type=hidden name=_csrf value='{{csrf}}'><input type=hidden name=action value=void_draft><input type=hidden name=invoice_id value={{i.id}}><button class=danger>Batalkan draft</button></form>{% else %}—{% endif %}</td></tr>{% else %}<tr><td colspan=6>Belum ada invoice.</td></tr>{% endfor %}</table>
     <h2>Riwayat perubahan</h2><table><tr><th>Invoice</th><th>Perubahan</th><th>Sumber</th><th>Waktu</th></tr>{% for e in events %}<tr><td>{{e.invoice_number}}</td><td>{{e.from_status or '—'}} → {{e.to_status}}</td><td>{{e.source}}</td><td>{{e.created_at[:16]}} UTC</td></tr>{% else %}<tr><td colspan=4>Belum ada riwayat.</td></tr>{% endfor %}</table>"""
     return page("Administrasi invoice",body,invoices=invoices,suppliers=suppliers,events=events)
 
