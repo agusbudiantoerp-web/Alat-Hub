@@ -1564,6 +1564,26 @@ def test_completed_order_creates_commission_accrual_for_admin_review(client):
     with flask_app.app_context():
         assert db().execute("SELECT status FROM commission_accruals WHERE id=?",(accrual_id,)).fetchone()["status"]=="approved"
         assert db().execute("SELECT COUNT(*) FROM audit_logs WHERE action='commission_accrual_approved'").fetchone()[0]==1
+    invoice_page=admin.get("/admin/commission/invoices")
+    assert invoice_page.status_code==200
+    assert b"Invoice komisi" in invoice_page.data
+    draft_response=admin.post("/admin/commission/invoices",data={"_csrf":csrf(admin),
+        "accrual_id":str(accrual_id),"due_days":"14",
+        "invoice_note":"Tagihan komisi berdasarkan order selesai dan akrual disetujui."},follow_redirects=True)
+    assert draft_response.status_code==200
+    with flask_app.app_context():
+        invoice=db().execute("SELECT * FROM billing_invoices WHERE invoice_type='commission' AND order_id=?",(order_id,)).fetchone()
+        assert invoice is not None
+        assert invoice["status"]=="draft"
+        assert invoice["subtotal_amount"]==2500000
+        assert invoice["total_amount"]==2500000
+        assert db().execute("SELECT COUNT(*) FROM commission_accrual_invoices WHERE accrual_id=?",(accrual_id,)).fetchone()[0]==1
+    duplicate=admin.post("/admin/commission/invoices",data={"_csrf":csrf(admin),
+        "accrual_id":str(accrual_id),"due_days":"14",
+        "invoice_note":"Percobaan invoice duplikat untuk akrual yang sama."},follow_redirects=True)
+    assert duplicate.status_code==200
+    with flask_app.app_context():
+        assert db().execute("SELECT COUNT(*) FROM billing_invoices WHERE invoice_type='commission' AND order_id=?",(order_id,)).fetchone()[0]==1
 
 
 def test_commission_accrual_rejects_duplicate_review_and_non_admin(client):
