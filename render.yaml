@@ -3,7 +3,7 @@ services:
     name: alathub
     runtime: python
     buildCommand: pip install -r requirements.txt
-    startCommand: gunicorn app:app
+    startCommand: gunicorn --bind 0.0.0.0:$PORT app:app
     healthCheckPath: /health
     envVars:
       - key: SECRET_KEY
