@@ -19,11 +19,11 @@
 ## Limitations and required production work
 - Login throttling is IP-based and stored in SQLite; it is not a distributed limiter and may affect users sharing a public IP.
 - Email verification, password reset, MFA, account recovery, and abuse monitoring are not implemented.
-- Listing photos accept JPG/PNG/WEBP, are re-encoded/resized, limited to 5 MB and 25 MP, and are served only to authorized viewers while pending. Company legal document upload is not implemented.
+- Listing photos accept JPG/PNG/WEBP, are re-encoded/resized, limited to 5 MB and 25 MP, and are served only to authorized viewers while pending. Supplier company documents accept PDF/JPG/PNG up to 5 MB, validate basic file signatures/content, use random stored names, and are kept under a private upload subdirectory. Downloads require the owning supplier or admin role; admin review records reviewer, decision, timestamp, and rejection note. This is an internal document review workflow, not external verification of legal validity.
 - SQLite is for the MVP/staging footprint; production scale requires PostgreSQL, migration tests, backups, restore drills, and connection management.
 - SQLite backup/restore CLI commands use the online backup API, integrity checks, explicit restore confirmation, and a pre-restore snapshot. Off-site backup, encryption, retention, and scheduled drills are not configured.
 - No independent penetration test, load test, or production deployment test has been completed.
 - Terms and privacy pages are draft text and require legal review.
-- Admin/company verification and moderation reason workflows need further development.
+- External company registry verification, document authenticity checks, retention/deletion policy, malware scanning, and encryption at rest need further development.
 
 Do not treat this document as a security certification or production-readiness declaration.
