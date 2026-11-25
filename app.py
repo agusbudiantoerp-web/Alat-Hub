@@ -219,7 +219,7 @@ def terms():
 @app.route("/privacy")
 def privacy():
     return page("Kebijakan Privasi", """<div class=card><h1>Kebijakan Privasi AlatHub</h1><p class=muted><b>Dokumen rancangan awal — wajib ditinjau penasihat hukum dan diselaraskan dengan praktik operasional sebelum peluncuran publik.</b></p>
-    <h3>Data yang diproses</h3><p>Data akun seperti nama perusahaan, email, nomor telepon, peran pengguna, listing, spesifikasi barang/unit, RFQ, quotation, status order, serta catatan keamanan dan audit.</p>
+    <h3>Data yang diproses</h3><p>Data akun seperti nama perusahaan, email, nomor telepon, peran pengguna, listing, spesifikasi barang/unit, RFQ, quotation, status order, alamat IP untuk pembatasan percobaan login, serta catatan keamanan dan audit.</p>
     <h3>Tujuan penggunaan</h3><p>Data digunakan untuk menyediakan akun, menampilkan listing yang disetujui, mencocokkan RFQ dengan pemasok, memfasilitasi quotation dan order, menjaga keamanan, serta menjalankan moderasi.</p>
     <h3>Berbagi data</h3><p>Informasi RFQ yang diperlukan ditampilkan kepada pemasok yang cocok. Informasi quotation dibagikan kepada buyer pemilik RFQ. Data administratif dapat diakses petugas berwenang untuk moderasi dan keamanan.</p>
     <h3>Keamanan dan retensi</h3><p>AlatHub menerapkan kontrol akses, hashing kata sandi, perlindungan CSRF, dan pencatatan aktivitas penting. Jadwal retensi, prosedur permintaan akses/penghapusan, dan kontak privasi harus ditetapkan sebelum peluncuran publik.</p></div>""")
