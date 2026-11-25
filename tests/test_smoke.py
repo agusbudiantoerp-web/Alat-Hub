@@ -1074,3 +1074,45 @@ def test_billing_invoice_schema_and_append_only_event_history(client):
         assert migration and "invoice" in migration["name"]
         triggers={row["name"] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='trigger'")}
         assert {"billing_invoice_events_no_update","billing_invoice_events_no_delete"} <= triggers
+
+
+def test_admin_can_create_supplier_draft_invoice_and_audit_event(client):
+    register(client,"Invoice Supplier","invoice-supplier@example.com","supplier")
+    with flask_app.app_context():
+        supplier=db().execute("SELECT id FROM users WHERE email=?",( "invoice-supplier@example.com",)).fetchone()
+        supplier_id=supplier["id"]
+    add_admin()
+    login(client,"admin@example.com")
+    response=client.post("/admin/billing",data={
+        "_csrf":csrf(client),"supplier_id":str(supplier_id),
+        "invoice_type":"supplier_plan","description":"Paket supplier Growth bulan berjalan",
+        "subtotal_amount":"1500000","tax_amount":"0"
+    },follow_redirects=True)
+    assert response.status_code==200
+    assert b"Draft invoice berhasil dibuat" in response.data
+    assert b"Administrasi invoice" in response.data
+    with flask_app.app_context():
+        invoice=db().execute("SELECT * FROM billing_invoices WHERE supplier_id=?",(supplier_id,)).fetchone()
+        assert invoice["status"]=="draft"
+        assert invoice["subtotal_amount"]==1500000
+        assert invoice["total_amount"]==1500000
+        assert invoice["invoice_number"].startswith("DRAFT-")
+        event=db().execute("SELECT * FROM billing_invoice_events WHERE invoice_id=?",(invoice["id"],)).fetchone()
+        assert event["to_status"]=="draft"
+        assert event["source"]=="admin_manual"
+
+
+def test_billing_admin_route_rejects_non_admin_and_invalid_amount(client):
+    register(client,"Invoice Supplier Two","invoice-two@example.com","supplier")
+    login(client,"invoice-two@example.com")
+    denied=client.get("/admin/billing")
+    assert denied.status_code in (302,403)
+    logout=client.post("/logout",data={"_csrf":csrf(client)},follow_redirects=True)
+    add_admin()
+    login(client,"admin@example.com")
+    response=client.post("/admin/billing",data={
+        "_csrf":csrf(client),"supplier_id":"1","invoice_type":"supplier_plan",
+        "description":"Paket valid description","subtotal_amount":"-1","tax_amount":"0"
+    },follow_redirects=True)
+    assert response.status_code==200
+    assert b"Jenis invoice, nominal, atau uraian tidak valid" in response.data
