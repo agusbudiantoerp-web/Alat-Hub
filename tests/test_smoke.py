@@ -4,12 +4,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import pytest
 import sqlite3
+from io import BytesIO
+from PIL import Image
 from werkzeug.security import generate_password_hash
 from app import app as flask_app, db, init_db
 
 @pytest.fixture()
 def client(tmp_path):
-    flask_app.config.update(TESTING=True, SECRET_KEY="test-secret", DATABASE=str(tmp_path/"test.sqlite3"))
+    flask_app.config.update(TESTING=True, SECRET_KEY="test-secret", DATABASE=str(tmp_path/"test.sqlite3"), UPLOAD_FOLDER=str(tmp_path/"uploads"))
     with flask_app.test_client() as c:
         yield c
 
@@ -558,3 +560,44 @@ def test_buyer_can_cancel_own_open_rfq(client):
     assert cancelled.status_code == 200
     with flask_app.app_context():
         assert db().execute("SELECT status FROM rfqs WHERE id=?",(rfq_id,)).fetchone()["status"] == "cancelled"
+
+def test_listing_image_upload_validation_and_visibility(client,tmp_path):
+    register(client,"Supplier Co","supplier@example.com","supplier")
+    login(client,"supplier@example.com")
+    image_buffer=BytesIO()
+    Image.new("RGB",(80,60),(20,120,160)).save(image_buffer,format="PNG")
+    image_buffer.seek(0)
+    token=csrf(client)
+    response=client.post("/listing/new",data={
+        "_csrf":token,"kind":"equipment","deal_type":"rent","title":"Excavator with photo",
+        "category":"Excavator","description":"Unit with uploaded photo","location":"Bekasi",
+        "price":"1250000","price_unit":"per day","availability":"available",
+        "image":(image_buffer,"excavator.png")
+    },follow_redirects=True)
+    assert response.status_code == 200
+    with flask_app.app_context():
+        listing=db().execute("SELECT * FROM listings WHERE title='Excavator with photo'").fetchone()
+        filename=listing["image_filename"]
+        listing_id=listing["id"]
+        assert filename.endswith(".png")
+        assert (tmp_path/"uploads"/filename).exists()
+    # The supplier owner can preview a pending listing image; public visitors cannot.
+    assert client.get(f"/media/{filename}").status_code == 200
+    public=flask_app.test_client()
+    assert public.get(f"/media/{filename}").status_code == 404
+    with flask_app.app_context():
+        db().execute("UPDATE listings SET status='approved' WHERE id=?",(listing_id,))
+        db().commit()
+    assert public.get(f"/media/{filename}").status_code == 200
+    assert f"/media/{filename}".encode() in public.get("/marketplace").data
+
+    bad=BytesIO(b"this is not an image")
+    token=csrf(client)
+    rejected=client.post("/listing/new",data={
+        "_csrf":token,"kind":"equipment","deal_type":"rent","title":"Invalid image listing",
+        "category":"Excavator","description":"Should be rejected","location":"Bekasi",
+        "price_unit":"per day","availability":"available","image":(bad,"fake.png")
+    },follow_redirects=True)
+    assert b"File gambar tidak valid" in rejected.data
+    with flask_app.app_context():
+        assert db().execute("SELECT COUNT(*) AS n FROM listings WHERE title='Invalid image listing'").fetchone()["n"] == 0
