@@ -982,3 +982,17 @@ def test_listing_report_and_admin_moderation(client):
         listing=db().execute("SELECT status FROM listings WHERE id=?",(listing_id,)).fetchone()
         assert reportrow["status"]=="actioned" and reportrow["reviewed_by"] is not None
         assert listing["status"]=="inactive"
+
+
+def test_health_detects_foreign_key_violations(client):
+    with flask_app.app_context():
+        init_db()
+        conn=db()
+        conn.execute("PRAGMA foreign_keys=OFF")
+        conn.execute("""INSERT INTO order_disputes(order_id,opened_by,category,description,created_at,updated_at)
+            VALUES(999999,999999,'other','orphaned test row','2026-01-01','2026-01-01')""")
+        conn.commit()
+    response=client.get("/health")
+    assert response.status_code==503
+    assert response.json["status"]=="error"
+    assert response.json["foreign_key_violations"]==1
