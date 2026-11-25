@@ -16,6 +16,8 @@ Pengujian penerimaan dilakukan satu putaran setelah implementasi dinyatakan leng
 - [ ] Admin menyetujui/menolak listing.
 - [ ] Hanya listing approved tampil di marketplace dan halaman detail.
 - [ ] Filter jenis alat berat dan spare part bekerja.
+- [ ] Filter jual/sewa bekerja; spare part hanya dapat dijual.
+- [ ] Supplier hanya menerima RFQ yang cocok pada jenis barang, kategori, dan tipe transaksi.
 - [ ] Pencarian kata kunci dan lokasi serta pagination bekerja.
 - [ ] Detail alat menampilkan spesifikasi; detail spare part menampilkan part number/stok/garansi.
 
