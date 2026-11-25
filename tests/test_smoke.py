@@ -507,11 +507,18 @@ def test_buyer_can_cancel_order_before_work_starts(client):
         order_id=order.lastrowid
         conn.commit()
     token=csrf(client)
-    response=client.post(f"/order/{order_id}/transition/cancel",data={"_csrf":token},follow_redirects=True)
+    rejected=client.post(f"/order/{order_id}/transition/cancel",data={"_csrf":token,"reason":" "},follow_redirects=True)
+    assert rejected.status_code == 200
+    with flask_app.app_context():
+        order=db().execute("SELECT status FROM orders WHERE id=?",(order_id,)).fetchone()
+        assert order["status"] == "awaiting_supplier_confirmation"
+    response=client.post(f"/order/{order_id}/transition/cancel",data={"_csrf":token,"reason":"Jadwal proyek berubah dan unit tidak lagi dibutuhkan."},follow_redirects=True)
     assert response.status_code == 200
     with flask_app.app_context():
         order=db().execute("SELECT status FROM orders WHERE id=?",(order_id,)).fetchone()
+        event=db().execute("SELECT note FROM order_events WHERE order_id=? ORDER BY id DESC LIMIT 1",(order_id,)).fetchone()
         assert order["status"] == "cancelled"
+        assert event["note"] == "Jadwal proyek berubah dan unit tidak lagi dibutuhkan."
 
 def test_health_endpoint_checks_database(client):
     response=client.get("/health")
