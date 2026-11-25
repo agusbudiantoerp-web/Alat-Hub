@@ -162,8 +162,8 @@ BASE = """
 <!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{{ title }} · AlatHub</title><style>
 :root{font-family:Arial,sans-serif;color:#172033;background:#f4f6fa}body{margin:0}header{background:#10243a;color:white;padding:16px 5%;display:flex;justify-content:space-between;gap:15px;flex-wrap:wrap}a{color:#087e8b;text-decoration:none}header a{color:white;margin-right:14px}.wrap{max-width:1100px;margin:28px auto;padding:0 18px}.card{background:white;border:1px solid #e1e6ee;border-radius:12px;padding:18px;margin:12px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}input,select,textarea{box-sizing:border-box;width:100%;padding:11px;margin:6px 0 14px;border:1px solid #ccd4df;border-radius:7px}button,.btn{background:#087e8b;color:white;border:0;border-radius:7px;padding:10px 15px;cursor:pointer;display:inline-block}small,.muted{color:#657386}.pill{background:#e8f4f5;border-radius:20px;padding:4px 9px;font-size:12px}label{font-weight:600}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:10px;border-bottom:1px solid #e4e9ef}footer{padding:25px;text-align:center;color:#778}h1{font-size:30px}.flash{padding:12px;background:#fff4d6;border-radius:8px;margin:10px 0}
-</style></head><body><header><strong>AlatHub</strong><nav><a href="/">Beranda</a><a href="/marketplace">Marketplace</a>{% if me %}<a href="/dashboard">Dashboard</a><form style="display:inline" method="post" action="/logout"><input type="hidden" name="_csrf" value="{{csrf}}"><button>Keluar</button></form>{% else %}<a href="/login">Masuk</a><a href="/register">Daftar</a>{% endif %}</nav></header><main class="wrap">
-{% for m in get_flashed_messages() %}<div class="flash">{{m}}</div>{% endfor %}{{body|safe}}</main><footer>AlatHub · Marketplace B2B alat berat dan suku cadang Indonesia</footer></body></html>
+</style></head><body><header><strong>AlatHub</strong><nav><a href="/">Beranda</a><a href="/marketplace">Marketplace</a><a href="/about">Tentang</a><a href="/faq">FAQ</a>{% if me %}<a href="/dashboard">Dashboard</a><form style="display:inline" method="post" action="/logout"><input type="hidden" name="_csrf" value="{{csrf}}"><button>Keluar</button></form>{% else %}<a href="/login">Masuk</a><a href="/register">Daftar</a>{% endif %}</nav></header><main class="wrap">
+{% for m in get_flashed_messages() %}<div class="flash">{{m}}</div>{% endfor %}{{body|safe}}</main><footer>AlatHub · Marketplace B2B alat berat dan suku cadang Indonesia<br><a href="/terms">Syarat dan Ketentuan</a> · <a href="/privacy">Kebijakan Privasi</a></footer></body></html>
 """
 def page(title, body, **ctx):
     return render_template_string(BASE, title=title, body=render_template_string(body, **ctx))
@@ -173,6 +173,38 @@ def home():
     rows = db().execute("SELECT * FROM listings WHERE status='approved' ORDER BY id DESC LIMIT 6").fetchall()
     body = """<h1>Temukan alat berat dan spare part untuk proyek Anda</h1><p class=muted>Marketplace B2B nasional dengan permintaan penawaran (RFQ) dan perbandingan quotation.</p><p><a class=btn href=/marketplace>Lihat Marketplace</a> <a class=btn href=/rfq/new>Buat RFQ</a></p><h2>Listing terbaru</h2><div class=grid>{% for x in rows %}<div class=card><span class=pill>{{x.kind}}</span><h3><a href=/listing/{{x.id}}>{{x.title}}</a></h3><p>{{x.location}} · {{x.price or 'Hubungi pemasok'}} {{x.price_unit}}</p></div>{% else %}<p>Belum ada listing.</p>{% endfor %}</div>"""
     return page("Beranda", body, rows=rows)
+
+@app.route("/about")
+def about():
+    return page("Tentang AlatHub", """<div class=card><h1>Tentang AlatHub</h1>
+    <p>AlatHub adalah marketplace B2B Indonesia yang mempertemukan perusahaan yang membutuhkan alat berat dan suku cadang dengan pemilik unit, dealer, distributor, dan pemasok.</p>
+    <p>Alur transaksi awal: pemasok menerbitkan listing, admin memoderasi listing, buyer menerbitkan RFQ, pemasok mengirim quotation, buyer memilih penawaran, lalu order dikelola langsung oleh buyer dan pemasok.</p>
+    <p>AlatHub pada tahap awal tidak menahan dana dan tidak menyediakan escrow.</p></div>""")
+
+@app.route("/faq")
+def faq():
+    return page("FAQ", """<div class=card><h1>Pertanyaan umum</h1>
+    <h3>Bagaimana cara membeli atau menyewa?</h3><p>Buat akun buyer, terbitkan RFQ berisi jenis kebutuhan, spesifikasi, jumlah, dan lokasi. Pemasok yang cocok dapat mengirim quotation.</p>
+    <h3>Bagaimana cara menjadi pemasok?</h3><p>Daftar sebagai supplier, lengkapi profil perusahaan, lalu kirim listing alat berat atau spare part untuk dimoderasi admin.</p>
+    <h3>Apakah AlatHub menerima pembayaran?</h3><p>Tidak pada tahap MVP. Pembayaran dan pelaksanaan kontrak diatur langsung antara buyer dan pemasok.</p>
+    <h3>Apakah semua listing langsung tampil?</h3><p>Tidak. Listing baru berstatus pending sampai disetujui admin.</p></div>""")
+
+@app.route("/terms")
+def terms():
+    return page("Syarat dan Ketentuan", """<div class=card><h1>Syarat dan Ketentuan AlatHub</h1><p class=muted><b>Dokumen rancangan awal — wajib ditinjau penasihat hukum sebelum peluncuran publik.</b></p>
+    <h3>1. Peran platform</h3><p>AlatHub menyediakan sarana digital untuk menampilkan listing, menerbitkan RFQ, mengirim quotation, dan mengelola status order. AlatHub bukan pihak dalam kontrak jual-beli, sewa, pengiriman, atau jasa antara pengguna.</p>
+    <h3>2. Tanggung jawab pengguna</h3><p>Buyer dan pemasok wajib memberikan informasi yang benar, memeriksa spesifikasi, legalitas, kondisi unit/barang, harga, pajak, pengiriman, dan syarat kontrak sebelum menyepakati transaksi.</p>
+    <h3>3. Moderasi</h3><p>AlatHub dapat meninjau, menolak, menonaktifkan, atau menghapus listing dan akun yang melanggar kebijakan platform. Moderasi listing bukan jaminan kualitas atau kebenaran seluruh informasi pemasok.</p>
+    <h3>4. Pembayaran dan escrow</h3><p>AlatHub tidak menerima, menahan, atau menyalurkan dana pada tahap MVP. Pembayaran dilakukan langsung antara pihak yang bertransaksi berdasarkan perjanjian mereka.</p>
+    <h3>5. Pembatasan</h3><p>Pengguna dilarang menyalahgunakan platform, mengunggah informasi palsu, mengakses data tanpa izin, atau mengganggu keamanan dan ketersediaan layanan.</p></div>""")
+
+@app.route("/privacy")
+def privacy():
+    return page("Kebijakan Privasi", """<div class=card><h1>Kebijakan Privasi AlatHub</h1><p class=muted><b>Dokumen rancangan awal — wajib ditinjau penasihat hukum dan diselaraskan dengan praktik operasional sebelum peluncuran publik.</b></p>
+    <h3>Data yang diproses</h3><p>Data akun seperti nama perusahaan, email, peran pengguna, listing, spesifikasi barang/unit, RFQ, quotation, status order, serta catatan keamanan dan audit.</p>
+    <h3>Tujuan penggunaan</h3><p>Data digunakan untuk menyediakan akun, menampilkan listing yang disetujui, mencocokkan RFQ dengan pemasok, memfasilitasi quotation dan order, menjaga keamanan, serta menjalankan moderasi.</p>
+    <h3>Berbagi data</h3><p>Informasi RFQ yang diperlukan ditampilkan kepada pemasok yang cocok. Informasi quotation dibagikan kepada buyer pemilik RFQ. Data administratif dapat diakses petugas berwenang untuk moderasi dan keamanan.</p>
+    <h3>Keamanan dan retensi</h3><p>AlatHub menerapkan kontrol akses, hashing kata sandi, perlindungan CSRF, dan pencatatan aktivitas penting. Jadwal retensi, prosedur permintaan akses/penghapusan, dan kontak privasi harus ditetapkan sebelum peluncuran publik.</p></div>""")
 
 @app.route("/register", methods=["GET","POST"])
 def register():
