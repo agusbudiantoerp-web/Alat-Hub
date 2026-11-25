@@ -1060,3 +1060,15 @@ def test_private_company_document_orphan_cleanup_when_metadata_write_fails(clien
     assert response.status_code == 500
     private_dir=Path(flask_app.config["UPLOAD_FOLDER"])/"private"/"company-documents"
     assert list(private_dir.glob("*")) == []
+
+
+def test_billing_invoice_schema_and_append_only_event_history(client):
+    with flask_app.app_context():
+        init_db()
+        conn=db()
+        invoice_cols={row["name"] for row in conn.execute("PRAGMA table_info(billing_invoices)").fetchall()}
+        event_cols={row["name"] for row in conn.execute("PRAGMA table_info(billing_invoice_events)").fetchall()}
+        assert {"invoice_number","invoice_type","status","currency","subtotal_amount","tax_amount","total_amount","snapshot_json","external_payment_reference"} <= invoice_cols
+        assert {"invoice_id","actor_id","from_status","to_status","source","external_reference","created_at"} <= event_cols
+        migration=conn.execute("SELECT name FROM schema_migrations WHERE version=9").fetchone()
+        assert migration and "invoice" in migration["name"]
