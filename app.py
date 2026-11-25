@@ -1098,14 +1098,15 @@ def supplier_invoices():
         WHERE i.supplier_id=? GROUP BY i.id ORDER BY i.id DESC LIMIT 100""",
         (supplier_id,)).fetchall()
     payments=db().execute("""SELECT p.invoice_id,p.amount,p.payment_method,p.external_reference,
-        p.received_at,p.note,i.invoice_number FROM billing_payments p
-        JOIN billing_invoices i ON i.id=p.invoice_id
+        p.received_at,p.note,i.invoice_number,r.amount AS reversed_amount,r.reason AS reversal_reason
+        FROM billing_payments p JOIN billing_invoices i ON i.id=p.invoice_id
+        LEFT JOIN billing_payment_reversals r ON r.payment_id=p.id
         WHERE i.supplier_id=? ORDER BY p.id DESC LIMIT 250""",(supplier_id,)).fetchall()
     body="""<h1>Invoice perusahaan</h1><p class=muted>Daftar dan riwayat ini hanya menampilkan invoice milik perusahaan Anda. Pembayaran dicatat manual oleh admin; status ini bukan konfirmasi langsung dari bank atau payment gateway.</p>
     <table><tr><th>Nomor</th><th>Jenis</th><th>Total</th><th>Dibayar</th><th>Sisa</th><th>Status</th><th>Terbit</th><th>Jatuh tempo</th></tr>
     {% for i in invoices %}<tr><td>{{i.invoice_number}}</td><td>{{i.invoice_type}}</td><td>Rp {{'{:,.0f}'.format(i.total_amount)}}</td><td>Rp {{'{:,.0f}'.format(i.paid_amount)}}</td><td>Rp {{'{:,.0f}'.format([i.total_amount-i.paid_amount,0]|max)}}</td><td>{{i.status}}</td><td>{{(i.issued_at or '—')[:16]}}</td><td>{{(i.due_at or '—')[:16]}}</td></tr>{% else %}<tr><td colspan=8>Belum ada invoice untuk perusahaan Anda.</td></tr>{% endfor %}</table>
-    <h2>Riwayat pembayaran</h2><table><tr><th>Invoice</th><th>Waktu diterima</th><th>Nominal</th><th>Metode</th><th>Referensi</th><th>Catatan</th></tr>
-    {% for p in payments %}<tr><td>{{p.invoice_number}}</td><td>{{p.received_at[:16]}} UTC</td><td>Rp {{'{:,.0f}'.format(p.amount)}}</td><td>{{p.payment_method}}</td><td>{{p.external_reference}}</td><td>{{p.note or '—'}}</td></tr>{% else %}<tr><td colspan=6>Belum ada pembayaran yang tercatat.</td></tr>{% endfor %}</table>"""
+    <h2>Riwayat pembayaran</h2><table><tr><th>Invoice</th><th>Waktu diterima</th><th>Nominal</th><th>Metode</th><th>Referensi</th><th>Status transaksi</th><th>Catatan</th></tr>
+    {% for p in payments %}<tr><td>{{p.invoice_number}}</td><td>{{p.received_at[:16]}} UTC</td><td>Rp {{'{:,.0f}'.format(p.amount)}}</td><td>{{p.payment_method}}</td><td>{{p.external_reference}}</td><td>{% if p.reversed_amount %}<b>Dikoreksi penuh</b>: {{p.reversal_reason}}{% else %}Aktif{% endif %}</td><td>{{p.note or '—'}}</td></tr>{% else %}<tr><td colspan=6>Belum ada pembayaran yang tercatat.</td></tr>{% endfor %}</table>"""
     return page("Invoice perusahaan",body,invoices=invoices,payments=payments)
 
 @app.route("/admin/billing", methods=["GET","POST"])
