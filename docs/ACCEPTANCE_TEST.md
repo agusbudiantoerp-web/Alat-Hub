@@ -22,13 +22,21 @@ Pengujian penerimaan dilakukan satu putaran setelah implementasi dinyatakan leng
 - [ ] Harga, satuan, lead time, dan tanggal berlaku tampil sebagai field berbeda.
 - [ ] Buyer menerima atau menolak quotation.
 - [ ] Saat quotation diterima, RFQ berubah menjadi awarded dan quotation lain ditolak.
+- [ ] Quotation kedaluwarsa tidak dapat diterima.
+- [ ] Quotation yang diterima otomatis membuat order.
 
-## D. Admin dan audit
+## D. Order
+- [ ] Supplier mengonfirmasi atau menolak order.
+- [ ] Supplier mengubah status menjadi in progress dan completed.
+- [ ] Buyer dapat membatalkan order sebelum pekerjaan dimulai.
+- [ ] Setiap perubahan status memiliki order event.
+
+## E. Admin dan audit
 - [ ] Admin melihat listing, RFQ, quotation, dan pengguna.
 - [ ] Admin dapat menonaktifkan/mengaktifkan akun buyer/supplier.
 - [ ] Aksi penting tercatat pada audit_logs.
 
-## E. Operasional
+## F. Operasional
 - [ ] Database persisten setelah restart.
 - [ ] SECRET_KEY production wajib diset melalui environment.
 - [ ] Demo seed tidak dijalankan di production.
