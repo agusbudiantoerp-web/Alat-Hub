@@ -34,6 +34,7 @@ Pengujian penerimaan dilakukan satu putaran setelah implementasi dinyatakan leng
 
 ## D. Order
 - [ ] Supplier mengonfirmasi atau menolak order.
+- [ ] Jika supplier menolak, RFQ terbuka kembali dan buyer dapat memilih quotation alternatif.
 - [ ] Supplier mengubah status menjadi in progress dan completed.
 - [ ] Buyer dapat membatalkan order sebelum pekerjaan dimulai.
 - [ ] Setiap perubahan status memiliki order event.
