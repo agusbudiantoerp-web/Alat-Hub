@@ -170,6 +170,7 @@ def test_supplier_matching_and_quote_decision(client):
         assert db().execute("SELECT status FROM rfqs WHERE id=?",(rfq_id,)).fetchone()["status"] == "open"
         assert db().execute("SELECT status FROM quotes WHERE id=1").fetchone()["status"] == "declined"
         assert db().execute("SELECT status FROM quotes WHERE id=2").fetchone()["status"] == "submitted"
+    assert b"Pemasok menolak order" in buyer.get("/notifications").data
     supplier_dashboard=client.get("/dashboard")
     assert b"Kirim penawaran" not in supplier_dashboard.data
     assert client.get(f"/quote/{rfq_id}").status_code == 403
@@ -191,6 +192,7 @@ def test_supplier_matching_and_quote_decision(client):
         assert result.status_code == 200
         if action=="confirm":
             assert b"+628111222333" in result.data
+    assert b"Pekerjaan ditandai selesai" in buyer.get("/notifications").data
     with flask_app.app_context():
         statuses={row["id"]:row["status"] for row in db().execute("SELECT id,status FROM orders WHERE rfq_id=?",(rfq_id,)).fetchall()}
         events=db().execute("SELECT COUNT(*) AS n FROM order_events WHERE order_id=?",(order2_id,)).fetchone()
