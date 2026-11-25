@@ -4,6 +4,7 @@ from zoneinfo import ZoneInfo
 from functools import wraps
 from flask import Flask, g, request, redirect, url_for, session, flash, abort, render_template_string, send_from_directory, Response
 from werkzeug.security import generate_password_hash, check_password_hash
+from werkzeug.middleware.proxy_fix import ProxyFix
 from PIL import Image, UnidentifiedImageError
 
 APP_TZ = ZoneInfo('Asia/Jakarta')
@@ -53,6 +54,8 @@ app.config.update(
     SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=os.environ.get("COOKIE_SECURE", "0") == "1",
 )
+# Render and the intended reverse-proxy deployment use one trusted proxy hop.
+app.wsgi_app=ProxyFix(app.wsgi_app,x_for=1,x_proto=1,x_host=1)
 
 _initialized_databases = set()
 
