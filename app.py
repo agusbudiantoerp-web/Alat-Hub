@@ -334,9 +334,10 @@ def listing_new():
     if request.method=="POST":
         f=request.form
         title=f.get("title","").strip(); desc=f.get("description","").strip(); loc=f.get("location","").strip()
-        kind=f.get("kind",""); price=f.get("price","").strip()
-        if not title or not desc or not loc or kind not in ("equipment","parts") or not f.get("category") or not f.get("price_unit"):
-            flash("Lengkapi data listing."); return redirect(url_for("listing_new"))
+        kind=f.get("kind",""); category=f.get("category","").strip(); price=f.get("price","").strip()
+        price_unit=f.get("price_unit","").strip(); availability=f.get("availability","available")
+        if not title or not desc or not loc or kind not in ("equipment","parts") or not category or not price_unit or availability not in ("available","limited","on_request"):
+            flash("Lengkapi data listing dan pilih ketersediaan yang valid."); return redirect(url_for("listing_new"))
         try: price_value=float(price) if price else None
         except ValueError: price_value=None
         if price and (price_value is None or not math.isfinite(price_value) or price_value<0): flash("Harga tidak valid."); return redirect(url_for("listing_new"))
@@ -350,7 +351,7 @@ def listing_new():
         if year is not None and not (1950 <= year <= today_local().year + 1):
             flash("Tahun produksi tidak valid."); return redirect(url_for("listing_new"))
         cur=db().execute("""INSERT INTO listings(supplier_id,kind,title,description,category,brand,model,location,price,price_unit,condition,part_number,stock,capacity,manufacture_year,warranty,availability,created_at)
-          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",(current_user()["id"],kind,title,desc,f["category"],f.get("brand",""),f.get("model",""),loc,price_value,f["price_unit"],f.get("condition",""),f.get("part_number",""),stock,f.get("capacity",""),year,f.get("warranty",""),f.get("availability","available"),datetime.now(timezone.utc).isoformat()))
+          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",(current_user()["id"],kind,title,desc,category,f.get("brand","").strip(),f.get("model","").strip(),loc,price_value,price_unit,f.get("condition","").strip(),f.get("part_number","").strip(),stock,f.get("capacity","").strip(),year,f.get("warranty","").strip(),availability,datetime.now(timezone.utc).isoformat()))
         audit("listing_submitted","listing",cur.lastrowid); db().commit(); flash("Listing dikirim untuk moderasi admin."); return redirect(url_for("dashboard"))
     return page("Tambah listing", """<div class=card><h1>Tambah listing</h1><form method=post><input type=hidden name=_csrf value="{{csrf}}"><label>Jenis</label><select name=kind><option value=equipment>Alat berat</option><option value=parts>Spare part</option></select><label>Nama produk</label><input name=title required><label>Kategori</label><input name=category list=alathub-categories required><datalist id=alathub-categories><option value=Excavator><option value=Bulldozer><option value="Dump Truck"><option value="Wheel Loader"><option value="Motor Grader"><option value=Crane><option value=Compactor><option value=Forklift><option value="Generator Set"><option value=Engine><option value=Hydraulic><option value=Undercarriage><option value=Filter><option value=Electrical><option value=Tyre><option value=GET><option value=Lubricants></datalist><label>Brand</label><input name=brand><label>Model / part number</label><input name=model><label>Deskripsi / spesifikasi</label><textarea name=description required></textarea><label>Lokasi kota / provinsi</label><input name=location required><label>Kondisi barang / unit</label><input name=condition placeholder="Baru / bekas / siap operasi"><label>Part number (khusus spare part)</label><input name=part_number><label>Stok (khusus spare part)</label><input name=stock type=number min=0 step=1><label>Kapasitas / spesifikasi utama alat</label><input name=capacity><label>Tahun produksi (jika relevan)</label><input name=manufacture_year type=number min=1950><label>Garansi</label><input name=warranty><label>Ketersediaan</label><select name=availability><option value=available>Tersedia</option><option value=limited>Terbatas</option><option value=on_request>By request</option></select><label>Harga (IDR, opsional)</label><input name=price type=number min=0 step=0.01><label>Satuan harga</label><input name=price_unit placeholder="per hari / per unit / per set" required><button>Kirim untuk moderasi</button></form></div>""")
 
