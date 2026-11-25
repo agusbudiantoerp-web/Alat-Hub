@@ -84,3 +84,16 @@ The current application only supports manual supplier plan assignment and listin
 The runtime schema now includes `billing_invoices` and `billing_invoice_events` (migration version 9). Invoice rows carry an IDR amount breakdown, immutable JSON snapshot field, order/supplier/buyer references, invoice type, status, due/issue timestamps, and an external payment reference. Billing event rows record status transitions and source metadata. SQLite triggers reject update/delete operations on billing event history.
 
 This is a data foundation only. There is no invoice creation UI/API, commission calculation, tax calculation, payment collection, payment-provider webhook, supplier subscription billing, or finance reconciliation workflow yet. No invoice can be treated as issued or paid merely because the schema exists.
+
+## Draft invoice workflow — implementation status
+
+The application now exposes an admin-only `/admin/billing` screen to create draft invoices for active suppliers for supplier-plan or verification-service charges. The form validates supplier role, positive total, non-negative subtotal/tax, and description length; it writes a draft invoice and an initial billing event, creates an audit record, and notifies the supplier.
+
+Suppliers can view only their own invoice rows at `/billing/invoices`. The supplier notification links to that scoped page. The admin dashboard links to invoice administration.
+
+Important limitations remain:
+- Draft invoices are not issued invoices and do not create a payable obligation.
+- There is no invoice numbering policy approved for tax/legal use; current identifiers are explicitly prefixed `DRAFT-`.
+- There is no invoice edit/approval/issue/void workflow.
+- There is no tax computation, tax invoice issuance, commission calculation, payment gateway, webhook, or reconciliation.
+- The current implementation is SQLite-only.
