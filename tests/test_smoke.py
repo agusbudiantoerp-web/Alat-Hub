@@ -209,6 +209,8 @@ def test_admin_can_moderate_listing(client):
     response=admin.post(f"/admin/listing/{listing_id}/approved",data={"_csrf":token},follow_redirects=True)
     assert response.status_code == 200
     assert client.get(f"/listing/{listing_id}").status_code == 200
+    login(client,"supplier@example.com")
+    assert b"Status listing diperbarui" in client.get("/notifications").data
     with flask_app.app_context():
         supplier_id=db().execute("SELECT id FROM users WHERE email='supplier@example.com'").fetchone()["id"]
     token=csrf(admin)
