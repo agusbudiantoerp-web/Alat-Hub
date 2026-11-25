@@ -97,3 +97,7 @@ Important limitations remain:
 - There is no invoice edit/approval/issue/void workflow.
 - There is no tax computation, tax invoice issuance, commission calculation, payment gateway, webhook, or reconciliation.
 - The current implementation is SQLite-only.
+
+## Draft cancellation control
+
+Admin billing now supports cancelling a draft invoice only. The cancellation changes the invoice status to `void`, appends a billing event, writes an audit record, and notifies the supplier. Issued/paid/partially-paid invoices are not voided through this action; they require a future controlled credit-note/reversal workflow. The UI labels this action as draft cancellation, not payment cancellation.
