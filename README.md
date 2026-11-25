@@ -29,6 +29,8 @@ Untuk pengembangan, install `requirements-dev.txt`, lalu jalankan `pytest -q`. G
 - Restore memerlukan konfirmasi eksplisit: `flask --app app restore-db C:\\AlatHubBackups\\alathub.sqlite3 --confirm`.
 - Sebelum restore, aplikasi otomatis membuat snapshot database aktif dengan akhiran `.pre-restore-<timestamp>.sqlite3`. Simpan backup di lokasi terpisah dari server untuk pemulihan bencana; perintah ini belum mengirim backup ke cloud.
 
+**Database compatibility:** the application runtime currently supports SQLite only. PostgreSQL migration tooling is preparatory and does not mean PostgreSQL can be configured as the live database. See [docs/POSTGRESQL_MIGRATION.md](docs/POSTGRESQL_MIGRATION.md) and [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
 ## Persiapan migrasi PostgreSQL
 
 Panduan migrasi dan rollback tersedia di [docs/POSTGRESQL_MIGRATION.md](docs/POSTGRESQL_MIGRATION.md). Utilitas migrasi satu kali ada di `scripts/migrate_sqlite_to_postgres.py`; mode default hanya dry-run dan `--apply` mensyaratkan target schema kosong.
