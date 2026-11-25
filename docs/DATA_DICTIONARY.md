@@ -56,3 +56,13 @@ Jejak aksi penting seperti listing submitted/approved/rejected, quote submitted/
 
 ## login_attempts
 Pembatasan percobaan login berdasarkan IP, dengan jumlah percobaan, awal jendela, dan waktu lock.
+
+## company_verification_documents
+Dokumen verifikasi perusahaan yang dikirim supplier.
+- `user_id`: akun supplier pemilik dokumen.
+- `document_type`: nib, npwp, deed, atau other.
+- `stored_filename`: nama acak pada penyimpanan privat; bukan nama asli file.
+- `original_filename`, `mime_type`: metadata file untuk tampilan dan download.
+- `status`: pending, approved, rejected.
+- `review_note`, `reviewed_at`, `reviewer_id`: catatan dan jejak pemeriksaan admin.
+Akses download dibatasi pada supplier pemilik dan admin. Status approved berarti dokumen disetujui dalam review internal AlatHub, bukan hasil verifikasi ke instansi pemerintah.
