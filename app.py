@@ -1066,7 +1066,7 @@ def supplier_invoices():
         FROM billing_invoices WHERE supplier_id=? ORDER BY id DESC LIMIT 100""",
         (current_user()["id"],)).fetchall()
     body="""<h1>Invoice perusahaan</h1><p class=muted>Daftar ini hanya menampilkan invoice milik perusahaan Anda. Draft bukan tagihan jatuh tempo dan belum dapat dibayar melalui AlatHub.</p>
-    <table><tr><th>Nomor</th><th>Jenis</th><th>Subtotal</th><th>Pajak</th><th>Total</th><th>Status</th><th>Dibuat</th></tr>
+    <table><tr><th>Nomor</th><th>Jenis</th><th>Subtotal</th><th>Pajak</th><th>Total</th><th>Status</th><th>Dibuat</th><th>Aksi</th></tr>
     {% for i in invoices %}<tr><td>{{i.invoice_number}}</td><td>{{i.invoice_type}}</td><td>Rp {{'{:,.0f}'.format(i.subtotal_amount)}}</td><td>Rp {{'{:,.0f}'.format(i.tax_amount)}}</td><td>Rp {{'{:,.0f}'.format(i.total_amount)}}</td><td>{{i.status}}</td><td>{{i.created_at[:16]}} UTC</td></tr>{% else %}<tr><td colspan=7>Belum ada invoice untuk perusahaan Anda.</td></tr>{% endfor %}</table>"""
     return page("Invoice perusahaan",body,invoices=invoices)
 
@@ -1074,6 +1074,27 @@ def supplier_invoices():
 @role_required("admin")
 def admin_billing():
     conn=db()
+    if request.method=="POST" and request.form.get("action")=="void_draft":
+        try:
+            invoice_id=int(request.form.get("invoice_id",""))
+        except (TypeError,ValueError):
+            abort(400)
+        invoice=conn.execute("SELECT * FROM billing_invoices WHERE id=?",(invoice_id,)).fetchone()
+        if not invoice: abort(404)
+        if invoice["status"]!="draft":
+            flash("Hanya draft yang dapat dibatalkan; status invoice tidak diubah.")
+            return redirect(url_for("admin_billing"))
+        now=datetime.now(timezone.utc).isoformat()
+        conn.execute("UPDATE billing_invoices SET status='void',updated_at=? WHERE id=? AND status='draft'",(now,invoice_id))
+        conn.execute("""INSERT INTO billing_invoice_events
+            (invoice_id,actor_id,from_status,to_status,source,note,created_at)
+            VALUES(?,?,'draft','void','admin_manual','Draft dibatalkan oleh admin',?)""",
+            (invoice_id,current_user()["id"],now))
+        audit("billing_draft_voided","billing_invoice",invoice_id,invoice["invoice_number"])
+        notify_user(invoice["supplier_id"],"Draft invoice dibatalkan",f"Draft {invoice['invoice_number']} telah dibatalkan dan bukan tagihan yang harus dibayar.","/billing/invoices")
+        conn.commit()
+        flash("Draft invoice dibatalkan. Riwayat perubahan disimpan.")
+        return redirect(url_for("admin_billing"))
     if request.method=="POST":
         supplier_id=request.form.get("supplier_id","").strip()
         invoice_type=request.form.get("invoice_type","")
@@ -1122,7 +1143,7 @@ def admin_billing():
     <label>Pajak (IDR; isi setelah ditinjau)</label><input type=number name=tax_amount min=0 step=1 value=0 required>
     <button>Buat draft</button></form></div>
     <h2>Daftar invoice</h2><table><tr><th>Nomor</th><th>Supplier</th><th>Jenis</th><th>Total</th><th>Status</th><th>Dibuat</th></tr>
-    {% for i in invoices %}<tr><td>{{i.invoice_number}}</td><td>{{i.company}}<br><small>{{i.email}}</small></td><td>{{i.invoice_type}}</td><td>Rp {{'{:,.0f}'.format(i.total_amount)}}</td><td>{{i.status}}</td><td>{{i.created_at[:16]}} UTC</td></tr>{% else %}<tr><td colspan=6>Belum ada invoice.</td></tr>{% endfor %}</table>
+    {% for i in invoices %}<tr><td>{{i.invoice_number}}</td><td>{{i.company}}<br><small>{{i.email}}</small></td><td>{{i.invoice_type}}</td><td>Rp {{'{:,.0f}'.format(i.total_amount)}}</td><td>{{i.status}}</td><td>{{i.created_at[:16]}} UTC</td><td>{% if i.status=='draft' %}<form method=post><input type=hidden name=_csrf value='{{csrf}}'><input type=hidden name=action value=void_draft><input type=hidden name=invoice_id value={{i.id}}><button class=danger>Batalkan draft</button></form>{% else %}—{% endif %}</td></tr>{% else %}<tr><td colspan=6>Belum ada invoice.</td></tr>{% endfor %}</table>
     <h2>Riwayat perubahan</h2><table><tr><th>Invoice</th><th>Perubahan</th><th>Sumber</th><th>Waktu</th></tr>{% for e in events %}<tr><td>{{e.invoice_number}}</td><td>{{e.from_status or '—'}} → {{e.to_status}}</td><td>{{e.source}}</td><td>{{e.created_at[:16]}} UTC</td></tr>{% else %}<tr><td colspan=4>Belum ada riwayat.</td></tr>{% endfor %}</table>"""
     return page("Administrasi invoice",body,invoices=invoices,suppliers=suppliers,events=events)
 
