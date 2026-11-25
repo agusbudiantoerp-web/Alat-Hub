@@ -16,6 +16,7 @@ Akun buyer, supplier, dan admin.
 Listing yang dibuat supplier.
 - `supplier_id`: pemilik listing.
 - `kind`: equipment atau parts.
+- `deal_type`: sale atau rent; rental hanya untuk alat berat.
 - `title`, `description`, `category`, `brand`, `model`: informasi produk/unit.
 - `location`: lokasi dalam teks bebas.
 - `price`, `price_unit`: harga indikatif dan basis harga.
@@ -26,7 +27,7 @@ Listing publik wajib approved dan pemilik akun aktif.
 ## rfqs
 Permintaan penawaran dari buyer.
 - `buyer_id`: pemilik RFQ.
-- `kind`, `category`: kebutuhan yang digunakan untuk mencocokkan supplier.
+- `kind`, `deal_type`, `category`: kebutuhan yang digunakan untuk mencocokkan supplier.
 - `quantity`, `unit`, `location`, `needed_by`, `specification`: detail kebutuhan.
 - `status`: open atau awarded.
 
