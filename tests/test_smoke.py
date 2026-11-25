@@ -162,6 +162,14 @@ def test_admin_can_moderate_listing(client):
     response=admin.post(f"/admin/listing/{listing_id}/approved",data={"_csrf":token},follow_redirects=True)
     assert response.status_code == 200
     assert client.get(f"/listing/{listing_id}").status_code == 200
+    with flask_app.app_context():
+        supplier_id=db().execute("SELECT id FROM users WHERE email='supplier@example.com'").fetchone()["id"]
+    token=csrf(admin)
+    disabled=admin.post(f"/admin/user/{supplier_id}/toggle",data={"_csrf":token},follow_redirects=True)
+    assert disabled.status_code == 200
+    assert client.get(f"/listing/{listing_id}").status_code == 404
+    failed_login=login(client,"supplier@example.com")
+    assert b"Email atau kata sandi tidak sesuai" in failed_login.data
 
 def test_marketplace_search_and_location_filter(client):
     register(client,"Supplier Co","supplier@example.com","supplier")
