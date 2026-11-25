@@ -14,7 +14,8 @@ Status diperbarui berdasarkan source code di branch `development`. Checklist han
 - [x] CSRF protection untuk request POST.
 - [x] Login throttling dan password hashing.
 - [x] Role checks dan ownership checks pada endpoint inti.
-- [x] Public listing hanya menampilkan status approved.
+- [x] Public listing hanya menampilkan status approved dan supplier aktif.
+- [x] Foto listing pending hanya dapat diakses pemilik dan admin.
 - [x] Halaman detail listing pending tidak dibuka publik.
 - [x] RFQ supplier visibility berdasarkan jenis dan kategori listing approved.
 - [x] Secure session cookie flags dapat diaktifkan untuk HTTPS.
@@ -27,11 +28,13 @@ Status diperbarui berdasarkan source code di branch `development`. Checklist han
 - [ ] RFQ line items dan multi-item quotation.
 - [x] Quotation per supplier/RFQ, revisi, dan expiry.
 - [x] Orders dan order event history.
-- [x] Additive SQLite schema migration untuk kolom listing.
+- [x] Additive SQLite schema migration untuk user, listing, dan RFQ.
+- [x] Rebuild migration untuk mendukung beberapa order attempt per RFQ.
 - [ ] Migration framework formal dan PostgreSQL compatibility tests.
 
 ## Phase 3 — Marketplace
 - [x] Listing alat berat dan spare part.
+- [x] Supplier dapat mengedit listing; perubahan kembali ke status pending untuk moderasi.
 - [x] Equipment transaction type: sale or rent; spare parts are sale-only.
 - [x] Keyword search, filter jenis barang, filter jual/sewa, filter lokasi, dan pagination.
 - [x] Brand, model, kapasitas, tahun, kondisi, availability.
@@ -60,6 +63,7 @@ Status diperbarui berdasarkan source code di branch `development`. Checklist han
 - [x] Create order from accepted quotation.
 - [x] Supplier confirms or declines order.
 - [x] Supplier can start and complete work.
+- [x] Supplier decline reopens RFQ so buyer can choose an alternative quotation.
 - [x] Buyer can cancel before work starts.
 - [x] Order status history.
 - [x] Buyer and supplier order views in dashboard.
@@ -71,6 +75,7 @@ Status diperbarui berdasarkan source code di branch `development`. Checklist han
 - [x] User activation/deactivation.
 - [x] Admin can review users, listings, RFQs, quotations, and orders.
 - [x] Important administrative actions recorded in audit log.
+- [x] Admin dashboard operational summary metrics.
 - [ ] Company verification queue and document review.
 - [ ] Rejection reason tracking, complaints, reports, and moderation analytics.
 
@@ -87,7 +92,8 @@ Status diperbarui berdasarkan source code di branch `development`. Checklist han
 - [ ] PostgreSQL migration.
 - [ ] Automated backup and restore procedure.
 - [ ] Structured logging, monitoring, and alerting.
-- [ ] Privacy notice, terms, supplier/buyer policies, and support contact.
+- [x] Draft privacy notice, terms, and FAQ pages.
+- [ ] Legal review, final supplier/buyer policies, and support contact.
 - [ ] Accessibility and responsive UI review.
 - [ ] Security, load, regression, and full end-to-end acceptance tests.
 - [ ] Staging deployment, deployment runbook, and rollback plan.
