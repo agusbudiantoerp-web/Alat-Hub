@@ -36,7 +36,7 @@ Status diperbarui berdasarkan source code di branch `development`. Checklist han
 - [x] Listing alat berat dan spare part.
 - [x] Supplier dapat mengedit listing; perubahan kembali ke status pending untuk moderasi.
 - [x] Equipment transaction type: sale or rent; spare parts are sale-only.
-- [x] Keyword search, filter jenis barang, filter jual/sewa, filter lokasi, dan pagination.
+- [x] Keyword search, filter jenis barang, filter jual/sewa, filter lokasi, sort harga, dan pagination.
 - [x] Brand, model, kapasitas, tahun, kondisi, availability.
 - [x] Part number, stok, dan garansi.
 - [ ] Structured province/city master data dan service coverage.
