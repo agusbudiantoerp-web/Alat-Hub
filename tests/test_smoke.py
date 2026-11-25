@@ -312,3 +312,8 @@ def test_health_endpoint_checks_database(client):
     response=client.get("/health")
     assert response.status_code == 200
     assert response.json == {"status":"ok","database":"ok"}
+
+def test_render_gunicorn_binds_to_platform_port():
+    root=Path(__file__).resolve().parents[1]
+    assert "gunicorn --bind 0.0.0.0:$PORT app:app" in (root/"Procfile").read_text()
+    assert "startCommand: gunicorn --bind 0.0.0.0:$PORT app:app" in (root/"render.yaml").read_text()
