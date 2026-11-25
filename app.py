@@ -563,7 +563,7 @@ def seed_demo():
     db().commit()
     click_rows=db().execute("SELECT id FROM users WHERE email='supplier@alathub.local'").fetchone()
     if click_rows:
-        db().execute("INSERT INTO listings(supplier_id,kind,deal_type,title,description,category,brand,model,location,price,price_unit,status,created_at) SELECT ?,?,'rent',?,?,?,?,?,?,?,?,?,'approved',? WHERE NOT EXISTS(SELECT 1 FROM listings)",(click_rows["id"],"equipment","Excavator 20 Ton","Unit siap kerja","Excavator","Komatsu","PC200","Bekasi, Jawa Barat",1250000,"per hari",datetime.now(timezone.utc).isoformat()))
+        db().execute("INSERT INTO listings(supplier_id,kind,deal_type,title,description,category,brand,model,location,price,price_unit,status,created_at) SELECT ?,?,'rent',?,?,?,?,?,?,?,?,'approved',? WHERE NOT EXISTS(SELECT 1 FROM listings)",(click_rows["id"],"equipment","Excavator 20 Ton","Unit siap kerja","Excavator","Komatsu","PC200","Bekasi, Jawa Barat",1250000,"per hari",datetime.now(timezone.utc).isoformat()))
         db().commit()
 
 if __name__=="__main__":
