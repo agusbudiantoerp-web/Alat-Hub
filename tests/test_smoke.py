@@ -408,3 +408,14 @@ def test_supplier_listing_submission_waits_for_admin_approval(client):
         assert listing["part_number"] == "HF6555"
         assert listing["stock"] == 12
     assert b"Hydraulic Filter" not in client.get("/marketplace").data
+
+def test_local_demo_seed_creates_sample_rental_listing(client, monkeypatch):
+    monkeypatch.delenv("RENDER",raising=False)
+    monkeypatch.delenv("FLASK_ENV",raising=False)
+    runner=flask_app.test_cli_runner()
+    result=runner.invoke(args=["seed-demo"])
+    assert result.exit_code == 0, result.output
+    with flask_app.app_context():
+        listing=db().execute("SELECT deal_type,price_unit FROM listings WHERE title='Excavator 20 Ton'").fetchone()
+        assert listing["deal_type"] == "rent"
+        assert listing["price_unit"] == "per hari"
