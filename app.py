@@ -49,6 +49,21 @@ CREATE TABLE IF NOT EXISTS login_attempts (
  ip TEXT PRIMARY KEY, attempts INTEGER NOT NULL DEFAULT 0,
  window_started TEXT NOT NULL, locked_until TEXT
 );
+CREATE TABLE IF NOT EXISTS orders (
+ id INTEGER PRIMARY KEY, rfq_id INTEGER NOT NULL UNIQUE REFERENCES rfqs(id),
+ quote_id INTEGER NOT NULL UNIQUE REFERENCES quotes(id),
+ buyer_id INTEGER NOT NULL REFERENCES users(id),
+ supplier_id INTEGER NOT NULL REFERENCES users(id),
+ status TEXT NOT NULL CHECK(status IN ('awaiting_supplier_confirmation','confirmed','in_progress','completed','cancelled','declined')),
+ created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS order_events (
+ id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id),
+ actor_id INTEGER REFERENCES users(id), from_status TEXT, to_status TEXT NOT NULL,
+ note TEXT DEFAULT '', created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_orders_buyer ON orders(buyer_id,status);
+CREATE INDEX IF NOT EXISTS idx_orders_supplier ON orders(supplier_id,status);
 CREATE TABLE IF NOT EXISTS audit_logs (
  id INTEGER PRIMARY KEY, actor_id INTEGER, action TEXT NOT NULL,
  entity TEXT NOT NULL, entity_id INTEGER, detail TEXT DEFAULT '',
@@ -257,8 +272,8 @@ def quote_new(rfq_id):
 @role_required("buyer")
 def quote_decision(quote_id,decision):
     if decision not in ("accepted","rejected"): abort(404)
-    q=db().execute("SELECT q.*,r.buyer_id FROM quotes q JOIN rfqs r ON r.id=q.rfq_id WHERE q.id=?",(quote_id,)).fetchone()
-    if not q or q["buyer_id"]!=current_user()["id"] or q["status"]!="submitted": abort(403)
+    q=db().execute("SELECT q.*,r.buyer_id,r.status AS rfq_status FROM quotes q JOIN rfqs r ON r.id=q.rfq_id WHERE q.id=?",(quote_id,)).fetchone()
+    if not q or q["buyer_id"]!=current_user()["id"] or q["status"]!="submitted" or q["rfq_status"]!="open": abort(403)
     if decision == "accepted" and q["valid_until"] < date.today().isoformat():
         db().execute("UPDATE quotes SET status='expired' WHERE id=?", (quote_id,))
         db().commit()
@@ -268,7 +283,42 @@ def quote_decision(quote_id,decision):
     if decision=="accepted":
         db().execute("UPDATE quotes SET status='rejected' WHERE rfq_id=? AND id<>? AND status='submitted'",(q["rfq_id"],quote_id))
         db().execute("UPDATE rfqs SET status='awarded' WHERE id=?",(q["rfq_id"],))
+        now=datetime.now(timezone.utc).isoformat()
+        cur=db().execute("INSERT INTO orders(rfq_id,quote_id,buyer_id,supplier_id,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
+                         (q["rfq_id"],quote_id,q["buyer_id"],q["supplier_id"],"awaiting_supplier_confirmation",now,now))
+        db().execute("INSERT INTO order_events(order_id,actor_id,from_status,to_status,note,created_at) VALUES(?,?,?,?,?,?)",
+                     (cur.lastrowid,current_user()["id"],None,"awaiting_supplier_confirmation","Order dibuat dari quotation yang diterima buyer",now))
+        audit("order_created","order",cur.lastrowid)
     audit("quote_"+decision,"quote",quote_id); db().commit(); flash("Keputusan penawaran disimpan."); return redirect(url_for("dashboard"))
+
+@app.route("/order/<int:order_id>/transition/<action>",methods=["POST"])
+@login_required
+def order_transition(order_id,action):
+    order=db().execute("SELECT * FROM orders WHERE id=?",(order_id,)).fetchone()
+    if not order: abort(404)
+    actor=current_user()
+    old=order["status"]
+    new=None
+    if actor["role"]=="supplier" and actor["id"]==order["supplier_id"]:
+        allowed={
+            ("awaiting_supplier_confirmation","confirm"):"confirmed",
+            ("awaiting_supplier_confirmation","decline"):"declined",
+            ("confirmed","start"):"in_progress",
+            ("in_progress","complete"):"completed",
+        }
+        new=allowed.get((old,action))
+    elif actor["role"]=="buyer" and actor["id"]==order["buyer_id"]:
+        if action=="cancel" and old in ("awaiting_supplier_confirmation","confirmed"):
+            new="cancelled"
+    if not new: abort(403)
+    now=datetime.now(timezone.utc).isoformat()
+    db().execute("UPDATE orders SET status=?,updated_at=? WHERE id=?",(new,now,order_id))
+    db().execute("INSERT INTO order_events(order_id,actor_id,from_status,to_status,note,created_at) VALUES(?,?,?,?,?,?)",
+                 (order_id,actor["id"],old,new,"Perubahan status oleh pengguna",now))
+    audit("order_"+new,"order",order_id)
+    db().commit()
+    flash("Status order diperbarui.")
+    return redirect(url_for("dashboard"))
 
 @app.route("/admin/listing/<int:listing_id>/<action>",methods=["POST"])
 @role_required("admin")
