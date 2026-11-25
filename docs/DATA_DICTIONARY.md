@@ -1,0 +1,54 @@
+# AlatHub Data Dictionary
+
+Dokumen ini menggambarkan skema SQLite yang digunakan oleh branch development.
+
+## users
+Akun buyer, supplier, dan admin.
+- `id`: primary key.
+- `email`: unik, disimpan lowercase.
+- `password_hash`: hash Werkzeug; tidak menyimpan password asli.
+- `role`: buyer, supplier, admin.
+- `company`: nama perusahaan/organisasi.
+- `active`: 1 aktif, 0 dinonaktifkan.
+
+## listings
+Listing yang dibuat supplier.
+- `supplier_id`: pemilik listing.
+- `kind`: equipment atau parts.
+- `title`, `description`, `category`, `brand`, `model`: informasi produk/unit.
+- `location`: lokasi dalam teks bebas.
+- `price`, `price_unit`: harga indikatif dan basis harga.
+- `condition`, `part_number`, `stock`, `capacity`, `manufacture_year`, `warranty`, `availability`: atribut tambahan alat/part.
+- `status`: pending, approved, rejected, inactive.
+Listing publik wajib approved dan pemilik akun aktif.
+
+## rfqs
+Permintaan penawaran dari buyer.
+- `buyer_id`: pemilik RFQ.
+- `kind`, `category`: kebutuhan yang digunakan untuk mencocokkan supplier.
+- `quantity`, `unit`, `location`, `needed_by`, `specification`: detail kebutuhan.
+- `status`: open atau awarded.
+
+## quotes
+Penawaran supplier untuk satu RFQ.
+- `rfq_id`, `supplier_id`: relasi RFQ dan supplier.
+- Unique constraint: satu record quotation aktif per kombinasi RFQ/supplier; revisi memperbarui record yang sama.
+- `price`, `currency`, `price_unit`: nilai dan basis penawaran. Currency default IDR.
+- `lead_time`: estimasi pemenuhan/durasi; bukan masa berlaku.
+- `valid_until`: tanggal akhir berlakunya penawaran.
+- `status`: submitted, accepted, rejected, expired.
+
+## orders
+Order dibuat otomatis saat buyer menerima quotation yang masih berlaku.
+- `rfq_id` dan `quote_id`: masing-masing unik untuk mencegah order ganda.
+- `buyer_id`, `supplier_id`: pihak terkait.
+- `status`: awaiting_supplier_confirmation, confirmed, in_progress, completed, cancelled, declined.
+
+## order_events
+Riwayat transisi status order. Setiap event mencatat status lama, status baru, aktor, catatan, dan waktu UTC.
+
+## audit_logs
+Jejak aksi penting seperti listing submitted/approved/rejected, quote submitted/revised/accepted, order created/transitioned, dan perubahan akun.
+
+## login_attempts
+Pembatasan percobaan login berdasarkan IP, dengan jumlah percobaan, awal jendela, dan waktu lock.
