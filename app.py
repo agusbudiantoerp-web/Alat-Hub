@@ -10,6 +10,11 @@ APP_TZ = ZoneInfo('Asia/Jakarta')
 def today_local():
     return datetime.now(APP_TZ).date()
 
+def valid_phone(value):
+    allowed=set("0123456789+()- ")
+    digits="".join(ch for ch in value if ch.isdigit())
+    return bool(value) and all(ch in allowed for ch in value) and 8 <= len(digits) <= 15
+
 app = Flask(__name__)
 _secret = os.environ.get("SECRET_KEY")
 if not _secret and (os.environ.get("FLASK_ENV") == "production" or os.environ.get("RENDER") == "true"):
@@ -232,8 +237,7 @@ def register():
         phone=request.form.get("phone","").strip()
         role=request.form.get("role","")
         password=request.form.get("password","")
-        phone_digits="".join(ch for ch in phone if ch.isdigit())
-        if not email or "@" not in email or not company or role not in ("buyer","supplier") or len(password)<10 or not phone or len(phone_digits)<8 or len(phone_digits)>15:
+        if not email or "@" not in email or not company or role not in ("buyer","supplier") or len(password)<10 or not valid_phone(phone):
             flash("Lengkapi data perusahaan, email, nomor telepon valid, dan kata sandi minimal 10 karakter."); return redirect(url_for("register"))
         try:
             db().execute("INSERT INTO users(email,password_hash,role,company,phone,created_at) VALUES(?,?,?,?,?,?)",
@@ -249,8 +253,7 @@ def profile():
     if request.method=="POST":
         company=request.form.get("company","").strip()
         phone=request.form.get("phone","").strip()
-        digits="".join(ch for ch in phone if ch.isdigit())
-        if not company or len(digits)<8 or len(digits)>15:
+        if not company or not valid_phone(phone):
             flash("Nama perusahaan dan nomor telepon valid wajib diisi.")
             return redirect(url_for("profile"))
         db().execute("UPDATE users SET company=?,phone=? WHERE id=?",(company,phone,current_user()["id"]))
