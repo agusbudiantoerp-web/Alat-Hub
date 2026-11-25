@@ -1,14 +1,37 @@
-import os, sqlite3, secrets, math
+import os, sqlite3, secrets, math, uuid
 from datetime import datetime, date, timezone
 from zoneinfo import ZoneInfo
 from functools import wraps
-from flask import Flask, g, request, redirect, url_for, session, flash, abort, render_template_string
+from flask import Flask, g, request, redirect, url_for, session, flash, abort, render_template_string, send_from_directory
 from werkzeug.security import generate_password_hash, check_password_hash
+from PIL import Image, UnidentifiedImageError
 
 APP_TZ = ZoneInfo('Asia/Jakarta')
 
 def today_local():
     return datetime.now(APP_TZ).date()
+
+def save_listing_image(upload):
+    if not upload or not upload.filename:
+        return None
+    try:
+        image=Image.open(upload.stream)
+        image_format=image.format
+        if image_format not in ("JPEG","PNG","WEBP"):
+            raise ValueError("Format gambar harus JPG, PNG, atau WEBP.")
+        image.verify()
+        upload.stream.seek(0)
+        image=Image.open(upload.stream)
+        image.thumbnail((1600,1600))
+        if image_format=="JPEG" and image.mode not in ("RGB","L"):
+            image=image.convert("RGB")
+        extension={"JPEG":".jpg","PNG":".png","WEBP":".webp"}[image_format]
+        filename=uuid.uuid4().hex+extension
+        os.makedirs(app.config["UPLOAD_FOLDER"],exist_ok=True)
+        image.save(os.path.join(app.config["UPLOAD_FOLDER"],filename),format=image_format,optimize=True)
+        return filename
+    except (UnidentifiedImageError,OSError,ValueError):
+        raise ValueError("File gambar tidak valid. Gunakan JPG, PNG, atau WEBP.")
 
 def valid_phone(value):
     allowed=set("0123456789+()- ")
@@ -22,6 +45,8 @@ if not _secret and (os.environ.get("FLASK_ENV") == "production" or os.environ.ge
 app.config.update(
     SECRET_KEY=_secret or secrets.token_hex(32),
     DATABASE=os.environ.get("DATABASE_PATH", "instance/alathub.sqlite3"),
+    UPLOAD_FOLDER=os.environ.get("UPLOAD_FOLDER", os.path.join(os.path.dirname(__file__),"instance","uploads")),
+    MAX_CONTENT_LENGTH=5*1024*1024,
     SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=os.environ.get("COOKIE_SECURE", "0") == "1",
 )
@@ -41,7 +66,7 @@ CREATE TABLE IF NOT EXISTS listings (
  model TEXT DEFAULT '', location TEXT NOT NULL, price REAL, price_unit TEXT NOT NULL,
  condition TEXT DEFAULT '', part_number TEXT DEFAULT '', stock REAL,
  capacity TEXT DEFAULT '', manufacture_year INTEGER, warranty TEXT DEFAULT '',
- availability TEXT NOT NULL DEFAULT 'available',
+ availability TEXT NOT NULL DEFAULT 'available', image_filename TEXT DEFAULT '',
  status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected','inactive')),
  created_at TEXT NOT NULL
 );
@@ -133,6 +158,7 @@ def init_db():
         "manufacture_year":"INTEGER",
         "warranty":"TEXT DEFAULT ''",
         "availability":"TEXT NOT NULL DEFAULT 'available'",
+        "image_filename":"TEXT DEFAULT ''",
     }
     for name, definition in additions.items():
         if name not in existing:
