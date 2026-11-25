@@ -1,0 +1,69 @@
+# AlatHub Release Gate and Completion Checklist
+
+This checklist is an engineering control, not a declaration that release gates have passed. The current branch is development; main and production must remain unchanged until gates are evidenced.
+
+## A. CI runner availability — current blocker
+
+Latest observed workflow run: `45711158584`, commit `8e7d5dc00d02888b3cb832ab72f94c5eae302fb6`.
+GitHub job metadata reported:
+- conclusion: failure;
+- runner_id: 0;
+- runner_name: empty;
+- steps: empty;
+- completed in approximately two seconds;
+- no uploaded artifacts.
+
+The GitHub job-log endpoint returned BlobNotFound. This evidence indicates the runner did not begin executing workflow steps; it does not establish a Python test failure. The diagnostics workflow is configured, but cannot upload diagnostics unless a runner starts.
+
+Action required outside code: inspect repository Actions settings and billing/usage limits, account-level Actions availability, and GitHub status; confirm the workflow is permitted to run on ubuntu-latest. Do not change application code to mask a runner provisioning/account restriction.
+
+## B. Release gates
+
+### Product and workflow
+- [ ] Buyer registration, search, category, location and listing details
+- [ ] Supplier onboarding, ownership/verification review and listing moderation
+- [ ] RFQ lifecycle, supplier matching, quotation submission/revision/expiry
+- [ ] Buyer quotation comparison and explicit selection
+- [ ] Order lifecycle, cancellation and dispute handling
+- [ ] Notifications and audit trail
+- [ ] Admin roles and access boundaries
+
+### Billing foundation
+- [x] Invoice and billing event schema exists (migration 9)
+- [x] Admin draft invoice workflow exists
+- [x] Supplier invoice view is scoped by supplier ID
+- [x] Draft-only void operation and audit event exist
+- [ ] Invoice issue/approval workflow
+- [ ] Tax/legal invoice review
+- [ ] Approved commission policy and immutable order fee snapshot
+- [ ] Credit note/refund/reversal workflow
+- [ ] Payment provider, signed webhooks, idempotency and reconciliation
+- [ ] Finance reports reconciled against order and payment events
+
+### Security and operations
+- [ ] Run full automated suite on a functioning GitHub runner
+- [ ] Inspect and resolve all failures; preserve JUnit and diagnostics artifacts
+- [ ] Validate production SECRET_KEY and secure cookie settings
+- [ ] Review CSRF, rate limiting, authorization, upload validation and private file access
+- [ ] Production PostgreSQL adapter and tested migration from SQLite
+- [ ] Object storage/private document delivery, retention and deletion policy
+- [ ] Automated encrypted off-site backup and successful restore drill
+- [ ] Monitoring, error reporting, uptime checks and incident contacts
+- [ ] HTTPS, domain, privacy notice, terms, supplier agreement and fee disclosure
+- [ ] Staging acceptance test and security review
+
+## C. Explicit current limitations
+
+The current runtime is SQLite and local filesystem based. PostgreSQL, object storage, automatic billing, tax invoice issuance, payment processing, and production monitoring are not established as implemented. The app must be treated as a development/staging MVP, not a production-ready national marketplace.
+
+## D. Acceptance test protocol
+
+After all implementation is completed and CI is available, execute one structured acceptance pass covering:
+1. Fresh install and database migration.
+2. Buyer/supplier/admin end-to-end RFQ and order.
+3. Access control and privacy boundary tests.
+4. Supplier verification document upload/download.
+5. Draft invoice creation, supplier isolation, draft void and immutable audit.
+6. Backup, restore and recovery.
+7. Load/concurrency and deployment health.
+8. Review generated test reports and sign off before any main merge or production deployment.
