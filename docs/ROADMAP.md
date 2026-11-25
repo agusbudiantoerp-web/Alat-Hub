@@ -95,7 +95,9 @@ Status diperbarui berdasarkan source code di branch `development`. Checklist han
 - [ ] Structured logging, monitoring, and alerting.
 - [x] Draft privacy notice, terms, and FAQ pages.
 - [ ] Legal review, final supplier/buyer policies, and support contact.
-- [ ] Accessibility and responsive UI review.
+- [x] Responsive layout and keyboard focus styling.
+- [x] Basic SEO metadata, robots.txt, and sitemap of approved listings.
+- [ ] Full accessibility and responsive UI review.
 - [ ] Security, load, regression, and full end-to-end acceptance tests.
 - [ ] Staging deployment, deployment runbook, and rollback plan.
 
