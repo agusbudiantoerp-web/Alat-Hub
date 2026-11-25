@@ -1446,3 +1446,32 @@ def test_payment_reversal_rejects_duplicate_and_short_reason(client):
     assert b"sudah pernah dikoreksi" in duplicate.data
     with flask_app.app_context():
         assert db().execute("SELECT COUNT(*) FROM billing_payment_reversals WHERE payment_id=?",(pid,)).fetchone()[0]==1
+
+
+def test_supplier_invoice_history_discloses_full_payment_reversal(client):
+    register(client,"Supplier Reversal History","supplier-reversal-history@example.com","supplier")
+    with flask_app.app_context():
+        sid=db().execute("SELECT id FROM users WHERE email=?",( "supplier-reversal-history@example.com",)).fetchone()["id"]
+    add_admin()
+    login(client,"admin@example.com")
+    client.post("/admin/billing",data={
+        "_csrf":csrf(client),"supplier_id":str(sid),"invoice_type":"supplier_plan",
+        "description":"Supplier reversal disclosure","subtotal_amount":"450000","tax_amount":"0"
+    })
+    with flask_app.app_context():
+        iid=db().execute("SELECT id FROM billing_invoices WHERE supplier_id=?",(sid,)).fetchone()["id"]
+    client.post("/admin/billing",data={"_csrf":csrf(client),"action":"issue_draft","invoice_id":str(iid),"due_days":"14"})
+    client.post("/admin/billing",data={"_csrf":csrf(client),"action":"record_payment","invoice_id":str(iid),
+        "amount":"450000","payment_method":"bank_transfer","external_reference":"SUPPLIER-REVERSAL-01"})
+    with flask_app.app_context():
+        pid=db().execute("SELECT id FROM billing_payments WHERE invoice_id=?",(iid,)).fetchone()["id"]
+    client.post("/admin/billing",data={"_csrf":csrf(client),"action":"reverse_payment","payment_id":str(pid),
+        "reversal_reason":"Pembayaran tidak diterima pada rekening perusahaan."})
+    logout(client)
+    login(client,"supplier-reversal-history@example.com")
+    response=client.get("/billing/invoices")
+    assert response.status_code==200
+    assert b"Rp 0" in response.data
+    assert b"SUPPLIER-REVERSAL-01" in response.data
+    assert b"Dikoreksi penuh" in response.data
+    assert b"Pembayaran tidak diterima" in response.data
