@@ -1014,3 +1014,13 @@ def test_postgres_migration_ddl_conversion():
     assert TABLE_ORDER[0] == "schema_migrations"
     assert TABLE_ORDER.index("users") < TABLE_ORDER.index("listings")
     assert TABLE_ORDER.index("orders") < TABLE_ORDER.index("order_disputes")
+
+
+def test_database_path_rejects_postgresql_url():
+    from app import validate_database_path
+    import pytest
+    with pytest.raises(RuntimeError, match="PostgreSQL runtime belum didukung"):
+        validate_database_path("postgresql://user:secret@localhost/alathub")
+    with pytest.raises(RuntimeError, match="path file SQLite"):
+        validate_database_path("mysql://localhost/alathub")
+    assert validate_database_path("instance/test.sqlite3") == "instance/test.sqlite3"
