@@ -123,6 +123,15 @@ def prepare():
         if not token or not secrets.compare_digest(token, supplied):
             abort(400, "Invalid CSRF token")
 
+@app.after_request
+def security_headers(response):
+    response.headers["X-Content-Type-Options"]="nosniff"
+    response.headers["X-Frame-Options"]="DENY"
+    response.headers["Referrer-Policy"]="strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"]="camera=(), microphone=(), geolocation=()"
+    response.headers["Content-Security-Policy"]="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
+    return response
+
 @app.context_processor
 def common():
     if "_csrf" not in session: session["_csrf"] = secrets.token_urlsafe(32)
