@@ -45,8 +45,9 @@ def valid_phone(value):
 
 app = Flask(__name__)
 _secret = os.environ.get("SECRET_KEY")
-if not _secret and (os.environ.get("FLASK_ENV") == "production" or os.environ.get("RENDER") == "true"):
-    raise RuntimeError("SECRET_KEY wajib diatur pada environment production.")
+_is_production = os.environ.get("FLASK_ENV") == "production" or os.environ.get("RENDER") == "true"
+if _is_production and (not _secret or len(_secret) < 32):
+    raise RuntimeError("SECRET_KEY production wajib diatur dan minimal 32 karakter.")
 app.config.update(
     SECRET_KEY=_secret or secrets.token_hex(32),
     DATABASE=os.environ.get("DATABASE_PATH", "instance/alathub.sqlite3"),
@@ -54,7 +55,7 @@ app.config.update(
     PUBLIC_BASE_URL=os.environ.get("PUBLIC_BASE_URL","").rstrip("/"),
     MAX_CONTENT_LENGTH=5*1024*1024,
     SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
-    SESSION_COOKIE_SECURE=os.environ.get("COOKIE_SECURE", "0") == "1",
+    SESSION_COOKIE_SECURE=(os.environ.get("COOKIE_SECURE", "0") == "1" or _is_production),
 )
 # Render and the intended reverse-proxy deployment use one trusted proxy hop.
 app.wsgi_app=ProxyFix(app.wsgi_app,x_for=1,x_proto=1,x_host=1)
