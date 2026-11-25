@@ -3,8 +3,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import pytest
+import sqlite3
 from werkzeug.security import generate_password_hash
-from app import app as flask_app, db
+from app import app as flask_app, db, init_db
 
 @pytest.fixture()
 def client(tmp_path):
@@ -203,3 +204,30 @@ def test_public_information_pages_and_security_headers(client):
     assert home.headers["X-Frame-Options"] == "DENY"
     assert home.headers["X-Content-Type-Options"] == "nosniff"
     assert "Content-Security-Policy" in home.headers
+
+def test_additive_listing_schema_migration(tmp_path):
+    path=tmp_path/"legacy.sqlite3"
+    conn=sqlite3.connect(path)
+    conn.execute("""CREATE TABLE users (
+        id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL,
+        role TEXT NOT NULL, company TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL
+    )""")
+    conn.execute("""CREATE TABLE listings (
+        id INTEGER PRIMARY KEY, supplier_id INTEGER NOT NULL, kind TEXT NOT NULL,
+        title TEXT NOT NULL, description TEXT NOT NULL, category TEXT NOT NULL,
+        brand TEXT DEFAULT '', model TEXT DEFAULT '', location TEXT NOT NULL,
+        price REAL, price_unit TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
+        created_at TEXT NOT NULL
+    )""")
+    conn.commit()
+    conn.close()
+    previous=flask_app.config["DATABASE"]
+    flask_app.config["DATABASE"]=str(path)
+    try:
+        with flask_app.app_context():
+            init_db()
+            columns={row["name"] for row in db().execute("PRAGMA table_info(listings)")}
+        assert {"condition","part_number","stock","capacity","manufacture_year","warranty","availability"} <= columns
+    finally:
+        flask_app.config["DATABASE"]=previous
