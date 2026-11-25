@@ -248,6 +248,14 @@ CREATE TABLE IF NOT EXISTS commission_accruals (
 );
 CREATE INDEX IF NOT EXISTS idx_commission_accruals_status ON commission_accruals(status,created_at);
 CREATE TRIGGER IF NOT EXISTS commission_accruals_no_delete BEFORE DELETE ON commission_accruals BEGIN SELECT RAISE(ABORT, 'commission accruals cannot be deleted'); END;
+CREATE TABLE IF NOT EXISTS commission_accrual_invoices (
+ accrual_id INTEGER PRIMARY KEY REFERENCES commission_accruals(id),
+ invoice_id INTEGER NOT NULL UNIQUE REFERENCES billing_invoices(id),
+ created_by INTEGER NOT NULL REFERENCES users(id),
+ created_at TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS commission_accrual_invoices_no_update BEFORE UPDATE ON commission_accrual_invoices BEGIN SELECT RAISE(ABORT, 'commission invoice links are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS commission_accrual_invoices_no_delete BEFORE DELETE ON commission_accrual_invoices BEGIN SELECT RAISE(ABORT, 'commission invoice links are immutable'); END;
 CREATE TABLE IF NOT EXISTS order_commission_snapshots (
  order_id INTEGER PRIMARY KEY REFERENCES orders(id),
  policy_id INTEGER REFERENCES platform_commission_policies(id),
@@ -372,6 +380,7 @@ def init_db():
         (11,"append-only full payment reversals"),
         (12,"platform commission policy and accepted-order snapshots"),
         (13,"commission accrual review ledger"),
+        (14,"commission accrual invoice issuance links"),
     ]
     for version,name in migration_rows:
         conn.execute(
@@ -492,7 +501,7 @@ BASE = """
 :root{font-family:Arial,sans-serif;color:#172033;background:#f4f6fa}body{margin:0}header{background:#10243a;color:white;padding:16px 5%;display:flex;justify-content:space-between;gap:15px;flex-wrap:wrap}a{color:#087e8b;text-decoration:none}header a{color:white;margin-right:14px}.wrap{max-width:1100px;margin:28px auto;padding:0 18px}.card{background:white;border:1px solid #e1e6ee;border-radius:12px;padding:18px;margin:12px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}input,select,textarea{box-sizing:border-box;width:100%;padding:11px;margin:6px 0 14px;border:1px solid #ccd4df;border-radius:7px}button,.btn{background:#087e8b;color:white;border:0;border-radius:7px;padding:10px 15px;cursor:pointer;display:inline-block}small,.muted{color:#657386}.pill{background:#e8f4f5;border-radius:20px;padding:4px 9px;font-size:12px}label{font-weight:600}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:10px;border-bottom:1px solid #e4e9ef}footer{padding:25px;text-align:center;color:#778}h1{font-size:30px}.flash{padding:12px;background:#fff4d6;border-radius:8px;margin:10px 0}
 header strong{font-size:22px;letter-spacing:.2px}header nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header a:hover{text-decoration:underline}.wrap{min-height:70vh}h1,h2,h3{line-height:1.25}h2{margin-top:28px}button:hover,.btn:hover{background:#066874;color:#fff}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #7ccbd2;outline-offset:2px}input:focus,select:focus,textarea:focus{border-color:#087e8b;box-shadow:0 0 0 2px #087e8b22}textarea{min-height:110px;resize:vertical}table{display:block;overflow-x:auto;white-space:nowrap}th{background:#f7f9fc}footer a{color:#087e8b}footer a:hover{text-decoration:underline}.card h3{margin-top:10px}.pill{display:inline-block}
 @media(max-width:640px){header{padding:14px 18px}header nav{width:100%;gap:10px}header nav a{margin-right:2px}.wrap{margin:18px auto;padding:0 12px}h1{font-size:26px}.card{padding:14px}button,.btn{padding:10px 12px}}
-</style></head><body><header><strong>AlatHub</strong><nav><a href="/">Beranda</a><a href="/marketplace">Marketplace</a><a href="/about">Tentang</a><a href="/faq">FAQ</a>{% if me %}<a href="/dashboard">Dashboard</a>{% if me.role == "admin" %}<a href="/admin/commission">Komisi</a><a href="/admin/commission/accruals">Akrual komisi</a><a href="/admin/billing">Billing</a><a href="/admin/disputes">Sengketa</a>{% endif %}<a href="/profile">Profil</a><a href="/notifications">Notifikasi ({{unread_count}})</a><form style="display:inline" method="post" action="/logout"><input type="hidden" name="_csrf" value="{{csrf}}"><button>Keluar</button></form>{% else %}<a href="/login">Masuk</a><a href="/register">Daftar</a>{% endif %}</nav></header><main class="wrap">
+</style></head><body><header><strong>AlatHub</strong><nav><a href="/">Beranda</a><a href="/marketplace">Marketplace</a><a href="/about">Tentang</a><a href="/faq">FAQ</a>{% if me %}<a href="/dashboard">Dashboard</a>{% if me.role == "admin" %}<a href="/admin/commission">Komisi</a><a href="/admin/commission/accruals">Akrual komisi</a><a href="/admin/commission/invoices">Invoice komisi</a><a href="/admin/billing">Billing</a><a href="/admin/disputes">Sengketa</a>{% endif %}<a href="/profile">Profil</a><a href="/notifications">Notifikasi ({{unread_count}})</a><form style="display:inline" method="post" action="/logout"><input type="hidden" name="_csrf" value="{{csrf}}"><button>Keluar</button></form>{% else %}<a href="/login">Masuk</a><a href="/register">Daftar</a>{% endif %}</nav></header><main class="wrap">
 {% for m in get_flashed_messages() %}<div class="flash">{{m}}</div>{% endfor %}{{body|safe}}</main><footer>AlatHub · Marketplace B2B alat berat dan suku cadang Indonesia<br><a href="/terms">Syarat dan Ketentuan</a> · <a href="/privacy">Kebijakan Privasi</a></footer></body></html>
 """
 def page(title, body, **ctx):
@@ -1086,6 +1095,74 @@ def admin_commission_accruals():
     {% if a.status=='pending_review' %}<form method=post><input type=hidden name=_csrf value='{{csrf}}'><input type=hidden name=accrual_id value={{a.id}}><label>Catatan pemeriksaan</label><textarea name=review_note minlength=10 maxlength=1000 required></textarea><button name=action value=approve>Setujui akrual</button><button class=danger name=action value=void>Batalkan akrual</button></form>{% endif %}</div>
     {% else %}<p>Belum ada akrual komisi.</p>{% endfor %}"""
     return page("Pemeriksaan akrual komisi",body,rows=rows)
+
+@app.route("/admin/commission/invoices",methods=["GET","POST"])
+@role_required("admin")
+def admin_commission_invoices():
+    conn=db()
+    if request.method=="POST":
+        accrual_id=request.form.get("accrual_id",type=int)
+        due_days=request.form.get("due_days",type=int)
+        note=request.form.get("invoice_note","").strip()[:500]
+        if not accrual_id or due_days not in (7,14,30,45,60) or len(note)<10:
+            flash("Akrual, jatuh tempo, dan catatan invoice wajib valid.")
+            return redirect(url_for("admin_commission_invoices"))
+        accrual=conn.execute("""SELECT a.*,u.company,u.email FROM commission_accruals a
+            JOIN users u ON u.id=a.supplier_id WHERE a.id=?""",(accrual_id,)).fetchone()
+        if not accrual: abort(404)
+        if accrual["status"]!="approved": abort(409)
+        if accrual["commission_amount"]<=0: abort(400)
+        if conn.execute("SELECT 1 FROM commission_accrual_invoices WHERE accrual_id=?",(accrual_id,)).fetchone():
+            flash("Invoice untuk akrual ini sudah pernah dibuat.")
+            return redirect(url_for("admin_commission_invoices"))
+        now_dt=datetime.now(timezone.utc); now=now_dt.isoformat()
+        due=(now_dt+timedelta(days=due_days)).isoformat()
+        draft_no="DRAFT-COM-"+now_dt.strftime("%Y%m%d%H%M%S")+"-"+secrets.token_hex(3).upper()
+        snapshot={"description":f"Komisi AlatHub untuk order #{accrual['order_id']}",
+            "accrual_id":accrual_id,"order_id":accrual["order_id"],
+            "basis_amount":accrual["basis_amount"],"rate_bps":accrual["rate_bps"],
+            "commission_amount":accrual["commission_amount"],"review_note":accrual["review_note"],
+            "invoice_note":note,"created_by":current_user()["id"],
+            "tax_review_required":True,"commercial_status":"draft",
+            "tax_invoice_note":"Dokumen tagihan komersial AlatHub; bukan Faktur Pajak."}
+        try:
+            cur=conn.execute("""INSERT INTO billing_invoices
+                (invoice_number,order_id,supplier_id,invoice_type,status,currency,subtotal_amount,tax_amount,total_amount,snapshot_json,created_at,updated_at)
+                VALUES(?,?,?,'commission','draft','IDR',?,0,?,?,?,?)""",
+                (draft_no,accrual["order_id"],accrual["supplier_id"],accrual["commission_amount"],
+                 accrual["commission_amount"],json.dumps(snapshot,ensure_ascii=False),now,now))
+            invoice_id=cur.lastrowid
+            conn.execute("""INSERT INTO commission_accrual_invoices(accrual_id,invoice_id,created_by,created_at)
+                VALUES(?,?,?,?)""",(accrual_id,invoice_id,current_user()["id"],now))
+        except sqlite3.IntegrityError:
+            conn.rollback()
+            flash("Invoice untuk akrual ini sudah dibuat atau terjadi konflik. Periksa daftar invoice.")
+            return redirect(url_for("admin_commission_invoices"))
+        conn.execute("""INSERT INTO billing_invoice_events(invoice_id,actor_id,from_status,to_status,source,note,created_at)
+            VALUES(?,? ,NULL,'draft','commission_accrual',?,?)""",
+            (invoice_id,current_user()["id"],f"Draft komisi dari akrual #{accrual_id}. {note}",now))
+        audit("commission_invoice_drafted","billing_invoice",invoice_id,f"Akrual #{accrual_id}; {note}")
+        notify_user(accrual["supplier_id"],"Draft invoice komisi dibuat",
+            f"Draft invoice komisi untuk order #{accrual['order_id']} telah dibuat dan menunggu pemeriksaan admin. Belum menjadi tagihan jatuh tempo.",
+            "/billing/invoices")
+        conn.commit()
+        flash("Draft invoice komisi dibuat. Periksa dasar komersial dan pajak sebelum menerbitkan.")
+        return redirect(url_for("admin_commission_invoices"))
+    rows=conn.execute("""SELECT a.*,u.company,l.invoice_id,i.invoice_number,i.status AS invoice_status
+        FROM commission_accruals a JOIN users u ON u.id=a.supplier_id
+        LEFT JOIN commission_accrual_invoices l ON l.accrual_id=a.id
+        LEFT JOIN billing_invoices i ON i.id=l.invoice_id
+        WHERE a.status='approved' ORDER BY a.id DESC LIMIT 250""").fetchall()
+    body="""<h1>Invoice komisi</h1><p>Hanya akrual yang disetujui admin dapat dibuatkan draft invoice. Satu akrual hanya dapat ditautkan ke satu invoice. Draft belum menjadi tagihan sampai diperiksa dan diterbitkan melalui administrasi invoice.</p>
+    {% for a in rows %}<div class=card><b>Order #{{a.order_id}} · {{a.company}}</b>
+    <p>Basis IDR {{'{:,.0f}'.format(a.basis_amount)}} × {{'%.2f'|format(a.rate_bps/100)}}% = IDR {{'{:,.0f}'.format(a.commission_amount)}}</p>
+    {% if a.invoice_id %}<p>Invoice: {{a.invoice_number}} · {{a.invoice_status}}</p>
+    {% else %}<form method=post><input type=hidden name=_csrf value='{{csrf}}'><input type=hidden name=accrual_id value={{a.id}}>
+    <label>Jatuh tempo (hari)</label><select name=due_days><option value=14>14 hari</option><option value=7>7 hari</option><option value=30>30 hari</option><option value=45>45 hari</option><option value=60>60 hari</option></select>
+    <label>Catatan dasar invoice</label><textarea name=invoice_note minlength=10 maxlength=500 required></textarea>
+    <button>Buat draft invoice</button></form>{% endif %}</div>
+    {% else %}<p>Belum ada akrual komisi yang disetujui.</p>{% endfor %}"""
+    return page("Invoice komisi",body,rows=rows)
 
 @app.route("/admin/disputes",methods=["GET","POST"])
 @role_required("admin")
