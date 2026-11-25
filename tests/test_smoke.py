@@ -254,6 +254,12 @@ def test_additive_listing_schema_migration(tmp_path):
         price REAL, price_unit TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
         created_at TEXT NOT NULL
     )""")
+    conn.execute("""CREATE TABLE rfqs (
+        id INTEGER PRIMARY KEY, buyer_id INTEGER NOT NULL, title TEXT NOT NULL,
+        kind TEXT NOT NULL, category TEXT NOT NULL, specification TEXT NOT NULL,
+        quantity REAL NOT NULL, unit TEXT NOT NULL, location TEXT NOT NULL,
+        needed_by TEXT, status TEXT NOT NULL DEFAULT 'open', created_at TEXT NOT NULL
+    )""")
     conn.commit()
     conn.close()
     previous=flask_app.config["DATABASE"]
@@ -263,8 +269,10 @@ def test_additive_listing_schema_migration(tmp_path):
             init_db()
             columns={row["name"] for row in db().execute("PRAGMA table_info(listings)")}
             user_columns={row["name"] for row in db().execute("PRAGMA table_info(users)")}
-        assert {"condition","part_number","stock","capacity","manufacture_year","warranty","availability"} <= columns
+        assert {"deal_type","condition","part_number","stock","capacity","manufacture_year","warranty","availability"} <= columns
         assert "phone" in user_columns
+        rfq_columns={row["name"] for row in db().execute("PRAGMA table_info(rfqs)")}
+        assert "deal_type" in rfq_columns
     finally:
         flask_app.config["DATABASE"]=previous
 
