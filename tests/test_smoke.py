@@ -273,3 +273,37 @@ def test_deactivated_supplier_listing_is_hidden(client):
     assert client.get(f"/listing/{listing_id}").status_code == 404
     assert b"Listing Excavator" not in client.get("/marketplace").data
     assert b"Listing Excavator" not in client.get("/").data
+
+def test_buyer_can_cancel_order_before_work_starts(client):
+    register(client,"Buyer Co","buyer@example.com","buyer")
+    login(client,"buyer@example.com")
+    with flask_app.app_context():
+        conn=db()
+        supplier=conn.execute(
+            "INSERT INTO users(email,password_hash,role,company,created_at) VALUES(?,?,?,?,?)",
+            ("supplier@example.com",generate_password_hash("StrongPass123!"),"supplier","Supplier Co","2026-01-01T00:00:00")
+        )
+        buyer=conn.execute("SELECT id FROM users WHERE email='buyer@example.com'").fetchone()
+        rfq=conn.execute(
+            """INSERT INTO rfqs(buyer_id,title,kind,category,specification,quantity,unit,location,created_at)
+               VALUES(?,?,?,?,?,?,?,?,?)""",
+            (buyer["id"],"Cancel RFQ","equipment","Excavator","20 ton",1,"unit","Bekasi","2026-01-01T00:00:00")
+        )
+        quote=conn.execute(
+            """INSERT INTO quotes(rfq_id,supplier_id,price,price_unit,lead_time,valid_until,status,created_at,updated_at)
+               VALUES(?,?,?,?,?,?,?,?,?)""",
+            (rfq.lastrowid,supplier.lastrowid,1000000,"total","5 hari","2099-12-31","accepted","2026-01-01T00:00:00","2026-01-01T00:00:00")
+        )
+        order=conn.execute(
+            """INSERT INTO orders(rfq_id,quote_id,buyer_id,supplier_id,status,created_at,updated_at)
+               VALUES(?,?,?,?,?,?,?)""",
+            (rfq.lastrowid,quote.lastrowid,buyer["id"],supplier.lastrowid,"awaiting_supplier_confirmation","2026-01-01T00:00:00","2026-01-01T00:00:00")
+        )
+        order_id=order.lastrowid
+        conn.commit()
+    token=csrf(client)
+    response=client.post(f"/order/{order_id}/transition/cancel",data={"_csrf":token},follow_redirects=True)
+    assert response.status_code == 200
+    with flask_app.app_context():
+        order=db().execute("SELECT status FROM orders WHERE id=?",(order_id,)).fetchone()
+        assert order["status"] == "cancelled"
