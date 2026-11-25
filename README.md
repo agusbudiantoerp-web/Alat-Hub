@@ -90,3 +90,7 @@ The proposed supplier subscription, commission, invoice, and payment controls ar
 ## CI diagnostics
 
 The GitHub Actions workflow preserves a diagnostics artifact on every run, including dependency versions, Python version, repository file listing, and pytest collection output. The test step uses verbose pytest output and a JUnit report. If GitHub's job-log API is unavailable, download the `pytest-diagnostics` artifact from the workflow run to diagnose runner failures. This change improves observability; it does not imply that tests currently pass.
+
+## Release gate
+
+Before any production launch, follow the evidence-based checklist in [docs/RELEASE_GATE.md](docs/RELEASE_GATE.md). The current branch is development and is not certified production-ready.
