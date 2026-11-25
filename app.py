@@ -446,6 +446,8 @@ def quote_new(rfq_id):
     if not r: abort(404)
     matched = db().execute("SELECT 1 FROM listings WHERE supplier_id=? AND status='approved' AND kind=? AND deal_type=? AND lower(trim(category))=lower(trim(?)) LIMIT 1", (current_user()["id"],r["kind"],r["deal_type"],r["category"])).fetchone()
     if not matched: abort(403)
+    existing=db().execute("SELECT status FROM quotes WHERE rfq_id=? AND supplier_id=?",(rfq_id,current_user()["id"])).fetchone()
+    if existing and existing["status"]!="submitted": abort(403)
     if request.method=="POST":
         f=request.form
         try: price=float(f.get("price","0"))
@@ -561,7 +563,7 @@ def dashboard():
     u=current_user(); conn=db()
     if u["role"]=="supplier":
         listings=conn.execute("SELECT * FROM listings WHERE supplier_id=? ORDER BY id DESC",(u["id"],)).fetchall()
-        rfqs=conn.execute("SELECT * FROM rfqs WHERE status='open' AND EXISTS (SELECT 1 FROM listings l WHERE l.supplier_id=? AND l.status='approved' AND l.kind=rfqs.kind AND l.deal_type=rfqs.deal_type AND lower(trim(l.category))=lower(trim(rfqs.category))) ORDER BY id DESC",(u["id"],)).fetchall()
+        rfqs=conn.execute("SELECT * FROM rfqs WHERE status='open' AND EXISTS (SELECT 1 FROM listings l WHERE l.supplier_id=? AND l.status='approved' AND l.kind=rfqs.kind AND l.deal_type=rfqs.deal_type AND lower(trim(l.category))=lower(trim(rfqs.category))) AND NOT EXISTS (SELECT 1 FROM quotes q WHERE q.rfq_id=rfqs.id AND q.supplier_id=? AND q.status<>'submitted') ORDER BY id DESC",(u["id"],u["id"])).fetchall()
         quotes=conn.execute("SELECT q.*,r.title FROM quotes q JOIN rfqs r ON r.id=q.rfq_id WHERE q.supplier_id=? ORDER BY q.id DESC",(u["id"],)).fetchall()
         orders=conn.execute("SELECT o.*,r.title,b.phone AS buyer_phone FROM orders o JOIN rfqs r ON r.id=o.rfq_id JOIN users b ON b.id=o.buyer_id WHERE o.supplier_id=? ORDER BY o.id DESC",(u["id"],)).fetchall()
         order_events=conn.execute("SELECT e.*,o.id AS order_id FROM order_events e JOIN orders o ON o.id=e.order_id WHERE o.supplier_id=? ORDER BY e.id",(u["id"],)).fetchall()
