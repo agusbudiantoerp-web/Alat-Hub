@@ -27,7 +27,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
  id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL,
  role TEXT NOT NULL CHECK(role IN ('buyer','supplier','admin')),
- company TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL
+ company TEXT NOT NULL, phone TEXT DEFAULT '', active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS listings (
  id INTEGER PRIMARY KEY, supplier_id INTEGER NOT NULL REFERENCES users(id),
@@ -111,6 +111,9 @@ def init_db():
     conn=db()
     conn.executescript(SCHEMA)
     # Idempotent additive migrations for databases created by earlier AlatHub iterations.
+    user_columns={row["name"] for row in conn.execute("PRAGMA table_info(users)").fetchall()}
+    if "phone" not in user_columns:
+        conn.execute("ALTER TABLE users ADD COLUMN phone TEXT DEFAULT ''")
     existing={row["name"] for row in conn.execute("PRAGMA table_info(listings)").fetchall()}
     additions={
         "condition":"TEXT DEFAULT ''",
@@ -224,17 +227,19 @@ def register():
     if request.method == "POST":
         email=request.form.get("email","").strip().lower()
         company=request.form.get("company","").strip()
+        phone=request.form.get("phone","").strip()
         role=request.form.get("role","")
         password=request.form.get("password","")
-        if not email or "@" not in email or not company or role not in ("buyer","supplier") or len(password)<10:
+        phone_digits="".join(ch for ch in phone if ch.isdigit())
+        if not email or "@" not in email or not company or role not in ("buyer","supplier") or len(password)<10 or (phone and (len(phone_digits)<8 or len(phone_digits)>15)):
             flash("Periksa data. Kata sandi minimal 10 karakter."); return redirect(url_for("register"))
         try:
-            db().execute("INSERT INTO users(email,password_hash,role,company,created_at) VALUES(?,?,?,?,?)",
-                         (email,generate_password_hash(password),role,company,datetime.now(timezone.utc).isoformat()))
+            db().execute("INSERT INTO users(email,password_hash,role,company,phone,created_at) VALUES(?,?,?,?,?,?)",
+                         (email,generate_password_hash(password),role,company,phone,datetime.now(timezone.utc).isoformat()))
             db().commit(); flash("Akun dibuat. Silakan masuk."); return redirect(url_for("login"))
         except sqlite3.IntegrityError:
             flash("Email sudah terdaftar.")
-    return page("Daftar", """<div class=card><h1>Daftar AlatHub</h1><form method=post><input type=hidden name=_csrf value="{{csrf}}"><label>Nama perusahaan</label><input name=company required><label>Email</label><input name=email type=email required><label>Peran</label><select name=role><option value=buyer>Pembeli</option><option value=supplier>Pemasok</option></select><label>Kata sandi (min. 10 karakter)</label><input name=password type=password minlength=10 required><button>Buat akun</button></form></div>""")
+    return page("Daftar", """<div class=card><h1>Daftar AlatHub</h1><form method=post><input type=hidden name=_csrf value="{{csrf}}"><label>Nama perusahaan</label><input name=company required><label>Nomor telepon / WhatsApp (opsional)</label><input name=phone type=tel placeholder="+62..."><label>Email</label><input name=email type=email required><label>Peran</label><select name=role><option value=buyer>Pembeli</option><option value=supplier>Pemasok</option></select><label>Kata sandi (min. 10 karakter)</label><input name=password type=password minlength=10 required><button>Buat akun</button></form></div>""")
 
 @app.route("/login", methods=["GET","POST"])
 def login():
@@ -455,26 +460,26 @@ def dashboard():
         listings=conn.execute("SELECT * FROM listings WHERE supplier_id=? ORDER BY id DESC",(u["id"],)).fetchall()
         rfqs=conn.execute("SELECT * FROM rfqs WHERE status='open' AND EXISTS (SELECT 1 FROM listings l WHERE l.supplier_id=? AND l.status='approved' AND l.kind=rfqs.kind AND lower(trim(l.category))=lower(trim(rfqs.category))) ORDER BY id DESC",(u["id"],)).fetchall()
         quotes=conn.execute("SELECT q.*,r.title FROM quotes q JOIN rfqs r ON r.id=q.rfq_id WHERE q.supplier_id=? ORDER BY q.id DESC",(u["id"],)).fetchall()
-        orders=conn.execute("SELECT o.*,r.title FROM orders o JOIN rfqs r ON r.id=o.rfq_id WHERE o.supplier_id=? ORDER BY o.id DESC",(u["id"],)).fetchall()
+        orders=conn.execute("SELECT o.*,r.title,b.phone AS buyer_phone FROM orders o JOIN rfqs r ON r.id=o.rfq_id JOIN users b ON b.id=o.buyer_id WHERE o.supplier_id=? ORDER BY o.id DESC",(u["id"],)).fetchall()
         order_events=conn.execute("SELECT e.*,o.id AS order_id FROM order_events e JOIN orders o ON o.id=e.order_id WHERE o.supplier_id=? ORDER BY e.id",(u["id"],)).fetchall()
     elif u["role"]=="buyer":
         listings=[]; rfqs=conn.execute("SELECT * FROM rfqs WHERE buyer_id=? ORDER BY id DESC",(u["id"],)).fetchall()
-        quotes=conn.execute("SELECT q.*,r.title,u.company AS supplier_company FROM quotes q JOIN rfqs r ON r.id=q.rfq_id JOIN users u ON u.id=q.supplier_id WHERE r.buyer_id=? ORDER BY q.id DESC",(u["id"],)).fetchall()
-        orders=conn.execute("SELECT o.*,r.title FROM orders o JOIN rfqs r ON r.id=o.rfq_id WHERE o.buyer_id=? ORDER BY o.id DESC",(u["id"],)).fetchall()
+        quotes=conn.execute("SELECT q.*,r.title,u.company AS supplier_company,u.phone AS supplier_phone FROM quotes q JOIN rfqs r ON r.id=q.rfq_id JOIN users u ON u.id=q.supplier_id WHERE r.buyer_id=? ORDER BY q.id DESC",(u["id"],)).fetchall()
+        orders=conn.execute("SELECT o.*,r.title,s.phone AS supplier_phone FROM orders o JOIN rfqs r ON r.id=o.rfq_id JOIN users s ON s.id=o.supplier_id WHERE o.buyer_id=? ORDER BY o.id DESC",(u["id"],)).fetchall()
         order_events=conn.execute("SELECT e.*,o.id AS order_id FROM order_events e JOIN orders o ON o.id=e.order_id WHERE o.buyer_id=? ORDER BY e.id",(u["id"],)).fetchall()
     else:
         listings=conn.execute("SELECT l.*,u.company FROM listings l JOIN users u ON u.id=l.supplier_id ORDER BY l.id DESC").fetchall()
         rfqs=conn.execute("SELECT r.*,u.company FROM rfqs r JOIN users u ON u.id=r.buyer_id ORDER BY r.id DESC").fetchall()
         quotes=conn.execute("SELECT q.*,r.title,u.company FROM quotes q JOIN rfqs r ON r.id=q.rfq_id JOIN users u ON u.id=q.supplier_id ORDER BY q.id DESC").fetchall()
-        orders=conn.execute("SELECT o.*,r.title,b.company AS buyer_company,s.company AS supplier_company FROM orders o JOIN rfqs r ON r.id=o.rfq_id JOIN users b ON b.id=o.buyer_id JOIN users s ON s.id=o.supplier_id ORDER BY o.id DESC").fetchall()
+        orders=conn.execute("SELECT o.*,r.title,b.company AS buyer_company,b.phone AS buyer_phone,s.company AS supplier_company,s.phone AS supplier_phone FROM orders o JOIN rfqs r ON r.id=o.rfq_id JOIN users b ON b.id=o.buyer_id JOIN users s ON s.id=o.supplier_id ORDER BY o.id DESC").fetchall()
         order_events=conn.execute("SELECT e.*,o.id AS order_id FROM order_events e JOIN orders o ON o.id=e.order_id ORDER BY e.id").fetchall()
     users=conn.execute("SELECT id,email,role,company,active FROM users ORDER BY id") .fetchall() if u["role"]=="admin" else []
     body="""<h1>Dashboard {{u.company}}</h1><p class=muted>Peran: {{u.role}}</p>
     {% if u.role=='supplier' %}<p><a class=btn href=/listing/new>Tambah listing</a></p>{% elif u.role=='buyer' %}<p><a class=btn href=/rfq/new>Buat RFQ</a></p>{% endif %}
     {% if u.role in ['supplier','admin'] %}<h2>Listing</h2><table><tr><th>Nama</th><th>Jenis</th><th>Status</th><th>Aksi</th></tr>{% for x in listings %}<tr><td>{{x.title}}</td><td>{{x.kind}}</td><td>{{x.status}}</td><td>{% if u.role=='admin' and x.status=='pending' %}{% for a in ['approved','rejected'] %}<form method=post style=display:inline action=/admin/listing/{{x.id}}/{{a}}><input type=hidden name=_csrf value='{{csrf}}'><button>{{a}}</button></form>{% endfor %}{% elif u.role=='admin' and x.status=='approved' %}<form method=post action=/admin/listing/{{x.id}}/inactive><input type=hidden name=_csrf value='{{csrf}}'><button>Nonaktifkan</button></form>{% elif u.role=='admin' and x.status in ['inactive','rejected'] %}<form method=post action=/admin/listing/{{x.id}}/approved><input type=hidden name=_csrf value='{{csrf}}'><button>Aktifkan kembali</button></form>{% endif %}</td></tr>{% endfor %}</table>{% endif %}
     <h2>RFQ</h2><div class=grid>{% for r in rfqs %}<div class=card><b>{{r.title}}</b><p>{{r.quantity}} {{r.unit}} · {{r.location}}</p><small>{{r.status}}</small>{% if u.role=='supplier' %}<p><a class=btn href=/quote/{{r.id}}>Kirim penawaran</a></p>{% endif %}</div>{% endfor %}</div>
-    <h2>Penawaran</h2><table><tr><th>RFQ</th><th>Pemasok</th><th>Harga</th><th>Basis harga</th><th>Lead time</th><th>Berlaku sampai</th><th>Catatan</th><th>Status / aksi</th></tr>{% for q in quotes %}<tr><td>{{q.title}}</td><td>{{q.supplier_company if q.supplier_company is defined else q.company if q.company is defined else u.company}}</td><td>Rp {{'{:,.0f}'.format(q.price)}}</td><td>{{q.price_unit}}</td><td>{{q.lead_time}}</td><td>{{q.valid_until}}</td><td>{{q.notes}}</td><td>{{q.status}} {% if u.role=='buyer' and q.status=='submitted' %}{% for d in ['accepted','rejected'] %}<form method=post style=display:inline action=/quote/{{q.id}}/decision/{{d}}><input type=hidden name=_csrf value='{{csrf}}'><button>{{d}}</button></form>{% endfor %}{% endif %}</td></tr>{% endfor %}</table>
-    <h2>Order</h2><table><tr><th>RFQ</th><th>Status</th><th>Aksi</th></tr>{% for o in orders %}<tr><td>{{o.title}}<br><small>{% for e in order_events if e.order_id==o.id %}{{e.to_status}} · {{e.created_at[:10]}}{% if not loop.last %} → {% endif %}{% endfor %}</small></td><td>{{o.status}}</td><td>
+    <h2>Penawaran</h2><table><tr><th>RFQ</th><th>Pemasok</th><th>Kontak</th><th>Harga</th><th>Basis harga</th><th>Lead time</th><th>Berlaku sampai</th><th>Catatan</th><th>Status / aksi</th></tr>{% for q in quotes %}<tr><td>{{q.title}}</td><td>{{q.supplier_company if q.supplier_company is defined else q.company if q.company is defined else u.company}}</td><td>{% if u.role=='buyer' and q.status=='accepted' and q.supplier_phone %}{{q.supplier_phone}}{% else %}Tersedia setelah dipilih{% endif %}</td><td>Rp {{'{:,.0f}'.format(q.price)}}</td><td>{{q.price_unit}}</td><td>{{q.lead_time}}</td><td>{{q.valid_until}}</td><td>{{q.notes}}</td><td>{{q.status}} {% if u.role=='buyer' and q.status=='submitted' %}{% for d in ['accepted','rejected'] %}<form method=post style=display:inline action=/quote/{{q.id}}/decision/{{d}}><input type=hidden name=_csrf value='{{csrf}}'><button>{{d}}</button></form>{% endfor %}{% endif %}</td></tr>{% endfor %}</table>
+    <h2>Order</h2><table><tr><th>RFQ</th><th>Status</th><th>Aksi</th></tr>{% for o in orders %}<tr><td>{{o.title}}<br><small>{% if u.role=='buyer' and o.supplier_phone %}Kontak pemasok: {{o.supplier_phone}} · {% elif u.role=='supplier' and o.buyer_phone %}Kontak buyer: {{o.buyer_phone}} · {% endif %}{% for e in order_events if e.order_id==o.id %}{{e.to_status}} · {{e.created_at[:10]}}{% if not loop.last %} → {% endif %}{% endfor %}</small></td><td>{{o.status}}</td><td>
     {% if u.role=='supplier' and o.status=='awaiting_supplier_confirmation' %}{% for a in ['confirm','decline'] %}<form method=post style=display:inline action=/order/{{o.id}}/transition/{{a}}><input type=hidden name=_csrf value='{{csrf}}'><button>{{a}}</button></form>{% endfor %}
     {% elif u.role=='supplier' and o.status=='confirmed' %}<form method=post action=/order/{{o.id}}/transition/start><input type=hidden name=_csrf value='{{csrf}}'><button>Mulai pekerjaan</button></form>
     {% elif u.role=='supplier' and o.status=='in_progress' %}<form method=post action=/order/{{o.id}}/transition/complete><input type=hidden name=_csrf value='{{csrf}}'><button>Selesaikan</button></form>
