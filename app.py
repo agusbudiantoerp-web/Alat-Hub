@@ -391,6 +391,7 @@ def marketplace():
     deal_type=request.args.get("deal_type","")
     q=request.args.get("q","").strip()
     location=request.args.get("location","").strip()
+    sort=request.args.get("sort","newest")
     page_no=max(1,request.args.get("page",1,type=int))
     per_page=12
     where=" FROM listings l JOIN users u ON u.id=l.supplier_id WHERE l.status='approved' AND u.active=1"
@@ -406,13 +407,15 @@ def marketplace():
         where+=" AND l.location LIKE ?"; args.append(f"%{location}%")
     conn=db()
     total=conn.execute("SELECT COUNT(*)"+where,args).fetchone()[0]
-    rows=conn.execute("SELECT l.*,u.company"+where+" ORDER BY l.id DESC LIMIT ? OFFSET ?",args+[per_page,(page_no-1)*per_page]).fetchall()
+    order_by={"price_asc":"CASE WHEN l.price IS NULL THEN 1 ELSE 0 END,l.price ASC,l.id DESC","price_desc":"CASE WHEN l.price IS NULL THEN 1 ELSE 0 END,l.price DESC,l.id DESC"}.get(sort,"l.id DESC")
+    if sort not in ("newest","price_asc","price_desc"): sort="newest"
+    rows=conn.execute("SELECT l.*,u.company"+where+" ORDER BY "+order_by+" LIMIT ? OFFSET ?",args+[per_page,(page_no-1)*per_page]).fetchall()
     pages=max(1,(total+per_page-1)//per_page)
     return page("Marketplace", """<h1>Marketplace</h1>
-    <form method=get class=card><div class=grid><div><label>Kata kunci</label><input name=q value="{{q}}" placeholder="Nama alat, brand, model, part number"></div><div><label>Jenis transaksi</label><select name=deal_type><option value="">Semua</option><option value=sale {% if deal_type=='sale' %}selected{% endif %}>Jual</option><option value=rent {% if deal_type=='rent' %}selected{% endif %}>Sewa</option></select></div><div><label>Jenis barang</label><select name=kind><option value="">Semua</option><option value=equipment {% if kind=='equipment' %}selected{% endif %}>Alat berat</option><option value=parts {% if kind=='parts' %}selected{% endif %}>Spare part</option></select></div><div><label>Lokasi</label><input name=location value="{{location}}" placeholder="Kota / provinsi"></div></div><button>Cari listing</button> <a href=/marketplace>Reset</a></form>
+    <form method=get class=card><div class=grid><div><label>Kata kunci</label><input name=q value="{{q}}" placeholder="Nama alat, brand, model, part number"></div><div><label>Jenis transaksi</label><select name=deal_type><option value="">Semua</option><option value=sale {% if deal_type=='sale' %}selected{% endif %}>Jual</option><option value=rent {% if deal_type=='rent' %}selected{% endif %}>Sewa</option></select></div><div><label>Jenis barang</label><select name=kind><option value="">Semua</option><option value=equipment {% if kind=='equipment' %}selected{% endif %}>Alat berat</option><option value=parts {% if kind=='parts' %}selected{% endif %}>Spare part</option></select></div><div><label>Lokasi</label><input name=location value="{{location}}" placeholder="Kota / provinsi"></div><div><label>Urutkan</label><select name=sort><option value=newest {% if sort=='newest' %}selected{% endif %}>Terbaru</option><option value=price_asc {% if sort=='price_asc' %}selected{% endif %}>Harga terendah</option><option value=price_desc {% if sort=='price_desc' %}selected{% endif %}>Harga tertinggi</option></select></div></div><button>Cari listing</button> <a href=/marketplace>Reset</a></form>
     <p class=muted>{{total}} listing ditemukan · Halaman {{page_no}} dari {{pages}}</p>
     <div class=grid>{% for x in rows %}<div class=card>{% if x.image_filename %}<img src="/media/{{x.image_filename}}" alt="{{x.title}}" style="width:100%;height:180px;object-fit:cover;border-radius:8px">{% endif %}<span class=pill>{{'Alat berat' if x.kind=='equipment' else 'Spare part'}}</span><h3><a href=/listing/{{x.id}}>{{x.title}}</a></h3><p>{{x.category}} · {{x.brand}} {{x.model}} · {{'Sewa' if x.deal_type=='rent' else 'Jual'}}</p><p>{{x.location}} · {{x.company}}</p>{% if x.part_number %}<p>Part number: {{x.part_number}}</p>{% endif %}<b>{{'Rp {:,.0f}'.format(x.price) if x.price else 'Hubungi pemasok'}} / {{x.price_unit}}</b></div>{% else %}<p>Belum ada listing yang sesuai pencarian.</p>{% endfor %}</div>
-    {% if pages>1 %}<p>{% if page_no>1 %}<a href="{{url_for('marketplace',kind=kind,deal_type=deal_type,q=q,location=location,page=page_no-1)}}">← Sebelumnya</a>{% endif %} {% if page_no<pages %}<a href="{{url_for('marketplace',kind=kind,deal_type=deal_type,q=q,location=location,page=page_no+1)}}">Berikutnya →</a>{% endif %}</p>{% endif %}""",rows=rows,kind=kind,deal_type=deal_type,q=q,location=location,total=total,page_no=page_no,pages=pages)
+    {% if pages>1 %}<p>{% if page_no>1 %}<a href="{{url_for('marketplace',kind=kind,deal_type=deal_type,q=q,location=location,sort=sort,page=page_no-1)}}">← Sebelumnya</a>{% endif %} {% if page_no<pages %}<a href="{{url_for('marketplace',kind=kind,deal_type=deal_type,q=q,location=location,sort=sort,page=page_no+1)}}">Berikutnya →</a>{% endif %}</p>{% endif %}""",rows=rows,kind=kind,deal_type=deal_type,q=q,location=location,sort=sort,total=total,page_no=page_no,pages=pages)
 
 @app.route("/listing/<int:listing_id>")
 def listing_detail(listing_id):
