@@ -13,6 +13,12 @@ Wajib set SECRET_KEY acak yang panjang. Untuk Render, gunakan environment variab
 7. Buat admin melalui shell: flask --app app create-admin.
 8. Jangan jalankan seed-demo di production.
 
+## Backup dan restore SQLite
+- Buat backup online: `flask --app app backup-db` atau berikan `--output` ke lokasi yang aman.
+- Restore hanya setelah memeriksa file backup: `flask --app app restore-db <file-backup> --confirm`.
+- Restore memvalidasi integritas dan tabel inti, lalu membuat snapshot database aktif sebelum mengganti data.
+- Backup eksternal/off-site dan jadwal otomatis belum dikonfigurasi. Simpan salinan terenkripsi di lokasi terpisah dan lakukan restore drill berkala.
+
 ## Lokal Windows
 Jalankan run_windows.bat dari folder project. Database lokal dibuat pada instance/alathub.sqlite3. Jangan menghapus database jika berisi data yang ingin dipertahankan.
 
