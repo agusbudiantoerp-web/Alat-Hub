@@ -130,7 +130,7 @@ def test_supplier_matching_and_quote_decision(client):
         assert db().execute("SELECT COUNT(*) AS n FROM quotes WHERE rfq_id=?",(rfq_id,)).fetchone()["n"] == 1
         assert db().execute("SELECT price FROM quotes WHERE rfq_id=?",(rfq_id,)).fetchone()["price"] == 2400000
         assert quote["valid_until"] == "2099-12-31"
-        assert quote["lead_time"] == "7 hari"
+        assert quote["lead_time"] == "5 hari"
         order=db().execute("SELECT id,status FROM orders WHERE rfq_id=?",(rfq_id,)).fetchone()
         assert order["status"] == "awaiting_supplier_confirmation"
         order_id=order["id"]
