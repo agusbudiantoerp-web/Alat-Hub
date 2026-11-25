@@ -1,4 +1,4 @@
-import os, sqlite3, secrets, math, uuid
+import os, sqlite3, secrets, math, uuid, json
 import click
 from datetime import datetime, date, timezone
 from zoneinfo import ZoneInfo
@@ -202,6 +202,9 @@ def init_db():
     user_columns={row["name"] for row in conn.execute("PRAGMA table_info(users)").fetchall()}
     if "phone" not in user_columns:
         conn.execute("ALTER TABLE users ADD COLUMN phone TEXT DEFAULT ''")
+    quote_columns={row["name"] for row in conn.execute("PRAGMA table_info(quotes)").fetchall()}
+    if "commercial_terms" not in quote_columns:
+        conn.execute("ALTER TABLE quotes ADD COLUMN commercial_terms TEXT NOT NULL DEFAULT '{}'")
     rfq_columns={row["name"] for row in conn.execute("PRAGMA table_info(rfqs)").fetchall()}
     if "deal_type" not in rfq_columns:
         conn.execute("ALTER TABLE rfqs ADD COLUMN deal_type TEXT NOT NULL DEFAULT 'sale'")
@@ -234,6 +237,7 @@ def init_db():
         (4,"private supplier company verification documents"),
         (5,"manual supplier plan assignment and listing entitlements"),
         (6,"listing reports and admin moderation"),
+        (7,"structured commercial terms for quotations"),
     ]
     for version,name in migration_rows:
         conn.execute(
@@ -775,20 +779,32 @@ def quote_new(rfq_id):
             valid_date=None
         if not math.isfinite(price) or price<=0 or not f.get("price_unit") or not f.get("lead_time") or valid_date is None or valid_date<today_local():
             flash("Periksa harga, satuan, lead time, dan masa berlaku penawaran."); return redirect(url_for("quote_new",rfq_id=rfq_id))
+        try:
+            mobilization=float(f.get("mobilization_cost") or 0)
+            deposit=float(f.get("deposit_amount") or 0)
+        except ValueError:
+            mobilization=deposit=-1
+        if not math.isfinite(mobilization) or not math.isfinite(deposit) or mobilization<0 or deposit<0:
+            flash("Biaya mobilisasi dan deposit harus angka nol atau lebih."); return redirect(url_for("quote_new",rfq_id=rfq_id))
+        terms={"mobilization_cost":mobilization,"deposit_amount":deposit,
+            "operator_included":f.get("operator_included")=="yes","fuel_included":f.get("fuel_included")=="yes",
+            "warranty_terms":f.get("warranty_terms","").strip()[:500],"return_terms":f.get("return_terms","").strip()[:500],
+            "delivery_estimate":f.get("delivery_estimate","").strip()[:200],"exclusions":f.get("exclusions","").strip()[:1000]}
+        commercial_terms=json.dumps(terms,ensure_ascii=False)
         now=datetime.now(timezone.utc).isoformat()
         existing=db().execute("SELECT * FROM quotes WHERE rfq_id=? AND supplier_id=?",(rfq_id,current_user()["id"])).fetchone()
         if existing and existing["status"] != "submitted":
             flash("Penawaran yang sudah diputuskan buyer tidak dapat direvisi."); return redirect(url_for("dashboard"))
         if existing:
-            db().execute("UPDATE quotes SET price=?,price_unit=?,lead_time=?,valid_until=?,notes=?,updated_at=? WHERE id=?",(price,f["price_unit"],f["lead_time"],valid,f.get("notes",""),now,existing["id"]))
+            db().execute("UPDATE quotes SET price=?,price_unit=?,lead_time=?,valid_until=?,notes=?,commercial_terms=?,updated_at=? WHERE id=?",(price,f["price_unit"],f["lead_time"],valid,f.get("notes",""),commercial_terms,now,existing["id"]))
             audit("quote_revised","quote",existing["id"])
         else:
-            cur=db().execute("""INSERT INTO quotes(rfq_id,supplier_id,price,price_unit,lead_time,valid_until,notes,created_at,updated_at)
-             VALUES(?,?,?,?,?,?,?,?,?)""",(rfq_id,current_user()["id"],price,f["price_unit"],f["lead_time"],valid,f.get("notes",""),now,now))
+            cur=db().execute("""INSERT INTO quotes(rfq_id,supplier_id,price,price_unit,lead_time,valid_until,notes,commercial_terms,created_at,updated_at)
+             VALUES(?,?,?,?,?,?,?,?,?,?)""",(rfq_id,current_user()["id"],price,f["price_unit"],lead_time,valid,f.get("notes",""),commercial_terms,now,now))
             audit("quote_submitted","quote",cur.lastrowid)
         notify_user(r["buyer_id"],"Penawaran baru diterima",f"{current_user()['company']} mengirim atau memperbarui penawaran untuk {r['title']}.","/dashboard")
         db().commit(); flash("Penawaran berhasil disimpan."); return redirect(url_for("dashboard"))
-    return page("Kirim penawaran", """<div class=card><h1>{{r.title}}</h1><p>{{r.category}} · {{r.quantity}} {{r.unit}} · {{r.location}} · {{'Sewa' if r.deal_type=='rent' else 'Jual'}}</p><p>{{r.specification}}</p><p>Dibutuhkan: {{r.needed_by or 'Tanggal belum ditentukan'}}</p><form method=post><input type=hidden name=_csrf value="{{csrf}}"><label>Harga total (IDR)</label><input name=price type=number min=1 step=0.01 required><label>Satuan harga</label><input name=price_unit placeholder="total / per unit / per hari" required><label>Lead time / durasi pemenuhan</label><input name=lead_time required><label>Berlaku sampai (WIB)</label><input name=valid_until type=date min="{{today}}" required><label>Catatan</label><textarea name=notes></textarea><button>Kirim penawaran</button></form></div>""",r=r,today=today_local().isoformat())
+    return page("Kirim penawaran", """<div class=card><h1>{{r.title}}</h1><p>{{r.category}} · {{r.quantity}} {{r.unit}} · {{r.location}} · {{'Sewa' if r.deal_type=='rent' else 'Jual'}}</p><p>{{r.specification}}</p><p>Dibutuhkan: {{r.needed_by or 'Tanggal belum ditentukan'}}</p><form method=post><input type=hidden name=_csrf value="{{csrf}}"><label>Harga total (IDR)</label><input name=price type=number min=1 step=0.01 required><label>Satuan harga</label><input name=price_unit placeholder="total / per unit / per hari" required><label>Lead time / durasi pemenuhan</label><input name=lead_time required><label>Berlaku sampai (WIB)</label><input name=valid_until type=date min="{{today}}" required><h3>Ketentuan komersial</h3><label>Biaya mobilisasi / pengiriman (IDR)</label><input name=mobilization_cost type=number min=0 step=0.01 value=0><label>Deposit / uang jaminan (IDR)</label><input name=deposit_amount type=number min=0 step=0.01 value=0><label>Operator termasuk?</label><select name=operator_included><option value=no>Tidak</option><option value=yes>Ya</option></select><label>BBM termasuk?</label><select name=fuel_included><option value=no>Tidak</option><option value=yes>Ya</option></select><label>Estimasi pengiriman / mobilisasi</label><input name=delivery_estimate maxlength=200><label>Garansi / ketentuan retur</label><textarea name=warranty_terms maxlength=500></textarea><label>Ketentuan pengembalian unit / barang</label><textarea name=return_terms maxlength=500></textarea><label>Pengecualian / biaya yang tidak termasuk</label><textarea name=exclusions maxlength=1000></textarea><label>Catatan tambahan</label><textarea name=notes></textarea><button>Kirim penawaran</button></form></div>""",r=r,today=today_local().isoformat())
 
 @app.route("/quote/<int:quote_id>/decision/<decision>",methods=["POST"])
 @role_required("buyer")
