@@ -115,6 +115,9 @@ def test_supplier_matching_and_quote_decision(client):
     },follow_redirects=True)
     assert revised.status_code == 200
 
+    # Contact details stay private until the buyer selects a quotation.
+    before_acceptance=buyer.get("/dashboard")
+    assert b"+6281234567890" not in before_acceptance.data
     token=csrf(buyer)
     decision=buyer.post("/quote/1/decision/accepted",data={"_csrf":token},follow_redirects=True)
     assert decision.status_code == 200
