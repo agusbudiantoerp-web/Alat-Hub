@@ -1085,7 +1085,11 @@ def admin_billing():
             flash("Hanya draft yang dapat dibatalkan; status invoice tidak diubah.")
             return redirect(url_for("admin_billing"))
         now=datetime.now(timezone.utc).isoformat()
-        conn.execute("UPDATE billing_invoices SET status='void',updated_at=? WHERE id=? AND status='draft'",(now,invoice_id))
+        updated=conn.execute("UPDATE billing_invoices SET status='void',updated_at=? WHERE id=? AND status='draft'",(now,invoice_id)).rowcount
+        if updated!=1:
+            conn.rollback()
+            flash("Status draft sudah berubah atau pembatalan tidak berhasil. Muat ulang daftar invoice.")
+            return redirect(url_for("admin_billing"))
         conn.execute("""INSERT INTO billing_invoice_events
             (invoice_id,actor_id,from_status,to_status,source,note,created_at)
             VALUES(?,?,'draft','void','admin_manual','Draft dibatalkan oleh admin',?)""",
