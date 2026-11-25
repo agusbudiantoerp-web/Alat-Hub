@@ -40,14 +40,14 @@ def add_admin():
         )
         conn.commit()
 
-def add_listing(email, category="Excavator", kind="equipment", status="approved"):
+def add_listing(email, category="Excavator", kind="equipment", status="approved", deal_type="sale"):
     with flask_app.app_context():
         conn=db()
         user=conn.execute("SELECT id FROM users WHERE email=?",(email,)).fetchone()
         cur=conn.execute("""INSERT INTO listings
-            (supplier_id,kind,title,description,category,brand,model,location,price,price_unit,status,created_at)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (user["id"],kind,"Listing "+category,"Unit / barang untuk tes",category,"Brand","Model",
+            (supplier_id,kind,deal_type,title,description,category,brand,model,location,price,price_unit,status,created_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (user["id"],kind,deal_type,"Listing "+category,"Unit / barang untuk tes",category,"Brand","Model",
              "Bekasi, Jawa Barat",1000000,"per unit",status,"2026-01-01T00:00:00"))
         conn.commit()
         return cur.lastrowid
@@ -99,6 +99,13 @@ def test_supplier_matching_and_quote_decision(client):
     login(other,"supplier2@example.com")
     assert b"Butuh excavator" not in other.get("/dashboard").data
     assert other.get(f"/quote/{rfq_id}").status_code == 403
+
+    rental=flask_app.test_client()
+    register(rental,"Rental Supplier","rental@example.com","supplier")
+    add_listing("rental@example.com","Excavator","equipment","approved","rent")
+    login(rental,"rental@example.com")
+    assert b"Butuh excavator" not in rental.get("/dashboard").data
+    assert rental.get(f"/quote/{rfq_id}").status_code == 403
 
     # Supplier 1 sends a quote; buyer accepts it.
     token=csrf(client)
