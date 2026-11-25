@@ -12,7 +12,7 @@ Status diperbarui berdasarkan source code di branch `development`. Checklist han
 ## Phase 1 — Security and authorization
 - [x] Production secret wajib disediakan melalui environment.
 - [x] CSRF protection untuk request POST.
-- [x] Login throttling dan password hashing.
+- [x] Login throttling, password hashing, dan normalisasi IP dari satu reverse proxy.
 - [x] Role checks dan ownership checks pada endpoint inti.
 - [x] Public listing hanya menampilkan status approved dan supplier aktif.
 - [x] Foto listing pending hanya dapat diakses pemilik dan admin.
