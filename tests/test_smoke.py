@@ -354,3 +354,15 @@ def test_registration_rejects_invalid_phone(client):
     assert b"nomor telepon valid" in response.data
     with flask_app.app_context():
         assert db().execute("SELECT COUNT(*) AS n FROM users").fetchone()["n"] == 0
+
+def test_rfq_rejects_past_needed_by_date(client):
+    register(client,"Buyer Co","buyer@example.com","buyer")
+    login(client,"buyer@example.com")
+    token=csrf(client)
+    response=client.post("/rfq/new",data={
+        "_csrf":token,"title":"Past dated RFQ","kind":"equipment","category":"Excavator",
+        "quantity":"1","unit":"unit","location":"Bekasi","needed_by":"2000-01-01"
+    },follow_redirects=True)
+    assert response.status_code == 200
+    with flask_app.app_context():
+        assert db().execute("SELECT COUNT(*) AS n FROM rfqs").fetchone()["n"] == 0
