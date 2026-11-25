@@ -175,9 +175,22 @@ CREATE TABLE IF NOT EXISTS listing_reports (
 CREATE INDEX IF NOT EXISTS idx_listing_reports_status ON listing_reports(status,created_at);
 """
 
+def validate_database_path(path):
+    # Runtime currently supports SQLite only. Never let a PostgreSQL URL become
+    # a local SQLite filename and silently create a misleading database file.
+    if isinstance(path, str) and (path.startswith("postgres://") or path.startswith("postgresql://")):
+        raise RuntimeError(
+            "PostgreSQL runtime belum didukung. Aplikasi masih memakai SQLite; "
+            "ikuti docs/POSTGRESQL_MIGRATION.md hanya untuk persiapan migrasi."
+        )
+    if not isinstance(path, str) or not path.strip() or "://" in path:
+        raise RuntimeError("DATABASE_PATH harus berupa path file SQLite lokal yang valid.")
+    return path
+
+
 def db():
     if "db" not in g:
-        path = app.config["DATABASE"]
+        path = validate_database_path(app.config["DATABASE"])
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         g.db = sqlite3.connect(path, timeout=5)
         g.db.row_factory = sqlite3.Row
