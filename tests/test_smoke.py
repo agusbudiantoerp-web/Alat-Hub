@@ -1140,3 +1140,49 @@ def test_supplier_invoice_page_is_scoped_to_own_company(client):
     assert own.status_code==200
     assert b"DRAFT-" in own.data
     assert b"500,000" in own.data
+
+
+def test_admin_can_void_only_draft_invoice_with_audit(client):
+    register(client,"Void Invoice Supplier","void-invoice@example.com","supplier")
+    with flask_app.app_context():
+        sid=db().execute("SELECT id FROM users WHERE email=?",( "void-invoice@example.com",)).fetchone()["id"]
+    add_admin()
+    login(client,"admin@example.com")
+    client.post("/admin/billing",data={
+        "_csrf":csrf(client),"supplier_id":str(sid),"invoice_type":"supplier_plan",
+        "description":"Draft invoice for monthly supplier plan","subtotal_amount":"300000","tax_amount":"0"
+    })
+    with flask_app.app_context():
+        inv=db().execute("SELECT id FROM billing_invoices WHERE supplier_id=?",(sid,)).fetchone()
+        invoice_id=inv["id"]
+    response=client.post("/admin/billing",data={
+        "_csrf":csrf(client),"action":"void_draft","invoice_id":str(invoice_id)
+    },follow_redirects=True)
+    assert response.status_code==200
+    assert b"Draft invoice dibatalkan" in response.data
+    with flask_app.app_context():
+        inv=db().execute("SELECT status FROM billing_invoices WHERE id=?",(invoice_id,)).fetchone()
+        assert inv["status"]=="void"
+        events=db().execute("SELECT from_status,to_status FROM billing_invoice_events WHERE invoice_id=? ORDER BY id",(invoice_id,)).fetchall()
+        assert [(e["from_status"],e["to_status"]) for e in events]==[(None,"draft"),("draft","void")]
+
+
+def test_admin_cannot_void_issued_invoice(client):
+    register(client,"Issued Invoice Supplier","issued-invoice@example.com","supplier")
+    with flask_app.app_context():
+        sid=db().execute("SELECT id FROM users WHERE email=?",( "issued-invoice@example.com",)).fetchone()["id"]
+        now="2026-11-26T00:00:00+00:00"
+        cur=db().execute("""INSERT INTO billing_invoices
+            (invoice_number,supplier_id,invoice_type,status,currency,subtotal_amount,tax_amount,total_amount,snapshot_json,issued_at,created_at,updated_at)
+            VALUES('INV-TEST-ISSUED',?,'supplier_plan','issued','IDR',100,0,100,'{}',?,?,?)""",(sid,now,now,now))
+        iid=cur.lastrowid
+        db().commit()
+    add_admin()
+    login(client,"admin@example.com")
+    response=client.post("/admin/billing",data={
+        "_csrf":csrf(client),"action":"void_draft","invoice_id":str(iid)
+    },follow_redirects=True)
+    assert response.status_code==200
+    assert b"Hanya draft yang dapat dibatalkan" in response.data
+    with flask_app.app_context():
+        assert db().execute("SELECT status FROM billing_invoices WHERE id=?",(iid,)).fetchone()["status"]=="issued"
