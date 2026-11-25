@@ -812,6 +812,7 @@ def test_schema_migration_history_is_recorded_and_idempotent(client):
 
 def test_supplier_company_document_private_upload_and_admin_review(client):
     register(client,"Supplier Verification Co","verify@example.com","supplier")
+    login(client,"verify@example.com")
     response=client.post("/supplier/verification",data={
         "_csrf":csrf(client),"document_type":"nib",
         "document":(BytesIO(b"%PDF-1.4\\n%AlatHub test PDF\\n"),"nib.pdf")
@@ -851,6 +852,7 @@ def test_supplier_company_document_private_upload_and_admin_review(client):
 
 def test_supplier_company_document_rejects_invalid_content_and_extensions(client):
     register(client,"Supplier Verification Co","verify@example.com","supplier")
+    login(client,"verify@example.com")
     invalid_pdf=client.post("/supplier/verification",data={
         "_csrf":csrf(client),"document_type":"nib",
         "document":(BytesIO(b"not a pdf"),"nib.pdf")
