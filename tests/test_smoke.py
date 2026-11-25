@@ -478,7 +478,32 @@ def test_supplier_listing_submission_waits_for_admin_approval(client):
         assert listing["status"] == "pending"
         assert listing["part_number"] == "HF6555"
         assert listing["stock"] == 12
+        listing_id=listing["id"]
     assert b"Hydraulic Filter" not in client.get("/marketplace").data
+
+    edit_page=client.get(f"/listing/{listing_id}/edit")
+    assert edit_page.status_code == 200
+    assert b"Hydraulic Filter" in edit_page.data
+    token=csrf(client)
+    edited=client.post(f"/listing/{listing_id}/edit",data={
+        "_csrf":token,"kind":"parts","deal_type":"sale","title":"Hydraulic Filter Updated",
+        "category":"Filter","description":"Updated filter specifications","brand":"Fleetguard",
+        "model":"HF6555","location":"Bekasi, Jawa Barat","price":"900000",
+        "price_unit":"per unit","condition":"Baru","part_number":"HF6555",
+        "stock":"10","warranty":"12 bulan","availability":"available"
+    },follow_redirects=True)
+    assert edited.status_code == 200
+    with flask_app.app_context():
+        updated=db().execute("SELECT * FROM listings WHERE id=?",(listing_id,)).fetchone()
+        assert updated["title"]=="Hydraulic Filter Updated"
+        assert updated["status"]=="pending"
+        assert updated["price"]==900000
+    assert b"Hydraulic Filter Updated" not in client.get("/marketplace").data
+
+    other=flask_app.test_client()
+    register(other,"Other Supplier","other@example.com","supplier")
+    login(other,"other@example.com")
+    assert other.get(f"/listing/{listing_id}/edit").status_code == 404
     token=csrf(client)
     client.post("/listing/new",data={
         "_csrf":token,"kind":"parts","deal_type":"rent","title":"Rental Spare Part",
