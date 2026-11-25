@@ -159,7 +159,9 @@ def test_supplier_matching_and_quote_decision(client):
         assert db().execute("SELECT COUNT(*) AS n FROM quotes WHERE rfq_id=?",(rfq_id,)).fetchone()["n"] == 2
         assert quote["valid_until"] == "2099-12-31"
         assert quote["lead_time"] == "5 hari"
-        assert '"mobilization_cost": 650000.0' in quote["commercial_terms"]\n        assert '"fuel_included": true' in quote["commercial_terms"]\n        assert '"warranty_terms": "Garansi 60 hari"' in quote["commercial_terms"]
+        assert '"mobilization_cost": 650000.0' in quote["commercial_terms"]
+        assert '"fuel_included": true' in quote["commercial_terms"]
+        assert '"warranty_terms": "Garansi 60 hari"' in quote["commercial_terms"]
         order1=db().execute("SELECT id,status,accepted_snapshot FROM orders WHERE quote_id=1").fetchone()
         assert order1["status"] == "awaiting_supplier_confirmation"
         assert '"price": 2400000.0' in order1["accepted_snapshot"]
