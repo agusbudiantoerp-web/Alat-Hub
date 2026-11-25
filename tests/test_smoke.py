@@ -1116,3 +1116,27 @@ def test_billing_admin_route_rejects_non_admin_and_invalid_amount(client):
     },follow_redirects=True)
     assert response.status_code==200
     assert b"Jenis invoice, nominal, atau uraian tidak valid" in response.data
+
+
+def test_supplier_invoice_page_is_scoped_to_own_company(client):
+    register(client,"Invoice Owner","invoice-owner@example.com","supplier")
+    with flask_app.app_context():
+        owner_id=db().execute("SELECT id FROM users WHERE email=?",( "invoice-owner@example.com",)).fetchone()["id"]
+    add_admin()
+    login(client,"admin@example.com")
+    client.post("/admin/billing",data={
+        "_csrf":csrf(client),"supplier_id":str(owner_id),"invoice_type":"supplier_plan",
+        "description":"Invoice paket supplier milik sendiri","subtotal_amount":"500000","tax_amount":"0"
+    })
+    register(client,"Different Supplier","different-supplier@example.com","supplier")
+    login(client,"different-supplier@example.com")
+    other=client.get("/billing/invoices")
+    assert other.status_code==200
+    assert b"Belum ada invoice" in other.data
+    assert b"Invoice Owner" not in other.data
+    client.post("/logout",data={"_csrf":csrf(client)})
+    login(client,"invoice-owner@example.com")
+    own=client.get("/billing/invoices")
+    assert own.status_code==200
+    assert b"DRAFT-" in own.data
+    assert b"500,000" in own.data
