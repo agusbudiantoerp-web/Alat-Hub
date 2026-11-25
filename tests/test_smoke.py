@@ -309,11 +309,12 @@ def test_public_information_pages_and_security_headers(client):
     assert home.headers["X-Frame-Options"] == "DENY"
     assert home.headers["X-Content-Type-Options"] == "nosniff"
     assert "Content-Security-Policy" in home.headers
+    register(client,"SEO Supplier","seo@example.com","supplier")
     robots=client.get("/robots.txt")
     assert robots.status_code==200 and b"Disallow: /dashboard" in robots.data
     assert b"Sitemap: http" in robots.data
-    approved_id=add_listing("supplier@example.com","Approved SEO listing","equipment","approved")
-    pending_id=add_listing("supplier@example.com","Pending SEO listing","equipment","pending")
+    approved_id=add_listing("seo@example.com","Approved SEO listing","equipment","approved")
+    pending_id=add_listing("seo@example.com","Pending SEO listing","equipment","pending")
     sitemap=client.get("/sitemap.xml")
     assert sitemap.status_code==200
     assert f"/listing/{approved_id}".encode() in sitemap.data
