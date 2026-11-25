@@ -54,5 +54,7 @@ Order dibuat otomatis setelah buyer menerima quotation. Supplier dapat mengonfir
 ## Kebijakan platform
 Halaman Tentang, FAQ, Syarat dan Ketentuan, serta Kebijakan Privasi tersedia pada aplikasi. Dokumen Syarat dan Ketentuan serta Kebijakan Privasi masih berupa rancangan awal dan wajib ditinjau penasihat hukum sebelum peluncuran publik.
 
+Supplier dapat mengirim dokumen NIB/NPWP/akta (PDF/JPG/PNG maksimal 5 MB) melalui halaman verifikasi. Dokumen privat hanya dapat diakses pemilik akun dan admin; admin dapat menyetujui atau menolak dengan alasan.
+
 ## Fitur yang belum termasuk MVP
-Escrow/pembayaran, chat real-time, upload dokumen legal, verifikasi eksternal perusahaan, notifikasi email/WhatsApp, dan integrasi logistik.
+Escrow/pembayaran, chat real-time, verifikasi dokumen perusahaan supplier melalui review admin, verifikasi eksternal perusahaan, notifikasi email/WhatsApp, dan integrasi logistik.
