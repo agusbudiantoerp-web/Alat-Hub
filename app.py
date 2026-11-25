@@ -222,6 +222,24 @@ BEGIN
 END;
 CREATE INDEX IF NOT EXISTS idx_orders_buyer ON orders(buyer_id,status);
 CREATE INDEX IF NOT EXISTS idx_orders_supplier ON orders(supplier_id,status);
+CREATE TABLE IF NOT EXISTS platform_commission_policies (
+ id INTEGER PRIMARY KEY,
+ rate_bps INTEGER NOT NULL CHECK(rate_bps BETWEEN 0 AND 1000),
+ effective_at TEXT NOT NULL,
+ changed_by INTEGER NOT NULL REFERENCES users(id),
+ reason TEXT NOT NULL,
+ created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_commission_policy_effective ON platform_commission_policies(effective_at DESC,id DESC);
+CREATE TABLE IF NOT EXISTS order_commission_snapshots (
+ order_id INTEGER PRIMARY KEY REFERENCES orders(id),
+ policy_id INTEGER REFERENCES platform_commission_policies(id),
+ rate_bps INTEGER NOT NULL CHECK(rate_bps BETWEEN 0 AND 1000),
+ currency TEXT NOT NULL DEFAULT 'IDR' CHECK(currency='IDR'),
+ quoted_price REAL NOT NULL,
+ price_unit TEXT NOT NULL,
+ captured_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS audit_logs (
  id INTEGER PRIMARY KEY, actor_id INTEGER, action TEXT NOT NULL,
  entity TEXT NOT NULL, entity_id INTEGER, detail TEXT DEFAULT '',
@@ -335,6 +353,7 @@ def init_db():
         (9,"invoice records and append-only billing status events"),
         (10,"manual invoice payment ledger and reconciliation records"),
         (11,"append-only full payment reversals"),
+        (12,"platform commission policy and accepted-order snapshots"),
     ]
     for version,name in migration_rows:
         conn.execute(
@@ -937,6 +956,13 @@ def quote_decision(quote_id,decision):
         cur=db().execute("INSERT INTO orders(rfq_id,quote_id,buyer_id,supplier_id,status,accepted_snapshot,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
                          (q["rfq_id"],quote_id,q["buyer_id"],q["supplier_id"],"awaiting_supplier_confirmation",json.dumps(snapshot,ensure_ascii=False),now,now))
         order_id=cur.lastrowid
+        policy=db().execute("SELECT * FROM platform_commission_policies WHERE effective_at<=? ORDER BY effective_at DESC,id DESC LIMIT 1",(now,)).fetchone()
+        policy_id=policy["id"] if policy else None
+        rate_bps=policy["rate_bps"] if policy else 0
+        db().execute("""INSERT INTO order_commission_snapshots
+            (order_id,policy_id,rate_bps,currency,quoted_price,price_unit,captured_at)
+            VALUES(?,?,?,?,?,?,?)""",
+            (order_id,policy_id,rate_bps,q["currency"],q["price"],q["price_unit"],now))
         db().execute("INSERT INTO order_events(order_id,actor_id,from_status,to_status,note,created_at) VALUES(?,?,?,?,?,?)",
                      (order_id,current_user()["id"],None,"awaiting_supplier_confirmation",f"Order dibuat dari quotation #{quote_id}",now))
         audit("order_created","order",order_id)
@@ -967,6 +993,42 @@ def open_order_dispute(order_id):
     for admin in admins: notify_user(admin["id"],"Sengketa order baru",f"Sengketa #{cur.lastrowid} pada order #{order_id}.","/admin/disputes")
     audit("order_dispute_opened","order_dispute",cur.lastrowid,category)
     db().commit(); flash("Sengketa berhasil dicatat."); return redirect(url_for("dashboard"))
+
+@app.route("/admin/commission",methods=["GET","POST"])
+@role_required("admin")
+def admin_commission():
+    conn=db()
+    if request.method=="POST":
+        raw=request.form.get("rate_percent","").strip()
+        reason=request.form.get("reason","").strip()[:500]
+        try:
+            from decimal import Decimal, InvalidOperation
+            rate=Decimal(raw)
+            rate_bps=int(rate*100)
+        except (InvalidOperation,ValueError,TypeError):
+            abort(400)
+        if rate<Decimal("0") or rate>Decimal("10") or rate*100!=rate_bps or len(reason)<10:
+            flash("Komisi harus 0–10%, maksimal dua angka desimal, dengan alasan minimal 10 karakter.")
+            return redirect(url_for("admin_commission"))
+        now=datetime.now(timezone.utc).isoformat()
+        conn.execute("""INSERT INTO platform_commission_policies(rate_bps,effective_at,changed_by,reason,created_at)
+            VALUES(?,?,?,?,?)""",(rate_bps,now,current_user()["id"],reason,now))
+        audit("commission_policy_created","commission_policy",None,f"Rate {rate}%: {reason}")
+        conn.commit()
+        flash("Kebijakan komisi baru tersimpan. Kebijakan ini berlaku untuk order yang diterima setelah waktu efektif.")
+        return redirect(url_for("admin_commission"))
+    current=conn.execute("SELECT p.*,u.email AS admin_email FROM platform_commission_policies p JOIN users u ON u.id=p.changed_by ORDER BY p.effective_at DESC,p.id DESC LIMIT 1").fetchone()
+    policies=conn.execute("SELECT p.*,u.email AS admin_email FROM platform_commission_policies p JOIN users u ON u.id=p.changed_by ORDER BY p.id DESC LIMIT 100").fetchall()
+    body="""<h1>Kebijakan komisi marketplace</h1>
+    <div class=card><p><b>Tarif saat ini:</b> {% if current %}{{'%.2f'|format(current.rate_bps/100)}}%{% else %}0% (belum dikonfigurasi; komisi nonaktif){% endif %}</p>
+    <p>Tarif baru hanya disimpan sebagai kebijakan dan snapshot order. Invoice/penagihan komisi belum otomatis aktif. Pastikan dasar pengenaan, pajak, pembatalan, dan perjanjian supplier ditetapkan sebelum komersialisasi.</p></div>
+    <form method=post><input type=hidden name=_csrf value='{{csrf}}'>
+    <label>Tarif komisi (%)</label><input name=rate_percent type=number min=0 max=10 step=0.01 required>
+    <label>Alasan/perubahan kebijakan</label><textarea name=reason minlength=10 maxlength=500 required></textarea>
+    <button>Simpan kebijakan baru</button></form>
+    <h2>Riwayat kebijakan</h2><table><tr><th>Tarif</th><th>Efektif (UTC)</th><th>Admin</th><th>Alasan</th></tr>
+    {% for p in policies %}<tr><td>{{'%.2f'|format(p.rate_bps/100)}}%</td><td>{{p.effective_at}}</td><td>{{p.admin_email}}</td><td>{{p.reason}}</td></tr>{% else %}<tr><td colspan=4>Belum ada kebijakan.</td></tr>{% endfor %}</table>"""
+    return page("Kebijakan komisi",body,current=current,policies=policies)
 
 @app.route("/admin/disputes",methods=["GET","POST"])
 @role_required("admin")
