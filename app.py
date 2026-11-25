@@ -1074,6 +1074,50 @@ def supplier_invoices():
 @role_required("admin")
 def admin_billing():
     conn=db()
+    if request.method=="POST" and request.form.get("action")=="issue_draft":
+        try:
+            invoice_id=int(request.form.get("invoice_id",""))
+            due_days=int(request.form.get("due_days","14"))
+        except (TypeError,ValueError):
+            abort(400)
+        if not 1<=due_days<=90:
+            flash("Jatuh tempo harus antara 1 sampai 90 hari.")
+            return redirect(url_for("admin_billing"))
+        invoice=conn.execute("SELECT * FROM billing_invoices WHERE id=?",(invoice_id,)).fetchone()
+        if not invoice: abort(404)
+        if invoice["status"]!="draft":
+            flash("Hanya draft yang dapat diterbitkan; status invoice tidak diubah.")
+            return redirect(url_for("admin_billing"))
+        now_dt=datetime.now(timezone.utc)
+        now=now_dt.isoformat()
+        due=(now_dt+timedelta(days=due_days)).isoformat()
+        final_number="INV-"+now_dt.strftime("%Y%m%d")+"-"+secrets.token_hex(4).upper()
+        snapshot=json.loads(invoice["snapshot_json"] or "{}")
+        snapshot.update({
+            "invoice_number":final_number,
+            "issued_by":current_user()["id"],
+            "issued_at":now,
+            "due_at":due,
+            "commercial_status":"issued",
+            "tax_invoice_note":"Dokumen tagihan komersial AlatHub; bukan Faktur Pajak."
+        })
+        updated=conn.execute("""UPDATE billing_invoices
+            SET invoice_number=?,status='issued',issued_at=?,due_at=?,snapshot_json=?,updated_at=?
+            WHERE id=? AND status='draft'""",
+            (final_number,now,due,json.dumps(snapshot,ensure_ascii=False),now,invoice_id)).rowcount
+        if updated!=1:
+            conn.rollback()
+            flash("Draft berubah atau penerbitan tidak berhasil. Muat ulang daftar invoice.")
+            return redirect(url_for("admin_billing"))
+        conn.execute("""INSERT INTO billing_invoice_events
+            (invoice_id,actor_id,from_status,to_status,source,note,created_at)
+            VALUES(?,?,'draft','issued','admin_manual',?,?)""",
+            (invoice_id,current_user()["id"],f"Invoice diterbitkan; jatuh tempo {due_days} hari.",now))
+        audit("billing_invoice_issued","billing_invoice",invoice_id,final_number)
+        notify_user(invoice["supplier_id"],"Invoice diterbitkan",f"Invoice {final_number} telah diterbitkan dengan jatuh tempo {due_days} hari. Periksa rincian pada dashboard invoice.","/billing/invoices")
+        conn.commit()
+        flash("Invoice komersial diterbitkan. Dokumen ini bukan Faktur Pajak.")
+        return redirect(url_for("admin_billing"))
     if request.method=="POST" and request.form.get("action")=="void_draft":
         try:
             invoice_id=int(request.form.get("invoice_id",""))
@@ -1147,7 +1191,7 @@ def admin_billing():
     <label>Pajak (IDR; isi setelah ditinjau)</label><input type=number name=tax_amount min=0 step=1 value=0 required>
     <button>Buat draft</button></form></div>
     <h2>Daftar invoice</h2><table><tr><th>Nomor</th><th>Supplier</th><th>Jenis</th><th>Total</th><th>Status</th><th>Dibuat</th></tr>
-    {% for i in invoices %}<tr><td>{{i.invoice_number}}</td><td>{{i.company}}<br><small>{{i.email}}</small></td><td>{{i.invoice_type}}</td><td>Rp {{'{:,.0f}'.format(i.total_amount)}}</td><td>{{i.status}}</td><td>{{i.created_at[:16]}} UTC</td><td>{% if i.status=='draft' %}<form method=post><input type=hidden name=_csrf value='{{csrf}}'><input type=hidden name=action value=void_draft><input type=hidden name=invoice_id value={{i.id}}><button class=danger>Batalkan draft</button></form>{% else %}—{% endif %}</td></tr>{% else %}<tr><td colspan=6>Belum ada invoice.</td></tr>{% endfor %}</table>
+    {% for i in invoices %}<tr><td>{{i.invoice_number}}</td><td>{{i.company}}<br><small>{{i.email}}</small></td><td>{{i.invoice_type}}</td><td>Rp {{'{:,.0f}'.format(i.total_amount)}}</td><td>{{i.status}}</td><td>{{i.created_at[:16]}} UTC</td><td>{% if i.status=='draft' %}<form method=post class=inline><input type=hidden name=_csrf value='{{csrf}}'><input type=hidden name=action value=issue_draft><input type=hidden name=invoice_id value={{i.id}}><label>Jatuh tempo (hari)</label><input type=number name=due_days min=1 max=90 value=14 required><button>Terbitkan</button></form><form method=post><input type=hidden name=_csrf value='{{csrf}}'><input type=hidden name=action value=void_draft><input type=hidden name=invoice_id value={{i.id}}><button class=danger>Batalkan draft</button></form>{% else %}—{% endif %}</td></tr>{% else %}<tr><td colspan=6>Belum ada invoice.</td></tr>{% endfor %}</table>
     <h2>Riwayat perubahan</h2><table><tr><th>Invoice</th><th>Perubahan</th><th>Sumber</th><th>Waktu</th></tr>{% for e in events %}<tr><td>{{e.invoice_number}}</td><td>{{e.from_status or '—'}} → {{e.to_status}}</td><td>{{e.source}}</td><td>{{e.created_at[:16]}} UTC</td></tr>{% else %}<tr><td colspan=4>Belum ada riwayat.</td></tr>{% endfor %}</table>"""
     return page("Administrasi invoice",body,invoices=invoices,suppliers=suppliers,events=events)
 
