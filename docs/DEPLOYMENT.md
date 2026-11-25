@@ -15,4 +15,6 @@ Wajib set SECRET_KEY acak yang panjang. Untuk Render, gunakan environment variab
 ## Lokal Windows
 Jalankan run_windows.bat dari folder project. Database lokal dibuat pada instance/alathub.sqlite3. Jangan menghapus database jika berisi data yang ingin dipertahankan.
 
-Catatan: konfigurasi ini belum berarti deployment sudah dilakukan. Lakukan staging dan verifikasi HTTPS, persistent storage, serta admin bootstrap sebelum menerima pengguna nyata.
+Catatan kapasitas: konfigurasi saat ini memakai SQLite pada persistent disk dan ditujukan untuk staging/pilot bertrafik rendah dengan satu instance aplikasi. Jangan menambah beberapa instance atau menganggapnya siap untuk skala nasional. Sebelum peluncuran nasional, migrasikan ke PostgreSQL, uji migrasi dan konkurensi, serta siapkan backup/restore.
+
+Konfigurasi ini belum berarti deployment sudah dilakukan. Lakukan staging dan verifikasi HTTPS, persistent storage, serta admin bootstrap sebelum menerima pengguna nyata.
