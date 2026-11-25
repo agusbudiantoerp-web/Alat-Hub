@@ -516,13 +516,24 @@ def supplier_verification():
         folder=os.path.join(app.config["UPLOAD_FOLDER"],"private","company-documents")
         os.makedirs(folder,exist_ok=True)
         target=os.path.join(folder,stored)
-        with open(target,"xb") as stream: stream.write(raw)
-        db().execute("""INSERT INTO company_verification_documents
-            (user_id,document_type,stored_filename,original_filename,mime_type,status,uploaded_at)
-            VALUES(?,?,?,?,?,'pending',?)""",
-            (current_user()["id"],doc_type,stored,original,mime,datetime.now(timezone.utc).isoformat()))
-        audit("company_document_uploaded","company_document",None,doc_type)
-        db().commit()
+        # Write the private file first, then commit its metadata. If the database
+        # operation fails, remove the orphaned file so storage and metadata stay aligned.
+        with open(target,"xb") as stream:
+            stream.write(raw)
+        try:
+            db().execute("""INSERT INTO company_verification_documents
+                (user_id,document_type,stored_filename,original_filename,mime_type,status,uploaded_at)
+                VALUES(?,?,?,?,?,'pending',?)""",
+                (current_user()["id"],doc_type,stored,original,mime,datetime.now(timezone.utc).isoformat()))
+            audit("company_document_uploaded","company_document",None,doc_type)
+            db().commit()
+        except Exception:
+            db().rollback()
+            try:
+                os.remove(target)
+            except FileNotFoundError:
+                pass
+            raise
         flash("Dokumen terkirim dan menunggu pemeriksaan admin.")
         return redirect(url_for("supplier_verification"))
     docs=db().execute("SELECT * FROM company_verification_documents WHERE user_id=? ORDER BY id DESC",
