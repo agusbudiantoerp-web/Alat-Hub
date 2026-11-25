@@ -1058,6 +1058,62 @@ def admin_supplier_plan(supplier_id):
     flash("Paket supplier diperbarui. Ini penetapan manual admin, bukan bukti pembayaran.")
     return redirect(url_for("dashboard"))
 
+@app.route("/admin/billing", methods=["GET","POST"])
+@role_required("admin")
+def admin_billing():
+    conn=db()
+    if request.method=="POST":
+        supplier_id=request.form.get("supplier_id","").strip()
+        invoice_type=request.form.get("invoice_type","")
+        description=request.form.get("description","").strip()
+        try:
+            supplier_id=int(supplier_id)
+            subtotal=int(request.form.get("subtotal_amount",""))
+            tax=int(request.form.get("tax_amount","0"))
+        except (TypeError,ValueError):
+            flash("Supplier dan nominal invoice harus berupa angka yang valid.")
+            return redirect(url_for("admin_billing"))
+        if invoice_type not in ("supplier_plan","verification_service") or subtotal<0 or tax<0 or subtotal+tax<=0 or len(description)<8 or len(description)>500:
+            flash("Jenis invoice, nominal, atau uraian tidak valid. Invoice harus bernilai lebih dari nol.")
+            return redirect(url_for("admin_billing"))
+        supplier=conn.execute("SELECT id FROM users WHERE id=? AND role='supplier' AND active=1",(supplier_id,)).fetchone()
+        if not supplier: abort(404)
+        now=datetime.now(timezone.utc).isoformat()
+        invoice_number="DRAFT-"+datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")+"-"+secrets.token_hex(3).upper()
+        snapshot={"description":description,"created_by":current_user()["id"],"commercial_status":"draft","tax_review_required":True}
+        cur=conn.execute("""INSERT INTO billing_invoices
+            (invoice_number,supplier_id,invoice_type,status,currency,subtotal_amount,tax_amount,total_amount,snapshot_json,created_at,updated_at)
+            VALUES(?,?,?,'draft','IDR',?,?,?,?,?,?)""",
+            (invoice_number,supplier_id,invoice_type,subtotal,tax,subtotal+tax,json.dumps(snapshot,ensure_ascii=False),now,now))
+        invoice_id=cur.lastrowid
+        conn.execute("""INSERT INTO billing_invoice_events
+            (invoice_id,actor_id,from_status,to_status,source,note,created_at)
+            VALUES(?,?,NULL,'draft','admin_manual','Draft invoice dibuat',?)""",
+            (invoice_id,current_user()["id"],now))
+        audit("billing_invoice_drafted","billing_invoice",invoice_id,invoice_number)
+        notify_user(supplier_id,"Draft invoice dibuat",f"AlatHub membuat draft invoice {invoice_number}. Invoice belum diterbitkan dan belum menjadi tagihan jatuh tempo.","/admin/billing")
+        conn.commit()
+        flash("Draft invoice berhasil dibuat. Periksa ketentuan pajak dan identitas sebelum penerbitan.")
+        return redirect(url_for("admin_billing"))
+    invoices=conn.execute("""SELECT i.*,u.company,u.email FROM billing_invoices i
+        JOIN users u ON u.id=i.supplier_id ORDER BY i.id DESC LIMIT 200""").fetchall()
+    suppliers=conn.execute("SELECT id,company,email FROM users WHERE role='supplier' AND active=1 ORDER BY company").fetchall()
+    events=conn.execute("""SELECT e.*,i.invoice_number FROM billing_invoice_events e
+        JOIN billing_invoices i ON i.id=e.invoice_id ORDER BY e.id DESC LIMIT 100""").fetchall()
+    body="""<h1>Administrasi invoice</h1>
+    <div class=card><h2>Buat draft invoice supplier</h2><p class=muted>Fitur ini hanya membuat draft internal. Tidak menerbitkan faktur pajak, tidak menagih, dan tidak menerima pembayaran.</p>
+    <form method=post><input type=hidden name=_csrf value='{{csrf}}'>
+    <label>Supplier</label><select name=supplier_id required><option value=''>Pilih supplier</option>{% for s in suppliers %}<option value={{s.id}}>{{s.company}} · {{s.email}}</option>{% endfor %}</select>
+    <label>Jenis</label><select name=invoice_type required><option value=supplier_plan>Paket supplier</option><option value=verification_service>Layanan verifikasi</option></select>
+    <label>Uraian (8–500 karakter)</label><textarea name=description minlength=8 maxlength=500 required></textarea>
+    <label>Subtotal (IDR)</label><input type=number name=subtotal_amount min=0 step=1 required>
+    <label>Pajak (IDR; isi setelah ditinjau)</label><input type=number name=tax_amount min=0 step=1 value=0 required>
+    <button>Buat draft</button></form></div>
+    <h2>Daftar invoice</h2><table><tr><th>Nomor</th><th>Supplier</th><th>Jenis</th><th>Total</th><th>Status</th><th>Dibuat</th></tr>
+    {% for i in invoices %}<tr><td>{{i.invoice_number}}</td><td>{{i.company}}<br><small>{{i.email}}</small></td><td>{{i.invoice_type}}</td><td>Rp {{'{:,.0f}'.format(i.total_amount)}}</td><td>{{i.status}}</td><td>{{i.created_at[:16]}} UTC</td></tr>{% else %}<tr><td colspan=6>Belum ada invoice.</td></tr>{% endfor %}</table>
+    <h2>Riwayat perubahan</h2><table><tr><th>Invoice</th><th>Perubahan</th><th>Sumber</th><th>Waktu</th></tr>{% for e in events %}<tr><td>{{e.invoice_number}}</td><td>{{e.from_status or '—'}} → {{e.to_status}}</td><td>{{e.source}}</td><td>{{e.created_at[:16]}} UTC</td></tr>{% else %}<tr><td colspan=4>Belum ada riwayat.</td></tr>{% endfor %}</table>"""
+    return page("Administrasi invoice",body,invoices=invoices,suppliers=suppliers,events=events)
+
 @app.route("/notifications")
 @login_required
 def notifications():
