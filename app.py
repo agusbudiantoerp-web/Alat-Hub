@@ -198,6 +198,18 @@ header strong{font-size:22px;letter-spacing:.2px}header nav{display:flex;align-i
 def page(title, body, **ctx):
     return render_template_string(BASE, title=title, body=render_template_string(body, **ctx))
 
+@app.errorhandler(400)
+def bad_request(_error):
+    return page("Permintaan tidak valid", """<div class=card><h1>Permintaan tidak valid</h1><p>Form tidak dapat diproses. Muat ulang halaman dan coba kembali.</p><a class=btn href="/">Kembali ke beranda</a></div>"""), 400
+
+@app.errorhandler(403)
+def forbidden(_error):
+    return page("Akses ditolak", """<div class=card><h1>Akses ditolak</h1><p>Akun Anda tidak memiliki izin untuk membuka atau mengubah data ini.</p><a class=btn href="/dashboard">Ke dashboard</a></div>"""), 403
+
+@app.errorhandler(404)
+def not_found(_error):
+    return page("Halaman tidak ditemukan", """<div class=card><h1>Halaman tidak ditemukan</h1><p>Halaman atau listing yang Anda cari tidak tersedia.</p><a class=btn href="/">Kembali ke beranda</a></div>"""), 404
+
 @app.route("/")
 def home():
     rows = db().execute("SELECT * FROM listings WHERE status='approved' AND supplier_id IN (SELECT id FROM users WHERE active=1) ORDER BY id DESC LIMIT 6").fetchall()
