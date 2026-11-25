@@ -67,16 +67,20 @@ Exit criteria: migrations can create and upgrade an empty database without losin
 - [ ] Supplier matching by category and service region.
 - [ ] Supplier submits one quotation per RFQ with controlled revisions.
 - [ ] Explicit price unit, currency, quantity, tax, delivery/mobilization, lead time, and quotation expiry.
-- [ ] Buyer compares quotations side by side.
+- [x] Buyer can review supplier quotations in a consolidated dashboard table.
+- [x] Buyer can accept or decline a quotation.
 - [ ] Buyer requests revision, accepts, or declines a quotation.
 - [ ] RFQ and quotation state transitions are validated server-side.
 - [ ] Notifications and activity history.
 
 ## Phase 5 — Order workflow
 
-- [ ] Create an order from an accepted quotation.
+- [x] Create an order from an accepted quotation.
+- [x] Supplier confirms/declines, starts, and completes an order.
+- [x] Buyer cancellation before work starts.
+- [x] Order status history.
 - [ ] Buyer and supplier order views.
-- [ ] Order confirmation and status history.
+- [x] Order confirmation and status history.
 - [ ] Cancellation and dispute/contact workflow.
 - [ ] No escrow or payment custody in the initial launch unless separately designed and legally reviewed.
 
