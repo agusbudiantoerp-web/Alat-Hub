@@ -827,8 +827,10 @@ def test_supplier_company_document_private_upload_and_admin_review(client):
     assert downloaded.status_code==200
     assert downloaded.data.startswith(b"%PDF-")
     register(client,"Other Supplier Co","other@example.com","supplier")
-    forbidden=client.get(f"/company-document/{document_id}")
-    assert forbidden.status_code==403
+    with flask_app.test_client() as other_client:
+        login(other_client,"other@example.com")
+        forbidden=other_client.get(f"/company-document/{document_id}")
+        assert forbidden.status_code==403
     add_admin()
     login(client,"admin@example.com")
     dashboard=client.get("/dashboard")
