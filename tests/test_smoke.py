@@ -18,7 +18,7 @@ def csrf(c):
     with c.session_transaction() as s:
         return s["_csrf"]
 
-def register(c, company, email, role, phone=""):
+def register(c, company, email, role, phone="081234567890"):
     token=csrf(c)
     return c.post("/register", data={
         "_csrf":token,"company":company,"email":email,"role":role,
@@ -325,3 +325,17 @@ def test_render_gunicorn_binds_to_platform_port():
     root=Path(__file__).resolve().parents[1]
     assert "gunicorn --bind 0.0.0.0:$PORT app:app" in (root/"Procfile").read_text()
     assert "startCommand: gunicorn --bind 0.0.0.0:$PORT app:app" in (root/"render.yaml").read_text()
+
+def test_user_can_update_company_contact(client):
+    register(client,"Old Company","buyer@example.com","buyer")
+    login(client,"buyer@example.com")
+    token=csrf(client)
+    response=client.post("/profile",data={
+        "_csrf":token,"company":"New Company","phone":"+6289876543210"
+    },follow_redirects=True)
+    assert response.status_code == 200
+    assert b"New Company" in response.data
+    with flask_app.app_context():
+        user=db().execute("SELECT company,phone FROM users WHERE email='buyer@example.com'").fetchone()
+        assert user["company"]=="New Company"
+        assert user["phone"]=="+6289876543210"
