@@ -47,6 +47,9 @@ Pengujian penerimaan dilakukan satu putaran setelah implementasi dinyatakan leng
 ## E. Admin dan audit
 - [ ] Admin melihat listing, RFQ, quotation, dan pengguna.
 - [ ] Admin dapat menonaktifkan/mengaktifkan akun buyer/supplier.
+- [ ] Supplier mengunggah dokumen NIB/NPWP/akta dengan tipe dan ukuran tervalidasi.
+- [ ] Dokumen perusahaan hanya dapat diunduh oleh pemilik akun atau admin.
+- [ ] Admin menyetujui/menolak dokumen dengan catatan; status dan notifikasi supplier diperbarui.
 - [ ] Aksi penting tercatat pada audit_logs.
 
 ## F. Operasional
@@ -58,4 +61,4 @@ Pengujian penerimaan dilakukan satu putaran setelah implementasi dinyatakan leng
 - [ ] robots.txt dan sitemap.xml dapat diakses; sitemap hanya memuat halaman publik dan listing approved.
 - [ ] Deploy staging dan smoke test URL publik sebelum peluncuran.
 
-Catatan: escrow, pembayaran, chat real-time, unggah dokumen legal, verifikasi perusahaan eksternal, notifikasi email/WhatsApp, serta integrasi logistik bukan bagian dari MVP tahap ini.
+Catatan: escrow, pembayaran, chat real-time, verifikasi perusahaan eksternal, notifikasi email/WhatsApp, serta integrasi logistik bukan bagian dari MVP tahap ini.
