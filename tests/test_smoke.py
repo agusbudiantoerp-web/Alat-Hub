@@ -1186,3 +1186,33 @@ def test_admin_cannot_void_issued_invoice(client):
     assert b"Hanya draft yang dapat dibatalkan" in response.data
     with flask_app.app_context():
         assert db().execute("SELECT status FROM billing_invoices WHERE id=?",(iid,)).fetchone()["status"]=="issued"
+
+
+def test_draft_invoice_void_does_not_write_audit_when_status_update_is_ignored(client):
+    register(client,"Concurrent Void Supplier","concurrent-void@example.com","supplier")
+    with flask_app.app_context():
+        sid=db().execute("SELECT id FROM users WHERE email=?",( "concurrent-void@example.com",)).fetchone()["id"]
+    add_admin()
+    login(client,"admin@example.com")
+    client.post("/admin/billing",data={
+        "_csrf":csrf(client),"supplier_id":str(sid),"invoice_type":"supplier_plan",
+        "description":"Draft invoice for concurrency regression","subtotal_amount":"250000","tax_amount":"0"
+    })
+    with flask_app.app_context():
+        invoice=db().execute("SELECT id FROM billing_invoices WHERE supplier_id=?",(sid,)).fetchone()
+        invoice_id=invoice["id"]
+        db().execute(f"""CREATE TRIGGER ignore_draft_void_{invoice_id}
+            BEFORE UPDATE OF status ON billing_invoices
+            WHEN OLD.id={invoice_id} AND OLD.status='draft' AND NEW.status='void'
+            BEGIN SELECT RAISE(IGNORE); END""")
+        db().commit()
+    response=client.post("/admin/billing",data={
+        "_csrf":csrf(client),"action":"void_draft","invoice_id":str(invoice_id)
+    },follow_redirects=True)
+    assert response.status_code==200
+    assert b"Status draft sudah berubah" in response.data
+    with flask_app.app_context():
+        assert db().execute("SELECT status FROM billing_invoices WHERE id=?",(invoice_id,)).fetchone()["status"]=="draft"
+        events=db().execute("SELECT to_status FROM billing_invoice_events WHERE invoice_id=? ORDER BY id",(invoice_id,)).fetchall()
+        assert [e["to_status"] for e in events]==["draft"]
+        assert db().execute("SELECT COUNT(*) FROM audit_logs WHERE action='billing_draft_voided' AND entity_id=?",(invoice_id,)).fetchone()[0]==0
