@@ -264,6 +264,10 @@ header strong{font-size:22px;letter-spacing:.2px}header nav{display:flex;align-i
 def page(title, body, **ctx):
     return render_template_string(BASE, title=title, body=render_template_string(body, **ctx))
 
+@app.errorhandler(413)
+def request_too_large(_error):
+    return page("File terlalu besar", """<div class=card><h1>File terlalu besar</h1><p>Ukuran file maksimum adalah 5 MB.</p><a class=btn href="/">Kembali ke beranda</a></div>"""), 413
+
 @app.errorhandler(400)
 def bad_request(_error):
     return page("Permintaan tidak valid", """<div class=card><h1>Permintaan tidak valid</h1><p>Form tidak dapat diproses. Muat ulang halaman dan coba kembali.</p><a class=btn href="/">Kembali ke beranda</a></div>"""), 400
@@ -413,6 +417,16 @@ def listing_detail(listing_id):
     viewer=current_user()
     if not x or (x["status"]!="approved" and (not viewer or (viewer["role"]!="admin" and viewer["id"]!=x["supplier_id"]))) or (not x["supplier_active"] and (not viewer or viewer["role"]!="admin")): abort(404)
     return page(x["title"],"""<div class=card><span class=pill>{{x.kind}}</span><h1>{{x.title}}</h1><p>{{x.description}}</p><p>{{x.category}} · {{x.brand}} {{x.model}} · {{'Sewa' if x.deal_type=='rent' else 'Jual'}}</p><p>Lokasi: {{x.location}}</p><p>Kondisi: {{x.condition or 'Tidak disebutkan'}} · Ketersediaan: {{x.availability}}</p>{% if x.part_number %}<p>Part number: {{x.part_number}} · Stok: {{x.stock if x.stock is not none else 'Konfirmasi pemasok'}}</p>{% endif %}{% if x.capacity %}<p>Kapasitas: {{x.capacity}}</p>{% endif %}{% if x.manufacture_year %}<p>Tahun produksi: {{x.manufacture_year}}</p>{% endif %}{% if x.warranty %}<p>Garansi: {{x.warranty}}</p>{% endif %}<h2>{{'Rp {:,.0f}'.format(x.price) if x.price else 'Harga berdasarkan permintaan'}} / {{x.price_unit}}</h2><p>Pemasok: {{x.company}}</p></div>""",x=x)
+
+@app.route("/media/<filename>")
+def listing_media(filename):
+    listing=db().execute("""SELECT l.status,l.supplier_id,u.active AS supplier_active
+        FROM listings l JOIN users u ON u.id=l.supplier_id WHERE l.image_filename=?""",(filename,)).fetchone()
+    viewer=current_user()
+    if not listing or ((listing["status"]!="approved" or not listing["supplier_active"]) and
+       (not viewer or (viewer["role"]!="admin" and viewer["id"]!=listing["supplier_id"]))):
+        abort(404)
+    return send_from_directory(app.config["UPLOAD_FOLDER"],filename,max_age=86400)
 
 @app.route("/listing/new",defaults={"listing_id":None},methods=["GET","POST"])
 @app.route("/listing/<int:listing_id>/edit",methods=["GET","POST"])
