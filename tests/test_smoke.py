@@ -798,7 +798,7 @@ def test_schema_migration_history_is_recorded_and_idempotent(client):
     with flask_app.app_context():
         init_db()
         first=db().execute("SELECT version,name FROM schema_migrations ORDER BY version").fetchall()
-        assert [row["version"] for row in first]==[1,2,3,4]
+        assert [row["version"] for row in first]==[1,2,3,4,5]
         init_db()
         second=db().execute("SELECT version,name FROM schema_migrations ORDER BY version").fetchall()
         assert [(row["version"],row["name"]) for row in second]==[(row["version"],row["name"]) for row in first]
@@ -809,6 +809,7 @@ def test_schema_migration_history_is_recorded_and_idempotent(client):
     assert "Integrity: ok" in result.output
     assert "0003 multiple order attempts per RFQ" in result.output
     assert "0004 private supplier company verification documents" in result.output
+    assert "0005 manual supplier plan assignment and listing entitlements" in result.output
 
 def test_supplier_company_document_private_upload_and_admin_review(client):
     register(client,"Supplier Verification Co","verify@example.com","supplier")
@@ -875,3 +876,39 @@ def test_supplier_company_document_rejects_invalid_content_and_extensions(client
     assert b"PDF, JPG, atau PNG" in invalid_ext.data
     with flask_app.app_context():
         assert db().execute("SELECT COUNT(*) FROM company_verification_documents").fetchone()[0]==0
+
+def test_supplier_plan_entitlements_and_admin_assignment(client):
+    add_admin()
+    register(client,"Plan Supplier","plans@example.com","supplier")
+    with flask_app.app_context():
+        supplier=db().execute("SELECT id FROM users WHERE email='plans@example.com'").fetchone()
+        sid=supplier["id"]
+        plan=db().execute("SELECT plan_code FROM supplier_plan_assignments WHERE supplier_id=?",(sid,)).fetchone()
+        assert plan is None  # Starter is the safe default until explicitly assigned.
+        for i in range(10):
+            add_listing("plans@example.com",category=f"Category {i}",status="pending")
+    login(client,"plans@example.com")
+    denied=client.post("/listing/new",data={
+        "_csrf":csrf(client),"kind":"parts","deal_type":"sale","title":"Over cap part",
+        "category":"Over cap","description":"Part description","location":"Bekasi",
+        "price":"1000","price_unit":"per unit","availability":"available"
+    },follow_redirects=True)
+    assert denied.status_code==200 and b"Batas listing paket Starter" in denied.data
+    with flask_app.app_context():
+        assert db().execute("SELECT COUNT(*) FROM listings WHERE supplier_id=?",(sid,)).fetchone()[0]==10
+    login(client,"admin@example.com")
+    update=client.post(f"/admin/supplier-plan/{sid}",data={
+        "_csrf":csrf(client),"plan_code":"growth","note":"Paket percobaan internal"
+    },follow_redirects=True)
+    assert update.status_code==200 and b"penetapan manual admin" in update.data
+    with flask_app.app_context():
+        plan=db().execute("SELECT plan_code,changed_by,note FROM supplier_plan_assignments WHERE supplier_id=?",(sid,)).fetchone()
+        assert plan["plan_code"]=="growth" and plan["changed_by"] is not None
+        assert plan["note"]=="Paket percobaan internal"
+        assert db().execute("SELECT COUNT(*) FROM audit_logs WHERE action='supplier_plan_changed' AND entity_id=?",(sid,)).fetchone()[0]==1
+        assert db().execute("SELECT COUNT(*) FROM notifications WHERE user_id=? AND title='Paket supplier diperbarui'",(sid,)).fetchone()[0]==1
+    assert client.post(f"/admin/supplier-plan/{sid}",data={
+        "_csrf":csrf(client),"plan_code":"invalid"
+    }).status_code==302
+    with flask_app.app_context():
+        assert db().execute("SELECT plan_code FROM supplier_plan_assignments WHERE supplier_id=?",(sid,)).fetchone()["plan_code"]=="growth"
