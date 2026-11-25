@@ -1075,14 +1075,23 @@ def admin_supplier_plan(supplier_id):
 @app.route("/billing/invoices")
 @role_required("supplier")
 def supplier_invoices():
-    invoices=db().execute("""SELECT invoice_number,invoice_type,status,currency,subtotal_amount,tax_amount,total_amount,
-        snapshot_json,issued_at,due_at,created_at,updated_at
-        FROM billing_invoices WHERE supplier_id=? ORDER BY id DESC LIMIT 100""",
-        (current_user()["id"],)).fetchall()
-    body="""<h1>Invoice perusahaan</h1><p class=muted>Daftar ini hanya menampilkan invoice milik perusahaan Anda. Draft bukan tagihan jatuh tempo dan belum dapat dibayar melalui AlatHub.</p>
-    <table><tr><th>Nomor</th><th>Jenis</th><th>Subtotal</th><th>Pajak</th><th>Total</th><th>Status</th><th>Dibuat</th><th>Aksi</th></tr>
-    {% for i in invoices %}<tr><td>{{i.invoice_number}}</td><td>{{i.invoice_type}}</td><td>Rp {{'{:,.0f}'.format(i.subtotal_amount)}}</td><td>Rp {{'{:,.0f}'.format(i.tax_amount)}}</td><td>Rp {{'{:,.0f}'.format(i.total_amount)}}</td><td>{{i.status}}</td><td>{{i.created_at[:16]}} UTC</td></tr>{% else %}<tr><td colspan=7>Belum ada invoice untuk perusahaan Anda.</td></tr>{% endfor %}</table>"""
-    return page("Invoice perusahaan",body,invoices=invoices)
+    supplier_id=current_user()["id"]
+    invoices=db().execute("""SELECT i.id,i.invoice_number,i.invoice_type,i.status,i.currency,
+        i.subtotal_amount,i.tax_amount,i.total_amount,i.snapshot_json,i.issued_at,i.due_at,
+        i.created_at,i.updated_at,COALESCE(SUM(p.amount),0) AS paid_amount
+        FROM billing_invoices i LEFT JOIN billing_payments p ON p.invoice_id=i.id
+        WHERE i.supplier_id=? GROUP BY i.id ORDER BY i.id DESC LIMIT 100""",
+        (supplier_id,)).fetchall()
+    payments=db().execute("""SELECT p.invoice_id,p.amount,p.payment_method,p.external_reference,
+        p.received_at,p.note,i.invoice_number FROM billing_payments p
+        JOIN billing_invoices i ON i.id=p.invoice_id
+        WHERE i.supplier_id=? ORDER BY p.id DESC LIMIT 250""",(supplier_id,)).fetchall()
+    body="""<h1>Invoice perusahaan</h1><p class=muted>Daftar dan riwayat ini hanya menampilkan invoice milik perusahaan Anda. Pembayaran dicatat manual oleh admin; status ini bukan konfirmasi langsung dari bank atau payment gateway.</p>
+    <table><tr><th>Nomor</th><th>Jenis</th><th>Total</th><th>Dibayar</th><th>Sisa</th><th>Status</th><th>Terbit</th><th>Jatuh tempo</th></tr>
+    {% for i in invoices %}<tr><td>{{i.invoice_number}}</td><td>{{i.invoice_type}}</td><td>Rp {{'{:,.0f}'.format(i.total_amount)}}</td><td>Rp {{'{:,.0f}'.format(i.paid_amount)}}</td><td>Rp {{'{:,.0f}'.format([i.total_amount-i.paid_amount,0]|max)}}</td><td>{{i.status}}</td><td>{{(i.issued_at or '—')[:16]}}</td><td>{{(i.due_at or '—')[:16]}}</td></tr>{% else %}<tr><td colspan=8>Belum ada invoice untuk perusahaan Anda.</td></tr>{% endfor %}</table>
+    <h2>Riwayat pembayaran</h2><table><tr><th>Invoice</th><th>Waktu diterima</th><th>Nominal</th><th>Metode</th><th>Referensi</th><th>Catatan</th></tr>
+    {% for p in payments %}<tr><td>{{p.invoice_number}}</td><td>{{p.received_at[:16]}} UTC</td><td>Rp {{'{:,.0f}'.format(p.amount)}}</td><td>{{p.payment_method}}</td><td>{{p.external_reference}}</td><td>{{p.note or '—'}}</td></tr>{% else %}<tr><td colspan=6>Belum ada pembayaran yang tercatat.</td></tr>{% endfor %}</table>"""
+    return page("Invoice perusahaan",body,invoices=invoices,payments=payments)
 
 @app.route("/admin/billing", methods=["GET","POST"])
 @role_required("admin")
