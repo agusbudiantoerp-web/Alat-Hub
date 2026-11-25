@@ -86,3 +86,7 @@ The production database and file-storage decisions, required adapter work, migra
 ## Commercial model specification
 
 The proposed supplier subscription, commission, invoice, and payment controls are specified in [docs/COMMERCIAL_MODEL.md](docs/COMMERCIAL_MODEL.md). This is a specification only: commission charging, billing, invoices, and payment processing are not implemented in the current runtime.
+
+## CI diagnostics
+
+The GitHub Actions workflow preserves a diagnostics artifact on every run, including dependency versions, Python version, repository file listing, and pytest collection output. The test step uses verbose pytest output and a JUnit report. If GitHub's job-log API is unavailable, download the `pytest-diagnostics` artifact from the workflow run to diagnose runner failures. This change improves observability; it does not imply that tests currently pass.
