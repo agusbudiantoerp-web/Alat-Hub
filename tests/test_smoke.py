@@ -808,3 +808,57 @@ def test_schema_migration_history_is_recorded_and_idempotent(client):
     assert "Engine: SQLite" in result.output
     assert "Integrity: ok" in result.output
     assert "0003 multiple order attempts per RFQ" in result.output
+
+def test_supplier_company_document_private_upload_and_admin_review(client):
+    register(client,"Supplier Verification Co","verify@example.com","supplier")
+    response=client.post("/supplier/verification",data={
+        "_csrf":csrf(client),"document_type":"nib",
+        "document":(BytesIO(b"%PDF-1.4\\n%AlatHub test PDF\\n"),"nib.pdf")
+    },content_type="multipart/form-data",follow_redirects=True)
+    assert response.status_code==200
+    assert b"menunggu pemeriksaan admin" in response.data
+    with flask_app.app_context():
+        doc=db().execute("SELECT * FROM company_verification_documents WHERE user_id=(SELECT id FROM users WHERE email='verify@example.com')").fetchone()
+        assert doc["status"]=="pending"
+        document_id=doc["id"]
+        private_path=flask_app.config["UPLOAD_FOLDER"]+"/private/company-documents/"+doc["stored_filename"]
+        assert Path(private_path).is_file()
+    downloaded=client.get(f"/company-document/{document_id}")
+    assert downloaded.status_code==200
+    assert downloaded.data.startswith(b"%PDF-")
+    register(client,"Other Supplier Co","other@example.com","supplier")
+    forbidden=client.get(f"/company-document/{document_id}")
+    assert forbidden.status_code==403
+    add_admin()
+    login(client,"admin@example.com")
+    dashboard=client.get("/dashboard")
+    assert dashboard.status_code==200
+    assert b"Verifikasi perusahaan supplier" in dashboard.data
+    rejected=client.post(f"/admin/company-document/{document_id}/rejected",data={
+        "_csrf":csrf(client),"reason":"Dokumen NIB tidak terbaca, mohon unggah ulang."
+    },follow_redirects=True)
+    assert rejected.status_code==200
+    with flask_app.app_context():
+        doc=db().execute("SELECT status,review_note,reviewer_id FROM company_verification_documents WHERE id=?",(document_id,)).fetchone()
+        assert doc["status"]=="rejected"
+        assert doc["review_note"]=="Dokumen NIB tidak terbaca, mohon unggah ulang."
+        assert doc["reviewer_id"] is not None
+    approved_upload=client.get(f"/company-document/{document_id}")
+    assert approved_upload.status_code==200
+
+def test_supplier_company_document_rejects_invalid_content_and_extensions(client):
+    register(client,"Supplier Verification Co","verify@example.com","supplier")
+    invalid_pdf=client.post("/supplier/verification",data={
+        "_csrf":csrf(client),"document_type":"nib",
+        "document":(BytesIO(b"not a pdf"),"nib.pdf")
+    },content_type="multipart/form-data",follow_redirects=True)
+    assert invalid_pdf.status_code==200
+    assert b"File PDF tidak valid" in invalid_pdf.data
+    invalid_ext=client.post("/supplier/verification",data={
+        "_csrf":csrf(client),"document_type":"nib",
+        "document":(BytesIO(b"malware"),"payload.exe")
+    },content_type="multipart/form-data",follow_redirects=True)
+    assert invalid_ext.status_code==200
+    assert b"PDF, JPG, atau PNG" in invalid_ext.data
+    with flask_app.app_context():
+        assert db().execute("SELECT COUNT(*) FROM company_verification_documents").fetchone()[0]==0
