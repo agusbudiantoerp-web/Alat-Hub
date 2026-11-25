@@ -35,6 +35,7 @@ def login(c, email):
 
 def add_admin():
     with flask_app.app_context():
+        init_db()
         conn=db()
         conn.execute(
             "INSERT INTO users(email,password_hash,role,company,created_at) VALUES(?,?,?,?,?)",
