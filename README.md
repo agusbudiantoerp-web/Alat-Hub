@@ -29,6 +29,7 @@ Setelah environment aktif, jalankan `flask --app app create-admin` dan ikuti pro
 - `SECRET_KEY`: wajib rahasia acak di production.
 - `DATABASE_PATH`: default `instance/alathub.sqlite3`.
 - `UPLOAD_FOLDER`: default `instance/uploads`; pada Render tersimpan di `/var/data/uploads` pada persistent disk.
+- `PUBLIC_BASE_URL`: domain kanonis publik untuk robots.txt dan sitemap.xml; isi setelah domain staging/production tersedia.
 - `COOKIE_SECURE`: set `1` jika HTTPS aktif.
 - `FLASK_DEBUG`: aktifkan hanya untuk development lokal.
 
