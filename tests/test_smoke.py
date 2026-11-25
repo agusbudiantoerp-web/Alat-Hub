@@ -142,3 +142,12 @@ def test_admin_can_moderate_listing(client):
     response=admin.post(f"/admin/listing/{listing_id}/approved",data={"_csrf":token},follow_redirects=True)
     assert response.status_code == 200
     assert client.get(f"/listing/{listing_id}").status_code == 200
+
+def test_marketplace_search_and_location_filter(client):
+    register(client,"Supplier Co","supplier@example.com","supplier")
+    add_listing("supplier@example.com","Excavator","equipment","approved")
+    found=client.get("/marketplace?q=Excavator&location=Bekasi")
+    assert found.status_code == 200
+    assert b"Listing Excavator" in found.data
+    missing=client.get("/marketplace?q=Bulldozer")
+    assert b"Listing Excavator" not in missing.data
