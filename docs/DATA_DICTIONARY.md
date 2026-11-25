@@ -22,6 +22,7 @@ Listing yang dibuat supplier.
 - `price`, `price_unit`: harga indikatif dan basis harga.
 - `condition`, `part_number`, `stock`, `capacity`, `manufacture_year`, `warranty`, `availability`: atribut tambahan alat/part.
 - `image_filename`: nama file foto yang disimpan di persistent upload storage; file name dibuat acak dan tidak menggunakan nama file pengguna.
+- `moderation_note`: alasan moderasi admin, terutama alasan penolakan listing, ditampilkan kepada supplier.
 - `status`: pending, approved, rejected, inactive.
 Listing publik wajib approved dan pemilik akun aktif.
 
