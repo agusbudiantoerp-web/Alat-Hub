@@ -98,6 +98,13 @@ CREATE TABLE IF NOT EXISTS quotes (
  created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
  UNIQUE(rfq_id, supplier_id)
 );
+CREATE TABLE IF NOT EXISTS supplier_plan_assignments (
+ supplier_id INTEGER PRIMARY KEY REFERENCES users(id),
+ plan_code TEXT NOT NULL DEFAULT 'starter' CHECK(plan_code IN ('starter','growth','enterprise')),
+ changed_by INTEGER REFERENCES users(id),
+ changed_at TEXT NOT NULL,
+ note TEXT DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS company_verification_documents (
  id INTEGER PRIMARY KEY,
  user_id INTEGER NOT NULL REFERENCES users(id),
@@ -212,6 +219,7 @@ def init_db():
         (2,"listing and RFQ additive fields"),
         (3,"multiple order attempts per RFQ"),
         (4,"private supplier company verification documents"),
+        (5,"manual supplier plan assignment and listing entitlements"),
     ]
     for version,name in migration_rows:
         conn.execute(
@@ -651,6 +659,16 @@ def listing_new(listing_id):
             flash("Stok tidak boleh negatif."); return redirect(url_for("listing_new",listing_id=listing_id))
         if year is not None and not (1950 <= year <= today_local().year + 1):
             flash("Tahun produksi tidak valid."); return redirect(url_for("listing_new",listing_id=listing_id))
+        if listing_id is None:
+            plan=db().execute("SELECT plan_code FROM supplier_plan_assignments WHERE supplier_id=?",(current_user()["id"],)).fetchone()
+            plan_code=plan["plan_code"] if plan else "starter"
+            limits={"starter":10,"growth":50,"enterprise":None}
+            cap=limits[plan_code]
+            if cap is not None:
+                count=db().execute("SELECT COUNT(*) FROM listings WHERE supplier_id=?",(current_user()["id"],)).fetchone()[0]
+                if count>=cap:
+                    flash(f"Batas listing paket {plan_code.title()} adalah {cap}. Hubungi admin untuk penyesuaian paket.")
+                    return redirect(url_for("dashboard"))
         old_image=existing["image_filename"] if existing else ""
         try:
             uploaded_image=save_listing_image(request.files.get("image"))
@@ -848,6 +866,26 @@ def toggle_user(user_id):
     if not cur.rowcount: abort(404)
     audit("user_toggled","user",user_id); db().commit(); return redirect(url_for("dashboard"))
 
+@app.post("/admin/supplier-plan/<int:supplier_id>")
+@role_required("admin")
+def admin_supplier_plan(supplier_id):
+    plan=request.form.get("plan_code","")
+    if plan not in ("starter","growth","enterprise"):
+        flash("Paket supplier tidak valid.")
+        return redirect(url_for("dashboard"))
+    supplier=db().execute("SELECT id,role FROM users WHERE id=? AND role='supplier'",(supplier_id,)).fetchone()
+    if not supplier: abort(404)
+    note=request.form.get("note","").strip()[:300]
+    db().execute("""INSERT INTO supplier_plan_assignments(supplier_id,plan_code,changed_by,changed_at,note)
+        VALUES(?,?,?,?,?) ON CONFLICT(supplier_id) DO UPDATE SET plan_code=excluded.plan_code,
+        changed_by=excluded.changed_by,changed_at=excluded.changed_at,note=excluded.note""",
+        (supplier_id,plan,current_user()["id"],datetime.now(timezone.utc).isoformat(),note))
+    audit("supplier_plan_changed","supplier",supplier_id,plan+" "+note)
+    notify_user(supplier_id,"Paket supplier diperbarui","Paket akun Anda sekarang: "+plan.title()+".","/dashboard")
+    db().commit()
+    flash("Paket supplier diperbarui. Ini penetapan manual admin, bukan bukti pembayaran.")
+    return redirect(url_for("dashboard"))
+
 @app.route("/notifications")
 @login_required
 def notifications():
@@ -897,6 +935,9 @@ def dashboard():
     company_docs=conn.execute("""SELECT d.*,u.company,u.email FROM company_verification_documents d
         JOIN users u ON u.id=d.user_id WHERE d.status='pending' ORDER BY d.id""").fetchall() if u["role"]=="admin" else []
     supplier_doc_status=conn.execute("SELECT status FROM company_verification_documents WHERE user_id=? ORDER BY id DESC LIMIT 1",(u["id"],)).fetchone() if u["role"]=="supplier" else None
+    supplier_plan=conn.execute("SELECT plan_code FROM supplier_plan_assignments WHERE supplier_id=?",(u["id"],)).fetchone() if u["role"]=="supplier" else None
+    supplier_listing_count=conn.execute("SELECT COUNT(*) FROM listings WHERE supplier_id=?",(u["id"],)).fetchone()[0] if u["role"]=="supplier" else 0
+    supplier_plans=conn.execute("SELECT p.supplier_id,p.plan_code,u.company,u.email FROM supplier_plan_assignments p JOIN users u ON u.id=p.supplier_id ORDER BY u.company").fetchall() if u["role"]=="admin" else []
     stats={}
     if u["role"]=="admin":
         stats={
@@ -909,7 +950,7 @@ def dashboard():
         }
     body="""<h1>Dashboard {{u.company}}</h1><p class=muted>Peran: {{u.role}}</p>
     {% if u.role=='admin' %}<div class=grid><div class=card><small>Total akun</small><h2>{{stats.users}}</h2></div><div class=card><small>Supplier aktif</small><h2>{{stats.suppliers}}</h2></div><div class=card><small>Buyer aktif</small><h2>{{stats.buyers}}</h2></div><div class=card><small>Listing menunggu</small><h2>{{stats.pending_listings}}</h2></div><div class=card><small>RFQ terbuka</small><h2>{{stats.open_rfqs}}</h2></div><div class=card><small>Order berjalan</small><h2>{{stats.active_orders}}</h2></div></div>{% endif %}
-    {% if u.role=='supplier' %}<p><a class=btn href=/listing/new>Tambah listing</a> <a class=btn href=/supplier/verification>Verifikasi perusahaan</a></p><p class=muted>Status dokumen perusahaan: {{supplier_doc_status.status if supplier_doc_status else 'Belum dikirim'}}</p>{% elif u.role=='buyer' %}<p><a class=btn href=/rfq/new>Buat RFQ</a></p>{% endif %}
+    {% if u.role=='supplier' %}<p><a class=btn href=/listing/new>Tambah listing</a> <a class=btn href=/supplier/verification>Verifikasi perusahaan</a></p><p class=muted>Status dokumen perusahaan: {{supplier_doc_status.status if supplier_doc_status else 'Belum dikirim'}}</p><p class=muted>Paket: {{supplier_plan.plan_code if supplier_plan else 'starter'}} · Listing: {{supplier_listing_count}} / {{'∞' if supplier_plan and supplier_plan.plan_code=='enterprise' else 50 if supplier_plan and supplier_plan.plan_code=='growth' else 10}}</p>{% elif u.role=='buyer' %}<p><a class=btn href=/rfq/new>Buat RFQ</a></p>{% endif %}
     {% if u.role in ['supplier','admin'] %}<h2>Listing</h2><table><tr><th>Nama</th><th>Jenis</th><th>Transaksi</th><th>Status</th><th>Aksi</th></tr>{% for x in listings %}<tr><td>{{x.title}}</td><td>{{x.kind}}</td><td>{{'Sewa' if x.deal_type=='rent' else 'Jual'}}</td><td>{{x.status}}{% if x.moderation_note %}<br><small>Catatan: {{x.moderation_note}}</small>{% endif %}</td><td>{% if u.role=='supplier' %}<a href=/listing/{{x.id}}/edit>Edit listing</a>{% elif u.role=='admin' and x.status=='pending' %}{% for a in ['approved','rejected'] %}<form method=post style=display:inline action=/admin/listing/{{x.id}}/{{a}}><input type=hidden name=_csrf value='{{csrf}}'>{% if a=='rejected' %}<input name=reason placeholder='Alasan penolakan (min. 10 karakter)' required minlength=10>{% endif %}<button>{{a}}</button></form>{% endfor %}{% elif u.role=='admin' and x.status=='approved' %}<form method=post action=/admin/listing/{{x.id}}/inactive><input type=hidden name=_csrf value='{{csrf}}'><button>Nonaktifkan</button></form>{% elif u.role=='admin' and x.status in ['inactive','rejected'] %}<form method=post action=/admin/listing/{{x.id}}/approved><input type=hidden name=_csrf value='{{csrf}}'><button>Aktifkan kembali</button></form>{% endif %}</td></tr>{% endfor %}</table>{% endif %}
     <h2>RFQ</h2><div class=grid>{% for r in rfqs %}<div class=card><b>{{r.title}}</b><p>{{r.category}} · {{r.quantity}} {{r.unit}} · {{r.location}} · {{'Sewa' if r.deal_type=='rent' else 'Jual'}}</p><p>{{r.specification}}</p><small>Dibutuhkan: {{r.needed_by or 'Tanggal belum ditentukan'}} · {{r.status}}</small>{% if u.role=='supplier' %}<p><a class=btn href=/quote/{{r.id}}>Kirim penawaran</a></p>{% elif u.role=='buyer' and r.status=='open' %}<form method=post action=/rfq/{{r.id}}/cancel><input type=hidden name=_csrf value='{{csrf}}'><button>Batalkan RFQ</button></form>{% endif %}</div>{% endfor %}</div>
     <h2>Penawaran</h2><table><tr><th>RFQ</th><th>Pemasok</th><th>Kontak</th><th>Harga</th><th>Basis harga</th><th>Lead time</th><th>Berlaku sampai (WIB)</th><th>Catatan</th><th>Status / aksi</th></tr>{% for q in quotes %}<tr><td>{{q.title}}</td><td>{{q.supplier_company if q.supplier_company is defined else q.company if q.company is defined else u.company}}</td><td>{% if u.role=='buyer' and q.status=='accepted' and q.supplier_phone %}{{q.supplier_phone}}{% else %}Tersedia setelah dipilih{% endif %}</td><td>Rp {{'{:,.0f}'.format(q.price)}}</td><td>{{q.price_unit}}</td><td>{{q.lead_time}}</td><td>{{q.valid_until}}</td><td>{{q.notes}}</td><td>{{q.status}} {% if u.role=='buyer' and q.status=='submitted' and q.rfq_status=='open' %}{% for d in ['accepted','rejected'] %}<form method=post style=display:inline action=/quote/{{q.id}}/decision/{{d}}><input type=hidden name=_csrf value='{{csrf}}'><button>{{d}}</button></form>{% endfor %}{% endif %}</td></tr>{% endfor %}</table>
@@ -919,8 +960,8 @@ def dashboard():
     {% elif u.role=='supplier' and o.status=='in_progress' %}<form method=post action=/order/{{o.id}}/transition/complete><input type=hidden name=_csrf value='{{csrf}}'><button>Selesaikan</button></form>
     {% elif u.role=='buyer' and o.status in ['awaiting_supplier_confirmation','confirmed'] %}<form method=post action=/order/{{o.id}}/transition/cancel><input type=hidden name=_csrf value='{{csrf}}'><button>Batalkan</button></form>{% endif %}
     </td></tr>{% endfor %}</table>
-    {% if u.role=='admin' %}<h2>Verifikasi perusahaan supplier</h2><table><tr><th>Perusahaan</th><th>Dokumen</th><th>File</th><th>Aksi</th></tr>{% for d in company_docs %}<tr><td>{{d.company}}<br><small>{{d.email}}</small></td><td>{{d.document_type|upper}}</td><td><a href="{{url_for('company_document_download',document_id=d.id)}}">{{d.original_filename}}</a></td><td><form method=post action=/admin/company-document/{{d.id}}/approved><input type=hidden name=_csrf value='{{csrf}}'><button>Setujui</button></form><form method=post action=/admin/company-document/{{d.id}}/rejected><input type=hidden name=_csrf value='{{csrf}}'><input name=reason placeholder='Alasan penolakan min. 10 karakter' required minlength=10><button>Tolak</button></form></td></tr>{% else %}<tr><td colspan=4>Tidak ada dokumen menunggu pemeriksaan.</td></tr>{% endfor %}</table><h2>Pengguna</h2><table><tr><th>Perusahaan</th><th>Email</th><th>Role</th><th>Status</th><th>Aksi</th></tr>{% for x in users %}<tr><td>{{x.company}}</td><td>{{x.email}}</td><td>{{x.role}}</td><td>{{'Aktif' if x.active else 'Nonaktif'}}</td><td>{% if x.role!='admin' %}<form method=post action=/admin/user/{{x.id}}/toggle><input type=hidden name=_csrf value='{{csrf}}'><button>Ubah status</button></form>{% endif %}</td></tr>{% endfor %}</table>{% endif %}"""
-    return page("Dashboard",body,u=u,listings=listings,rfqs=rfqs,quotes=quotes,orders=orders,order_events=order_events,users=users,stats=stats,company_docs=company_docs,supplier_doc_status=supplier_doc_status)
+    {% if u.role=='admin' %}<h2>Verifikasi perusahaan supplier</h2><table><tr><th>Perusahaan</th><th>Dokumen</th><th>File</th><th>Aksi</th></tr>{% for d in company_docs %}<tr><td>{{d.company}}<br><small>{{d.email}}</small></td><td>{{d.document_type|upper}}</td><td><a href="{{url_for('company_document_download',document_id=d.id)}}">{{d.original_filename}}</a></td><td><form method=post action=/admin/company-document/{{d.id}}/approved><input type=hidden name=_csrf value='{{csrf}}'><button>Setujui</button></form><form method=post action=/admin/company-document/{{d.id}}/rejected><input type=hidden name=_csrf value='{{csrf}}'><input name=reason placeholder='Alasan penolakan min. 10 karakter' required minlength=10><button>Tolak</button></form></td></tr>{% else %}<tr><td colspan=4>Tidak ada dokumen menunggu pemeriksaan.</td></tr>{% endfor %}</table><h2>Pengguna</h2><table><tr><th>Perusahaan</th><th>Email</th><th>Role</th><th>Status</th><th>Aksi</th></tr>{% for x in users %}<tr><td>{{x.company}}</td><td>{{x.email}}</td><td>{{x.role}}</td><td>{{'Aktif' if x.active else 'Nonaktif'}}</td><td>{% if x.role=='supplier' %}<form method=post action=/admin/supplier-plan/{{x.id}}><input type=hidden name=_csrf value='{{csrf}}'><select name=plan_code><option value=starter>Starter (10 listing)</option><option value=growth>Growth (50 listing)</option><option value=enterprise>Enterprise (tanpa batas)</option></select><input name=note placeholder='Catatan internal'><button>Simpan paket</button></form>{% endif %}{% if x.role!='admin' %}<form method=post action=/admin/user/{{x.id}}/toggle><input type=hidden name=_csrf value='{{csrf}}'><button>Ubah status</button></form>{% endif %}</td></tr>{% endfor %}</table>{% endif %}"""
+    return page("Dashboard",body,u=u,listings=listings,rfqs=rfqs,quotes=quotes,orders=orders,order_events=order_events,users=users,stats=stats,company_docs=company_docs,supplier_doc_status=supplier_doc_status,supplier_plan=supplier_plan,supplier_listing_count=supplier_listing_count,supplier_plans=supplier_plans)
 
 @app.cli.command("backup-db")
 @click.option("--output", "output_path", type=click.Path(dir_okay=False), default=None,
