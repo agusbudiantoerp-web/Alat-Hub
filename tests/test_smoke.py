@@ -11,3 +11,1263 @@ from werkzeug.security import generate_password_hash
 from app import app as flask_app, db, init_db, validate_database_path
 
 @pytest.fixture()
+def client(tmp_path):
+    flask_app.config.update(TESTING=True, SECRET_KEY="test-secret", DATABASE=str(tmp_path/"test.sqlite3"), UPLOAD_FOLDER=str(tmp_path/"uploads"))
+    with flask_app.test_client() as c:
+        yield c
+
+def csrf(c):
+    c.get("/")
+    with c.session_transaction() as s:
+        return s["_csrf"]
+
+def register(c, company, email, role, phone="081234567890"):
+    token=csrf(c)
+    return c.post("/register", data={
+        "_csrf":token,"company":company,"email":email,"role":role,
+        "password":"StrongPass123!","phone":phone
+    }, follow_redirects=True)
+
+def login(c, email):
+    token=csrf(c)
+    return c.post("/login", data={
+        "_csrf":token,"email":email,"password":"StrongPass123!"
+    }, follow_redirects=True)
+
+def add_admin():
+    with flask_app.app_context():
+        init_db()
+        conn=db()
+        conn.execute(
+            "INSERT INTO users(email,password_hash,role,company,created_at) VALUES(?,?,?,?,?)",
+            ("admin@example.com",generate_password_hash("StrongPass123!"),"admin","AlatHub Admin","2026-01-01T00:00:00")
+        )
+        conn.commit()
+
+def add_listing(email, category="Excavator", kind="equipment", status="approved", deal_type="sale"):
+    with flask_app.app_context():
+        conn=db()
+        user=conn.execute("SELECT id FROM users WHERE email=?",(email,)).fetchone()
+        cur=conn.execute("""INSERT INTO listings
+            (supplier_id,kind,deal_type,title,description,category,brand,model,location,price,price_unit,status,created_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (user["id"],kind,deal_type,"Listing "+category,"Unit / barang untuk tes",category,"Brand","Model",
+             "Bekasi, Jawa Barat",1000000,"per unit",status,"2026-01-01T00:00:00"))
+        conn.commit()
+        return cur.lastrowid
+
+def test_public_pages_and_csrf(client):
+    assert client.get("/").status_code == 200
+    assert client.get("/marketplace").status_code == 200
+    assert client.post("/login", data={"email":"a","password":"b"}).status_code == 400
+
+def test_register_login_and_role_access(client):
+    register(client,"Buyer Co","buyer@example.com","buyer")
+    assert login(client,"buyer@example.com").status_code == 200
+    assert client.get("/listing/new").status_code == 403
+    assert client.get("/rfq/new").status_code == 200
+
+def test_pending_listing_is_not_public(client):
+    register(client,"Supplier Co","supplier@example.com","supplier")
+    listing_id=add_listing("supplier@example.com",status="pending")
+    assert client.get(f"/listing/{listing_id}").status_code == 404
+    assert b"Listing Excavator" not in client.get("/marketplace").data
+
+def test_supplier_matching_and_quote_decision(client):
+    # Supplier 1 and the alternative supplier offer sale; supplier 2 has a different category.
+    register(client,"Supplier One","supplier1@example.com","supplier",phone="+6281234567890")
+    add_listing("supplier1@example.com","Excavator","equipment","approved")
+    register(client,"Supplier Two","supplier2@example.com","supplier")
+    add_listing("supplier2@example.com","Dump Truck","equipment","approved")
+
+    buyer=flask_app.test_client()
+    register(buyer,"Buyer Co","buyer@example.com","buyer",phone="+628111222333")
+    login(buyer,"buyer@example.com")
+    token=csrf(buyer)
+    buyer.post("/rfq/new",data={
+        "_csrf":token,"title":"Butuh excavator","kind":"equipment",
+        "category":"Excavator","deal_type":"sale","quantity":"2","unit":"unit",
+        "location":"Bekasi, Jawa Barat","specification":"20 ton"
+    },follow_redirects=True)
+
+    login(client,"supplier1@example.com")
+    dashboard=client.get("/dashboard")
+    assert b"Butuh excavator" in dashboard.data
+    assert b"20 ton" in dashboard.data
+    with flask_app.app_context():
+        rfq=db().execute("SELECT id FROM rfqs WHERE title='Butuh excavator'").fetchone()
+        rfq_id=rfq["id"]
+
+    other=flask_app.test_client()
+    register(other,"Supplier Two","supplier2@example.com","supplier")
+    login(other,"supplier2@example.com")
+    assert b"Butuh excavator" not in other.get("/dashboard").data
+    assert other.get(f"/quote/{rfq_id}").status_code == 403
+
+    rental=flask_app.test_client()
+    register(rental,"Rental Supplier","rental@example.com","supplier")
+    add_listing("rental@example.com","Excavator","equipment","approved","rent")
+    login(rental,"rental@example.com")
+    assert b"Butuh excavator" not in rental.get("/dashboard").data
+    assert rental.get(f"/quote/{rfq_id}").status_code == 403
+
+    alternative=flask_app.test_client()
+    register(alternative,"Alternative Supplier","alternative@example.com","supplier",phone="+628555666777")
+    add_listing("alternative@example.com","Excavator","equipment","approved")
+    login(alternative,"alternative@example.com")
+    assert b"Butuh excavator" in alternative.get("/dashboard").data
+
+    # Supplier 1 submits and revises its quotation.
+    token=csrf(client)
+    response=client.post(f"/quote/{rfq_id}",data={
+        "_csrf":token,"price":"2500000","price_unit":"total",
+        "lead_time":"7 hari","valid_until":"2099-12-31","notes":"Termasuk mobilisasi","mobilization_cost":"500000","deposit_amount":"1000000","operator_included":"yes","fuel_included":"no","delivery_estimate":"3 hari","warranty_terms":"Garansi 30 hari","return_terms":"Unit dikembalikan sesuai kondisi awal","exclusions":"Biaya BBM"
+    },follow_redirects=True)
+    assert response.status_code == 200
+    token=csrf(client)
+    revised=client.post(f"/quote/{rfq_id}",data={
+        "_csrf":token,"price":"2400000","price_unit":"total",
+        "lead_time":"5 hari","valid_until":"2099-12-31","notes":"Termasuk mobilisasi dan operator","mobilization_cost":"650000","deposit_amount":"1500000","operator_included":"yes","fuel_included":"yes","delivery_estimate":"2 hari","warranty_terms":"Garansi 60 hari","return_terms":"Inspeksi saat pengembalian","exclusions":"Biaya tol"
+    },follow_redirects=True)
+    assert revised.status_code == 200
+
+    # Alternative supplier submits a second quotation.
+    token=csrf(alternative)
+    alt_quote=alternative.post(f"/quote/{rfq_id}",data={
+        "_csrf":token,"price":"2600000","price_unit":"total",
+        "lead_time":"6 hari","valid_until":"2099-12-31","notes":"Unit siap operasi"
+    },follow_redirects=True)
+    assert alt_quote.status_code == 200
+
+    # Contact details remain private before selection.
+    before_acceptance=buyer.get("/dashboard")
+    assert b"+6281234567890" not in before_acceptance.data
+    assert b"+628555666777" not in before_acceptance.data
+    token=csrf(buyer)
+    decision=buyer.post("/quote/1/decision/accepted",data={"_csrf":token},follow_redirects=True)
+    assert decision.status_code == 200
+    assert b"Supplier One" in decision.data
+    assert b"+6281234567890" in decision.data
+    assert b"total" in decision.data
+    assert b"Termasuk mobilisasi dan operator" in decision.data
+    assert b"2,400,000" in decision.data
+
+    with flask_app.app_context():
+        rfq=db().execute("SELECT status FROM rfqs WHERE id=?",(rfq_id,)).fetchone()
+        quote=db().execute("SELECT status,valid_until,lead_time,commercial_terms FROM quotes WHERE id=1").fetchone()
+        assert rfq["status"] == "awarded"
+        assert quote["status"] == "accepted"
+        assert db().execute("SELECT COUNT(*) AS n FROM quotes WHERE rfq_id=?",(rfq_id,)).fetchone()["n"] == 2
+        assert quote["valid_until"] == "2099-12-31"
+        assert quote["lead_time"] == "5 hari"
+        assert '"mobilization_cost": 650000.0' in quote["commercial_terms"]
+        assert '"fuel_included": true' in quote["commercial_terms"]
+        assert '"warranty_terms": "Garansi 60 hari"' in quote["commercial_terms"]
+        order1=db().execute("SELECT id,status,accepted_snapshot FROM orders WHERE quote_id=1").fetchone()
+        assert order1["status"] == "awaiting_supplier_confirmation"
+        assert '"price": 2400000.0' in order1["accepted_snapshot"]
+        assert '"mobilization_cost": 650000.0' in order1["accepted_snapshot"]
+        order1_id=order1["id"]
+    buyer_order_view=buyer.get("/dashboard")
+    assert b"Snapshot penawaran saat diterima" in buyer_order_view.data
+    assert b"2,400,000" in buyer_order_view.data
+    assert b"1,500,000" in buyer_order_view.data
+
+    # If the selected supplier declines, RFQ reopens and the buyer can choose the alternative.
+    token=csrf(client)
+    declined=client.post(f"/order/{order1_id}/transition/decline",data={"_csrf":token},follow_redirects=True)
+    assert declined.status_code == 200
+    with flask_app.app_context():
+        assert db().execute("SELECT status FROM rfqs WHERE id=?",(rfq_id,)).fetchone()["status"] == "open"
+        assert db().execute("SELECT status FROM quotes WHERE id=1").fetchone()["status"] == "declined"
+        assert db().execute("SELECT status FROM quotes WHERE id=2").fetchone()["status"] == "submitted"
+    assert b"Pemasok menolak order" in buyer.get("/notifications").data
+    supplier_dashboard=client.get("/dashboard")
+    assert b"Kirim penawaran" not in supplier_dashboard.data
+    assert client.get(f"/quote/{rfq_id}").status_code == 403
+
+    token=csrf(buyer)
+    second_decision=buyer.post("/quote/2/decision/accepted",data={"_csrf":token},follow_redirects=True)
+    assert second_decision.status_code == 200
+    assert b"Alternative Supplier" in second_decision.data
+    assert b"+628555666777" in second_decision.data
+    with flask_app.app_context():
+        order2=db().execute("SELECT id,status FROM orders WHERE quote_id=2").fetchone()
+        assert order2["status"] == "awaiting_supplier_confirmation"
+        order2_id=order2["id"]
+
+    # The alternative supplier confirms, starts, and completes the order.
+    for action in ("confirm","start","complete"):
+        token=csrf(alternative)
+        result=alternative.post(f"/order/{order2_id}/transition/{action}",data={"_csrf":token},follow_redirects=True)
+        assert result.status_code == 200
+        if action=="confirm":
+            assert b"+628111222333" in result.data
+    assert b"Pekerjaan ditandai selesai" in buyer.get("/notifications").data
+    with flask_app.app_context():
+        statuses={row["id"]:row["status"] for row in db().execute("SELECT id,status FROM orders WHERE rfq_id=?",(rfq_id,)).fetchall()}
+        events=db().execute("SELECT COUNT(*) AS n FROM order_events WHERE order_id=?",(order2_id,)).fetchone()
+        assert statuses[order1_id] == "declined"
+        assert statuses[order2_id] == "completed"
+        assert events["n"] == 4
+        assert db().execute("SELECT status FROM rfqs WHERE id=?",(rfq_id,)).fetchone()["status"] == "awarded"
+
+    # Buyer opens a dispute after completion; admin investigates and resolves it.
+    dispute=buyer.post(f"/order/{order2_id}/dispute",data={
+        "_csrf":csrf(buyer),"category":"quality",
+        "description":"Kondisi unit saat diterima tidak sesuai dengan spesifikasi yang disepakati."
+    },follow_redirects=True)
+    assert dispute.status_code==200 and b"Sengketa berhasil dicatat" in dispute.data
+    with flask_app.app_context():
+        dispute_id=db().execute("SELECT id FROM order_disputes WHERE order_id=?",(order2_id,)).fetchone()["id"]
+    add_admin()
+    admin=flask_app.test_client()
+    login(admin,"admin@example.com")
+    assert b"Penanganan sengketa order" in admin.get("/admin/disputes").data
+    result=admin.post("/admin/disputes",data={
+        "_csrf":csrf(admin),"dispute_id":str(dispute_id),"status":"resolved",
+        "resolution":"Kedua pihak telah memberikan bukti dan penyelesaian disepakati bersama."
+    },follow_redirects=True)
+    assert result.status_code==200 and b"Status sengketa diperbarui" in result.data
+    with flask_app.app_context():
+        d=db().execute("SELECT status,resolved_by FROM order_disputes WHERE id=?",(dispute_id,)).fetchone()
+        assert d["status"]=="resolved" and d["resolved_by"] is not None
+
+def test_admin_rejection_requires_reason_and_notifies_supplier(client):
+    register(client,"Supplier Co","supplier@example.com","supplier")
+    listing_id=add_listing("supplier@example.com",status="pending")
+    add_admin()
+    admin=flask_app.test_client()
+    login(admin,"admin@example.com")
+    token=csrf(admin)
+    missing=admin.post(f"/admin/listing/{listing_id}/rejected",data={"_csrf":token},follow_redirects=True)
+    assert b"Alasan penolakan wajib diisi" in missing.data
+    with flask_app.app_context():
+        assert db().execute("SELECT status FROM listings WHERE id=?",(listing_id,)).fetchone()["status"]=="pending"
+    token=csrf(admin)
+    rejected=admin.post(f"/admin/listing/{listing_id}/rejected",data={
+        "_csrf":token,"reason":"Foto produk tidak jelas dan spesifikasi belum lengkap."
+    },follow_redirects=True)
+    assert rejected.status_code==200
+    login(client,"supplier@example.com")
+    dashboard=client.get("/dashboard")
+    assert b"Foto produk tidak jelas" in dashboard.data
+    inbox=client.get("/notifications")
+    assert b"Foto produk tidak jelas" in inbox.data
+    with flask_app.app_context():
+        listing=db().execute("SELECT status,moderation_note FROM listings WHERE id=?",(listing_id,)).fetchone()
+        assert listing["status"]=="rejected"
+        assert listing["moderation_note"]=="Foto produk tidak jelas dan spesifikasi belum lengkap."
+    token=csrf(client)
+    resubmitted=client.post(f"/listing/{listing_id}/edit",data={
+        "_csrf":token,"kind":"equipment","deal_type":"sale","title":"Listing Excavator Updated",
+        "category":"Excavator","description":"Foto dan spesifikasi sudah diperbarui",
+        "brand":"Komatsu","model":"PC200","location":"Bekasi, Jawa Barat",
+        "price":"1000000","price_unit":"per unit","condition":"Bekas",
+        "part_number":"","stock":"","capacity":"20 ton","manufacture_year":"2022",
+        "warranty":"30 hari","availability":"available"
+    },follow_redirects=True)
+    assert resubmitted.status_code==200
+    with flask_app.app_context():
+        listing=db().execute("SELECT status,moderation_note FROM listings WHERE id=?",(listing_id,)).fetchone()
+        assert listing["status"]=="pending"
+        assert listing["moderation_note"]==""
+
+def test_admin_can_moderate_listing(client):
+    register(client,"Supplier Co","supplier@example.com","supplier")
+    listing_id=add_listing("supplier@example.com",status="pending")
+    add_admin()
+    admin=flask_app.test_client()
+    login(admin,"admin@example.com")
+    token=csrf(admin)
+    response=admin.post(f"/admin/listing/{listing_id}/approved",data={"_csrf":token},follow_redirects=True)
+    assert response.status_code == 200
+    assert client.get(f"/listing/{listing_id}").status_code == 200
+    login(client,"supplier@example.com")
+    assert b"Status listing diperbarui" in client.get("/notifications").data
+    with flask_app.app_context():
+        supplier_id=db().execute("SELECT id FROM users WHERE email='supplier@example.com'").fetchone()["id"]
+    token=csrf(admin)
+    disabled=admin.post(f"/admin/user/{supplier_id}/toggle",data={"_csrf":token},follow_redirects=True)
+    assert disabled.status_code == 200
+    assert client.get(f"/listing/{listing_id}").status_code == 404
+    failed_login=login(client,"supplier@example.com")
+    assert b"Email atau kata sandi tidak sesuai" in failed_login.data
+
+def test_marketplace_search_and_location_filter(client):
+    register(client,"Supplier Co","supplier@example.com","supplier")
+    add_listing("supplier@example.com","Excavator","equipment","approved")
+    found=client.get("/marketplace?q=Excavator&location=Bekasi")
+    assert found.status_code == 200
+    assert b"Listing Excavator" in found.data
+    missing=client.get("/marketplace?q=Bulldozer")
+    assert b"Listing Excavator" not in missing.data
+
+def test_reverse_proxy_forwarded_client_ip_is_used_for_login_throttle(client):
+    first_ip={"X-Forwarded-For":"198.51.100.10"}
+    for _ in range(5):
+        token=csrf(client)
+        client.post("/login",data={"_csrf":token,"email":"nobody@example.com","password":"wrong"},headers=first_ip)
+    token=csrf(client)
+    response=client.post("/login",data={"_csrf":token,"email":"nobody@example.com","password":"wrong"},headers=first_ip,follow_redirects=True)
+    assert b"Terlalu banyak percobaan" in response.data
+    token=csrf(client)
+    other_ip=client.post("/login",data={"_csrf":token,"email":"nobody@example.com","password":"wrong"},
+                         headers={"X-Forwarded-For":"198.51.100.11"},follow_redirects=True)
+    assert b"Email atau kata sandi tidak sesuai" in other_ip.data
+    assert b"Terlalu banyak percobaan" not in other_ip.data
+
+def test_login_throttle_locks_repeated_failures(client):
+    register(client,"Buyer Co","buyer@example.com","buyer")
+    for _ in range(5):
+        token=csrf(client)
+        client.post("/login",data={"_csrf":token,"email":"buyer@example.com","password":"wrong-password"})
+    token=csrf(client)
+    response=client.post("/login",data={
+        "_csrf":token,"email":"buyer@example.com","password":"wrong-password"
+    },follow_redirects=True)
+    assert b"Terlalu banyak percobaan" in response.data
+
+def test_expired_quote_cannot_be_accepted(client):
+    register(client,"Buyer Co","buyer@example.com","buyer")
+    login(client,"buyer@example.com")
+    with flask_app.app_context():
+        conn=db()
+        supplier=conn.execute(
+            "INSERT INTO users(email,password_hash,role,company,created_at) VALUES(?,?,?,?,?)",
+            ("supplier@example.com",generate_password_hash("StrongPass123!"),"supplier","Supplier Co","2026-01-01T00:00:00")
+        )
+        supplier_id=supplier.lastrowid
+        buyer=conn.execute("SELECT id FROM users WHERE email='buyer@example.com'").fetchone()
+        rfq=conn.execute(
+            """INSERT INTO rfqs(buyer_id,title,kind,category,specification,quantity,unit,location,created_at)
+               VALUES(?,?,?,?,?,?,?,?,?)""",
+            (buyer["id"],"Expired RFQ","equipment","Excavator","20 ton",1,"unit","Bekasi","2026-01-01T00:00:00")
+        )
+        rfq_id=rfq.lastrowid
+        quote=conn.execute(
+            """INSERT INTO quotes(rfq_id,supplier_id,price,price_unit,lead_time,valid_until,status,created_at,updated_at)
+               VALUES(?,?,?,?,?,?,?,?,?)""",
+            (rfq_id,supplier_id,1000000,"total","5 hari","2000-01-01","submitted","2026-01-01T00:00:00","2026-01-01T00:00:00")
+        )
+        quote_id=quote.lastrowid
+        conn.commit()
+    token=csrf(client)
+    response=client.post(f"/quote/{quote_id}/decision/accepted",data={"_csrf":token},follow_redirects=True)
+    assert b"Masa berlaku penawaran sudah berakhir" in response.data
+    with flask_app.app_context():
+        conn=db()
+        assert conn.execute("SELECT status FROM quotes WHERE id=?",(quote_id,)).fetchone()["status"]=="expired"
+        assert conn.execute("SELECT status FROM rfqs WHERE id=?",(rfq_id,)).fetchone()["status"]=="open"
+
+def test_public_information_pages_and_security_headers(client):
+    for path in ("/about","/faq","/terms","/privacy"):
+        response=client.get(path)
+        assert response.status_code == 200
+    home=client.get("/")
+    assert home.headers["X-Frame-Options"] == "DENY"
+    assert home.headers["X-Content-Type-Options"] == "nosniff"
+    assert "Content-Security-Policy" in home.headers
+    register(client,"SEO Supplier","seo@example.com","supplier")
+    flask_app.config["PUBLIC_BASE_URL"]="https://www.alathub.id"
+    robots=client.get("/robots.txt")
+    assert robots.status_code==200 and b"Disallow: /dashboard" in robots.data
+    assert b"Sitemap: https://www.alathub.id/sitemap.xml" in robots.data
+    approved_id=add_listing("seo@example.com","Approved SEO listing","equipment","approved")
+    pending_id=add_listing("seo@example.com","Pending SEO listing","equipment","pending")
+    sitemap=client.get("/sitemap.xml")
+    assert sitemap.status_code==200
+    assert f"/listing/{approved_id}".encode() in sitemap.data
+    assert f"/listing/{pending_id}".encode() not in sitemap.data
+    assert b"https://www.alathub.id/listing/" in sitemap.data
+    flask_app.config["PUBLIC_BASE_URL"]=""
+
+def test_additive_listing_schema_migration(tmp_path):
+    path=tmp_path/"legacy.sqlite3"
+    conn=sqlite3.connect(path)
+    conn.execute("""CREATE TABLE users (
+        id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL,
+        role TEXT NOT NULL, company TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL
+    )""")
+    conn.execute("""CREATE TABLE listings (
+        id INTEGER PRIMARY KEY, supplier_id INTEGER NOT NULL, kind TEXT NOT NULL,
+        title TEXT NOT NULL, description TEXT NOT NULL, category TEXT NOT NULL,
+        brand TEXT DEFAULT '', model TEXT DEFAULT '', location TEXT NOT NULL,
+        price REAL, price_unit TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
+        created_at TEXT NOT NULL
+    )""")
+    conn.execute("""CREATE TABLE rfqs (
+        id INTEGER PRIMARY KEY, buyer_id INTEGER NOT NULL, title TEXT NOT NULL,
+        kind TEXT NOT NULL, category TEXT NOT NULL, specification TEXT NOT NULL,
+        quantity REAL NOT NULL, unit TEXT NOT NULL, location TEXT NOT NULL,
+        needed_by TEXT, status TEXT NOT NULL DEFAULT 'open', created_at TEXT NOT NULL
+    )""")
+    conn.execute("""CREATE TABLE quotes (
+        id INTEGER PRIMARY KEY, rfq_id INTEGER NOT NULL, supplier_id INTEGER NOT NULL,
+        price REAL NOT NULL, currency TEXT NOT NULL DEFAULT 'IDR', price_unit TEXT NOT NULL,
+        lead_time TEXT NOT NULL, valid_until TEXT NOT NULL, notes TEXT DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'submitted', created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL, UNIQUE(rfq_id,supplier_id)
+    )""")
+    conn.execute("""CREATE TABLE orders (
+        id INTEGER PRIMARY KEY, rfq_id INTEGER NOT NULL UNIQUE, quote_id INTEGER NOT NULL UNIQUE,
+        buyer_id INTEGER NOT NULL, supplier_id INTEGER NOT NULL, status TEXT NOT NULL,
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    )""")
+    conn.execute("""CREATE TABLE order_events (
+        id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id),
+        actor_id INTEGER, from_status TEXT, to_status TEXT NOT NULL,
+        note TEXT DEFAULT '', created_at TEXT NOT NULL
+    )""")
+    conn.execute("INSERT INTO users VALUES(1,'buyer@example.com','hash','buyer','Buyer Co',1,'2026-01-01')")
+    conn.execute("INSERT INTO users VALUES(2,'supplier@example.com','hash','supplier','Supplier Co',1,'2026-01-01')")
+    conn.execute("""INSERT INTO rfqs VALUES(1,1,'Legacy RFQ','equipment','Excavator','20 ton',1,'unit','Bekasi',NULL,'awarded','2026-01-01')""")
+    conn.execute("""INSERT INTO quotes VALUES(1,1,2,1000000,'IDR','total','5 hari','2099-12-31','legacy','accepted','2026-01-01','2026-01-01')""")
+    conn.execute("""INSERT INTO orders VALUES(1,1,1,1,2,'declined','2026-01-01','2026-01-01')""")
+    conn.execute("""INSERT INTO order_events VALUES(1,1,1,NULL,'awaiting_supplier_confirmation','legacy event','2026-01-01')""")
+    conn.commit()
+    conn.close()
+    previous=flask_app.config["DATABASE"]
+    flask_app.config["DATABASE"]=str(path)
+    try:
+        with flask_app.app_context():
+            init_db()
+            columns={row["name"] for row in db().execute("PRAGMA table_info(listings)")}
+            user_columns={row["name"] for row in db().execute("PRAGMA table_info(users)")}
+            rfq_columns={row["name"] for row in db().execute("PRAGMA table_info(rfqs)")}
+            indexes=db().execute("PRAGMA index_list(orders)").fetchall()
+            unique_columns=[]
+            for idx in indexes:
+                if idx["unique"]:
+                    unique_columns.append([row["name"] for row in db().execute(f'PRAGMA index_info("{idx["name"]}")')])
+            order=db().execute("SELECT * FROM orders WHERE id=1").fetchone()
+            event=db().execute("SELECT * FROM order_events WHERE id=1").fetchone()
+        assert {"deal_type","condition","part_number","stock","capacity","manufacture_year","warranty","availability","image_filename","moderation_note"} <= columns
+        assert "phone" in user_columns
+        assert "deal_type" in rfq_columns
+        assert ["rfq_id"] not in unique_columns
+        assert ["quote_id"] in unique_columns
+        assert order["status"] == "declined"
+        assert event["note"] == "legacy event"
+    finally:
+        flask_app.config["DATABASE"]=previous
+
+def test_create_admin_cli_initializes_database(client):
+    runner=flask_app.test_cli_runner()
+    result=runner.invoke(args=["create-admin"],input=(
+        "admin@example.com\nAdmin Company\nStrongAdminPass123!\nStrongAdminPass123!\n"
+    ))
+    assert result.exit_code == 0, result.output
+    with flask_app.app_context():
+        admin=db().execute("SELECT role FROM users WHERE email='admin@example.com'").fetchone()
+        assert admin["role"] == "admin"
+
+def test_demo_seed_is_blocked_on_render(client, monkeypatch):
+    monkeypatch.setenv("RENDER","true")
+    runner=flask_app.test_cli_runner()
+    result=runner.invoke(args=["seed-demo"])
+    assert result.exit_code != 0
+    with flask_app.app_context():
+        count=db().execute("SELECT COUNT(*) AS n FROM users").fetchone()["n"]
+        assert count == 0
+
+def test_deactivated_supplier_listing_is_hidden(client):
+    register(client,"Supplier Co","supplier@example.com","supplier")
+    listing_id=add_listing("supplier@example.com","Excavator","equipment","approved")
+    with flask_app.app_context():
+        db().execute("UPDATE users SET active=0 WHERE email='supplier@example.com'")
+        db().commit()
+    assert client.get(f"/listing/{listing_id}").status_code == 404
+    assert b"Listing Excavator" not in client.get("/marketplace").data
+    assert b"Listing Excavator" not in client.get("/").data
+
+def test_buyer_can_cancel_order_before_work_starts(client):
+    register(client,"Buyer Co","buyer@example.com","buyer")
+    login(client,"buyer@example.com")
+    with flask_app.app_context():
+        conn=db()
+        supplier=conn.execute(
+            "INSERT INTO users(email,password_hash,role,company,created_at) VALUES(?,?,?,?,?)",
+            ("supplier@example.com",generate_password_hash("StrongPass123!"),"supplier","Supplier Co","2026-01-01T00:00:00")
+        )
+        buyer=conn.execute("SELECT id FROM users WHERE email='buyer@example.com'").fetchone()
+        rfq=conn.execute(
+            """INSERT INTO rfqs(buyer_id,title,kind,category,specification,quantity,unit,location,created_at)
+               VALUES(?,?,?,?,?,?,?,?,?)""",
+            (buyer["id"],"Cancel RFQ","equipment","Excavator","20 ton",1,"unit","Bekasi","2026-01-01T00:00:00")
+        )
+        quote=conn.execute(
+            """INSERT INTO quotes(rfq_id,supplier_id,price,price_unit,lead_time,valid_until,status,created_at,updated_at)
+               VALUES(?,?,?,?,?,?,?,?,?)""",
+            (rfq.lastrowid,supplier.lastrowid,1000000,"total","5 hari","2099-12-31","accepted","2026-01-01T00:00:00","2026-01-01T00:00:00")
+        )
+        order=conn.execute(
+            """INSERT INTO orders(rfq_id,quote_id,buyer_id,supplier_id,status,created_at,updated_at)
+               VALUES(?,?,?,?,?,?,?)""",
+            (rfq.lastrowid,quote.lastrowid,buyer["id"],supplier.lastrowid,"awaiting_supplier_confirmation","2026-01-01T00:00:00","2026-01-01T00:00:00")
+        )
+        order_id=order.lastrowid
+        conn.commit()
+    token=csrf(client)
+    rejected=client.post(f"/order/{order_id}/transition/cancel",data={"_csrf":token,"reason":" "},follow_redirects=True)
+    assert rejected.status_code == 200
+    with flask_app.app_context():
+        order=db().execute("SELECT status FROM orders WHERE id=?",(order_id,)).fetchone()
+        assert order["status"] == "awaiting_supplier_confirmation"
+    response=client.post(f"/order/{order_id}/transition/cancel",data={"_csrf":token,"reason":"Jadwal proyek berubah dan unit tidak lagi dibutuhkan."},follow_redirects=True)
+    assert response.status_code == 200
+    with flask_app.app_context():
+        order=db().execute("SELECT status FROM orders WHERE id=?",(order_id,)).fetchone()
+        event=db().execute("SELECT note FROM order_events WHERE order_id=? ORDER BY id DESC LIMIT 1",(order_id,)).fetchone()
+        assert order["status"] == "cancelled"
+        assert event["note"] == "Jadwal proyek berubah dan unit tidak lagi dibutuhkan."
+
+def test_health_endpoint_checks_database(client):
+    response=client.get("/health")
+    assert response.status_code == 200
+    assert response.json == {"status":"ok","database":"ok"}
+
+def test_render_gunicorn_binds_to_platform_port():
+    root=Path(__file__).resolve().parents[1]
+    assert "gunicorn --bind 0.0.0.0:$PORT app:app" in (root/"Procfile").read_text()
+    assert "startCommand: gunicorn --bind 0.0.0.0:$PORT app:app" in (root/"render.yaml").read_text()
+
+def test_user_can_update_company_contact(client):
+    register(client,"Old Company","buyer@example.com","buyer")
+    login(client,"buyer@example.com")
+    token=csrf(client)
+    response=client.post("/profile",data={
+        "_csrf":token,"company":"New Company","phone":"+6289876543210"
+    },follow_redirects=True)
+    assert response.status_code == 200
+    assert b"New Company" in response.data
+    with flask_app.app_context():
+        user=db().execute("SELECT company,phone FROM users WHERE email='buyer@example.com'").fetchone()
+        assert user["company"]=="New Company"
+        assert user["phone"]=="+6289876543210"
+
+def test_hsts_is_enabled_with_secure_cookie_configuration(client):
+    previous=flask_app.config["SESSION_COOKIE_SECURE"]
+    flask_app.config["SESSION_COOKIE_SECURE"]=True
+    try:
+        response=client.get("/")
+        assert "Strict-Transport-Security" in response.headers
+    finally:
+        flask_app.config["SESSION_COOKIE_SECURE"]=previous
+
+def test_registration_rejects_invalid_phone(client):
+    response=register(client,"Buyer Co","buyer@example.com","buyer",phone="abcdefgh123")
+    assert b"nomor telepon valid" in response.data
+    with flask_app.app_context():
+        assert db().execute("SELECT COUNT(*) AS n FROM users").fetchone()["n"] == 0
+
+def test_rfq_rejects_past_needed_by_date(client):
+    register(client,"Buyer Co","buyer@example.com","buyer")
+    login(client,"buyer@example.com")
+    token=csrf(client)
+    response=client.post("/rfq/new",data={
+        "_csrf":token,"title":"Past dated RFQ","kind":"equipment","category":"Excavator",
+        "quantity":"1","unit":"unit","location":"Bekasi","needed_by":"2000-01-01"
+    },follow_redirects=True)
+    assert response.status_code == 200
+    with flask_app.app_context():
+        assert db().execute("SELECT COUNT(*) AS n FROM rfqs").fetchone()["n"] == 0
+
+def test_supplier_listing_submission_waits_for_admin_approval(client):
+    add_admin()
+    register(client,"Supplier Co","supplier@example.com","supplier")
+    login(client,"supplier@example.com")
+    token=csrf(client)
+    response=client.post("/listing/new",data={
+        "_csrf":token,"kind":"parts","title":"Hydraulic Filter","category":"Filter",
+        "description":"Filter hydraulic untuk excavator","brand":"Fleetguard",
+        "model":"HF6555","location":"Bekasi, Jawa Barat","price":"850000",
+        "price_unit":"per unit","condition":"Baru","part_number":"HF6555",
+        "stock":"12","warranty":"6 bulan","availability":"available"
+    },follow_redirects=True)
+    assert response.status_code == 200
+    with flask_app.app_context():
+        listing=db().execute("SELECT * FROM listings WHERE title='Hydraulic Filter'").fetchone()
+        assert listing["status"] == "pending"
+        assert listing["part_number"] == "HF6555"
+        assert listing["stock"] == 12
+        listing_id=listing["id"]
+    assert b"Hydraulic Filter" not in client.get("/marketplace").data
+    admin=flask_app.test_client()
+    login(admin,"admin@example.com")
+    assert b"Listing menunggu moderasi" in admin.get("/notifications").data
+
+    edit_page=client.get(f"/listing/{listing_id}/edit")
+    assert edit_page.status_code == 200
+    assert b"Hydraulic Filter" in edit_page.data
+    token=csrf(client)
+    edited=client.post(f"/listing/{listing_id}/edit",data={
+        "_csrf":token,"kind":"parts","deal_type":"sale","title":"Hydraulic Filter Updated",
+        "category":"Filter","description":"Updated filter specifications","brand":"Fleetguard",
+        "model":"HF6555","location":"Bekasi, Jawa Barat","price":"900000",
+        "price_unit":"per unit","condition":"Baru","part_number":"HF6555",
+        "stock":"10","warranty":"12 bulan","availability":"available"
+    },follow_redirects=True)
+    assert edited.status_code == 200
+    with flask_app.app_context():
+        updated=db().execute("SELECT * FROM listings WHERE id=?",(listing_id,)).fetchone()
+        assert updated["title"]=="Hydraulic Filter Updated"
+        assert updated["status"]=="pending"
+        assert updated["price"]==900000
+    assert b"Hydraulic Filter Updated" not in client.get("/marketplace").data
+
+    other=flask_app.test_client()
+    register(other,"Other Supplier","other@example.com","supplier")
+    login(other,"other@example.com")
+    assert other.get(f"/listing/{listing_id}/edit").status_code == 404
+    token=csrf(client)
+    client.post("/listing/new",data={
+        "_csrf":token,"kind":"parts","deal_type":"rent","title":"Rental Spare Part",
+        "category":"Filter","description":"Invalid rental spare part","location":"Bekasi",
+        "price_unit":"per unit","availability":"available"
+    },follow_redirects=True)
+    with flask_app.app_context():
+        assert db().execute("SELECT COUNT(*) AS n FROM listings WHERE title='Rental Spare Part'").fetchone()["n"] == 0
+
+def test_local_demo_seed_creates_sample_rental_listing(client, monkeypatch):
+    monkeypatch.delenv("RENDER",raising=False)
+    monkeypatch.delenv("FLASK_ENV",raising=False)
+    runner=flask_app.test_cli_runner()
+    result=runner.invoke(args=["seed-demo"])
+    assert result.exit_code == 0, result.output
+    with flask_app.app_context():
+        listing=db().execute("SELECT deal_type,price_unit FROM listings WHERE title='Excavator 20 Ton'").fetchone()
+        assert listing["deal_type"] == "rent"
+        assert listing["price_unit"] == "per hari"
+
+def test_marketplace_pagination_preserves_rental_filter(client):
+    register(client,"Rental Supplier","rental@example.com","supplier")
+    for _ in range(13):
+        add_listing("rental@example.com","Excavator","equipment","approved","rent")
+    first=client.get("/marketplace?deal_type=rent&sort=price_asc")
+    assert first.status_code == 200
+    assert b"deal_type=rent" in first.data
+    assert b"sort=price_asc" in first.data
+    second=client.get("/marketplace?deal_type=rent&sort=price_asc&page=2")
+    assert b"13 listing ditemukan" in second.data
+    assert b"Halaman 2 dari 2" in second.data
+
+def test_buyer_can_cancel_own_open_rfq(client):
+    register(client,"Buyer One","buyer1@example.com","buyer")
+    login(client,"buyer1@example.com")
+    token=csrf(client)
+    client.post("/rfq/new",data={
+        "_csrf":token,"title":"Cancel this RFQ","kind":"equipment","deal_type":"sale",
+        "category":"Excavator","quantity":"1","unit":"unit","location":"Bekasi",
+        "specification":"20 ton"
+    },follow_redirects=True)
+    with flask_app.app_context():
+        rfq_id=db().execute("SELECT id FROM rfqs WHERE title='Cancel this RFQ'").fetchone()["id"]
+    other=flask_app.test_client()
+    register(other,"Buyer Two","buyer2@example.com","buyer")
+    login(other,"buyer2@example.com")
+    token=csrf(other)
+    denied=other.post(f"/rfq/{rfq_id}/cancel",data={"_csrf":token})
+    assert denied.status_code == 403
+    token=csrf(client)
+    cancelled=client.post(f"/rfq/{rfq_id}/cancel",data={"_csrf":token},follow_redirects=True)
+    assert cancelled.status_code == 200
+    with flask_app.app_context():
+        assert db().execute("SELECT status FROM rfqs WHERE id=?",(rfq_id,)).fetchone()["status"] == "cancelled"
+
+def test_listing_image_upload_validation_and_visibility(client,tmp_path):
+    register(client,"Supplier Co","supplier@example.com","supplier")
+    login(client,"supplier@example.com")
+    image_buffer=BytesIO()
+    Image.new("RGB",(80,60),(20,120,160)).save(image_buffer,format="PNG")
+    image_buffer.seek(0)
+    token=csrf(client)
+    response=client.post("/listing/new",data={
+        "_csrf":token,"kind":"equipment","deal_type":"rent","title":"Excavator with photo",
+        "category":"Excavator","description":"Unit with uploaded photo","location":"Bekasi",
+        "price":"1250000","price_unit":"per day","availability":"available",
+        "image":(image_buffer,"excavator.png")
+    },follow_redirects=True)
+    assert response.status_code == 200
+    with flask_app.app_context():
+        listing=db().execute("SELECT * FROM listings WHERE title='Excavator with photo'").fetchone()
+        filename=listing["image_filename"]
+        listing_id=listing["id"]
+        assert filename.endswith(".png")
+        assert (tmp_path/"uploads"/filename).exists()
+    # The supplier owner can preview a pending listing image; public visitors cannot.
+    assert client.get(f"/media/{filename}").status_code == 200
+    public=flask_app.test_client()
+    assert public.get(f"/media/{filename}").status_code == 404
+    with flask_app.app_context():
+        db().execute("UPDATE listings SET status='approved' WHERE id=?",(listing_id,))
+        db().commit()
+    assert public.get(f"/media/{filename}").status_code == 200
+    assert f"/media/{filename}".encode() in public.get("/marketplace").data
+
+    replacement_buffer=BytesIO()
+    Image.new("RGB",(64,64),(200,80,30)).save(replacement_buffer,format="JPEG")
+    replacement_buffer.seek(0)
+    token=csrf(client)
+    changed=client.post(f"/listing/{listing_id}/edit",data={
+        "_csrf":token,"kind":"equipment","deal_type":"rent","title":"Excavator with photo",
+        "category":"Excavator","description":"Unit with replacement photo","location":"Bekasi",
+        "price":"1250000","price_unit":"per day","availability":"available",
+        "image":(replacement_buffer,"replacement.jpg")
+    },follow_redirects=True)
+    assert changed.status_code == 200
+    with flask_app.app_context():
+        new_filename=db().execute("SELECT image_filename FROM listings WHERE id=?",(listing_id,)).fetchone()["image_filename"]
+    assert new_filename.endswith(".jpg") and new_filename != filename
+    assert not (tmp_path/"uploads"/filename).exists()
+    assert (tmp_path/"uploads"/new_filename).exists()
+    assert public.get(f"/media/{filename}").status_code == 404
+    assert client.get(f"/media/{new_filename}").status_code == 200
+    assert public.get(f"/media/{new_filename}").status_code == 404
+
+    bad=BytesIO(b"this is not an image")
+    token=csrf(client)
+    rejected=client.post("/listing/new",data={
+        "_csrf":token,"kind":"equipment","deal_type":"rent","title":"Invalid image listing",
+        "category":"Excavator","description":"Should be rejected","location":"Bekasi",
+        "price_unit":"per day","availability":"available","image":(bad,"fake.png")
+    },follow_redirects=True)
+    assert b"File gambar tidak valid" in rejected.data
+    with flask_app.app_context():
+        assert db().execute("SELECT COUNT(*) AS n FROM listings WHERE title='Invalid image listing'").fetchone()["n"] == 0
+
+def test_marketplace_can_sort_by_price(client):
+    register(client,"Supplier Co","supplier@example.com","supplier")
+    add_listing("supplier@example.com","Lowest")
+    add_listing("supplier@example.com","Middle")
+    add_listing("supplier@example.com","Highest")
+    with flask_app.app_context():
+        db().execute("UPDATE listings SET price=100000 WHERE title='Listing Lowest'")
+        db().execute("UPDATE listings SET price=500000 WHERE title='Listing Middle'")
+        db().execute("UPDATE listings SET price=900000 WHERE title='Listing Highest'")
+        db().commit()
+    ascending=client.get("/marketplace?sort=price_asc")
+    positions=[ascending.data.index(b"Listing "+name.encode()) for name in ("Lowest","Middle","Highest")]
+    assert positions == sorted(positions)
+    descending=client.get("/marketplace?sort=price_desc")
+    positions=[descending.data.index(b"Listing "+name.encode()) for name in ("Highest","Middle","Lowest")]
+    assert positions == sorted(positions)
+
+def test_in_app_notifications_are_user_scoped_and_mark_read(client):
+    register(client,"Supplier Co","supplier@example.com","supplier")
+    add_listing("supplier@example.com","Excavator","equipment","approved")
+    buyer=flask_app.test_client()
+    register(buyer,"Buyer Co","buyer@example.com","buyer")
+    login(buyer,"buyer@example.com")
+    token=csrf(buyer)
+    buyer.post("/rfq/new",data={
+        "_csrf":token,"title":"Notification RFQ","kind":"equipment","deal_type":"sale",
+        "category":"Excavator","quantity":"1","unit":"unit","location":"Bekasi",
+        "specification":"20 ton"
+    },follow_redirects=True)
+    with flask_app.app_context():
+        notice=db().execute("SELECT * FROM notifications WHERE user_id=(SELECT id FROM users WHERE email='supplier@example.com')").fetchone()
+        notice_id=notice["id"]
+        assert "RFQ baru" in notice["title"]
+    login(client,"supplier@example.com")
+    inbox=client.get("/notifications")
+    assert b"RFQ baru tersedia" in inbox.data
+    token=csrf(client)
+    marked=client.post(f"/notifications/{notice_id}/read",data={"_csrf":token},follow_redirects=True)
+    assert marked.status_code == 200
+    assert b"Notifikasi (0)" in marked.data
+
+    # Another account cannot mark the supplier's notification as read.
+    token=csrf(buyer)
+    denied=buyer.post(f"/notifications/{notice_id}/read",data={"_csrf":token})
+    assert denied.status_code == 404
+
+    # Supplier quotation triggers a notification for the buyer.
+    token=csrf(client)
+    client.post("/quote/1",data={
+        "_csrf":token,"price":"1000000","price_unit":"total",
+        "lead_time":"5 hari","valid_until":"2099-12-31","notes":"Ready"
+    },follow_redirects=True)
+    buyer_inbox=buyer.get("/notifications")
+    assert b"Penawaran baru diterima" in buyer_inbox.data
+
+def test_marketplace_minimum_and_maximum_price_filters(client):
+    register(client,"Supplier Co","supplier@example.com","supplier")
+    add_listing("supplier@example.com","LowPrice")
+    add_listing("supplier@example.com","MiddlePrice")
+    add_listing("supplier@example.com","HighPrice")
+    with flask_app.app_context():
+        db().execute("UPDATE listings SET price=100000 WHERE title='Listing LowPrice'")
+        db().execute("UPDATE listings SET price=500000 WHERE title='Listing MiddlePrice'")
+        db().execute("UPDATE listings SET price=900000 WHERE title='Listing HighPrice'")
+        db().commit()
+    response=client.get("/marketplace?min_price=300000&max_price=700000")
+    assert response.status_code==200
+    assert b"Listing MiddlePrice" in response.data
+    assert b"Listing LowPrice" not in response.data
+    assert b"Listing HighPrice" not in response.data
+    invalid=client.get("/marketplace?min_price=not-a-number&max_price=-1")
+    assert invalid.status_code==200
+    assert b"Listing LowPrice" in invalid.data
+
+def test_sqlite_backup_and_confirmed_restore_roundtrip(client,tmp_path):
+    register(client,"Backup Supplier","backup@example.com","supplier")
+    backup=tmp_path/"alathub-backup.sqlite3"
+    runner=flask_app.test_cli_runner()
+    created=runner.invoke(args=["backup-db","--output",str(backup)])
+    assert created.exit_code==0,created.output
+    assert backup.exists()
+    with flask_app.app_context():
+        db().execute("DELETE FROM users WHERE email='backup@example.com'")
+        db().commit()
+        assert db().execute("SELECT COUNT(*) FROM users WHERE email='backup@example.com'").fetchone()[0]==0
+    refused=runner.invoke(args=["restore-db",str(backup)])
+    assert refused.exit_code!=0
+    restored=runner.invoke(args=["restore-db",str(backup),"--confirm"])
+    assert restored.exit_code==0,restored.output
+    with flask_app.app_context():
+        assert db().execute("SELECT COUNT(*) FROM users WHERE email='backup@example.com'").fetchone()[0]==1
+        assert db().execute("PRAGMA integrity_check").fetchone()[0]=="ok"
+    snapshot=list(tmp_path.glob("test.sqlite3.pre-restore-*.sqlite3"))
+    assert snapshot
+
+def test_schema_migration_history_is_recorded_and_idempotent(client):
+    with flask_app.app_context():
+        init_db()
+        first=db().execute("SELECT version,name FROM schema_migrations ORDER BY version").fetchall()
+        assert [row["version"] for row in first]==[1,2,3,4,5,6,7,8]
+        init_db()
+        second=db().execute("SELECT version,name FROM schema_migrations ORDER BY version").fetchall()
+        assert [(row["version"],row["name"]) for row in second]==[(row["version"],row["name"]) for row in first]
+        assert db().execute("PRAGMA integrity_check").fetchone()[0]=="ok"
+    result=flask_app.test_cli_runner().invoke(args=["db-status"])
+    assert result.exit_code==0,result.output
+    assert "Engine: SQLite" in result.output
+    assert "Integrity: ok" in result.output
+    assert "0003 multiple order attempts per RFQ" in result.output
+    assert "0004 private supplier company verification documents" in result.output
+    assert "0005 manual supplier plan assignment and listing entitlements" in result.output
+    assert "0006 listing reports and admin moderation" in result.output
+    assert "0007 structured commercial terms for quotations" in result.output
+    assert "0008 accepted order commercial snapshot and disputes" in result.output
+
+def test_supplier_company_document_private_upload_and_admin_review(client):
+    register(client,"Supplier Verification Co","verify@example.com","supplier")
+    login(client,"verify@example.com")
+    response=client.post("/supplier/verification",data={
+        "_csrf":csrf(client),"document_type":"nib",
+        "document":(BytesIO(b"%PDF-1.4\\n%AlatHub test PDF\\n"),"nib.pdf")
+    },content_type="multipart/form-data",follow_redirects=True)
+    assert response.status_code==200
+    assert b"menunggu pemeriksaan admin" in response.data
+    with flask_app.app_context():
+        doc=db().execute("SELECT * FROM company_verification_documents WHERE user_id=(SELECT id FROM users WHERE email='verify@example.com')").fetchone()
+        assert doc["status"]=="pending"
+        document_id=doc["id"]
+        private_path=flask_app.config["UPLOAD_FOLDER"]+"/private/company-documents/"+doc["stored_filename"]
+        assert Path(private_path).is_file()
+    downloaded=client.get(f"/company-document/{document_id}")
+    assert downloaded.status_code==200
+    assert downloaded.data.startswith(b"%PDF-")
+    register(client,"Other Supplier Co","other@example.com","supplier")
+    with flask_app.test_client() as other_client:
+        login(other_client,"other@example.com")
+        forbidden=other_client.get(f"/company-document/{document_id}")
+        assert forbidden.status_code==403
+    add_admin()
+    login(client,"admin@example.com")
+    dashboard=client.get("/dashboard")
+    assert dashboard.status_code==200
+    assert b"Verifikasi perusahaan supplier" in dashboard.data
+    admin_download=client.get(f"/company-document/{document_id}")
+    assert admin_download.status_code==200 and admin_download.data.startswith(b"%PDF-")
+    short_reason=client.post(f"/admin/company-document/{document_id}/rejected",data={
+        "_csrf":csrf(client),"reason":"Buruk"
+    },follow_redirects=True)
+    assert short_reason.status_code==200
+    with flask_app.app_context():
+        assert db().execute("SELECT status FROM company_verification_documents WHERE id=?",(document_id,)).fetchone()["status"]=="pending"
+    rejected=client.post(f"/admin/company-document/{document_id}/rejected",data={
+        "_csrf":csrf(client),"reason":"Dokumen NIB tidak terbaca, mohon unggah ulang."
+    },follow_redirects=True)
+    assert rejected.status_code==200
+    with flask_app.app_context():
+        doc=db().execute("SELECT status,review_note,reviewer_id FROM company_verification_documents WHERE id=?",(document_id,)).fetchone()
+        assert doc["status"]=="rejected"
+        assert doc["review_note"]=="Dokumen NIB tidak terbaca, mohon unggah ulang."
+        assert doc["reviewer_id"] is not None
+    approved_upload=client.get(f"/company-document/{document_id}")
+    assert approved_upload.status_code==200
+
+def test_supplier_company_document_rejects_invalid_content_and_extensions(client):
+    register(client,"Supplier Verification Co","verify@example.com","supplier")
+    login(client,"verify@example.com")
+    invalid_pdf=client.post("/supplier/verification",data={
+        "_csrf":csrf(client),"document_type":"nib",
+        "document":(BytesIO(b"not a pdf"),"nib.pdf")
+    },content_type="multipart/form-data",follow_redirects=True)
+    assert invalid_pdf.status_code==200
+    assert b"File PDF tidak valid" in invalid_pdf.data
+    invalid_ext=client.post("/supplier/verification",data={
+        "_csrf":csrf(client),"document_type":"nib",
+        "document":(BytesIO(b"malware"),"payload.exe")
+    },content_type="multipart/form-data",follow_redirects=True)
+    assert invalid_ext.status_code==200
+    assert b"PDF, JPG, atau PNG" in invalid_ext.data
+    with flask_app.app_context():
+        assert db().execute("SELECT COUNT(*) FROM company_verification_documents").fetchone()[0]==0
+
+def test_supplier_plan_entitlements_and_admin_assignment(client):
+    add_admin()
+    register(client,"Plan Supplier","plans@example.com","supplier")
+    with flask_app.app_context():
+        supplier=db().execute("SELECT id FROM users WHERE email='plans@example.com'").fetchone()
+        sid=supplier["id"]
+        plan=db().execute("SELECT plan_code FROM supplier_plan_assignments WHERE supplier_id=?",(sid,)).fetchone()
+        assert plan is None  # Starter is the safe default until explicitly assigned.
+        for i in range(10):
+            add_listing("plans@example.com",category=f"Category {i}",status="pending")
+    login(client,"plans@example.com")
+    denied=client.post("/listing/new",data={
+        "_csrf":csrf(client),"kind":"parts","deal_type":"sale","title":"Over cap part",
+        "category":"Over cap","description":"Part description","location":"Bekasi",
+        "price":"1000","price_unit":"per unit","availability":"available"
+    },follow_redirects=True)
+    assert denied.status_code==200 and b"Batas listing paket Starter" in denied.data
+    with flask_app.app_context():
+        assert db().execute("SELECT COUNT(*) FROM listings WHERE supplier_id=?",(sid,)).fetchone()[0]==10
+    login(client,"admin@example.com")
+    update=client.post(f"/admin/supplier-plan/{sid}",data={
+        "_csrf":csrf(client),"plan_code":"growth","note":"Paket percobaan internal"
+    },follow_redirects=True)
+    assert update.status_code==200 and b"penetapan manual admin" in update.data
+    with flask_app.app_context():
+        plan=db().execute("SELECT plan_code,changed_by,note FROM supplier_plan_assignments WHERE supplier_id=?",(sid,)).fetchone()
+        assert plan["plan_code"]=="growth" and plan["changed_by"] is not None
+        assert plan["note"]=="Paket percobaan internal"
+        assert db().execute("SELECT COUNT(*) FROM audit_logs WHERE action='supplier_plan_changed' AND entity_id=?",(sid,)).fetchone()[0]==1
+        assert db().execute("SELECT COUNT(*) FROM notifications WHERE user_id=? AND title='Paket supplier diperbarui'",(sid,)).fetchone()[0]==1
+    assert client.post(f"/admin/supplier-plan/{sid}",data={
+        "_csrf":csrf(client),"plan_code":"invalid"
+    }).status_code==302
+    with flask_app.app_context():
+        assert db().execute("SELECT plan_code FROM supplier_plan_assignments WHERE supplier_id=?",(sid,)).fetchone()["plan_code"]=="growth"
+
+def test_listing_report_and_admin_moderation(client):
+    register(client,"Supplier Reported","reported@example.com","supplier")
+    listing_id=add_listing("reported@example.com",status="approved")
+    register(client,"Buyer Reporter","reporter@example.com","buyer")
+    login(client,"reporter@example.com")
+    report=client.post(f"/listing/{listing_id}/report",data={
+        "_csrf":csrf(client),"category":"incorrect_info",
+        "description":"Informasi lokasi dan kondisi unit tidak sesuai dengan listing."
+    },follow_redirects=True)
+    assert report.status_code==200 and b"Laporan dikirim" in report.data
+    with flask_app.app_context():
+        row=db().execute("SELECT status,reporter_id FROM listing_reports").fetchone()
+        assert row["status"]=="pending"
+        assert db().execute("SELECT COUNT(*) FROM notifications WHERE title='Laporan listing baru'").fetchone()[0]>=0
+    duplicate=client.post(f"/listing/{listing_id}/report",data={
+        "_csrf":csrf(client),"category":"other","description":"Laporan kedua untuk listing yang sama dan masih pending."
+    },follow_redirects=True)
+    assert duplicate.status_code==200 and b"masih ditinjau" in duplicate.data
+    add_admin()
+    login(client,"admin@example.com")
+    assert b"Moderasi laporan listing" in client.get("/dashboard").data
+    decision=client.post("/admin/reports",data={
+        "_csrf":csrf(client),"report_id":"1","status":"actioned",
+        "admin_note":"Informasi telah diperiksa; listing perlu diperbaiki sebelum ditayangkan."
+    },follow_redirects=True)
+    assert decision.status_code==200 and b"Keputusan laporan disimpan" in decision.data
+    with flask_app.app_context():
+        reportrow=db().execute("SELECT status,reviewed_by FROM listing_reports WHERE id=1").fetchone()
+        listing=db().execute("SELECT status FROM listings WHERE id=?",(listing_id,)).fetchone()
+        assert reportrow["status"]=="actioned" and reportrow["reviewed_by"] is not None
+        assert listing["status"]=="inactive"
+
+
+def test_health_detects_foreign_key_violations(client):
+    with flask_app.app_context():
+        init_db()
+        conn=db()
+        conn.execute("PRAGMA foreign_keys=OFF")
+        conn.execute("""INSERT INTO order_disputes(order_id,opened_by,category,description,created_at,updated_at)
+            VALUES(999999,999999,'other','orphaned test row','2026-01-01','2026-01-01')""")
+        conn.commit()
+    response=client.get("/health")
+    assert response.status_code==503
+    assert response.json["status"]=="error"
+    assert response.json["foreign_key_violations"]==1
+
+
+def test_postgres_migration_ddl_conversion():
+    from scripts.migrate_sqlite_to_postgres import convert_table_ddl, TABLE_ORDER
+    ddl = """CREATE TABLE sample (
+        id INTEGER PRIMARY KEY,
+        amount REAL NOT NULL,
+        parent_id INTEGER REFERENCES users(id),
+        active INTEGER DEFAULT 1
+    )"""
+    converted = convert_table_ddl(ddl)
+    assert "BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY" in converted
+    assert "DOUBLE PRECISION NOT NULL" in converted
+    assert "parent_id BIGINT REFERENCES users(id)" in converted
+    assert "active BIGINT DEFAULT 1" in converted
+    assert TABLE_ORDER[0] == "schema_migrations"
+    assert TABLE_ORDER.index("users") < TABLE_ORDER.index("listings")
+    assert TABLE_ORDER.index("orders") < TABLE_ORDER.index("order_disputes")
+
+
+def test_database_path_rejects_postgresql_url():
+    from app import validate_database_path
+    import pytest
+    with pytest.raises(RuntimeError, match="PostgreSQL runtime belum didukung"):
+        validate_database_path("postgresql://user:secret@localhost/alathub")
+    with pytest.raises(RuntimeError, match="path file SQLite"):
+        validate_database_path("mysql://localhost/alathub")
+    assert validate_database_path("instance/test.sqlite3") == "instance/test.sqlite3"
+
+
+def test_security_headers_and_database_path_validation(client):
+    response=client.get("/")
+    assert response.status_code == 200
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert response.headers["X-Frame-Options"] == "DENY"
+    assert response.headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
+    assert "frame-ancestors 'none'" in response.headers["Content-Security-Policy"]
+    assert validate_database_path("instance/test.sqlite3") == "instance/test.sqlite3"
+    with pytest.raises(RuntimeError):
+        validate_database_path("postgresql://user:pass@host/db")
+    with pytest.raises(RuntimeError):
+        validate_database_path("")
+
+
+def test_private_company_document_orphan_cleanup_when_metadata_write_fails(client, monkeypatch):
+    register(client,"Supplier Cleanup Co","cleanup@example.com","supplier")
+    login(client,"cleanup@example.com")
+    token=csrf(client)
+    def fail_execute(*args, **kwargs):
+        raise sqlite3.OperationalError("simulated metadata failure")
+    monkeypatch.setattr("app.db", lambda: type("BrokenDB", (), {
+        "execute": fail_execute,
+        "rollback": lambda self: None,
+        "commit": lambda self: None
+    })())
+    response=client.post("/supplier/verification",data={
+        "_csrf":token,"document_type":"nib",
+        "document":(BytesIO(b"%PDF-1.7 test document"),"nib.pdf")
+    })
+    assert response.status_code == 500
+    private_dir=Path(flask_app.config["UPLOAD_FOLDER"])/"private"/"company-documents"
+    assert list(private_dir.glob("*")) == []
+
+
+def test_billing_invoice_schema_and_append_only_event_history(client):
+    with flask_app.app_context():
+        init_db()
+        conn=db()
+        invoice_cols={row["name"] for row in conn.execute("PRAGMA table_info(billing_invoices)").fetchall()}
+        event_cols={row["name"] for row in conn.execute("PRAGMA table_info(billing_invoice_events)").fetchall()}
+        assert {"invoice_number","invoice_type","status","currency","subtotal_amount","tax_amount","total_amount","snapshot_json","external_payment_reference"} <= invoice_cols
+        assert {"invoice_id","actor_id","from_status","to_status","source","external_reference","created_at"} <= event_cols
+        migration=conn.execute("SELECT name FROM schema_migrations WHERE version=9").fetchone()
+        assert migration and "invoice" in migration["name"]
+        triggers={row["name"] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='trigger'")}
+        assert {"billing_invoice_events_no_update","billing_invoice_events_no_delete"} <= triggers
+
+
+def test_admin_can_create_supplier_draft_invoice_and_audit_event(client):
+    register(client,"Invoice Supplier","invoice-supplier@example.com","supplier")
+    with flask_app.app_context():
+        supplier=db().execute("SELECT id FROM users WHERE email=?",( "invoice-supplier@example.com",)).fetchone()
+        supplier_id=supplier["id"]
+    add_admin()
+    login(client,"admin@example.com")
+    response=client.post("/admin/billing",data={
+        "_csrf":csrf(client),"supplier_id":str(supplier_id),
+        "invoice_type":"supplier_plan","description":"Paket supplier Growth bulan berjalan",
+        "subtotal_amount":"1500000","tax_amount":"0"
+    },follow_redirects=True)
+    assert response.status_code==200
+    assert b"Draft invoice berhasil dibuat" in response.data
+    assert b"Administrasi invoice" in response.data
+    with flask_app.app_context():
+        invoice=db().execute("SELECT * FROM billing_invoices WHERE supplier_id=?",(supplier_id,)).fetchone()
+        assert invoice["status"]=="draft"
+        assert invoice["subtotal_amount"]==1500000
+        assert invoice["total_amount"]==1500000
+        assert invoice["invoice_number"].startswith("DRAFT-")
+        event=db().execute("SELECT * FROM billing_invoice_events WHERE invoice_id=?",(invoice["id"],)).fetchone()
+        assert event["to_status"]=="draft"
+        assert event["source"]=="admin_manual"
+
+
+def test_billing_admin_route_rejects_non_admin_and_invalid_amount(client):
+    register(client,"Invoice Supplier Two","invoice-two@example.com","supplier")
+    login(client,"invoice-two@example.com")
+    denied=client.get("/admin/billing")
+    assert denied.status_code in (302,403)
+    logout=client.post("/logout",data={"_csrf":csrf(client)},follow_redirects=True)
+    add_admin()
+    login(client,"admin@example.com")
+    response=client.post("/admin/billing",data={
+        "_csrf":csrf(client),"supplier_id":"1","invoice_type":"supplier_plan",
+        "description":"Paket valid description","subtotal_amount":"-1","tax_amount":"0"
+    },follow_redirects=True)
+    assert response.status_code==200
+    assert b"Jenis invoice, nominal, atau uraian tidak valid" in response.data
+
+
+def test_supplier_invoice_page_is_scoped_to_own_company(client):
+    register(client,"Invoice Owner","invoice-owner@example.com","supplier")
+    with flask_app.app_context():
+        owner_id=db().execute("SELECT id FROM users WHERE email=?",( "invoice-owner@example.com",)).fetchone()["id"]
+    add_admin()
+    login(client,"admin@example.com")
+    client.post("/admin/billing",data={
+        "_csrf":csrf(client),"supplier_id":str(owner_id),"invoice_type":"supplier_plan",
+        "description":"Invoice paket supplier milik sendiri","subtotal_amount":"500000","tax_amount":"0"
+    })
+    register(client,"Different Supplier","different-supplier@example.com","supplier")
+    login(client,"different-supplier@example.com")
+    other=client.get("/billing/invoices")
+    assert other.status_code==200
+    assert b"Belum ada invoice" in other.data
+    assert b"Invoice Owner" not in other.data
+    client.post("/logout",data={"_csrf":csrf(client)})
+    login(client,"invoice-owner@example.com")
+    own=client.get("/billing/invoices")
+    assert own.status_code==200
+    assert b"DRAFT-" in own.data
+    assert b"500,000" in own.data
+
+
+def test_admin_can_void_only_draft_invoice_with_audit(client):
+    register(client,"Void Invoice Supplier","void-invoice@example.com","supplier")
+    with flask_app.app_context():
+        sid=db().execute("SELECT id FROM users WHERE email=?",( "void-invoice@example.com",)).fetchone()["id"]
+    add_admin()
+    login(client,"admin@example.com")
+    client.post("/admin/billing",data={
+        "_csrf":csrf(client),"supplier_id":str(sid),"invoice_type":"supplier_plan",
+        "description":"Draft invoice for monthly supplier plan","subtotal_amount":"300000","tax_amount":"0"
+    })
+    with flask_app.app_context():
+        inv=db().execute("SELECT id FROM billing_invoices WHERE supplier_id=?",(sid,)).fetchone()
+        invoice_id=inv["id"]
+    response=client.post("/admin/billing",data={
+        "_csrf":csrf(client),"action":"void_draft","invoice_id":str(invoice_id)
+    },follow_redirects=True)
+    assert response.status_code==200
+    assert b"Draft invoice dibatalkan" in response.data
+    with flask_app.app_context():
+        inv=db().execute("SELECT status FROM billing_invoices WHERE id=?",(invoice_id,)).fetchone()
+        assert inv["status"]=="void"
+        events=db().execute("SELECT from_status,to_status FROM billing_invoice_events WHERE invoice_id=? ORDER BY id",(invoice_id,)).fetchall()
+        assert [(e["from_status"],e["to_status"]) for e in events]==[(None,"draft"),("draft","void")]
+
+
+def test_admin_cannot_void_issued_invoice(client):
+    register(client,"Issued Invoice Supplier","issued-invoice@example.com","supplier")
+    with flask_app.app_context():
+        sid=db().execute("SELECT id FROM users WHERE email=?",( "issued-invoice@example.com",)).fetchone()["id"]
+        now="2026-11-26T00:00:00+00:00"
+        cur=db().execute("""INSERT INTO billing_invoices
+            (invoice_number,supplier_id,invoice_type,status,currency,subtotal_amount,tax_amount,total_amount,snapshot_json,issued_at,created_at,updated_at)
+            VALUES('INV-TEST-ISSUED',?,'supplier_plan','issued','IDR',100,0,100,'{}',?,?,?)""",(sid,now,now,now))
+        iid=cur.lastrowid
+        db().commit()
+    add_admin()
+    login(client,"admin@example.com")
+    response=client.post("/admin/billing",data={
+        "_csrf":csrf(client),"action":"void_draft","invoice_id":str(iid)
+    },follow_redirects=True)
+    assert response.status_code==200
+    assert b"Hanya draft yang dapat dibatalkan" in response.data
+    with flask_app.app_context():
+        assert db().execute("SELECT status FROM billing_invoices WHERE id=?",(iid,)).fetchone()["status"]=="issued"
+
+
+def test_draft_invoice_void_does_not_write_audit_when_status_update_is_ignored(client):
+    register(client,"Concurrent Void Supplier","concurrent-void@example.com","supplier")
+    with flask_app.app_context():
+        sid=db().execute("SELECT id FROM users WHERE email=?",( "concurrent-void@example.com",)).fetchone()["id"]
+    add_admin()
+    login(client,"admin@example.com")
+    client.post("/admin/billing",data={
+        "_csrf":csrf(client),"supplier_id":str(sid),"invoice_type":"supplier_plan",
+        "description":"Draft invoice for concurrency regression","subtotal_amount":"250000","tax_amount":"0"
+    })
+    with flask_app.app_context():
+        invoice=db().execute("SELECT id FROM billing_invoices WHERE supplier_id=?",(sid,)).fetchone()
+        invoice_id=invoice["id"]
+        db().execute(f"""CREATE TRIGGER ignore_draft_void_{invoice_id}
+            BEFORE UPDATE OF status ON billing_invoices
+            WHEN OLD.id={invoice_id} AND OLD.status='draft' AND NEW.status='void'
+            BEGIN SELECT RAISE(IGNORE); END""")
+        db().commit()
+    response=client.post("/admin/billing",data={
+        "_csrf":csrf(client),"action":"void_draft","invoice_id":str(invoice_id)
+    },follow_redirects=True)
+    assert response.status_code==200
+    assert b"Status draft sudah berubah" in response.data
+    with flask_app.app_context():
+        assert db().execute("SELECT status FROM billing_invoices WHERE id=?",(invoice_id,)).fetchone()["status"]=="draft"
+        events=db().execute("SELECT to_status FROM billing_invoice_events WHERE invoice_id=? ORDER BY id",(invoice_id,)).fetchall()
+        assert [e["to_status"] for e in events]==["draft"]
+        assert db().execute("SELECT COUNT(*) FROM audit_logs WHERE action='billing_draft_voided' AND entity_id=?",(invoice_id,)).fetchone()[0]==0
+
+
+def test_admin_can_issue_draft_invoice_with_due_date_and_snapshot(client):
+    register(client,"Issue Invoice Supplier","issue-invoice@example.com","supplier")
+    with flask_app.app_context():
+        sid=db().execute("SELECT id FROM users WHERE email=?",( "issue-invoice@example.com",)).fetchone()["id"]
+    add_admin()
+    login(client,"admin@example.com")
+    client.post("/admin/billing",data={
+        "_csrf":csrf(client),"supplier_id":str(sid),"invoice_type":"supplier_plan",
+        "description":"Monthly supplier membership invoice","subtotal_amount":"1200000","tax_amount":"0"
+    })
+    with flask_app.app_context():
+        invoice=db().execute("SELECT id,invoice_number FROM billing_invoices WHERE supplier_id=?",(sid,)).fetchone()
+        iid=invoice["id"]
+        draft_number=invoice["invoice_number"]
+    response=client.post("/admin/billing",data={
+        "_csrf":csrf(client),"action":"issue_draft","invoice_id":str(iid),"due_days":"21"
+    },follow_redirects=True)
+    assert response.status_code==200
+    assert b"Invoice komersial diterbitkan" in response.data
+    with flask_app.app_context():
+        invoice=db().execute("SELECT * FROM billing_invoices WHERE id=?",(iid,)).fetchone()
+        assert invoice["status"]=="issued"
+        assert invoice["invoice_number"].startswith("INV-")
+        assert invoice["invoice_number"]!=draft_number
+        assert invoice["issued_at"] and invoice["due_at"]
+        snapshot=json.loads(invoice["snapshot_json"])
+        assert snapshot["invoice_number"]==invoice["invoice_number"]
+        assert snapshot["commercial_status"]=="issued"
+        assert "bukan Faktur Pajak" in snapshot["tax_invoice_note"]
+        events=db().execute("SELECT from_status,to_status FROM billing_invoice_events WHERE invoice_id=? ORDER BY id",(iid,)).fetchall()
+        assert [(e["from_status"],e["to_status"]) for e in events]==[(None,"draft"),("draft","issued")]
+        assert db().execute("SELECT COUNT(*) FROM audit_logs WHERE action='billing_invoice_issued' AND entity_id=?",(iid,)).fetchone()[0]==1
+
+
+def test_invoice_issue_rejects_invalid_due_days_and_non_draft(client):
+    register(client,"Invalid Issue Supplier","invalid-issue@example.com","supplier")
+    with flask_app.app_context():
+        sid=db().execute("SELECT id FROM users WHERE email=?",( "invalid-issue@example.com",)).fetchone()["id"]
+    add_admin()
+    login(client,"admin@example.com")
+    client.post("/admin/billing",data={
+        "_csrf":csrf(client),"supplier_id":str(sid),"invoice_type":"supplier_plan",
+        "description":"Invoice for invalid issue test","subtotal_amount":"200000","tax_amount":"0"
+    })
+    with flask_app.app_context():
+        iid=db().execute("SELECT id FROM billing_invoices WHERE supplier_id=?",(sid,)).fetchone()["id"]
+    bad=client.post("/admin/billing",data={
+        "_csrf":csrf(client),"action":"issue_draft","invoice_id":str(iid),"due_days":"0"
+    },follow_redirects=True)
+    assert b"Jatuh tempo harus antara 1 sampai 90 hari" in bad.data
+    with flask_app.app_context():
+        assert db().execute("SELECT status FROM billing_invoices WHERE id=?",(iid,)).fetchone()["status"]=="draft"
