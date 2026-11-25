@@ -87,9 +87,10 @@ def db():
     if "db" not in g:
         path = app.config["DATABASE"]
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-        g.db = sqlite3.connect(path)
+        g.db = sqlite3.connect(path, timeout=5)
         g.db.row_factory = sqlite3.Row
         g.db.execute("PRAGMA foreign_keys=ON")
+        g.db.execute("PRAGMA busy_timeout=5000")
     return g.db
 
 @app.teardown_appcontext
