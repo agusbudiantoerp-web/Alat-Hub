@@ -444,14 +444,24 @@ def quote_decision(quote_id,decision):
         return redirect(url_for("dashboard"))
     db().execute("UPDATE quotes SET status=? WHERE id=?",(decision,quote_id))
     if decision=="accepted":
-        db().execute("UPDATE quotes SET status='rejected' WHERE rfq_id=? AND id<>? AND status='submitted'",(q["rfq_id"],quote_id))
         db().execute("UPDATE rfqs SET status='awarded' WHERE id=?",(q["rfq_id"],))
         now=datetime.now(timezone.utc).isoformat()
-        cur=db().execute("INSERT INTO orders(rfq_id,quote_id,buyer_id,supplier_id,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
-                         (q["rfq_id"],quote_id,q["buyer_id"],q["supplier_id"],"awaiting_supplier_confirmation",now,now))
+        existing_order=db().execute("SELECT * FROM orders WHERE rfq_id=?",(q["rfq_id"],)).fetchone()
+        if existing_order:
+            if existing_order["status"]!="declined": abort(409)
+            db().execute("UPDATE orders SET quote_id=?,supplier_id=?,status='awaiting_supplier_confirmation',updated_at=? WHERE id=?",
+                         (quote_id,q["supplier_id"],now,existing_order["id"]))
+            order_id=existing_order["id"]
+            from_status=existing_order["status"]
+            audit("order_reassigned","order",order_id)
+        else:
+            cur=db().execute("INSERT INTO orders(rfq_id,quote_id,buyer_id,supplier_id,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
+                             (q["rfq_id"],quote_id,q["buyer_id"],q["supplier_id"],"awaiting_supplier_confirmation",now,now))
+            order_id=cur.lastrowid
+            from_status=None
+            audit("order_created","order",order_id)
         db().execute("INSERT INTO order_events(order_id,actor_id,from_status,to_status,note,created_at) VALUES(?,?,?,?,?,?)",
-                     (cur.lastrowid,current_user()["id"],None,"awaiting_supplier_confirmation","Order dibuat dari quotation yang diterima buyer",now))
-        audit("order_created","order",cur.lastrowid)
+                     (order_id,current_user()["id"],from_status,"awaiting_supplier_confirmation",f"Order dibuat dari quotation #{quote_id}",now))
     audit("quote_"+decision,"quote",quote_id); db().commit(); flash("Keputusan penawaran disimpan."); return redirect(url_for("dashboard"))
 
 @app.route("/order/<int:order_id>/transition/<action>",methods=["POST"])
@@ -476,6 +486,14 @@ def order_transition(order_id,action):
     if not new: abort(403)
     now=datetime.now(timezone.utc).isoformat()
     db().execute("UPDATE orders SET status=?,updated_at=? WHERE id=?",(new,now,order_id))
+    if new=="confirmed":
+        db().execute("UPDATE quotes SET status='rejected' WHERE rfq_id=? AND id<>? AND status='submitted'",(order["rfq_id"],order["quote_id"]))
+    elif new=="declined":
+        db().execute("UPDATE quotes SET status='declined' WHERE id=? AND status='accepted'",(order["quote_id"],))
+        db().execute("UPDATE rfqs SET status='open' WHERE id=?",(order["rfq_id"],))
+    elif new=="cancelled":
+        db().execute("UPDATE quotes SET status='rejected' WHERE id=? AND status='accepted'",(order["quote_id"],))
+        db().execute("UPDATE rfqs SET status='cancelled' WHERE id=?",(order["rfq_id"],))
     db().execute("INSERT INTO order_events(order_id,actor_id,from_status,to_status,note,created_at) VALUES(?,?,?,?,?,?)",
                  (order_id,actor["id"],old,new,"Perubahan status oleh pengguna",now))
     audit("order_"+new,"order",order_id)
@@ -519,7 +537,7 @@ def dashboard():
         order_events=conn.execute("SELECT e.*,o.id AS order_id FROM order_events e JOIN orders o ON o.id=e.order_id WHERE o.supplier_id=? ORDER BY e.id",(u["id"],)).fetchall()
     elif u["role"]=="buyer":
         listings=[]; rfqs=conn.execute("SELECT * FROM rfqs WHERE buyer_id=? ORDER BY id DESC",(u["id"],)).fetchall()
-        quotes=conn.execute("SELECT q.*,r.title,u.company AS supplier_company,u.phone AS supplier_phone FROM quotes q JOIN rfqs r ON r.id=q.rfq_id JOIN users u ON u.id=q.supplier_id WHERE r.buyer_id=? ORDER BY q.id DESC",(u["id"],)).fetchall()
+        quotes=conn.execute("SELECT q.*,r.title,r.status AS rfq_status,u.company AS supplier_company,u.phone AS supplier_phone FROM quotes q JOIN rfqs r ON r.id=q.rfq_id JOIN users u ON u.id=q.supplier_id WHERE r.buyer_id=? ORDER BY q.id DESC",(u["id"],)).fetchall()
         orders=conn.execute("SELECT o.*,r.title,s.phone AS supplier_phone FROM orders o JOIN rfqs r ON r.id=o.rfq_id JOIN users s ON s.id=o.supplier_id WHERE o.buyer_id=? ORDER BY o.id DESC",(u["id"],)).fetchall()
         order_events=conn.execute("SELECT e.*,o.id AS order_id FROM order_events e JOIN orders o ON o.id=e.order_id WHERE o.buyer_id=? ORDER BY e.id",(u["id"],)).fetchall()
     else:
@@ -544,7 +562,7 @@ def dashboard():
     {% if u.role=='supplier' %}<p><a class=btn href=/listing/new>Tambah listing</a></p>{% elif u.role=='buyer' %}<p><a class=btn href=/rfq/new>Buat RFQ</a></p>{% endif %}
     {% if u.role in ['supplier','admin'] %}<h2>Listing</h2><table><tr><th>Nama</th><th>Jenis</th><th>Status</th><th>Aksi</th></tr>{% for x in listings %}<tr><td>{{x.title}}</td><td>{{x.kind}}</td><td>{{x.status}}</td><td>{% if u.role=='admin' and x.status=='pending' %}{% for a in ['approved','rejected'] %}<form method=post style=display:inline action=/admin/listing/{{x.id}}/{{a}}><input type=hidden name=_csrf value='{{csrf}}'><button>{{a}}</button></form>{% endfor %}{% elif u.role=='admin' and x.status=='approved' %}<form method=post action=/admin/listing/{{x.id}}/inactive><input type=hidden name=_csrf value='{{csrf}}'><button>Nonaktifkan</button></form>{% elif u.role=='admin' and x.status in ['inactive','rejected'] %}<form method=post action=/admin/listing/{{x.id}}/approved><input type=hidden name=_csrf value='{{csrf}}'><button>Aktifkan kembali</button></form>{% endif %}</td></tr>{% endfor %}</table>{% endif %}
     <h2>RFQ</h2><div class=grid>{% for r in rfqs %}<div class=card><b>{{r.title}}</b><p>{{r.category}} · {{r.quantity}} {{r.unit}} · {{r.location}} · {{'Sewa' if r.deal_type=='rent' else 'Jual'}}</p><p>{{r.specification}}</p><small>Dibutuhkan: {{r.needed_by or 'Tanggal belum ditentukan'}} · {{r.status}}</small>{% if u.role=='supplier' %}<p><a class=btn href=/quote/{{r.id}}>Kirim penawaran</a></p>{% endif %}</div>{% endfor %}</div>
-    <h2>Penawaran</h2><table><tr><th>RFQ</th><th>Pemasok</th><th>Kontak</th><th>Harga</th><th>Basis harga</th><th>Lead time</th><th>Berlaku sampai (WIB)</th><th>Catatan</th><th>Status / aksi</th></tr>{% for q in quotes %}<tr><td>{{q.title}}</td><td>{{q.supplier_company if q.supplier_company is defined else q.company if q.company is defined else u.company}}</td><td>{% if u.role=='buyer' and q.status=='accepted' and q.supplier_phone %}{{q.supplier_phone}}{% else %}Tersedia setelah dipilih{% endif %}</td><td>Rp {{'{:,.0f}'.format(q.price)}}</td><td>{{q.price_unit}}</td><td>{{q.lead_time}}</td><td>{{q.valid_until}}</td><td>{{q.notes}}</td><td>{{q.status}} {% if u.role=='buyer' and q.status=='submitted' %}{% for d in ['accepted','rejected'] %}<form method=post style=display:inline action=/quote/{{q.id}}/decision/{{d}}><input type=hidden name=_csrf value='{{csrf}}'><button>{{d}}</button></form>{% endfor %}{% endif %}</td></tr>{% endfor %}</table>
+    <h2>Penawaran</h2><table><tr><th>RFQ</th><th>Pemasok</th><th>Kontak</th><th>Harga</th><th>Basis harga</th><th>Lead time</th><th>Berlaku sampai (WIB)</th><th>Catatan</th><th>Status / aksi</th></tr>{% for q in quotes %}<tr><td>{{q.title}}</td><td>{{q.supplier_company if q.supplier_company is defined else q.company if q.company is defined else u.company}}</td><td>{% if u.role=='buyer' and q.status=='accepted' and q.supplier_phone %}{{q.supplier_phone}}{% else %}Tersedia setelah dipilih{% endif %}</td><td>Rp {{'{:,.0f}'.format(q.price)}}</td><td>{{q.price_unit}}</td><td>{{q.lead_time}}</td><td>{{q.valid_until}}</td><td>{{q.notes}}</td><td>{{q.status}} {% if u.role=='buyer' and q.status=='submitted' and q.rfq_status=='open' %}{% for d in ['accepted','rejected'] %}<form method=post style=display:inline action=/quote/{{q.id}}/decision/{{d}}><input type=hidden name=_csrf value='{{csrf}}'><button>{{d}}</button></form>{% endfor %}{% endif %}</td></tr>{% endfor %}</table>
     <h2>Order</h2><table><tr><th>RFQ</th><th>Status</th><th>Aksi</th></tr>{% for o in orders %}<tr><td>{{o.title}}<br><small>{% if u.role=='buyer' and o.supplier_phone %}Kontak pemasok: {{o.supplier_phone}} · {% elif u.role=='supplier' and o.buyer_phone %}Kontak buyer: {{o.buyer_phone}} · {% endif %}{% for e in order_events if e.order_id==o.id %}{{e.to_status}} · {{e.created_at[:10]}}{% if not loop.last %} → {% endif %}{% endfor %}</small></td><td>{{o.status}}</td><td>
     {% if u.role=='supplier' and o.status=='awaiting_supplier_confirmation' %}{% for a in ['confirm','decline'] %}<form method=post style=display:inline action=/order/{{o.id}}/transition/{{a}}><input type=hidden name=_csrf value='{{csrf}}'><button>{{a}}</button></form>{% endfor %}
     {% elif u.role=='supplier' and o.status=='confirmed' %}<form method=post action=/order/{{o.id}}/transition/start><input type=hidden name=_csrf value='{{csrf}}'><button>Mulai pekerjaan</button></form>
