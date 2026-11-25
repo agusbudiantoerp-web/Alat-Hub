@@ -295,6 +295,29 @@ def test_additive_listing_schema_migration(tmp_path):
         quantity REAL NOT NULL, unit TEXT NOT NULL, location TEXT NOT NULL,
         needed_by TEXT, status TEXT NOT NULL DEFAULT 'open', created_at TEXT NOT NULL
     )""")
+    conn.execute("""CREATE TABLE quotes (
+        id INTEGER PRIMARY KEY, rfq_id INTEGER NOT NULL, supplier_id INTEGER NOT NULL,
+        price REAL NOT NULL, currency TEXT NOT NULL DEFAULT 'IDR', price_unit TEXT NOT NULL,
+        lead_time TEXT NOT NULL, valid_until TEXT NOT NULL, notes TEXT DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'submitted', created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL, UNIQUE(rfq_id,supplier_id)
+    )""")
+    conn.execute("""CREATE TABLE orders (
+        id INTEGER PRIMARY KEY, rfq_id INTEGER NOT NULL UNIQUE, quote_id INTEGER NOT NULL UNIQUE,
+        buyer_id INTEGER NOT NULL, supplier_id INTEGER NOT NULL, status TEXT NOT NULL,
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    )""")
+    conn.execute("""CREATE TABLE order_events (
+        id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id),
+        actor_id INTEGER, from_status TEXT, to_status TEXT NOT NULL,
+        note TEXT DEFAULT '', created_at TEXT NOT NULL
+    )""")
+    conn.execute("INSERT INTO users VALUES(1,'buyer@example.com','hash','buyer','Buyer Co',1,'2026-01-01')")
+    conn.execute("INSERT INTO users VALUES(2,'supplier@example.com','hash','supplier','Supplier Co',1,'2026-01-01')")
+    conn.execute("""INSERT INTO rfqs VALUES(1,1,'Legacy RFQ','equipment','Excavator','20 ton',1,'unit','Bekasi',NULL,'awarded','2026-01-01')""")
+    conn.execute("""INSERT INTO quotes VALUES(1,1,2,1000000,'IDR','total','5 hari','2099-12-31','legacy','accepted','2026-01-01','2026-01-01')""")
+    conn.execute("""INSERT INTO orders VALUES(1,1,1,1,2,'declined','2026-01-01','2026-01-01')""")
+    conn.execute("""INSERT INTO order_events VALUES(1,1,1,NULL,'awaiting_supplier_confirmation','legacy event','2026-01-01')""")
     conn.commit()
     conn.close()
     previous=flask_app.config["DATABASE"]
@@ -305,9 +328,20 @@ def test_additive_listing_schema_migration(tmp_path):
             columns={row["name"] for row in db().execute("PRAGMA table_info(listings)")}
             user_columns={row["name"] for row in db().execute("PRAGMA table_info(users)")}
             rfq_columns={row["name"] for row in db().execute("PRAGMA table_info(rfqs)")}
+            indexes=db().execute("PRAGMA index_list(orders)").fetchall()
+            unique_columns=[]
+            for idx in indexes:
+                if idx["unique"]:
+                    unique_columns.append([row["name"] for row in db().execute(f'PRAGMA index_info("{idx["name"]}")')])
+            order=db().execute("SELECT * FROM orders WHERE id=1").fetchone()
+            event=db().execute("SELECT * FROM order_events WHERE id=1").fetchone()
         assert {"deal_type","condition","part_number","stock","capacity","manufacture_year","warranty","availability"} <= columns
         assert "phone" in user_columns
         assert "deal_type" in rfq_columns
+        assert ["rfq_id"] not in unique_columns
+        assert ["quote_id"] in unique_columns
+        assert order["status"] == "declined"
+        assert event["note"] == "legacy event"
     finally:
         flask_app.config["DATABASE"]=previous
 
