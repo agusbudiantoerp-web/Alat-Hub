@@ -264,14 +264,18 @@ def db_status():
     conn=db()
     versions=conn.execute("SELECT version,name,applied_at FROM schema_migrations ORDER BY version").fetchall()
     integrity=conn.execute("PRAGMA integrity_check").fetchone()[0]
+    foreign_key_violations=conn.execute("PRAGMA foreign_key_check").fetchall()
     click.echo("Engine: SQLite")
     click.echo("Database: "+str(app.config["DATABASE"]))
     click.echo("Integrity: "+integrity)
+    click.echo("Foreign key violations: "+str(len(foreign_key_violations)))
+    for violation in foreign_key_violations[:20]:
+        click.echo(f"- table={violation['table']} rowid={violation['rowid']} parent={violation['parent']} fk={violation['fkid']}")
     click.echo("Applied schema migrations:")
     for row in versions:
         click.echo(f"- {row['version']:04d} {row['name']} ({row['applied_at']})")
-    if integrity!="ok":
-        raise click.ClickException("Database integrity check failed.")
+    if integrity!="ok" or foreign_key_violations:
+        raise click.ClickException("Database integrity or foreign-key check failed.")
 
 def migrate_order_attempts(conn):
     # Earlier MVP versions allowed only one order per RFQ. Rebuild the two
@@ -1068,8 +1072,12 @@ def admin_reports():
 @app.route("/health")
 def health():
     try:
-        db().execute("SELECT 1").fetchone()
-        return {"status":"ok","database":"ok"}, 200
+        conn=db()
+        conn.execute("SELECT 1").fetchone()
+        foreign_key_violations=conn.execute("PRAGMA foreign_key_check").fetchall()
+        if foreign_key_violations:
+            return {"status":"error","database":"ok","foreign_key_violations":len(foreign_key_violations)},503
+        return {"status":"ok","database":"ok","foreign_key_violations":0}, 200
     except sqlite3.Error:
         return {"status":"error","database":"unavailable"}, 503
 
