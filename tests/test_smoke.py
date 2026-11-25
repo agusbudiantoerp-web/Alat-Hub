@@ -1381,3 +1381,68 @@ def test_admin_billing_dashboard_reconciles_receivables_and_invoice_balances(cli
     assert b"Rp 550,000" in response.data
     assert b"Total invoice lunas" in response.data
     assert b"Piutang lewat jatuh tempo" in response.data
+
+
+def test_admin_can_reverse_payment_once_and_restore_invoice_balance(client):
+    register(client,"Reversal Supplier","reversal@example.com","supplier")
+    with flask_app.app_context():
+        sid=db().execute("SELECT id FROM users WHERE email=?",( "reversal@example.com",)).fetchone()["id"]
+    add_admin()
+    login(client,"admin@example.com")
+    client.post("/admin/billing",data={
+        "_csrf":csrf(client),"supplier_id":str(sid),"invoice_type":"supplier_plan",
+        "description":"Payment reversal test","subtotal_amount":"700000","tax_amount":"0"
+    })
+    with flask_app.app_context():
+        iid=db().execute("SELECT id FROM billing_invoices WHERE supplier_id=?",(sid,)).fetchone()["id"]
+    client.post("/admin/billing",data={"_csrf":csrf(client),"action":"issue_draft","invoice_id":str(iid),"due_days":"14"})
+    client.post("/admin/billing",data={"_csrf":csrf(client),"action":"record_payment","invoice_id":str(iid),
+        "amount":"700000","payment_method":"bank_transfer","external_reference":"REVERSAL-REF-01"})
+    with flask_app.app_context():
+        pid=db().execute("SELECT id FROM billing_payments WHERE invoice_id=?",(iid,)).fetchone()["id"]
+        assert db().execute("SELECT status FROM billing_invoices WHERE id=?",(iid,)).fetchone()["status"]=="paid"
+    response=client.post("/admin/billing",data={"_csrf":csrf(client),"action":"reverse_payment",
+        "payment_id":str(pid),"reversal_reason":"Bukti transfer tidak valid dan dana tidak diterima."},follow_redirects=True)
+    assert response.status_code==200
+    assert b"Koreksi pembayaran dicatat sebagai reversal penuh" in response.data
+    with flask_app.app_context():
+        invoice=db().execute("SELECT status FROM billing_invoices WHERE id=?",(iid,)).fetchone()
+        assert invoice["status"]=="issued"
+        net=db().execute("""SELECT COALESCE(SUM(p.amount),0)-COALESCE(SUM(r.amount),0)
+            FROM billing_payments p LEFT JOIN billing_payment_reversals r ON r.payment_id=p.id
+            WHERE p.invoice_id=?""",(iid,)).fetchone()[0]
+        assert net==0
+        assert db().execute("SELECT COUNT(*) FROM billing_payment_reversals WHERE payment_id=?",(pid,)).fetchone()[0]==1
+        assert db().execute("SELECT COUNT(*) FROM audit_logs WHERE action='billing_payment_reversed' AND entity_id=?",(pid,)).fetchone()[0]==1
+        with pytest.raises(sqlite3.IntegrityError):
+            db().execute("UPDATE billing_payment_reversals SET reason='changed' WHERE payment_id=?",(pid,))
+
+
+def test_payment_reversal_rejects_duplicate_and_short_reason(client):
+    register(client,"Reversal Guard Supplier","reversal-guard@example.com","supplier")
+    with flask_app.app_context():
+        sid=db().execute("SELECT id FROM users WHERE email=?",( "reversal-guard@example.com",)).fetchone()["id"]
+    add_admin()
+    login(client,"admin@example.com")
+    client.post("/admin/billing",data={
+        "_csrf":csrf(client),"supplier_id":str(sid),"invoice_type":"supplier_plan",
+        "description":"Payment reversal guard","subtotal_amount":"300000","tax_amount":"0"
+    })
+    with flask_app.app_context():
+        iid=db().execute("SELECT id FROM billing_invoices WHERE supplier_id=?",(sid,)).fetchone()["id"]
+    client.post("/admin/billing",data={"_csrf":csrf(client),"action":"issue_draft","invoice_id":str(iid),"due_days":"14"})
+    client.post("/admin/billing",data={"_csrf":csrf(client),"action":"record_payment","invoice_id":str(iid),
+        "amount":"300000","payment_method":"cash","external_reference":"REVERSAL-GUARD-01"})
+    with flask_app.app_context():
+        pid=db().execute("SELECT id FROM billing_payments WHERE invoice_id=?",(iid,)).fetchone()["id"]
+    short=client.post("/admin/billing",data={"_csrf":csrf(client),"action":"reverse_payment",
+        "payment_id":str(pid),"reversal_reason":"salah"},follow_redirects=True)
+    assert b"minimal 10 karakter" in short.data
+    good=client.post("/admin/billing",data={"_csrf":csrf(client),"action":"reverse_payment",
+        "payment_id":str(pid),"reversal_reason":"Koreksi karena pembayaran tunai tidak benar."},follow_redirects=True)
+    assert good.status_code==200
+    duplicate=client.post("/admin/billing",data={"_csrf":csrf(client),"action":"reverse_payment",
+        "payment_id":str(pid),"reversal_reason":"Koreksi kedua yang tidak boleh diterapkan."},follow_redirects=True)
+    assert b"sudah pernah dikoreksi" in duplicate.data
+    with flask_app.app_context():
+        assert db().execute("SELECT COUNT(*) FROM billing_payment_reversals WHERE payment_id=?",(pid,)).fetchone()[0]==1
