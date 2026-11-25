@@ -28,7 +28,7 @@ Setelah environment aktif, jalankan `flask --app app create-admin` dan ikuti pro
 ## Environment variables
 - `SECRET_KEY`: wajib rahasia acak di production.
 - `DATABASE_PATH`: default `instance/alathub.sqlite3`.
-- `UPLOAD_FOLDER`: default `instance/uploads`; Render uses `/var/data/uploads` on its persistent disk.
+- `UPLOAD_FOLDER`: default `instance/uploads`; pada Render tersimpan di `/var/data/uploads` pada persistent disk.
 - `COOKIE_SECURE`: set `1` jika HTTPS aktif.
 - `FLASK_DEBUG`: aktifkan hanya untuk development lokal.
 
@@ -40,7 +40,9 @@ Setelah environment aktif, jalankan `flask --app app create-admin` dan ikuti pro
 - `docs/ACCEPTANCE_TEST.md` — daftar pengujian penerimaan.
 - `docs/DATA_DICTIONARY.md` — tabel dan status data.
 - `docs/SECURITY.md` — kontrol keamanan dan pekerjaan yang masih diperlukan.
-- `orders` dibuat otomatis setelah buyer menerima quotation; supplier dapat mengonfirmasi, memulai, dan menyelesaikan order.
+
+## Alur order
+Order dibuat otomatis setelah buyer menerima quotation. Supplier dapat mengonfirmasi, menolak, memulai, dan menyelesaikan pekerjaan. Jika supplier menolak order, RFQ dibuka kembali agar buyer dapat memilih penawaran alternatif.
 
 ## Kebijakan platform
 Halaman Tentang, FAQ, Syarat dan Ketentuan, serta Kebijakan Privasi tersedia pada aplikasi. Dokumen Syarat dan Ketentuan serta Kebijakan Privasi masih berupa rancangan awal dan wajib ditinjau penasihat hukum sebelum peluncuran publik.
