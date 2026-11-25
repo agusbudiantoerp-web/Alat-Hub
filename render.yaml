@@ -10,6 +10,8 @@ services:
         generateValue: true
       - key: DATABASE_PATH
         value: /var/data/alathub.sqlite3
+      - key: UPLOAD_FOLDER
+        value: /var/data/uploads
       - key: COOKIE_SECURE
         value: "1"
     disk:
