@@ -78,3 +78,7 @@ Escrow/pembayaran, chat real-time, verifikasi eksternal perusahaan, notifikasi e
 
 ## Next implementation work
 See [`docs/NEXT_IMPLEMENTATION.md`](docs/NEXT_IMPLEMENTATION.md) for the consolidated engineering sequence and release gate. This is a work plan, not a claim that these items have been implemented or accepted.
+
+## Architecture and production data services
+
+The production database and file-storage decisions, required adapter work, migration gates, and release blockers are documented in [docs/ADR_PRODUCTION_DATA_SERVICES.md](docs/ADR_PRODUCTION_DATA_SERVICES.md). The current application remains SQLite/filesystem-based; the migration script does not provide PostgreSQL runtime support.
