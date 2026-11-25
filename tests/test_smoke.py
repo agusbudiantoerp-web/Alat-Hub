@@ -1333,3 +1333,28 @@ def test_invoice_payment_rejects_duplicate_reference_and_overpayment(client):
     with flask_app.app_context():
         assert db().execute("SELECT COALESCE(SUM(amount),0) FROM billing_payments WHERE invoice_id=?",(iid,)).fetchone()[0]==300000
         assert db().execute("SELECT status FROM billing_invoices WHERE id=?",(iid,)).fetchone()["status"]=="partially_paid"
+
+
+def test_supplier_invoice_page_shows_only_own_payment_history(client):
+    register(client,"Invoice History Supplier","invoice-history@example.com","supplier")
+    with flask_app.app_context():
+        sid=db().execute("SELECT id FROM users WHERE email=?",( "invoice-history@example.com",)).fetchone()["id"]
+    add_admin()
+    login(client,"admin@example.com")
+    client.post("/admin/billing",data={
+        "_csrf":csrf(client),"supplier_id":str(sid),"invoice_type":"supplier_plan",
+        "description":"Supplier invoice history","subtotal_amount":"800000","tax_amount":"0"
+    })
+    with flask_app.app_context():
+        iid=db().execute("SELECT id FROM billing_invoices WHERE supplier_id=?",(sid,)).fetchone()["id"]
+    client.post("/admin/billing",data={"_csrf":csrf(client),"action":"issue_draft","invoice_id":str(iid),"due_days":"14"})
+    client.post("/admin/billing",data={"_csrf":csrf(client),"action":"record_payment","invoice_id":str(iid),
+        "amount":"250000","payment_method":"bank_transfer","external_reference":"HISTORY-REF-01"})
+    logout(client)
+    login(client,"invoice-history@example.com")
+    response=client.get("/billing/invoices")
+    assert response.status_code==200
+    assert b"Rp 250,000" in response.data
+    assert b"Rp 550,000" in response.data
+    assert b"HISTORY-REF-01" in response.data
+    assert b"Supplier invoice history" not in response.data
