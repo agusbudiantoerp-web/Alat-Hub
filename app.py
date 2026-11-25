@@ -170,7 +170,7 @@ def page(title, body, **ctx):
 
 @app.route("/")
 def home():
-    rows = db().execute("SELECT * FROM listings WHERE status='approved' ORDER BY id DESC LIMIT 6").fetchall()
+    rows = db().execute("SELECT * FROM listings WHERE status='approved' AND supplier_id IN (SELECT id FROM users WHERE active=1) ORDER BY id DESC LIMIT 6").fetchall()
     body = """<h1>Temukan alat berat dan spare part untuk proyek Anda</h1><p class=muted>Marketplace B2B nasional dengan permintaan penawaran (RFQ) dan perbandingan quotation.</p><p><a class=btn href=/marketplace>Lihat Marketplace</a> <a class=btn href=/rfq/new>Buat RFQ</a></p><h2>Listing terbaru</h2><div class=grid>{% for x in rows %}<div class=card><span class=pill>{{x.kind}}</span><h3><a href=/listing/{{x.id}}>{{x.title}}</a></h3><p>{{x.location}} · {{x.price or 'Hubungi pemasok'}} {{x.price_unit}}</p></div>{% else %}<p>Belum ada listing.</p>{% endfor %}</div>"""
     return page("Beranda", body, rows=rows)
 
@@ -260,7 +260,7 @@ def marketplace():
     location=request.args.get("location","").strip()
     page_no=max(1,request.args.get("page",1,type=int))
     per_page=12
-    where=" FROM listings l JOIN users u ON u.id=l.supplier_id WHERE l.status='approved'"
+    where=" FROM listings l JOIN users u ON u.id=l.supplier_id WHERE l.status='approved' AND u.active=1"
     args=[]
     if kind in ("equipment","parts"):
         where+=" AND l.kind=?"; args.append(kind)
@@ -281,8 +281,9 @@ def marketplace():
 
 @app.route("/listing/<int:listing_id>")
 def listing_detail(listing_id):
-    x=db().execute("SELECT l.*,u.company FROM listings l JOIN users u ON u.id=l.supplier_id WHERE l.id=?",(listing_id,)).fetchone()
-    if not x or (x["status"]!="approved" and (not current_user() or (current_user()["role"]!="admin" and current_user()["id"]!=x["supplier_id"]))): abort(404)
+    x=db().execute("SELECT l.*,u.company,u.active AS supplier_active FROM listings l JOIN users u ON u.id=l.supplier_id WHERE l.id=?",(listing_id,)).fetchone()
+    viewer=current_user()
+    if not x or (x["status"]!="approved" and (not viewer or (viewer["role"]!="admin" and viewer["id"]!=x["supplier_id"]))) or (not x["supplier_active"] and (not viewer or viewer["role"]!="admin")): abort(404)
     return page(x["title"],"""<div class=card><span class=pill>{{x.kind}}</span><h1>{{x.title}}</h1><p>{{x.description}}</p><p>{{x.category}} · {{x.brand}} {{x.model}}</p><p>Lokasi: {{x.location}}</p><p>Kondisi: {{x.condition or 'Tidak disebutkan'}} · Ketersediaan: {{x.availability}}</p>{% if x.part_number %}<p>Part number: {{x.part_number}} · Stok: {{x.stock if x.stock is not none else 'Konfirmasi pemasok'}}</p>{% endif %}{% if x.capacity %}<p>Kapasitas: {{x.capacity}}</p>{% endif %}{% if x.manufacture_year %}<p>Tahun produksi: {{x.manufacture_year}}</p>{% endif %}{% if x.warranty %}<p>Garansi: {{x.warranty}}</p>{% endif %}<h2>{{'Rp {:,.0f}'.format(x.price) if x.price else 'Harga berdasarkan permintaan'}} / {{x.price_unit}}</h2><p>Pemasok: {{x.company}}</p></div>""",x=x)
 
 @app.route("/listing/new",methods=["GET","POST"])
