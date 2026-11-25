@@ -9,6 +9,7 @@
 - Role-based route checks and object ownership checks protect buyer/supplier/admin actions.
 - Public listings require approved status and an active supplier account.
 - RFQs are visible to suppliers with an approved listing matching kind and category; buyer identity is not broadcast in the supplier RFQ dashboard.
+- Buyer/supplier phone numbers are collected at registration, editable from profile, and only exposed to the counterparty after quotation acceptance creates an order.
 - Quotation acceptance checks buyer ownership, RFQ state, and expiry date.
 - Order transitions check the acting buyer/supplier and current state.
 - Browser headers include CSP, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, and Permissions-Policy.
