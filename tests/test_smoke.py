@@ -798,7 +798,7 @@ def test_schema_migration_history_is_recorded_and_idempotent(client):
     with flask_app.app_context():
         init_db()
         first=db().execute("SELECT version,name FROM schema_migrations ORDER BY version").fetchall()
-        assert [row["version"] for row in first]==[1,2,3]
+        assert [row["version"] for row in first]==[1,2,3,4]
         init_db()
         second=db().execute("SELECT version,name FROM schema_migrations ORDER BY version").fetchall()
         assert [(row["version"],row["name"]) for row in second]==[(row["version"],row["name"]) for row in first]
@@ -808,6 +808,7 @@ def test_schema_migration_history_is_recorded_and_idempotent(client):
     assert "Engine: SQLite" in result.output
     assert "Integrity: ok" in result.output
     assert "0003 multiple order attempts per RFQ" in result.output
+    assert "0004 private supplier company verification documents" in result.output
 
 def test_supplier_company_document_private_upload_and_admin_review(client):
     register(client,"Supplier Verification Co","verify@example.com","supplier")
