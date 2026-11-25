@@ -841,7 +841,7 @@ def test_supplier_company_document_private_upload_and_admin_review(client):
     admin_download=client.get(f"/company-document/{document_id}")
     assert admin_download.status_code==200 and admin_download.data.startswith(b"%PDF-")
     short_reason=client.post(f"/admin/company-document/{document_id}/rejected",data={
-        "_csrf":csrf(client),"reason":"Tidak jelas"
+        "_csrf":csrf(client),"reason":"Buruk"
     },follow_redirects=True)
     assert short_reason.status_code==200
     with flask_app.app_context():
