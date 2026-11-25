@@ -2,7 +2,7 @@ import os, sqlite3, secrets, math, uuid
 from datetime import datetime, date, timezone
 from zoneinfo import ZoneInfo
 from functools import wraps
-from flask import Flask, g, request, redirect, url_for, session, flash, abort, render_template_string, send_from_directory
+from flask import Flask, g, request, redirect, url_for, session, flash, abort, render_template_string, send_from_directory, Response
 from werkzeug.security import generate_password_hash, check_password_hash
 from PIL import Image, UnidentifiedImageError
 
@@ -271,7 +271,7 @@ def role_required(*roles):
 
 BASE = """
 <!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{{ title }} · AlatHub</title><style>
+<title>{{ title }} · AlatHub</title><meta name="description" content="AlatHub adalah marketplace B2B Indonesia untuk jual, sewa alat berat, dan pengadaan spare part melalui RFQ dan perbandingan penawaran."><meta name="robots" content="index,follow"><meta property="og:type" content="website"><meta property="og:site_name" content="AlatHub"><meta property="og:title" content="{{ title }} · AlatHub"><meta property="og:description" content="Marketplace B2B alat berat dan suku cadang Indonesia."><link rel="canonical" href="{{ request.base_url }}"><style>
 :root{font-family:Arial,sans-serif;color:#172033;background:#f4f6fa}body{margin:0}header{background:#10243a;color:white;padding:16px 5%;display:flex;justify-content:space-between;gap:15px;flex-wrap:wrap}a{color:#087e8b;text-decoration:none}header a{color:white;margin-right:14px}.wrap{max-width:1100px;margin:28px auto;padding:0 18px}.card{background:white;border:1px solid #e1e6ee;border-radius:12px;padding:18px;margin:12px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}input,select,textarea{box-sizing:border-box;width:100%;padding:11px;margin:6px 0 14px;border:1px solid #ccd4df;border-radius:7px}button,.btn{background:#087e8b;color:white;border:0;border-radius:7px;padding:10px 15px;cursor:pointer;display:inline-block}small,.muted{color:#657386}.pill{background:#e8f4f5;border-radius:20px;padding:4px 9px;font-size:12px}label{font-weight:600}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:10px;border-bottom:1px solid #e4e9ef}footer{padding:25px;text-align:center;color:#778}h1{font-size:30px}.flash{padding:12px;background:#fff4d6;border-radius:8px;margin:10px 0}
 header strong{font-size:22px;letter-spacing:.2px}header nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header a:hover{text-decoration:underline}.wrap{min-height:70vh}h1,h2,h3{line-height:1.25}h2{margin-top:28px}button:hover,.btn:hover{background:#066874;color:#fff}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #7ccbd2;outline-offset:2px}input:focus,select:focus,textarea:focus{border-color:#087e8b;box-shadow:0 0 0 2px #087e8b22}textarea{min-height:110px;resize:vertical}table{display:block;overflow-x:auto;white-space:nowrap}th{background:#f7f9fc}footer a{color:#087e8b}footer a:hover{text-decoration:underline}.card h3{margin-top:10px}.pill{display:inline-block}
 @media(max-width:640px){header{padding:14px 18px}header nav{width:100%;gap:10px}header nav a{margin-right:2px}.wrap{margin:18px auto;padding:0 12px}h1{font-size:26px}.card{padding:14px}button,.btn{padding:10px 12px}}
@@ -302,6 +302,21 @@ def home():
     rows = db().execute("SELECT * FROM listings WHERE status='approved' AND supplier_id IN (SELECT id FROM users WHERE active=1) ORDER BY id DESC LIMIT 6").fetchall()
     body = """<h1>Temukan alat berat dan spare part untuk proyek Anda</h1><p class=muted>Marketplace B2B nasional dengan permintaan penawaran (RFQ) dan perbandingan quotation.</p><p><a class=btn href=/marketplace>Lihat Marketplace</a> <a class=btn href=/rfq/new>Buat RFQ</a></p><h2>Listing terbaru</h2><div class=grid>{% for x in rows %}<div class=card>{% if x.image_filename %}<img src="/media/{{x.image_filename}}" alt="{{x.title}}" style="width:100%;max-height:170px;object-fit:cover;border-radius:8px">{% endif %}<span class=pill>{{x.kind}}</span><h3><a href=/listing/{{x.id}}>{{x.title}}</a></h3><p>{{x.location}} · {{'Sewa' if x.deal_type=='rent' else 'Jual'}} · {{x.price or 'Hubungi pemasok'}} {{x.price_unit}}</p></div>{% else %}<p>Belum ada listing.</p>{% endfor %}</div>"""
     return page("Beranda", body, rows=rows)
+
+@app.route("/robots.txt")
+def robots_txt():
+    body="User-agent: *\\nAllow: /\\nDisallow: /dashboard\\nDisallow: /profile\\nDisallow: /notifications\\nDisallow: /admin\\nDisallow: /login\\nDisallow: /register\\nDisallow: /rfq/\\nDisallow: /quote/\\nDisallow: /order/\\nSitemap: "+url_for("sitemap_xml",_external=True)+"\\n"
+    return Response(body,mimetype="text/plain")
+
+@app.route("/sitemap.xml")
+def sitemap_xml():
+    urls=[url_for(endpoint,_external=True) for endpoint in ("home","marketplace","about","faq","terms","privacy")]
+    listings=db().execute("""SELECT l.id FROM listings l JOIN users u ON u.id=l.supplier_id
+        WHERE l.status='approved' AND u.active=1 ORDER BY l.id DESC LIMIT 5000""").fetchall()
+    urls.extend(url_for("listing_detail",listing_id=row["id"],_external=True) for row in listings)
+    entries="".join(f"<url><loc>{url}</loc></url>" for url in urls)
+    xml='<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+entries+"</urlset>"
+    return Response(xml,mimetype="application/xml")
 
 @app.route("/about")
 def about():
