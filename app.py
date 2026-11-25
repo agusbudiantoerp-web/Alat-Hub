@@ -1326,6 +1326,12 @@ def admin_billing():
     suppliers=conn.execute("SELECT id,company,email FROM users WHERE role='supplier' AND active=1 ORDER BY company").fetchall()
     events=conn.execute("""SELECT e.*,i.invoice_number FROM billing_invoice_events e
         JOIN billing_invoices i ON i.id=e.invoice_id ORDER BY e.id DESC LIMIT 100""").fetchall()
+    payment_rows=conn.execute("""SELECT p.*,i.invoice_number,u.company,
+        r.id AS reversal_id,r.reason AS reversal_reason
+        FROM billing_payments p JOIN billing_invoices i ON i.id=p.invoice_id
+        JOIN users u ON u.id=i.supplier_id
+        LEFT JOIN billing_payment_reversals r ON r.payment_id=p.id
+        ORDER BY p.id DESC LIMIT 200""").fetchall()
     receivables=conn.execute("""SELECT
         COALESCE(SUM(CASE WHEN i.status IN ('issued','partially_paid','overdue') THEN i.total_amount-COALESCE(p.paid,0) ELSE 0 END),0) AS outstanding,
         COALESCE(SUM(CASE WHEN i.status='paid' THEN i.total_amount ELSE 0 END),0) AS settled,
@@ -1353,8 +1359,10 @@ def admin_billing():
     <button>Buat draft</button></form></div>
     <h2>Daftar invoice</h2><table><tr><th>Nomor</th><th>Supplier</th><th>Jenis</th><th>Total</th><th>Dibayar</th><th>Sisa</th><th>Status</th><th>Dibuat</th></tr>
     {% for i in invoices %}<tr><td>{{i.invoice_number}}</td><td>{{i.company}}<br><small>{{i.email}}</small></td><td>{{i.invoice_type}}</td><td>Rp {{'{:,.0f}'.format(i.total_amount)}}</td><td>Rp {{'{:,.0f}'.format(i.paid_amount)}}</td><td>Rp {{'{:,.0f}'.format([i.total_amount-i.paid_amount,0]|max)}}</td><td>{{i.status}}</td><td>{{i.created_at[:16]}} UTC</td><td>{% if i.status in ('issued','partially_paid','overdue') %}<form method=post class=inline><input type=hidden name=_csrf value='{{csrf}}'><input type=hidden name=action value=record_payment><input type=hidden name=invoice_id value={{i.id}}><label>Nominal pembayaran (IDR)</label><input type=number name=amount min=1 step=1 required><label>Metode</label><select name=payment_method><option value=bank_transfer>Transfer bank</option><option value=cash>Tunai</option><option value=other>Lainnya</option></select><label>Referensi unik</label><input name=external_reference minlength=4 maxlength=120 required><label>Catatan</label><input name=payment_note maxlength=500><button>Catat pembayaran</button></form>{% elif i.status=='draft' %}<form method=post class=inline><input type=hidden name=_csrf value='{{csrf}}'><input type=hidden name=action value=issue_draft><input type=hidden name=invoice_id value={{i.id}}><label>Jatuh tempo (hari)</label><input type=number name=due_days min=1 max=90 value=14 required><button>Terbitkan</button></form><form method=post><input type=hidden name=_csrf value='{{csrf}}'><input type=hidden name=action value=void_draft><input type=hidden name=invoice_id value={{i.id}}><button class=danger>Batalkan draft</button></form>{% else %}—{% endif %}</td></tr>{% else %}<tr><td colspan=6>Belum ada invoice.</td></tr>{% endfor %}</table>
+    <h2>Riwayat pembayaran dan koreksi</h2><table><tr><th>Invoice</th><th>Supplier</th><th>Referensi</th><th>Nominal</th><th>Status</th><th>Koreksi</th></tr>
+    {% for p in payment_rows %}<tr><td>{{p.invoice_number}}</td><td>{{p.company}}</td><td>{{p.external_reference}}</td><td>Rp {{'{:,.0f}'.format(p.amount)}}</td><td>{{p.payment_method}}</td><td>{% if p.reversal_id %}Dikoreksi: {{p.reversal_reason}}{% else %}<form method=post><input type=hidden name=_csrf value='{{csrf}}'><input type=hidden name=action value=reverse_payment><input type=hidden name=payment_id value={{p.id}}><input name=reversal_reason minlength=10 maxlength=500 placeholder="Alasan koreksi wajib" required><button class=danger>Koreksi penuh</button></form>{% endif %}</td></tr>{% else %}<tr><td colspan=6>Belum ada pembayaran.</td></tr>{% endfor %}</table>
     <h2>Riwayat perubahan</h2><table><tr><th>Invoice</th><th>Perubahan</th><th>Sumber</th><th>Waktu</th></tr>{% for e in events %}<tr><td>{{e.invoice_number}}</td><td>{{e.from_status or '—'}} → {{e.to_status}}</td><td>{{e.source}}</td><td>{{e.created_at[:16]}} UTC</td></tr>{% else %}<tr><td colspan=4>Belum ada riwayat.</td></tr>{% endfor %}</table>"""
-    return page("Administrasi invoice",body,invoices=invoices,suppliers=suppliers,events=events,receivables=receivables)
+    return page("Administrasi invoice",body,invoices=invoices,suppliers=suppliers,events=events,receivables=receivables,payment_rows=payment_rows)
 
 @app.route("/notifications")
 @login_required
