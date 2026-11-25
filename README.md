@@ -19,6 +19,9 @@ Branch `development` berisi implementasi MVP awal. Belum dinyatakan production-r
 4. Database disimpan pada `instance/alathub.sqlite3`.
 5. Untuk data contoh lokal saja, jalankan `flask --app app seed-demo` dari folder project. Perintah ini membuat akun demo dan satu listing; jangan jalankan di production.
 
+## Menjalankan tes otomatis
+Untuk pengembangan, install `requirements-dev.txt`, lalu jalankan `pytest -q`. GitHub Actions menjalankan rangkaian tes yang sama pada setiap push dan pull request.
+
 ## Membuat admin
 Setelah environment aktif, jalankan `flask --app app create-admin` dan ikuti prompt. Buat admin dengan password kuat. Jangan menggunakan akun demo pada production.
 
