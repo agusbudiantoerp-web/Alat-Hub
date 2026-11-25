@@ -307,3 +307,8 @@ def test_buyer_can_cancel_order_before_work_starts(client):
     with flask_app.app_context():
         order=db().execute("SELECT status FROM orders WHERE id=?",(order_id,)).fetchone()
         assert order["status"] == "cancelled"
+
+def test_health_endpoint_checks_database(client):
+    response=client.get("/health")
+    assert response.status_code == 200
+    assert response.json == {"status":"ok","database":"ok"}
