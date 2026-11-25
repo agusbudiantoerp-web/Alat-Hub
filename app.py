@@ -197,6 +197,19 @@ CREATE TABLE IF NOT EXISTS billing_payments (
  UNIQUE(invoice_id,external_reference)
 );
 CREATE INDEX IF NOT EXISTS idx_billing_payments_invoice ON billing_payments(invoice_id,received_at);
+CREATE TABLE IF NOT EXISTS billing_payment_reversals (
+ id INTEGER PRIMARY KEY,
+ payment_id INTEGER NOT NULL UNIQUE REFERENCES billing_payments(id),
+ invoice_id INTEGER NOT NULL REFERENCES billing_invoices(id),
+ amount INTEGER NOT NULL CHECK(amount>0),
+ reason TEXT NOT NULL,
+ reversed_by INTEGER NOT NULL REFERENCES users(id),
+ reversed_at TEXT NOT NULL,
+ created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_payment_reversals_invoice ON billing_payment_reversals(invoice_id,reversed_at);
+CREATE TRIGGER IF NOT EXISTS billing_payment_reversals_no_update BEFORE UPDATE ON billing_payment_reversals BEGIN SELECT RAISE(ABORT, 'payment reversals are append-only'); END;
+CREATE TRIGGER IF NOT EXISTS billing_payment_reversals_no_delete BEFORE DELETE ON billing_payment_reversals BEGIN SELECT RAISE(ABORT, 'payment reversals are append-only'); END;
 CREATE TRIGGER IF NOT EXISTS billing_invoice_events_no_update
 BEFORE UPDATE ON billing_invoice_events
 BEGIN
@@ -321,6 +334,7 @@ def init_db():
         (8,"accepted order commercial snapshot and disputes"),
         (9,"invoice records and append-only billing status events"),
         (10,"manual invoice payment ledger and reconciliation records"),
+        (11,"append-only full payment reversals"),
     ]
     for version,name in migration_rows:
         conn.execute(
@@ -1078,8 +1092,9 @@ def supplier_invoices():
     supplier_id=current_user()["id"]
     invoices=db().execute("""SELECT i.id,i.invoice_number,i.invoice_type,i.status,i.currency,
         i.subtotal_amount,i.tax_amount,i.total_amount,i.snapshot_json,i.issued_at,i.due_at,
-        i.created_at,i.updated_at,COALESCE(SUM(p.amount),0) AS paid_amount
+        i.created_at,i.updated_at,COALESCE(SUM(p.amount),0)-COALESCE(SUM(r.amount),0) AS paid_amount
         FROM billing_invoices i LEFT JOIN billing_payments p ON p.invoice_id=i.id
+        LEFT JOIN billing_payment_reversals r ON r.payment_id=p.id
         WHERE i.supplier_id=? GROUP BY i.id ORDER BY i.id DESC LIMIT 100""",
         (supplier_id,)).fetchall()
     payments=db().execute("""SELECT p.invoice_id,p.amount,p.payment_method,p.external_reference,
@@ -1097,6 +1112,56 @@ def supplier_invoices():
 @role_required("admin")
 def admin_billing():
     conn=db()
+    if request.method=="POST" and request.form.get("action")=="reverse_payment":
+        try:
+            payment_id=int(request.form.get("payment_id",""))
+        except (TypeError,ValueError):
+            abort(400)
+        reason=request.form.get("reversal_reason","").strip()[:500]
+        if len(reason)<10:
+            flash("Alasan koreksi wajib diisi minimal 10 karakter.")
+            return redirect(url_for("admin_billing"))
+        payment=conn.execute("""SELECT p.*,i.status,i.total_amount,i.supplier_id,i.invoice_number
+            FROM billing_payments p JOIN billing_invoices i ON i.id=p.invoice_id WHERE p.id=?""",
+            (payment_id,)).fetchone()
+        if not payment: abort(404)
+        if conn.execute("SELECT 1 FROM billing_payment_reversals WHERE payment_id=?",(payment_id,)).fetchone():
+            flash("Pembayaran ini sudah pernah dikoreksi; reversal ganda ditolak.")
+            return redirect(url_for("admin_billing"))
+        now=datetime.now(timezone.utc).isoformat()
+        try:
+            conn.execute("""INSERT INTO billing_payment_reversals
+                (payment_id,invoice_id,amount,reason,reversed_by,reversed_at,created_at)
+                VALUES(?,?,?,?,?,?,?)""",
+                (payment_id,payment["invoice_id"],payment["amount"],reason,current_user()["id"],now,now))
+        except sqlite3.IntegrityError:
+            conn.rollback()
+            flash("Pembayaran sudah dikoreksi oleh proses lain.")
+            return redirect(url_for("admin_billing"))
+        net_paid=conn.execute("""SELECT COALESCE(SUM(p.amount),0)-COALESCE(SUM(r.amount),0)
+            FROM billing_payments p LEFT JOIN billing_payment_reversals r ON r.payment_id=p.id
+            WHERE p.invoice_id=?""",(payment["invoice_id"],)).fetchone()[0]
+        new_status="paid" if net_paid>=payment["total_amount"] else ("partially_paid" if net_paid>0 else "issued")
+        updated=conn.execute("""UPDATE billing_invoices SET status=?,updated_at=?
+            WHERE id=? AND status IN ('issued','partially_paid','overdue','paid')""",
+            (new_status,now,payment["invoice_id"])).rowcount
+        if updated!=1:
+            conn.rollback()
+            flash("Status invoice berubah; koreksi dibatalkan. Muat ulang halaman.")
+            return redirect(url_for("admin_billing"))
+        conn.execute("""INSERT INTO billing_invoice_events
+            (invoice_id,actor_id,from_status,to_status,source,external_reference,note,created_at)
+            VALUES(?,?,?,?,?,?,?,?)""",
+            (payment["invoice_id"],current_user()["id"],payment["status"],new_status,
+             "payment_reversal",payment["external_reference"],
+             f"Koreksi penuh pembayaran IDR {payment['amount']}. Alasan: {reason}. Sisa pembayaran bersih IDR {net_paid}.",now))
+        audit("billing_payment_reversed","billing_payment",payment_id,reason)
+        notify_user(payment["supplier_id"],"Koreksi pembayaran invoice",
+            f"Pembayaran {payment['external_reference']} pada invoice {payment['invoice_number']} dikoreksi penuh. Status invoice: {new_status}. Hubungi admin untuk rincian.",
+            "/billing/invoices")
+        conn.commit()
+        flash("Koreksi pembayaran dicatat sebagai reversal penuh. Catatan asli tetap tersimpan.")
+        return redirect(url_for("admin_billing"))
     if request.method=="POST" and request.form.get("action")=="record_payment":
         try:
             invoice_id=int(request.form.get("invoice_id",""))
@@ -1114,7 +1179,7 @@ def admin_billing():
         if invoice["status"] not in ("issued","partially_paid","overdue"):
             flash("Pembayaran hanya dapat dicatat untuk invoice yang sudah diterbitkan dan belum lunas.")
             return redirect(url_for("admin_billing"))
-        paid=conn.execute("SELECT COALESCE(SUM(amount),0) FROM billing_payments WHERE invoice_id=?",(invoice_id,)).fetchone()[0]
+        paid=conn.execute("""SELECT COALESCE(SUM(p.amount),0)-COALESCE(SUM(r.amount),0) FROM billing_payments p LEFT JOIN billing_payment_reversals r ON r.payment_id=p.id WHERE p.invoice_id=?""",(invoice_id,)).fetchone()[0]
         outstanding=invoice["total_amount"]-paid
         if amount>outstanding:
             flash("Nominal pembayaran melebihi sisa tagihan.")
@@ -1253,9 +1318,10 @@ def admin_billing():
         flash("Draft invoice berhasil dibuat. Periksa ketentuan pajak dan identitas sebelum penerbitan.")
         return redirect(url_for("admin_billing"))
     invoices=conn.execute("""SELECT i.*,u.company,u.email,
-        COALESCE(SUM(p.amount),0) AS paid_amount
+        COALESCE(SUM(p.amount),0)-COALESCE(SUM(r.amount),0) AS paid_amount
         FROM billing_invoices i JOIN users u ON u.id=i.supplier_id
         LEFT JOIN billing_payments p ON p.invoice_id=i.id
+        LEFT JOIN billing_payment_reversals r ON r.payment_id=p.id
         GROUP BY i.id ORDER BY i.id DESC LIMIT 200""").fetchall()
     suppliers=conn.execute("SELECT id,company,email FROM users WHERE role='supplier' AND active=1 ORDER BY company").fetchall()
     events=conn.execute("""SELECT e.*,i.invoice_number FROM billing_invoice_events e
@@ -1266,7 +1332,9 @@ def admin_billing():
         COALESCE(SUM(CASE WHEN i.status='draft' THEN 1 ELSE 0 END),0) AS draft_count,
         COALESCE(SUM(CASE WHEN i.status IN ('issued','partially_paid','overdue') AND i.due_at IS NOT NULL AND i.due_at< ? THEN i.total_amount-COALESCE(p.paid,0) ELSE 0 END),0) AS overdue
         FROM billing_invoices i LEFT JOIN
-        (SELECT invoice_id,SUM(amount) AS paid FROM billing_payments GROUP BY invoice_id) p ON p.invoice_id=i.id""",
+        (SELECT bp.invoice_id,SUM(bp.amount)-COALESCE(SUM(br.amount),0) AS paid
+         FROM billing_payments bp LEFT JOIN billing_payment_reversals br ON br.payment_id=bp.id
+         GROUP BY bp.invoice_id) p ON p.invoice_id=i.id""",
         (datetime.now(timezone.utc).isoformat(),)).fetchone()
     body="""<h1>Administrasi invoice</h1>
     <div class=grid>
