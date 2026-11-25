@@ -1475,3 +1475,48 @@ def test_supplier_invoice_history_discloses_full_payment_reversal(client):
     assert b"SUPPLIER-REVERSAL-01" in response.data
     assert b"Dikoreksi penuh" in response.data
     assert b"Pembayaran tidak diterima" in response.data
+
+
+def test_commission_policy_is_admin_only_and_snapshotted_on_order_acceptance(client):
+    register(client,"Commission Supplier","commission-supplier@example.com","supplier")
+    add_listing("commission-supplier@example.com","Excavator","equipment","approved")
+    buyer=flask_app.test_client()
+    register(buyer,"Commission Buyer","commission-buyer@example.com","buyer")
+    login(buyer,"commission-buyer@example.com")
+    buyer.post("/rfq/new",data={"_csrf":csrf(buyer),"title":"Commission RFQ","kind":"equipment",
+        "category":"Excavator","deal_type":"sale","quantity":"1","unit":"unit",
+        "location":"Bekasi","specification":"Unit 20 ton"})
+    login(client,"commission-supplier@example.com")
+    with flask_app.app_context():
+        rfq_id=db().execute("SELECT id FROM rfqs WHERE title='Commission RFQ'").fetchone()["id"]
+    client.post(f"/quote/{rfq_id}",data={"_csrf":csrf(client),"price":"100000000",
+        "price_unit":"total","lead_time":"14 hari","valid_until":"2099-12-31","notes":"Harga final"})
+    assert client.get("/admin/commission").status_code==403
+    add_admin()
+    admin=flask_app.test_client()
+    login(admin,"admin@example.com")
+    invalid=admin.post("/admin/commission",data={"_csrf":csrf(admin),"rate_percent":"10.01",
+        "reason":"Tarif uji di luar batas"})
+    assert invalid.status_code==302
+    admin.post("/admin/commission",data={"_csrf":csrf(admin),"rate_percent":"2.50",
+        "reason":"Kebijakan komisi pilot nasional"})
+    assert b"2.50%" in admin.get("/admin/commission").data
+    buyer.post("/quote/1/decision/accepted",data={"_csrf":csrf(buyer)})
+    with flask_app.app_context():
+        order=db().execute("SELECT id FROM orders WHERE rfq_id=?",(rfq_id,)).fetchone()
+        snap=db().execute("SELECT rate_bps,quoted_price,price_unit FROM order_commission_snapshots WHERE order_id=?",(order["id"],)).fetchone()
+        assert snap["rate_bps"]==250
+        assert snap["quoted_price"]==100000000
+        assert snap["price_unit"]=="total"
+
+
+def test_commission_policy_rejects_non_admin_and_missing_reason(client):
+    register(client,"Commission Guard Buyer","commission-guard@example.com","buyer")
+    assert client.get("/admin/commission").status_code==403
+    add_admin()
+    login(client,"admin@example.com")
+    response=client.post("/admin/commission",data={"_csrf":csrf(client),"rate_percent":"1.25",
+        "reason":"short"})
+    assert response.status_code==302
+    with flask_app.app_context():
+        assert db().execute("SELECT COUNT(*) FROM platform_commission_policies").fetchone()[0]==0
