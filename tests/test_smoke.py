@@ -838,6 +838,14 @@ def test_supplier_company_document_private_upload_and_admin_review(client):
     dashboard=client.get("/dashboard")
     assert dashboard.status_code==200
     assert b"Verifikasi perusahaan supplier" in dashboard.data
+    admin_download=client.get(f"/company-document/{document_id}")
+    assert admin_download.status_code==200 and admin_download.data.startswith(b"%PDF-")
+    short_reason=client.post(f"/admin/company-document/{document_id}/rejected",data={
+        "_csrf":csrf(client),"reason":"Tidak jelas"
+    },follow_redirects=True)
+    assert short_reason.status_code==200
+    with flask_app.app_context():
+        assert db().execute("SELECT status FROM company_verification_documents WHERE id=?",(document_id,)).fetchone()["status"]=="pending"
     rejected=client.post(f"/admin/company-document/{document_id}/rejected",data={
         "_csrf":csrf(client),"reason":"Dokumen NIB tidak terbaca, mohon unggah ulang."
     },follow_redirects=True)
