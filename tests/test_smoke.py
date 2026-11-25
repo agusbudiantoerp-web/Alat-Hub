@@ -531,10 +531,11 @@ def test_marketplace_pagination_preserves_rental_filter(client):
     register(client,"Rental Supplier","rental@example.com","supplier")
     for _ in range(13):
         add_listing("rental@example.com","Excavator","equipment","approved","rent")
-    first=client.get("/marketplace?deal_type=rent")
+    first=client.get("/marketplace?deal_type=rent&sort=price_asc")
     assert first.status_code == 200
     assert b"deal_type=rent" in first.data
-    second=client.get("/marketplace?deal_type=rent&page=2")
+    assert b"sort=price_asc" in first.data
+    second=client.get("/marketplace?deal_type=rent&sort=price_asc&page=2")
     assert b"13 listing ditemukan" in second.data
     assert b"Halaman 2 dari 2" in second.data
 
