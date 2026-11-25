@@ -21,6 +21,7 @@ Listing yang dibuat supplier.
 - `location`: lokasi dalam teks bebas.
 - `price`, `price_unit`: harga indikatif dan basis harga.
 - `condition`, `part_number`, `stock`, `capacity`, `manufacture_year`, `warranty`, `availability`: atribut tambahan alat/part.
+- `image_filename`: nama file foto yang disimpan di persistent upload storage; file name dibuat acak dan tidak menggunakan nama file pengguna.
 - `status`: pending, approved, rejected, inactive.
 Listing publik wajib approved dan pemilik akun aktif.
 
