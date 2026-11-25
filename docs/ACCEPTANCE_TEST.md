@@ -51,6 +51,7 @@ Pengujian penerimaan dilakukan satu putaran setelah implementasi dinyatakan leng
 
 ## F. Operasional
 - [ ] Database persisten setelah restart.
+- [ ] Backup database berhasil dibuat; restore hanya berjalan dengan konfirmasi, memulihkan data, dan menyimpan snapshot sebelum restore.
 - [ ] SECRET_KEY production wajib diset melalui environment.
 - [ ] Demo seed tidak dijalankan di production.
 - [ ] GitHub Actions menjalankan pytest.
