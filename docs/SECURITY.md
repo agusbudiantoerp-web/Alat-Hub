@@ -1,0 +1,26 @@
+# AlatHub Security Notes
+
+## Controls implemented in development branch
+- Passwords are stored as Werkzeug password hashes.
+- Production startup requires SECRET_KEY; Render blueprint generates it.
+- CSRF token is checked on every POST request.
+- Logout is POST-only.
+- Login attempts are throttled after repeated failures (per source IP, SQLite-backed).
+- Role-based route checks and object ownership checks protect buyer/supplier/admin actions.
+- Public listings require approved status and an active supplier account.
+- RFQs are visible to suppliers with an approved listing matching kind and category; buyer identity is not broadcast in the supplier RFQ dashboard.
+- Quotation acceptance checks buyer ownership, RFQ state, and expiry date.
+- Order transitions check the acting buyer/supplier and current state.
+- Browser headers include CSP, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, and Permissions-Policy.
+- Demo seeding is blocked when running on Render.
+
+## Limitations and required production work
+- Login throttling is IP-based and stored in SQLite; it is not a distributed limiter and may affect users sharing a public IP.
+- Email verification, password reset, MFA, account recovery, and abuse monitoring are not implemented.
+- No file upload is enabled, so listing images and company legal documents are not stored by this application.
+- SQLite is for the MVP/staging footprint; production scale requires PostgreSQL, migration tests, backups, restore drills, and connection management.
+- No independent penetration test, load test, or production deployment test has been completed.
+- Terms and privacy pages are draft text and require legal review.
+- Admin/company verification and moderation reason workflows need further development.
+
+Do not treat this document as a security certification or production-readiness declaration.
