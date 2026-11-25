@@ -21,6 +21,7 @@
 - Email verification, password reset, MFA, account recovery, and abuse monitoring are not implemented.
 - Listing photos accept JPG/PNG/WEBP, are re-encoded/resized, limited to 5 MB and 25 MP, and are served only to authorized viewers while pending. Company legal document upload is not implemented.
 - SQLite is for the MVP/staging footprint; production scale requires PostgreSQL, migration tests, backups, restore drills, and connection management.
+- SQLite backup/restore CLI commands use the online backup API, integrity checks, explicit restore confirmation, and a pre-restore snapshot. Off-site backup, encryption, retention, and scheduled drills are not configured.
 - No independent penetration test, load test, or production deployment test has been completed.
 - Terms and privacy pages are draft text and require legal review.
 - Admin/company verification and moderation reason workflows need further development.
