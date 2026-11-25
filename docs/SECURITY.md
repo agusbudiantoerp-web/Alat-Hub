@@ -12,6 +12,7 @@
 - Buyer/supplier phone numbers are collected at registration, editable from profile, and only exposed to the counterparty after quotation acceptance creates an order.
 - Quotation acceptance checks buyer ownership, RFQ state, and expiry date.
 - Order transitions check the acting buyer/supplier and current state.
+- In-app notifications are scoped to the recipient user; only that user can mark them as read.
 - Browser headers include CSP, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, and Permissions-Policy; HSTS is enabled when secure cookies are configured.
 - Demo seeding is blocked when running on Render.
 
