@@ -467,6 +467,7 @@ def test_rfq_rejects_past_needed_by_date(client):
         assert db().execute("SELECT COUNT(*) AS n FROM rfqs").fetchone()["n"] == 0
 
 def test_supplier_listing_submission_waits_for_admin_approval(client):
+    add_admin()
     register(client,"Supplier Co","supplier@example.com","supplier")
     login(client,"supplier@example.com")
     token=csrf(client)
@@ -485,6 +486,9 @@ def test_supplier_listing_submission_waits_for_admin_approval(client):
         assert listing["stock"] == 12
         listing_id=listing["id"]
     assert b"Hydraulic Filter" not in client.get("/marketplace").data
+    admin=flask_app.test_client()
+    login(admin,"admin@example.com")
+    assert b"Listing menunggu moderasi" in admin.get("/notifications").data
 
     edit_page=client.get(f"/listing/{listing_id}/edit")
     assert edit_page.status_code == 200
