@@ -433,6 +433,14 @@ def toggle_user(user_id):
     if not cur.rowcount: abort(404)
     audit("user_toggled","user",user_id); db().commit(); return redirect(url_for("dashboard"))
 
+@app.route("/health")
+def health():
+    try:
+        db().execute("SELECT 1").fetchone()
+        return {"status":"ok","database":"ok"}, 200
+    except sqlite3.Error:
+        return {"status":"error","database":"unavailable"}, 503
+
 @app.route("/dashboard")
 @login_required
 def dashboard():
