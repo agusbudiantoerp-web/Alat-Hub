@@ -202,6 +202,32 @@ def test_supplier_matching_and_quote_decision(client):
         assert events["n"] == 4
         assert db().execute("SELECT status FROM rfqs WHERE id=?",(rfq_id,)).fetchone()["status"] == "awarded"
 
+def test_admin_rejection_requires_reason_and_notifies_supplier(client):
+    register(client,"Supplier Co","supplier@example.com","supplier")
+    listing_id=add_listing("supplier@example.com",status="pending")
+    add_admin()
+    admin=flask_app.test_client()
+    login(admin,"admin@example.com")
+    token=csrf(admin)
+    missing=admin.post(f"/admin/listing/{listing_id}/rejected",data={"_csrf":token},follow_redirects=True)
+    assert b"Alasan penolakan wajib diisi" in missing.data
+    with flask_app.app_context():
+        assert db().execute("SELECT status FROM listings WHERE id=?",(listing_id,)).fetchone()["status"]=="pending"
+    token=csrf(admin)
+    rejected=admin.post(f"/admin/listing/{listing_id}/rejected",data={
+        "_csrf":token,"reason":"Foto produk tidak jelas dan spesifikasi belum lengkap."
+    },follow_redirects=True)
+    assert rejected.status_code==200
+    login(client,"supplier@example.com")
+    dashboard=client.get("/dashboard")
+    assert b"Foto produk tidak jelas" in dashboard.data
+    inbox=client.get("/notifications")
+    assert b"Foto produk tidak jelas" in inbox.data
+    with flask_app.app_context():
+        listing=db().execute("SELECT status,moderation_note FROM listings WHERE id=?",(listing_id,)).fetchone()
+        assert listing["status"]=="rejected"
+        assert listing["moderation_note"]=="Foto produk tidak jelas dan spesifikasi belum lengkap."
+
 def test_admin_can_moderate_listing(client):
     register(client,"Supplier Co","supplier@example.com","supplier")
     listing_id=add_listing("supplier@example.com",status="pending")
@@ -345,7 +371,7 @@ def test_additive_listing_schema_migration(tmp_path):
                     unique_columns.append([row["name"] for row in db().execute(f'PRAGMA index_info("{idx["name"]}")')])
             order=db().execute("SELECT * FROM orders WHERE id=1").fetchone()
             event=db().execute("SELECT * FROM order_events WHERE id=1").fetchone()
-        assert {"deal_type","condition","part_number","stock","capacity","manufacture_year","warranty","availability","image_filename"} <= columns
+        assert {"deal_type","condition","part_number","stock","capacity","manufacture_year","warranty","availability","image_filename","moderation_note"} <= columns
         assert "phone" in user_columns
         assert "deal_type" in rfq_columns
         assert ["rfq_id"] not in unique_columns
