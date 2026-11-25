@@ -67,7 +67,7 @@ CREATE TABLE IF NOT EXISTS login_attempts (
  window_started TEXT NOT NULL, locked_until TEXT
 );
 CREATE TABLE IF NOT EXISTS orders (
- id INTEGER PRIMARY KEY, rfq_id INTEGER NOT NULL UNIQUE REFERENCES rfqs(id),
+ id INTEGER PRIMARY KEY, rfq_id INTEGER NOT NULL REFERENCES rfqs(id),
  quote_id INTEGER NOT NULL UNIQUE REFERENCES quotes(id),
  buyer_id INTEGER NOT NULL REFERENCES users(id),
  supplier_id INTEGER NOT NULL REFERENCES users(id),
@@ -446,22 +446,12 @@ def quote_decision(quote_id,decision):
     if decision=="accepted":
         db().execute("UPDATE rfqs SET status='awarded' WHERE id=?",(q["rfq_id"],))
         now=datetime.now(timezone.utc).isoformat()
-        existing_order=db().execute("SELECT * FROM orders WHERE rfq_id=?",(q["rfq_id"],)).fetchone()
-        if existing_order:
-            if existing_order["status"]!="declined": abort(409)
-            db().execute("UPDATE orders SET quote_id=?,supplier_id=?,status='awaiting_supplier_confirmation',updated_at=? WHERE id=?",
-                         (quote_id,q["supplier_id"],now,existing_order["id"]))
-            order_id=existing_order["id"]
-            from_status=existing_order["status"]
-            audit("order_reassigned","order",order_id)
-        else:
-            cur=db().execute("INSERT INTO orders(rfq_id,quote_id,buyer_id,supplier_id,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
-                             (q["rfq_id"],quote_id,q["buyer_id"],q["supplier_id"],"awaiting_supplier_confirmation",now,now))
-            order_id=cur.lastrowid
-            from_status=None
-            audit("order_created","order",order_id)
+        cur=db().execute("INSERT INTO orders(rfq_id,quote_id,buyer_id,supplier_id,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
+                         (q["rfq_id"],quote_id,q["buyer_id"],q["supplier_id"],"awaiting_supplier_confirmation",now,now))
+        order_id=cur.lastrowid
         db().execute("INSERT INTO order_events(order_id,actor_id,from_status,to_status,note,created_at) VALUES(?,?,?,?,?,?)",
-                     (order_id,current_user()["id"],from_status,"awaiting_supplier_confirmation",f"Order dibuat dari quotation #{quote_id}",now))
+                     (order_id,current_user()["id"],None,"awaiting_supplier_confirmation",f"Order dibuat dari quotation #{quote_id}",now))
+        audit("order_created","order",order_id)
     audit("quote_"+decision,"quote",quote_id); db().commit(); flash("Keputusan penawaran disimpan."); return redirect(url_for("dashboard"))
 
 @app.route("/order/<int:order_id>/transition/<action>",methods=["POST"])
