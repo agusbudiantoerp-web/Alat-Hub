@@ -366,3 +366,22 @@ def test_rfq_rejects_past_needed_by_date(client):
     assert response.status_code == 200
     with flask_app.app_context():
         assert db().execute("SELECT COUNT(*) AS n FROM rfqs").fetchone()["n"] == 0
+
+def test_supplier_listing_submission_waits_for_admin_approval(client):
+    register(client,"Supplier Co","supplier@example.com","supplier")
+    login(client,"supplier@example.com")
+    token=csrf(client)
+    response=client.post("/listing/new",data={
+        "_csrf":token,"kind":"parts","title":"Hydraulic Filter","category":"Filter",
+        "description":"Filter hydraulic untuk excavator","brand":"Fleetguard",
+        "model":"HF6555","location":"Bekasi, Jawa Barat","price":"850000",
+        "price_unit":"per unit","condition":"Baru","part_number":"HF6555",
+        "stock":"12","warranty":"6 bulan","availability":"available"
+    },follow_redirects=True)
+    assert response.status_code == 200
+    with flask_app.app_context():
+        listing=db().execute("SELECT * FROM listings WHERE title='Hydraulic Filter'").fetchone()
+        assert listing["status"] == "pending"
+        assert listing["part_number"] == "HF6555"
+        assert listing["stock"] == 12
+    assert b"Hydraulic Filter" not in client.get("/marketplace").data
