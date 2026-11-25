@@ -151,3 +151,46 @@ def test_marketplace_search_and_location_filter(client):
     assert b"Listing Excavator" in found.data
     missing=client.get("/marketplace?q=Bulldozer")
     assert b"Listing Excavator" not in missing.data
+
+def test_login_throttle_locks_repeated_failures(client):
+    register(client,"Buyer Co","buyer@example.com","buyer")
+    for _ in range(5):
+        token=csrf(client)
+        client.post("/login",data={"_csrf":token,"email":"buyer@example.com","password":"wrong-password"})
+    token=csrf(client)
+    response=client.post("/login",data={
+        "_csrf":token,"email":"buyer@example.com","password":"wrong-password"
+    },follow_redirects=True)
+    assert b"Terlalu banyak percobaan" in response.data
+
+def test_expired_quote_cannot_be_accepted(client):
+    register(client,"Buyer Co","buyer@example.com","buyer")
+    login(client,"buyer@example.com")
+    with flask_app.app_context():
+        conn=db()
+        supplier=conn.execute(
+            "INSERT INTO users(email,password_hash,role,company,created_at) VALUES(?,?,?,?,?)",
+            ("supplier@example.com",generate_password_hash("StrongPass123!"),"supplier","Supplier Co","2026-01-01T00:00:00")
+        )
+        supplier_id=supplier.lastrowid
+        buyer=conn.execute("SELECT id FROM users WHERE email='buyer@example.com'").fetchone()
+        rfq=conn.execute(
+            """INSERT INTO rfqs(buyer_id,title,kind,category,specification,quantity,unit,location,created_at)
+               VALUES(?,?,?,?,?,?,?,?,?)""",
+            (buyer["id"],"Expired RFQ","equipment","Excavator","20 ton",1,"unit","Bekasi","2026-01-01T00:00:00")
+        )
+        rfq_id=rfq.lastrowid
+        quote=conn.execute(
+            """INSERT INTO quotes(rfq_id,supplier_id,price,price_unit,lead_time,valid_until,status,created_at,updated_at)
+               VALUES(?,?,?,?,?,?,?,?,?)""",
+            (rfq_id,supplier_id,1000000,"total","5 hari","2000-01-01","submitted","2026-01-01T00:00:00","2026-01-01T00:00:00")
+        )
+        quote_id=quote.lastrowid
+        conn.commit()
+    token=csrf(client)
+    response=client.post(f"/quote/{quote_id}/decision/accepted",data={"_csrf":token},follow_redirects=True)
+    assert b"Masa berlaku penawaran sudah berakhir" in response.data
+    with flask_app.app_context():
+        conn=db()
+        assert conn.execute("SELECT status FROM quotes WHERE id=?",(quote_id,)).fetchone()["status"]=="expired"
+        assert conn.execute("SELECT status FROM rfqs WHERE id=?",(rfq_id,)).fetchone()["status"]=="open"
