@@ -389,7 +389,7 @@ def rfq_new():
 def quote_new(rfq_id):
     r=db().execute("SELECT * FROM rfqs WHERE id=? AND status='open'",(rfq_id,)).fetchone()
     if not r: abort(404)
-    matched = db().execute("SELECT 1 FROM listings WHERE supplier_id=? AND status='approved' AND kind=? AND lower(trim(category))=lower(trim(?)) LIMIT 1", (current_user()["id"],r["kind"],r["category"])).fetchone()
+    matched = db().execute("SELECT 1 FROM listings WHERE supplier_id=? AND status='approved' AND kind=? AND deal_type=? AND lower(trim(category))=lower(trim(?)) LIMIT 1", (current_user()["id"],r["kind"],r["deal_type"],r["category"])).fetchone()
     if not matched: abort(403)
     if request.method=="POST":
         f=request.form
@@ -563,7 +563,7 @@ def seed_demo():
     db().commit()
     click_rows=db().execute("SELECT id FROM users WHERE email='supplier@alathub.local'").fetchone()
     if click_rows:
-        db().execute("INSERT INTO listings(supplier_id,kind,title,description,category,brand,model,location,price,price_unit,status,created_at) SELECT ?,?,?,?,?,?,?,?,?,?,'approved',? WHERE NOT EXISTS(SELECT 1 FROM listings)",(click_rows["id"],"equipment","Excavator 20 Ton","Unit siap kerja","Excavator","Komatsu","PC200","Bekasi, Jawa Barat",1250000,"per hari",datetime.now(timezone.utc).isoformat()))
+        db().execute("INSERT INTO listings(supplier_id,kind,deal_type,title,description,category,brand,model,location,price,price_unit,status,created_at) SELECT ?,?,'rent',?,?,?,?,?,?,?,?,?,'approved',? WHERE NOT EXISTS(SELECT 1 FROM listings)",(click_rows["id"],"equipment","Excavator 20 Ton","Unit siap kerja","Excavator","Komatsu","PC200","Bekasi, Jawa Barat",1250000,"per hari",datetime.now(timezone.utc).isoformat()))
         db().commit()
 
 if __name__=="__main__":
