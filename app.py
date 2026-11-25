@@ -1,0 +1,305 @@
+import os, sqlite3, secrets
+from datetime import datetime, date
+from functools import wraps
+from flask import Flask, g, request, redirect, url_for, session, flash, abort, render_template_string
+from werkzeug.security import generate_password_hash, check_password_hash
+
+app = Flask(__name__)
+app.config.update(
+    SECRET_KEY=os.environ.get("SECRET_KEY") or secrets.token_hex(32),
+    DATABASE=os.environ.get("DATABASE_PATH", "instance/alathub.sqlite3"),
+    SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=os.environ.get("COOKIE_SECURE", "0") == "1",
+)
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users (
+ id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL,
+ role TEXT NOT NULL CHECK(role IN ('buyer','supplier','admin')),
+ company TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS listings (
+ id INTEGER PRIMARY KEY, supplier_id INTEGER NOT NULL REFERENCES users(id),
+ kind TEXT NOT NULL CHECK(kind IN ('equipment','parts')), title TEXT NOT NULL,
+ description TEXT NOT NULL, category TEXT NOT NULL, brand TEXT DEFAULT '',
+ model TEXT DEFAULT '', location TEXT NOT NULL, price REAL, price_unit TEXT NOT NULL,
+ status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected','inactive')),
+ created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS rfqs (
+ id INTEGER PRIMARY KEY, buyer_id INTEGER NOT NULL REFERENCES users(id),
+ title TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('equipment','parts')),
+ category TEXT NOT NULL, specification TEXT NOT NULL, quantity REAL NOT NULL,
+ unit TEXT NOT NULL, location TEXT NOT NULL, needed_by TEXT,
+ status TEXT NOT NULL DEFAULT 'open', created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS quotes (
+ id INTEGER PRIMARY KEY, rfq_id INTEGER NOT NULL REFERENCES rfqs(id),
+ supplier_id INTEGER NOT NULL REFERENCES users(id), price REAL NOT NULL,
+ currency TEXT NOT NULL DEFAULT 'IDR', price_unit TEXT NOT NULL,
+ lead_time TEXT NOT NULL, valid_until TEXT NOT NULL, notes TEXT DEFAULT '',
+ status TEXT NOT NULL DEFAULT 'submitted',
+ created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+ UNIQUE(rfq_id, supplier_id)
+);
+CREATE TABLE IF NOT EXISTS audit_logs (
+ id INTEGER PRIMARY KEY, actor_id INTEGER, action TEXT NOT NULL,
+ entity TEXT NOT NULL, entity_id INTEGER, detail TEXT DEFAULT '',
+ created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_listings_public ON listings(status,kind);
+CREATE INDEX IF NOT EXISTS idx_rfqs_kind_status ON rfqs(kind,status);
+CREATE INDEX IF NOT EXISTS idx_quotes_rfq ON quotes(rfq_id,status);
+"""
+
+def db():
+    if "db" not in g:
+        path = app.config["DATABASE"]
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        g.db = sqlite3.connect(path)
+        g.db.row_factory = sqlite3.Row
+        g.db.execute("PRAGMA foreign_keys=ON")
+    return g.db
+
+@app.teardown_appcontext
+def close_db(_=None):
+    conn = g.pop("db", None)
+    if conn: conn.close()
+
+def audit(action, entity, entity_id=None, detail=""):
+    db().execute("INSERT INTO audit_logs(actor_id,action,entity,entity_id,detail,created_at) VALUES(?,?,?,?,?,?)",
+                 (session.get("uid"), action, entity, entity_id, detail[:500], datetime.utcnow().isoformat()))
+
+def init_db():
+    db().executescript(SCHEMA)
+    db().commit()
+
+@app.before_request
+def prepare():
+    init_db()
+    if request.method == "POST":
+        token = session.get("_csrf")
+        supplied = request.form.get("_csrf", "")
+        if not token or not secrets.compare_digest(token, supplied):
+            abort(400, "Invalid CSRF token")
+
+@app.context_processor
+def common():
+    if "_csrf" not in session: session["_csrf"] = secrets.token_urlsafe(32)
+    return {"me": current_user(), "csrf": session["_csrf"]}
+
+def current_user():
+    uid = session.get("uid")
+    return db().execute("SELECT * FROM users WHERE id=? AND active=1", (uid,)).fetchone() if uid else None
+
+def login_required(fn):
+    @wraps(fn)
+    def wrapped(*a, **kw):
+        if not current_user(): return redirect(url_for("login"))
+        return fn(*a, **kw)
+    return wrapped
+
+def role_required(*roles):
+    def deco(fn):
+        @wraps(fn)
+        @login_required
+        def wrapped(*a, **kw):
+            if current_user()["role"] not in roles: abort(403)
+            return fn(*a, **kw)
+        return wrapped
+    return deco
+
+BASE = """
+<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{ title }} · AlatHub</title><style>
+:root{font-family:Arial,sans-serif;color:#172033;background:#f4f6fa}body{margin:0}header{background:#10243a;color:white;padding:16px 5%;display:flex;justify-content:space-between;gap:15px;flex-wrap:wrap}a{color:#087e8b;text-decoration:none}header a{color:white;margin-right:14px}.wrap{max-width:1100px;margin:28px auto;padding:0 18px}.card{background:white;border:1px solid #e1e6ee;border-radius:12px;padding:18px;margin:12px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}input,select,textarea{box-sizing:border-box;width:100%;padding:11px;margin:6px 0 14px;border:1px solid #ccd4df;border-radius:7px}button,.btn{background:#087e8b;color:white;border:0;border-radius:7px;padding:10px 15px;cursor:pointer;display:inline-block}small,.muted{color:#657386}.pill{background:#e8f4f5;border-radius:20px;padding:4px 9px;font-size:12px}label{font-weight:600}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:10px;border-bottom:1px solid #e4e9ef}footer{padding:25px;text-align:center;color:#778}h1{font-size:30px}.flash{padding:12px;background:#fff4d6;border-radius:8px;margin:10px 0}
+</style></head><body><header><strong>AlatHub</strong><nav><a href="/">Beranda</a><a href="/marketplace">Marketplace</a>{% if me %}<a href="/dashboard">Dashboard</a><form style="display:inline" method="post" action="/logout"><input type="hidden" name="_csrf" value="{{csrf}}"><button>Keluar</button></form>{% else %}<a href="/login">Masuk</a><a href="/register">Daftar</a>{% endif %}</nav></header><main class="wrap">
+{% for m in get_flashed_messages() %}<div class="flash">{{m}}</div>{% endfor %}{{body|safe}}</main><footer>AlatHub · Marketplace B2B alat berat dan suku cadang Indonesia</footer></body></html>
+"""
+def page(title, body, **ctx):
+    return render_template_string(BASE, title=title, body=render_template_string(body, **ctx))
+
+@app.route("/")
+def home():
+    rows = db().execute("SELECT * FROM listings WHERE status='approved' ORDER BY id DESC LIMIT 6").fetchall()
+    body = """<h1>Temukan alat berat dan spare part untuk proyek Anda</h1><p class=muted>Marketplace B2B nasional dengan permintaan penawaran (RFQ) dan perbandingan quotation.</p><p><a class=btn href=/marketplace>Lihat Marketplace</a> <a class=btn href=/rfq/new>Buat RFQ</a></p><h2>Listing terbaru</h2><div class=grid>{% for x in rows %}<div class=card><span class=pill>{{x.kind}}</span><h3><a href=/listing/{{x.id}}>{{x.title}}</a></h3><p>{{x.location}} · {{x.price or 'Hubungi pemasok'}} {{x.price_unit}}</p></div>{% else %}<p>Belum ada listing.</p>{% endfor %}</div>"""
+    return page("Beranda", body, rows=rows)
+
+@app.route("/register", methods=["GET","POST"])
+def register():
+    if request.method == "POST":
+        email=request.form.get("email","").strip().lower()
+        company=request.form.get("company","").strip()
+        role=request.form.get("role","")
+        password=request.form.get("password","")
+        if not email or "@" not in email or not company or role not in ("buyer","supplier") or len(password)<10:
+            flash("Periksa data. Kata sandi minimal 10 karakter."); return redirect(url_for("register"))
+        try:
+            db().execute("INSERT INTO users(email,password_hash,role,company,created_at) VALUES(?,?,?,?,?)",
+                         (email,generate_password_hash(password),role,company,datetime.utcnow().isoformat()))
+            db().commit(); flash("Akun dibuat. Silakan masuk."); return redirect(url_for("login"))
+        except sqlite3.IntegrityError:
+            flash("Email sudah terdaftar.")
+    return page("Daftar", """<div class=card><h1>Daftar AlatHub</h1><form method=post><input type=hidden name=_csrf value="{{csrf}}"><label>Nama perusahaan</label><input name=company required><label>Email</label><input name=email type=email required><label>Peran</label><select name=role><option value=buyer>Pembeli</option><option value=supplier>Pemasok</option></select><label>Kata sandi (min. 10 karakter)</label><input name=password type=password minlength=10 required><button>Buat akun</button></form></div>""")
+
+@app.route("/login", methods=["GET","POST"])
+def login():
+    if request.method=="POST":
+        u=db().execute("SELECT * FROM users WHERE email=?",(request.form.get("email","").lower().strip(),)).fetchone()
+        if u and u["active"] and check_password_hash(u["password_hash"],request.form.get("password","")):
+            session.clear(); session["uid"]=u["id"]; session["_csrf"]=secrets.token_urlsafe(32)
+            return redirect(url_for("dashboard"))
+        flash("Email atau kata sandi tidak sesuai.")
+    return page("Masuk", """<div class=card><h1>Masuk</h1><form method=post><input type=hidden name=_csrf value="{{csrf}}"><label>Email</label><input name=email type=email required><label>Kata sandi</label><input name=password type=password required><button>Masuk</button></form></div>""")
+
+@app.post("/logout")
+@login_required
+def logout():
+    session.clear(); return redirect(url_for("home"))
+
+@app.route("/marketplace")
+def marketplace():
+    kind=request.args.get("kind","")
+    sql="SELECT l.*,u.company FROM listings l JOIN users u ON u.id=l.supplier_id WHERE l.status='approved'"
+    args=[]
+    if kind in ("equipment","parts"): sql+=" AND l.kind=?"; args.append(kind)
+    rows=db().execute(sql+" ORDER BY l.id DESC",args).fetchall()
+    return page("Marketplace", """<h1>Marketplace</h1><p><a href=/marketplace>Semua</a> · <a href=/marketplace?kind=equipment>Alat berat</a> · <a href=/marketplace?kind=parts>Spare part</a></p><div class=grid>{% for x in rows %}<div class=card><span class=pill>{{x.kind}}</span><h3><a href=/listing/{{x.id}}>{{x.title}}</a></h3><p>{{x.category}} · {{x.location}}</p><p>{{x.company}}</p><b>{{'Rp {:,.0f}'.format(x.price) if x.price else 'Hubungi pemasok'}} / {{x.price_unit}}</b></div>{% else %}<p>Belum ada listing yang disetujui.</p>{% endfor %}</div>""",rows=rows)
+
+@app.route("/listing/<int:listing_id>")
+def listing_detail(listing_id):
+    x=db().execute("SELECT l.*,u.company FROM listings l JOIN users u ON u.id=l.supplier_id WHERE l.id=?",(listing_id,)).fetchone()
+    if not x or (x["status"]!="approved" and (not current_user() or (current_user()["role"]!="admin" and current_user()["id"]!=x["supplier_id"]))): abort(404)
+    return page(x["title"],"""<div class=card><span class=pill>{{x.kind}}</span><h1>{{x.title}}</h1><p>{{x.description}}</p><p>{{x.category}} · {{x.brand}} {{x.model}}</p><p>Lokasi: {{x.location}}</p><h2>{{'Rp {:,.0f}'.format(x.price) if x.price else 'Harga berdasarkan permintaan'}} / {{x.price_unit}}</h2><p>Pemasok: {{x.company}}</p></div>""",x=x)
+
+@app.route("/listing/new",methods=["GET","POST"])
+@role_required("supplier")
+def listing_new():
+    if request.method=="POST":
+        f=request.form
+        title=f.get("title","").strip(); desc=f.get("description","").strip(); loc=f.get("location","").strip()
+        kind=f.get("kind",""); price=f.get("price","").strip()
+        if not title or not desc or not loc or kind not in ("equipment","parts") or not f.get("category") or not f.get("price_unit"):
+            flash("Lengkapi data listing."); return redirect(url_for("listing_new"))
+        try: price_value=float(price) if price else None
+        except ValueError: price_value=None
+        if price and (price_value is None or price_value<0): flash("Harga tidak valid."); return redirect(url_for("listing_new"))
+        cur=db().execute("""INSERT INTO listings(supplier_id,kind,title,description,category,brand,model,location,price,price_unit,created_at)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?)""",(current_user()["id"],kind,title,desc,f["category"],f.get("brand",""),f.get("model",""),loc,price_value,f["price_unit"],datetime.utcnow().isoformat()))
+        audit("listing_submitted","listing",cur.lastrowid); db().commit(); flash("Listing dikirim untuk moderasi admin."); return redirect(url_for("dashboard"))
+    return page("Tambah listing", """<div class=card><h1>Tambah listing</h1><form method=post><input type=hidden name=_csrf value="{{csrf}}"><label>Jenis</label><select name=kind><option value=equipment>Alat berat</option><option value=parts>Spare part</option></select><label>Nama produk</label><input name=title required><label>Kategori</label><input name=category required><label>Brand</label><input name=brand><label>Model / part number</label><input name=model><label>Deskripsi / spesifikasi</label><textarea name=description required></textarea><label>Lokasi</label><input name=location required><label>Harga (IDR, opsional)</label><input name=price type=number min=0 step=0.01><label>Satuan harga</label><input name=price_unit placeholder="per hari / per unit / per set" required><button>Kirim untuk moderasi</button></form></div>""")
+
+@app.route("/rfq/new",methods=["GET","POST"])
+@role_required("buyer")
+def rfq_new():
+    if request.method=="POST":
+        f=request.form
+        try: qty=float(f.get("quantity","0"))
+        except ValueError: qty=0
+        if not f.get("title","").strip() or f.get("kind") not in ("equipment","parts") or qty<=0 or not f.get("unit") or not f.get("location") or not f.get("category"):
+            flash("Lengkapi data RFQ dan pastikan jumlah lebih dari nol."); return redirect(url_for("rfq_new"))
+        cur=db().execute("""INSERT INTO rfqs(buyer_id,title,kind,category,specification,quantity,unit,location,needed_by,created_at)
+          VALUES(?,?,?,?,?,?,?,?,?,?)""",(current_user()["id"],f["title"].strip(),f["kind"],f["category"],f.get("specification",""),qty,f["unit"],f["location"],f.get("needed_by") or None,datetime.utcnow().isoformat()))
+        audit("rfq_created","rfq",cur.lastrowid); db().commit(); flash("RFQ berhasil diterbitkan."); return redirect(url_for("dashboard"))
+    return page("Buat RFQ", """<div class=card><h1>Buat permintaan penawaran</h1><form method=post><input type=hidden name=_csrf value="{{csrf}}"><label>Judul kebutuhan</label><input name=title required><label>Jenis</label><select name=kind><option value=equipment>Alat berat</option><option value=parts>Spare part</option></select><label>Kategori</label><input name=category required><label>Spesifikasi</label><textarea name=specification></textarea><label>Jumlah</label><input name=quantity type=number min=0.01 step=0.01 required><label>Satuan</label><input name=unit placeholder="unit / pcs / set" required><label>Lokasi proyek</label><input name=location required><label>Dibutuhkan tanggal</label><input name=needed_by type=date><button>Terbitkan RFQ</button></form></div>""")
+
+@app.route("/quote/<int:rfq_id>",methods=["GET","POST"])
+@role_required("supplier")
+def quote_new(rfq_id):
+    r=db().execute("SELECT * FROM rfqs WHERE id=? AND status='open'",(rfq_id,)).fetchone()
+    if not r: abort(404)
+    if request.method=="POST":
+        f=request.form
+        try: price=float(f.get("price","0"))
+        except ValueError: price=0
+        valid=f.get("valid_until","")
+        if price<=0 or not f.get("price_unit") or not f.get("lead_time") or not valid or valid<date.today().isoformat():
+            flash("Periksa harga, satuan, lead time, dan masa berlaku penawaran."); return redirect(url_for("quote_new",rfq_id=rfq_id))
+        now=datetime.utcnow().isoformat()
+        try:
+            cur=db().execute("""INSERT INTO quotes(rfq_id,supplier_id,price,price_unit,lead_time,valid_until,notes,created_at,updated_at)
+             VALUES(?,?,?,?,?,?,?,?,?)""",(rfq_id,current_user()["id"],price,f["price_unit"],f["lead_time"],valid,f.get("notes",""),now,now))
+            audit("quote_submitted","quote",cur.lastrowid); db().commit(); flash("Penawaran terkirim."); return redirect(url_for("dashboard"))
+        except sqlite3.IntegrityError:
+            flash("Anda sudah mengirim penawaran untuk RFQ ini. Hubungi admin untuk revisi."); return redirect(url_for("dashboard"))
+    return page("Kirim penawaran", """<div class=card><h1>{{r.title}}</h1><p>{{r.quantity}} {{r.unit}} · {{r.location}}</p><form method=post><input type=hidden name=_csrf value="{{csrf}}"><label>Harga total (IDR)</label><input name=price type=number min=1 step=0.01 required><label>Satuan harga</label><input name=price_unit placeholder="total / per unit / per hari" required><label>Lead time / durasi pemenuhan</label><input name=lead_time required><label>Berlaku sampai</label><input name=valid_until type=date min="{{today}}" required><label>Catatan</label><textarea name=notes></textarea><button>Kirim penawaran</button></form></div>""",r=r,today=date.today().isoformat())
+
+@app.route("/quote/<int:quote_id>/decision/<decision>",methods=["POST"])
+@role_required("buyer")
+def quote_decision(quote_id,decision):
+    if decision not in ("accepted","rejected"): abort(404)
+    q=db().execute("SELECT q.*,r.buyer_id FROM quotes q JOIN rfqs r ON r.id=q.rfq_id WHERE q.id=?",(quote_id,)).fetchone()
+    if not q or q["buyer_id"]!=current_user()["id"] or q["status"]!="submitted": abort(403)
+    db().execute("UPDATE quotes SET status=? WHERE id=?",(decision,quote_id))
+    if decision=="accepted":
+        db().execute("UPDATE quotes SET status='rejected' WHERE rfq_id=? AND id<>? AND status='submitted'",(q["rfq_id"],quote_id))
+        db().execute("UPDATE rfqs SET status='awarded' WHERE id=?",(q["rfq_id"],))
+    audit("quote_"+decision,"quote",quote_id); db().commit(); flash("Keputusan penawaran disimpan."); return redirect(url_for("dashboard"))
+
+@app.route("/admin/listing/<int:listing_id>/<action>",methods=["POST"])
+@role_required("admin")
+def moderate_listing(listing_id,action):
+    if action not in ("approved","rejected","inactive"): abort(404)
+    cur=db().execute("UPDATE listings SET status=? WHERE id=?",(action,listing_id))
+    if not cur.rowcount: abort(404)
+    audit("listing_"+action,"listing",listing_id); db().commit(); flash("Status listing diperbarui."); return redirect(url_for("dashboard"))
+
+@app.route("/admin/user/<int:user_id>/toggle",methods=["POST"])
+@role_required("admin")
+def toggle_user(user_id):
+    if user_id==current_user()["id"]: abort(400)
+    cur=db().execute("UPDATE users SET active=CASE active WHEN 1 THEN 0 ELSE 1 END WHERE id=? AND role<>'admin'",(user_id,))
+    if not cur.rowcount: abort(404)
+    audit("user_toggled","user",user_id); db().commit(); return redirect(url_for("dashboard"))
+
+@app.route("/dashboard")
+@login_required
+def dashboard():
+    u=current_user(); conn=db()
+    if u["role"]=="supplier":
+        listings=conn.execute("SELECT * FROM listings WHERE supplier_id=? ORDER BY id DESC",(u["id"],)).fetchall()
+        rfqs=conn.execute("SELECT * FROM rfqs WHERE status='open' AND kind IN (SELECT kind FROM listings WHERE supplier_id=? AND status='approved') ORDER BY id DESC",(u["id"],)).fetchall()
+        quotes=conn.execute("SELECT q.*,r.title FROM quotes q JOIN rfqs r ON r.id=q.rfq_id WHERE q.supplier_id=? ORDER BY q.id DESC",(u["id"],)).fetchall()
+    elif u["role"]=="buyer":
+        listings=[]; rfqs=conn.execute("SELECT * FROM rfqs WHERE buyer_id=? ORDER BY id DESC",(u["id"],)).fetchall()
+        quotes=conn.execute("SELECT q.*,r.title FROM quotes q JOIN rfqs r ON r.id=q.rfq_id WHERE r.buyer_id=? ORDER BY q.id DESC",(u["id"],)).fetchall()
+    else:
+        listings=conn.execute("SELECT l.*,u.company FROM listings l JOIN users u ON u.id=l.supplier_id ORDER BY l.id DESC").fetchall()
+        rfqs=conn.execute("SELECT r.*,u.company FROM rfqs r JOIN users u ON u.id=r.buyer_id ORDER BY r.id DESC").fetchall()
+        quotes=conn.execute("SELECT q.*,r.title,u.company FROM quotes q JOIN rfqs r ON r.id=q.rfq_id JOIN users u ON u.id=q.supplier_id ORDER BY q.id DESC").fetchall()
+    users=conn.execute("SELECT id,email,role,company,active FROM users ORDER BY id") .fetchall() if u["role"]=="admin" else []
+    body="""<h1>Dashboard {{u.company}}</h1><p class=muted>Peran: {{u.role}}</p>
+    {% if u.role=='supplier' %}<p><a class=btn href=/listing/new>Tambah listing</a></p>{% elif u.role=='buyer' %}<p><a class=btn href=/rfq/new>Buat RFQ</a></p>{% endif %}
+    {% if u.role in ['supplier','admin'] %}<h2>Listing</h2><table><tr><th>Nama</th><th>Jenis</th><th>Status</th><th>Aksi</th></tr>{% for x in listings %}<tr><td>{{x.title}}</td><td>{{x.kind}}</td><td>{{x.status}}</td><td>{% if u.role=='admin' and x.status=='pending' %}{% for a in ['approved','rejected'] %}<form method=post style=display:inline action=/admin/listing/{{x.id}}/{{a}}><input type=hidden name=_csrf value='{{csrf}}'><button>{{a}}</button></form>{% endfor %}{% endif %}</td></tr>{% endfor %}</table>{% endif %}
+    <h2>RFQ</h2><div class=grid>{% for r in rfqs %}<div class=card><b>{{r.title}}</b><p>{{r.quantity}} {{r.unit}} · {{r.location}}</p><small>{{r.status}}</small>{% if u.role=='supplier' %}<p><a class=btn href=/quote/{{r.id}>Kirim penawaran</a></p>{% endif %}</div>{% endfor %}</div>
+    <h2>Penawaran</h2><table><tr><th>RFQ</th><th>Harga</th><th>Lead time</th><th>Berlaku sampai</th><th>Status / aksi</th></tr>{% for q in quotes %}<tr><td>{{q.title}}</td><td>Rp {{'{:,.0f}'.format(q.price)}}</td><td>{{q.lead_time}}</td><td>{{q.valid_until}}</td><td>{{q.status}} {% if u.role=='buyer' and q.status=='submitted' %}{% for d in ['accepted','rejected'] %}<form method=post style=display:inline action=/quote/{{q.id}}/decision/{{d}}><input type=hidden name=_csrf value='{{csrf}}'><button>{{d}}</button></form>{% endfor %}{% endif %}</td></tr>{% endfor %}</table>
+    {% if u.role=='admin' %}<h2>Pengguna</h2><table><tr><th>Perusahaan</th><th>Email</th><th>Role</th><th>Status</th><th>Aksi</th></tr>{% for x in users %}<tr><td>{{x.company}}</td><td>{{x.email}}</td><td>{{x.role}}</td><td>{{'Aktif' if x.active else 'Nonaktif'}}</td><td>{% if x.role!='admin' %}<form method=post action=/admin/user/{{x.id}}/toggle><input type=hidden name=_csrf value='{{csrf}}'><button>Ubah status</button></form>{% endif %}</td></tr>{% endfor %}</table>{% endif %}"""
+    return page("Dashboard",body,u=u,listings=listings,rfqs=rfqs,quotes=quotes,users=users)
+
+@app.cli.command("create-admin")
+def create_admin():
+    import click
+    email=click.prompt("Admin email").strip().lower()
+    company=click.prompt("Nama perusahaan/admin")
+    password=click.prompt("Password",hide_input=True,confirmation_prompt=True)
+    if len(password)<14: raise click.ClickException("Password admin minimal 14 karakter.")
+    try:
+        db().execute("INSERT INTO users(email,password_hash,role,company,created_at) VALUES(?,?,?,?,?)",
+                     (email,generate_password_hash(password),"admin",company,datetime.utcnow().isoformat()))
+        db().commit(); click.echo("Admin berhasil dibuat.")
+    except sqlite3.IntegrityError: raise click.ClickException("Email sudah terdaftar.")
+
+@app.cli.command("seed-demo")
+def seed_demo():
+    if os.environ.get("FLASK_ENV")=="production": raise SystemExit("Demo seed dinonaktifkan di production.")
+    users=[("buyer@alathub.local","BuyerDemo123!","buyer","PT Kontraktor Demo"),("supplier@alathub.local","SupplierDemo123!","supplier","PT Demo Alat"),("admin@alathub.local","AdminDemo123!","admin","AlatHub Admin")]
+    for email,pw,role,company in users:
+        db().execute("INSERT OR IGNORE INTO users(email,password_hash,role,company,created_at) VALUES(?,?,?,?,?)",(email,generate_password_hash(pw),role,company,datetime.utcnow().isoformat()))
+    db().commit()
+    click_rows=db().execute("SELECT id FROM users WHERE email='supplier@alathub.local'").fetchone()
+    if click_rows:
+        db().execute("INSERT INTO listings(supplier_id,kind,title,description,category,brand,model,location,price,price_unit,status,created_at) SELECT ?,?,?,?,?,?,?,?,?,?,'approved',? WHERE NOT EXISTS(SELECT 1 FROM listings)",(click_rows["id"],"equipment","Excavator 20 Ton","Unit siap kerja","Excavator","Komatsu","PC200","Bekasi, Jawa Barat",1250000,"per hari",datetime.utcnow().isoformat()))
+        db().commit()
+
+if __name__=="__main__":
+    app.run(host="0.0.0.0",port=int(os.environ.get("PORT",5000)),debug=os.environ.get("FLASK_DEBUG")=="1")
