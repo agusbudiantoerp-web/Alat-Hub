@@ -107,18 +107,28 @@ def test_supplier_matching_and_quote_decision(client):
         "lead_time":"7 hari","valid_until":"2099-12-31","notes":"Termasuk mobilisasi"
     },follow_redirects=True)
     assert response.status_code == 200
+    # A supplier may revise its still-submitted quotation; it updates the same record.
+    token=csrf(client)
+    revised=client.post(f"/quote/{rfq_id}",data={
+        "_csrf":token,"price":"2400000","price_unit":"total",
+        "lead_time":"5 hari","valid_until":"2099-12-31","notes":"Termasuk mobilisasi dan operator"
+    },follow_redirects=True)
+    assert revised.status_code == 200
 
     token=csrf(buyer)
     decision=buyer.post("/quote/1/decision/accepted",data={"_csrf":token},follow_redirects=True)
     assert decision.status_code == 200
     assert b"Supplier One" in decision.data
     assert b"total" in decision.data
-    assert b"Termasuk mobilisasi" in decision.data
+    assert b"Termasuk mobilisasi dan operator" in decision.data
+    assert b"2,400,000" in decision.data
     with flask_app.app_context():
         rfq=db().execute("SELECT status FROM rfqs WHERE id=?",(rfq_id,)).fetchone()
         quote=db().execute("SELECT status,valid_until,lead_time FROM quotes WHERE rfq_id=?",(rfq_id,)).fetchone()
         assert rfq["status"] == "awarded"
         assert quote["status"] == "accepted"
+        assert db().execute("SELECT COUNT(*) AS n FROM quotes WHERE rfq_id=?",(rfq_id,)).fetchone()["n"] == 1
+        assert db().execute("SELECT price FROM quotes WHERE rfq_id=?",(rfq_id,)).fetchone()["price"] == 2400000
         assert quote["valid_until"] == "2099-12-31"
         assert quote["lead_time"] == "7 hari"
         order=db().execute("SELECT id,status FROM orders WHERE rfq_id=?",(rfq_id,)).fetchone()
