@@ -42,7 +42,7 @@ Status diperbarui berdasarkan source code di branch `development`. Checklist han
 - [ ] Structured province/city master data dan service coverage.
 - [ ] Equipment sale/rental terms, mobilization, and delivery details.
 - [x] Listing image upload with format, size, and dimension validation; private pending-image access.
-- [ ] Company legal document upload with file validation.
+- [x] Company legal document upload with basic file validation and private owner/admin access.
 - [x] Public visibility limited to approved listings.
 
 ## Phase 4 — RFQ and quotation engine
@@ -68,7 +68,7 @@ Status diperbarui berdasarkan source code di branch `development`. Checklist han
 - [x] Buyer can cancel before work starts.
 - [x] Order status history.
 - [x] Buyer and supplier order views in dashboard.
-- [ ] Dispute/contact workflow.
+- [x] Buyer/supplier dispute opening, duplicate-active-dispute prevention, admin investigation/resolution/rejection, notifications, and audit trail.
 - [x] No escrow or custody of customer funds in MVP.
 
 ## Phase 6 — Admin Control Center
@@ -78,7 +78,8 @@ Status diperbarui berdasarkan source code di branch `development`. Checklist han
 - [x] Important administrative actions recorded in audit log.
 - [x] Admin dashboard operational summary metrics.
 - [x] Supplier company document upload, private access control, and admin review queue.
-- [ ] Rejection reason tracking, complaints, reports, and moderation analytics.
+- [x] Listing reports from buyers, duplicate-pending prevention, admin review/action/dismissal, listing deactivation on action, notifications, and audit trail.
+- [ ] Moderation analytics and account-suspension escalation policy.
 
 ## Phase 7 — Commercial model and analytics
 - [x] Manual supplier plan assignment and listing caps (Starter 10, Growth 50, Enterprise unlimited); no billing.
@@ -104,3 +105,9 @@ Status diperbarui berdasarkan source code di branch `development`. Checklist han
 
 ## Release gate
 AlatHub belum production-ready. Jangan buka untuk transaksi riil sampai seluruh kontrol keamanan, migrasi dan backup database, dokumen kebijakan, deployment staging, serta satu putaran acceptance test menyeluruh dinyatakan lulus.
+
+## Current engineering note — 2026-11-25
+
+- A source inspection found two literal `\\n` sequences embedded before Python assertions in `tests/test_smoke.py`; these have been replaced with actual line breaks in commit `2fafe6a02951ca4ac99b1928d81ef67e9fea9a34`.
+- The GitHub Actions run for that commit still failed before any job step started (`runner_id=0`, `steps=[]`). This is not evidence that pytest passed or failed; runner allocation/execution is currently the blocker to reproducible CI evidence.
+- The source still uses SQLite at runtime. PostgreSQL runtime support, external object storage, malware scanning, external supplier verification, production monitoring, legal review, and staging validation remain release blockers.
