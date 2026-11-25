@@ -34,6 +34,8 @@ Setelah environment aktif, jalankan `flask --app app create-admin` dan ikuti pro
 - `docs/ROADMAP.md` — roadmap pengembangan.
 - `docs/DEPLOYMENT.md` — panduan deployment.
 - `docs/ACCEPTANCE_TEST.md` — daftar pengujian penerimaan.
+- `docs/DATA_DICTIONARY.md` — tabel dan status data.
+- `docs/SECURITY.md` — kontrol keamanan dan pekerjaan yang masih diperlukan.
 - `orders` dibuat otomatis setelah buyer menerima quotation; supplier dapat mengonfirmasi, memulai, dan menyelesaikan order.
 
 ## Kebijakan platform
