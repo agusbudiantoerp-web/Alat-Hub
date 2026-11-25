@@ -90,6 +90,7 @@ def test_supplier_matching_and_quote_decision(client):
     login(client,"supplier1@example.com")
     dashboard=client.get("/dashboard")
     assert b"Butuh excavator" in dashboard.data
+    assert b"20 ton" in dashboard.data
     with flask_app.app_context():
         rfq=db().execute("SELECT id FROM rfqs WHERE title='Butuh excavator'").fetchone()
         rfq_id=rfq["id"]
