@@ -22,6 +22,12 @@ Branch `development` berisi implementasi MVP awal. Belum dinyatakan production-r
 ## Menjalankan tes otomatis
 Untuk pengembangan, install `requirements-dev.txt`, lalu jalankan `pytest -q`. GitHub Actions menjalankan rangkaian tes yang sama pada setiap push dan pull request.
 
+## Akrual komisi setelah order selesai
+
+Ketika supplier menandai order sebagai selesai, AlatHub membuat catatan akrual komisi indikatif berdasarkan snapshot harga quotation dan tarif komisi yang berlaku saat buyer menerima quotation. Akrual masuk ke Dashboard → Akrual komisi untuk diperiksa admin. Admin wajib memberikan catatan sebelum menyetujui atau membatalkannya. Supplier mendapat notifikasi jika akrual disetujui.
+
+Persetujuan akrual bukan invoice, bukan bukti penerimaan uang, dan belum memotong saldo supplier. Penerbitan invoice, pajak, penyesuaian pembatalan, credit note, serta settlement masih memerlukan implementasi dan rekonsiliasi tersendiri. Basis harga quotation harus diperiksa terhadap kontrak dan satuan komersial sebelum penagihan.
+
 ## Kebijakan komisi marketplace
 
 Admin dapat membuka Dashboard → Komisi (/admin/commission) untuk mencatat kebijakan komisi versi baru. Tarif dibatasi 0–10%, dua angka desimal, dengan alasan perubahan wajib. Kebijakan memiliki waktu efektif dan audit trail. Saat buyer menerima quotation, sistem menyimpan snapshot tarif dan harga quotation pada order. Kebijakan default adalah 0% sampai admin menetapkan tarif.
