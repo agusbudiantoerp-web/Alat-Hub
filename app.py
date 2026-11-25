@@ -231,6 +231,23 @@ CREATE TABLE IF NOT EXISTS platform_commission_policies (
  created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_commission_policy_effective ON platform_commission_policies(effective_at DESC,id DESC);
+CREATE TABLE IF NOT EXISTS commission_accruals (
+ id INTEGER PRIMARY KEY,
+ order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id),
+ supplier_id INTEGER NOT NULL REFERENCES users(id),
+ currency TEXT NOT NULL DEFAULT 'IDR' CHECK(currency='IDR'),
+ basis_amount INTEGER NOT NULL CHECK(basis_amount>=0),
+ rate_bps INTEGER NOT NULL CHECK(rate_bps BETWEEN 0 AND 1000),
+ commission_amount INTEGER NOT NULL CHECK(commission_amount>=0),
+ status TEXT NOT NULL DEFAULT 'pending_review' CHECK(status IN ('pending_review','approved','void')),
+ reviewed_by INTEGER REFERENCES users(id),
+ reviewed_at TEXT,
+ review_note TEXT DEFAULT '',
+ created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_commission_accruals_status ON commission_accruals(status,created_at);
+CREATE TRIGGER IF NOT EXISTS commission_accruals_no_delete BEFORE DELETE ON commission_accruals BEGIN SELECT RAISE(ABORT, 'commission accruals cannot be deleted'); END;
 CREATE TABLE IF NOT EXISTS order_commission_snapshots (
  order_id INTEGER PRIMARY KEY REFERENCES orders(id),
  policy_id INTEGER REFERENCES platform_commission_policies(id),
@@ -354,6 +371,7 @@ def init_db():
         (10,"manual invoice payment ledger and reconciliation records"),
         (11,"append-only full payment reversals"),
         (12,"platform commission policy and accepted-order snapshots"),
+        (13,"commission accrual review ledger"),
     ]
     for version,name in migration_rows:
         conn.execute(
@@ -474,7 +492,7 @@ BASE = """
 :root{font-family:Arial,sans-serif;color:#172033;background:#f4f6fa}body{margin:0}header{background:#10243a;color:white;padding:16px 5%;display:flex;justify-content:space-between;gap:15px;flex-wrap:wrap}a{color:#087e8b;text-decoration:none}header a{color:white;margin-right:14px}.wrap{max-width:1100px;margin:28px auto;padding:0 18px}.card{background:white;border:1px solid #e1e6ee;border-radius:12px;padding:18px;margin:12px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}input,select,textarea{box-sizing:border-box;width:100%;padding:11px;margin:6px 0 14px;border:1px solid #ccd4df;border-radius:7px}button,.btn{background:#087e8b;color:white;border:0;border-radius:7px;padding:10px 15px;cursor:pointer;display:inline-block}small,.muted{color:#657386}.pill{background:#e8f4f5;border-radius:20px;padding:4px 9px;font-size:12px}label{font-weight:600}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:10px;border-bottom:1px solid #e4e9ef}footer{padding:25px;text-align:center;color:#778}h1{font-size:30px}.flash{padding:12px;background:#fff4d6;border-radius:8px;margin:10px 0}
 header strong{font-size:22px;letter-spacing:.2px}header nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header a:hover{text-decoration:underline}.wrap{min-height:70vh}h1,h2,h3{line-height:1.25}h2{margin-top:28px}button:hover,.btn:hover{background:#066874;color:#fff}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #7ccbd2;outline-offset:2px}input:focus,select:focus,textarea:focus{border-color:#087e8b;box-shadow:0 0 0 2px #087e8b22}textarea{min-height:110px;resize:vertical}table{display:block;overflow-x:auto;white-space:nowrap}th{background:#f7f9fc}footer a{color:#087e8b}footer a:hover{text-decoration:underline}.card h3{margin-top:10px}.pill{display:inline-block}
 @media(max-width:640px){header{padding:14px 18px}header nav{width:100%;gap:10px}header nav a{margin-right:2px}.wrap{margin:18px auto;padding:0 12px}h1{font-size:26px}.card{padding:14px}button,.btn{padding:10px 12px}}
-</style></head><body><header><strong>AlatHub</strong><nav><a href="/">Beranda</a><a href="/marketplace">Marketplace</a><a href="/about">Tentang</a><a href="/faq">FAQ</a>{% if me %}<a href="/dashboard">Dashboard</a>{% if me.role == "admin" %}<a href="/admin/commission">Komisi</a><a href="/admin/billing">Billing</a><a href="/admin/disputes">Sengketa</a>{% endif %}<a href="/profile">Profil</a><a href="/notifications">Notifikasi ({{unread_count}})</a><form style="display:inline" method="post" action="/logout"><input type="hidden" name="_csrf" value="{{csrf}}"><button>Keluar</button></form>{% else %}<a href="/login">Masuk</a><a href="/register">Daftar</a>{% endif %}</nav></header><main class="wrap">
+</style></head><body><header><strong>AlatHub</strong><nav><a href="/">Beranda</a><a href="/marketplace">Marketplace</a><a href="/about">Tentang</a><a href="/faq">FAQ</a>{% if me %}<a href="/dashboard">Dashboard</a>{% if me.role == "admin" %}<a href="/admin/commission">Komisi</a><a href="/admin/commission/accruals">Akrual komisi</a><a href="/admin/billing">Billing</a><a href="/admin/disputes">Sengketa</a>{% endif %}<a href="/profile">Profil</a><a href="/notifications">Notifikasi ({{unread_count}})</a><form style="display:inline" method="post" action="/logout"><input type="hidden" name="_csrf" value="{{csrf}}"><button>Keluar</button></form>{% else %}<a href="/login">Masuk</a><a href="/register">Daftar</a>{% endif %}</nav></header><main class="wrap">
 {% for m in get_flashed_messages() %}<div class="flash">{{m}}</div>{% endfor %}{{body|safe}}</main><footer>AlatHub · Marketplace B2B alat berat dan suku cadang Indonesia<br><a href="/terms">Syarat dan Ketentuan</a> · <a href="/privacy">Kebijakan Privasi</a></footer></body></html>
 """
 def page(title, body, **ctx):
@@ -1030,6 +1048,45 @@ def admin_commission():
     {% for p in policies %}<tr><td>{{'%.2f'|format(p.rate_bps/100)}}%</td><td>{{p.effective_at}}</td><td>{{p.admin_email}}</td><td>{{p.reason}}</td></tr>{% else %}<tr><td colspan=4>Belum ada kebijakan.</td></tr>{% endfor %}</table>"""
     return page("Kebijakan komisi",body,current=current,policies=policies)
 
+@app.route("/admin/commission/accruals",methods=["GET","POST"])
+@role_required("admin")
+def admin_commission_accruals():
+    if request.method=="POST":
+        accrual_id=request.form.get("accrual_id",type=int)
+        action=request.form.get("action","")
+        note=request.form.get("review_note","").strip()[:1000]
+        if not accrual_id or action not in ("approve","void") or len(note)<10:
+            flash("Tindakan dan alasan pemeriksaan minimal 10 karakter wajib diisi.")
+            return redirect(url_for("admin_commission_accruals"))
+        row=db().execute("SELECT * FROM commission_accruals WHERE id=?",(accrual_id,)).fetchone()
+        if not row: abort(404)
+        if row["status"]!="pending_review": abort(409)
+        new_status="approved" if action=="approve" else "void"
+        now=datetime.now(timezone.utc).isoformat()
+        changed=db().execute("""UPDATE commission_accruals SET status=?,reviewed_by=?,reviewed_at=?,
+            review_note=?,updated_at=? WHERE id=? AND status='pending_review'""",
+            (new_status,current_user()["id"],now,note,now,accrual_id))
+        if changed.rowcount!=1: db().rollback(); abort(409)
+        audit("commission_accrual_"+new_status,"commission_accrual",accrual_id,note)
+        if new_status=="approved":
+            notify_user(row["supplier_id"],"Akrual komisi disetujui",
+                f"Akrual komisi untuk order #{row['order_id']} telah disetujui admin. Rincian dapat dikonfirmasi melalui AlatHub.",
+                "/billing/invoices")
+        db().commit()
+        flash("Status akrual komisi diperbarui. Persetujuan ini belum menerbitkan invoice atau memproses pembayaran.")
+        return redirect(url_for("admin_commission_accruals"))
+    rows=db().execute("""SELECT a.*,u.company,o.status AS order_status
+        FROM commission_accruals a JOIN users u ON u.id=a.supplier_id
+        JOIN orders o ON o.id=a.order_id ORDER BY CASE a.status WHEN 'pending_review' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END,a.id DESC""").fetchall()
+    body="""<h1>Pemeriksaan akrual komisi</h1>
+    <p>Akrual dibuat saat order selesai berdasarkan snapshot harga quotation dan tarif yang disimpan ketika buyer menerima quotation. Nilai ini adalah dasar pemeriksaan, bukan invoice atau bukti dana diterima.</p>
+    {% for a in rows %}<div class=card><b>Order #{{a.order_id}} · {{a.company}}</b>
+    <p>Basis IDR {{'{:,.0f}'.format(a.basis_amount)}} × {{'%.2f'|format(a.rate_bps/100)}}% = <b>IDR {{'{:,.0f}'.format(a.commission_amount)}}</b></p>
+    <p>Status: {{a.status}} · Order: {{a.order_status}}</p><p>{{a.review_note}}</p>
+    {% if a.status=='pending_review' %}<form method=post><input type=hidden name=_csrf value='{{csrf}}'><input type=hidden name=accrual_id value={{a.id}}><label>Catatan pemeriksaan</label><textarea name=review_note minlength=10 maxlength=1000 required></textarea><button name=action value=approve>Setujui akrual</button><button class=danger name=action value=void>Batalkan akrual</button></form>{% endif %}</div>
+    {% else %}<p>Belum ada akrual komisi.</p>{% endfor %}"""
+    return page("Pemeriksaan akrual komisi",body,rows=rows)
+
 @app.route("/admin/disputes",methods=["GET","POST"])
 @role_required("admin")
 def admin_disputes():
@@ -1086,6 +1143,23 @@ def order_transition(order_id,action):
         abort(409)
     if new=="confirmed":
         db().execute("UPDATE quotes SET status='rejected' WHERE rfq_id=? AND id<>? AND status='submitted'",(order["rfq_id"],order["quote_id"]))
+    if new=="completed":
+        existing_accrual=db().execute("SELECT id FROM commission_accruals WHERE order_id=?",(order_id,)).fetchone()
+        if not existing_accrual:
+            snap=db().execute("SELECT * FROM order_commission_snapshots WHERE order_id=?",(order_id,)).fetchone()
+            if snap and snap["rate_bps"]>0 and snap["currency"]=="IDR":
+                from decimal import Decimal, ROUND_HALF_UP
+                basis=Decimal(str(snap["quoted_price"])).quantize(Decimal("1"),rounding=ROUND_HALF_UP)
+                amount=(basis*Decimal(snap["rate_bps"])/Decimal(10000)).quantize(Decimal("1"),rounding=ROUND_HALF_UP)
+                db().execute("""INSERT INTO commission_accruals
+                    (order_id,supplier_id,currency,basis_amount,rate_bps,commission_amount,status,created_at,updated_at)
+                    VALUES(?,?,?,?,?,?,'pending_review',?,?)""",
+                    (order_id,order["supplier_id"],"IDR",int(basis),snap["rate_bps"],int(amount),now,now))
+                notify_admins=db().execute("SELECT id FROM users WHERE role='admin' AND active=1").fetchall()
+                for admin_row in notify_admins:
+                    notify_user(admin_row["id"],"Akrual komisi perlu ditinjau",
+                        f"Order #{order_id} selesai. Akrual indikatif IDR {int(amount)} menunggu pemeriksaan admin.",
+                        "/admin/commission/accruals")
     elif new=="declined":
         db().execute("UPDATE quotes SET status='declined' WHERE id=? AND status='accepted'",(order["quote_id"],))
         db().execute("UPDATE rfqs SET status='open' WHERE id=?",(order["rfq_id"],))
