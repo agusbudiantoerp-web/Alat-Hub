@@ -227,6 +227,20 @@ def test_admin_rejection_requires_reason_and_notifies_supplier(client):
         listing=db().execute("SELECT status,moderation_note FROM listings WHERE id=?",(listing_id,)).fetchone()
         assert listing["status"]=="rejected"
         assert listing["moderation_note"]=="Foto produk tidak jelas dan spesifikasi belum lengkap."
+    token=csrf(client)
+    resubmitted=client.post(f"/listing/{listing_id}/edit",data={
+        "_csrf":token,"kind":"equipment","deal_type":"sale","title":"Listing Excavator Updated",
+        "category":"Excavator","description":"Foto dan spesifikasi sudah diperbarui",
+        "brand":"Komatsu","model":"PC200","location":"Bekasi, Jawa Barat",
+        "price":"1000000","price_unit":"per unit","condition":"Bekas",
+        "part_number":"","stock":"","capacity":"20 ton","manufacture_year":"2022",
+        "warranty":"30 hari","availability":"available"
+    },follow_redirects=True)
+    assert resubmitted.status_code==200
+    with flask_app.app_context():
+        listing=db().execute("SELECT status,moderation_note FROM listings WHERE id=?",(listing_id,)).fetchone()
+        assert listing["status"]=="pending"
+        assert listing["moderation_note"]==""
 
 def test_admin_can_moderate_listing(client):
     register(client,"Supplier Co","supplier@example.com","supplier")
