@@ -194,3 +194,12 @@ def test_expired_quote_cannot_be_accepted(client):
         conn=db()
         assert conn.execute("SELECT status FROM quotes WHERE id=?",(quote_id,)).fetchone()["status"]=="expired"
         assert conn.execute("SELECT status FROM rfqs WHERE id=?",(rfq_id,)).fetchone()["status"]=="open"
+
+def test_public_information_pages_and_security_headers(client):
+    for path in ("/about","/faq","/terms","/privacy"):
+        response=client.get(path)
+        assert response.status_code == 200
+    home=client.get("/")
+    assert home.headers["X-Frame-Options"] == "DENY"
+    assert home.headers["X-Content-Type-Options"] == "nosniff"
+    assert "Content-Security-Policy" in home.headers
