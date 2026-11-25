@@ -1,5 +1,5 @@
 import os, sqlite3, secrets
-from datetime import datetime, date
+from datetime import datetime, date, timezone
 from functools import wraps
 from flask import Flask, g, request, redirect, url_for, session, flash, abort, render_template_string
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -75,7 +75,7 @@ def close_db(_=None):
 
 def audit(action, entity, entity_id=None, detail=""):
     db().execute("INSERT INTO audit_logs(actor_id,action,entity,entity_id,detail,created_at) VALUES(?,?,?,?,?,?)",
-                 (session.get("uid"), action, entity, entity_id, detail[:500], datetime.utcnow().isoformat()))
+                 (session.get("uid"), action, entity, entity_id, detail[:500], datetime.now(timezone.utc).isoformat()))
 
 def init_db():
     db().executescript(SCHEMA)
@@ -143,7 +143,7 @@ def register():
             flash("Periksa data. Kata sandi minimal 10 karakter."); return redirect(url_for("register"))
         try:
             db().execute("INSERT INTO users(email,password_hash,role,company,created_at) VALUES(?,?,?,?,?)",
-                         (email,generate_password_hash(password),role,company,datetime.utcnow().isoformat()))
+                         (email,generate_password_hash(password),role,company,datetime.now(timezone.utc).isoformat()))
             db().commit(); flash("Akun dibuat. Silakan masuk."); return redirect(url_for("login"))
         except sqlite3.IntegrityError:
             flash("Email sudah terdaftar.")
@@ -154,7 +154,7 @@ def login():
     if request.method=="POST":
         u=db().execute("SELECT * FROM users WHERE email=?",(request.form.get("email","").lower().strip(),)).fetchone()
         ip = request.remote_addr or "unknown"
-        now = datetime.utcnow()
+        now = datetime.now(timezone.utc)
         attempt = db().execute("SELECT * FROM login_attempts WHERE ip=?", (ip,)).fetchone()
         if attempt and attempt["locked_until"] and datetime.fromisoformat(attempt["locked_until"]) > now:
             flash("Terlalu banyak percobaan. Silakan coba kembali setelah 15 menit.")
@@ -207,7 +207,7 @@ def listing_new():
         except ValueError: price_value=None
         if price and (price_value is None or price_value<0): flash("Harga tidak valid."); return redirect(url_for("listing_new"))
         cur=db().execute("""INSERT INTO listings(supplier_id,kind,title,description,category,brand,model,location,price,price_unit,created_at)
-          VALUES(?,?,?,?,?,?,?,?,?,?,?)""",(current_user()["id"],kind,title,desc,f["category"],f.get("brand",""),f.get("model",""),loc,price_value,f["price_unit"],datetime.utcnow().isoformat()))
+          VALUES(?,?,?,?,?,?,?,?,?,?,?)""",(current_user()["id"],kind,title,desc,f["category"],f.get("brand",""),f.get("model",""),loc,price_value,f["price_unit"],datetime.now(timezone.utc).isoformat()))
         audit("listing_submitted","listing",cur.lastrowid); db().commit(); flash("Listing dikirim untuk moderasi admin."); return redirect(url_for("dashboard"))
     return page("Tambah listing", """<div class=card><h1>Tambah listing</h1><form method=post><input type=hidden name=_csrf value="{{csrf}}"><label>Jenis</label><select name=kind><option value=equipment>Alat berat</option><option value=parts>Spare part</option></select><label>Nama produk</label><input name=title required><label>Kategori</label><input name=category required><label>Brand</label><input name=brand><label>Model / part number</label><input name=model><label>Deskripsi / spesifikasi</label><textarea name=description required></textarea><label>Lokasi</label><input name=location required><label>Harga (IDR, opsional)</label><input name=price type=number min=0 step=0.01><label>Satuan harga</label><input name=price_unit placeholder="per hari / per unit / per set" required><button>Kirim untuk moderasi</button></form></div>""")
 
@@ -221,7 +221,7 @@ def rfq_new():
         if not f.get("title","").strip() or f.get("kind") not in ("equipment","parts") or qty<=0 or not f.get("unit") or not f.get("location") or not f.get("category"):
             flash("Lengkapi data RFQ dan pastikan jumlah lebih dari nol."); return redirect(url_for("rfq_new"))
         cur=db().execute("""INSERT INTO rfqs(buyer_id,title,kind,category,specification,quantity,unit,location,needed_by,created_at)
-          VALUES(?,?,?,?,?,?,?,?,?,?)""",(current_user()["id"],f["title"].strip(),f["kind"],f["category"],f.get("specification",""),qty,f["unit"],f["location"],f.get("needed_by") or None,datetime.utcnow().isoformat()))
+          VALUES(?,?,?,?,?,?,?,?,?,?)""",(current_user()["id"],f["title"].strip(),f["kind"],f["category"],f.get("specification",""),qty,f["unit"],f["location"],f.get("needed_by") or None,datetime.now(timezone.utc).isoformat()))
         audit("rfq_created","rfq",cur.lastrowid); db().commit(); flash("RFQ berhasil diterbitkan."); return redirect(url_for("dashboard"))
     return page("Buat RFQ", """<div class=card><h1>Buat permintaan penawaran</h1><form method=post><input type=hidden name=_csrf value="{{csrf}}"><label>Judul kebutuhan</label><input name=title required><label>Jenis</label><select name=kind><option value=equipment>Alat berat</option><option value=parts>Spare part</option></select><label>Kategori</label><input name=category required><label>Spesifikasi</label><textarea name=specification></textarea><label>Jumlah</label><input name=quantity type=number min=0.01 step=0.01 required><label>Satuan</label><input name=unit placeholder="unit / pcs / set" required><label>Lokasi proyek</label><input name=location required><label>Dibutuhkan tanggal</label><input name=needed_by type=date><button>Terbitkan RFQ</button></form></div>""")
 
@@ -239,7 +239,7 @@ def quote_new(rfq_id):
         valid=f.get("valid_until","")
         if price<=0 or not f.get("price_unit") or not f.get("lead_time") or not valid or valid<date.today().isoformat():
             flash("Periksa harga, satuan, lead time, dan masa berlaku penawaran."); return redirect(url_for("quote_new",rfq_id=rfq_id))
-        now=datetime.utcnow().isoformat()
+        now=datetime.now(timezone.utc).isoformat()
         existing=db().execute("SELECT * FROM quotes WHERE rfq_id=? AND supplier_id=?",(rfq_id,current_user()["id"])).fetchone()
         if existing and existing["status"] != "submitted":
             flash("Penawaran yang sudah diputuskan buyer tidak dapat direvisi."); return redirect(url_for("dashboard"))
@@ -314,7 +314,7 @@ def create_admin():
     if len(password)<14: raise click.ClickException("Password admin minimal 14 karakter.")
     try:
         db().execute("INSERT INTO users(email,password_hash,role,company,created_at) VALUES(?,?,?,?,?)",
-                     (email,generate_password_hash(password),"admin",company,datetime.utcnow().isoformat()))
+                     (email,generate_password_hash(password),"admin",company,datetime.now(timezone.utc).isoformat()))
         db().commit(); click.echo("Admin berhasil dibuat.")
     except sqlite3.IntegrityError: raise click.ClickException("Email sudah terdaftar.")
 
@@ -323,11 +323,11 @@ def seed_demo():
     if os.environ.get("FLASK_ENV")=="production": raise SystemExit("Demo seed dinonaktifkan di production.")
     users=[("buyer@alathub.local","BuyerDemo123!","buyer","PT Kontraktor Demo"),("supplier@alathub.local","SupplierDemo123!","supplier","PT Demo Alat"),("admin@alathub.local","AdminDemo123!","admin","AlatHub Admin")]
     for email,pw,role,company in users:
-        db().execute("INSERT OR IGNORE INTO users(email,password_hash,role,company,created_at) VALUES(?,?,?,?,?)",(email,generate_password_hash(pw),role,company,datetime.utcnow().isoformat()))
+        db().execute("INSERT OR IGNORE INTO users(email,password_hash,role,company,created_at) VALUES(?,?,?,?,?)",(email,generate_password_hash(pw),role,company,datetime.now(timezone.utc).isoformat()))
     db().commit()
     click_rows=db().execute("SELECT id FROM users WHERE email='supplier@alathub.local'").fetchone()
     if click_rows:
-        db().execute("INSERT INTO listings(supplier_id,kind,title,description,category,brand,model,location,price,price_unit,status,created_at) SELECT ?,?,?,?,?,?,?,?,?,?,'approved',? WHERE NOT EXISTS(SELECT 1 FROM listings)",(click_rows["id"],"equipment","Excavator 20 Ton","Unit siap kerja","Excavator","Komatsu","PC200","Bekasi, Jawa Barat",1250000,"per hari",datetime.utcnow().isoformat()))
+        db().execute("INSERT INTO listings(supplier_id,kind,title,description,category,brand,model,location,price,price_unit,status,created_at) SELECT ?,?,?,?,?,?,?,?,?,?,'approved',? WHERE NOT EXISTS(SELECT 1 FROM listings)",(click_rows["id"],"equipment","Excavator 20 Ton","Unit siap kerja","Excavator","Komatsu","PC200","Bekasi, Jawa Barat",1250000,"per hari",datetime.now(timezone.utc).isoformat()))
         db().commit()
 
 if __name__=="__main__":
