@@ -22,6 +22,12 @@ Branch `development` berisi implementasi MVP awal. Belum dinyatakan production-r
 ## Menjalankan tes otomatis
 Untuk pengembangan, install `requirements-dev.txt`, lalu jalankan `pytest -q`. GitHub Actions menjalankan rangkaian tes yang sama pada setiap push dan pull request.
 
+## Draft invoice komisi
+
+Admin dapat membuka Dashboard → Invoice komisi (`/admin/commission/invoices`) untuk membuat satu draft invoice dari akrual komisi yang sudah disetujui. Sistem menyimpan dasar nilai, tarif, nominal, order, dan catatan pemeriksaan sebagai snapshot serta mencegah satu akrual ditagihkan melalui lebih dari satu invoice. Draft muncul pada administrasi invoice umum dan dapat ditinjau sebelum penerbitan.
+
+Draft bukan invoice yang telah diterbitkan, bukan Faktur Pajak, dan belum menjadi tagihan jatuh tempo. Pemeriksaan dasar pengenaan, pajak, identitas perpajakan, perjanjian supplier, serta rekonsiliasi pembayaran tetap diperlukan sebelum komersialisasi.
+
 ## Akrual komisi setelah order selesai
 
 Ketika supplier menandai order sebagai selesai, AlatHub membuat catatan akrual komisi indikatif berdasarkan snapshot harga quotation dan tarif komisi yang berlaku saat buyer menerima quotation. Akrual masuk ke Dashboard → Akrual komisi untuk diperiksa admin. Admin wajib memberikan catatan sebelum menyetujui atau membatalkannya. Supplier mendapat notifikasi jika akrual disetujui.
