@@ -508,7 +508,18 @@ def dashboard():
         orders=conn.execute("SELECT o.*,r.title,b.company AS buyer_company,b.phone AS buyer_phone,s.company AS supplier_company,s.phone AS supplier_phone FROM orders o JOIN rfqs r ON r.id=o.rfq_id JOIN users b ON b.id=o.buyer_id JOIN users s ON s.id=o.supplier_id ORDER BY o.id DESC").fetchall()
         order_events=conn.execute("SELECT e.*,o.id AS order_id FROM order_events e JOIN orders o ON o.id=e.order_id ORDER BY e.id").fetchall()
     users=conn.execute("SELECT id,email,role,company,active FROM users ORDER BY id") .fetchall() if u["role"]=="admin" else []
+    stats={}
+    if u["role"]=="admin":
+        stats={
+            "users":conn.execute("SELECT COUNT(*) FROM users").fetchone()[0],
+            "suppliers":conn.execute("SELECT COUNT(*) FROM users WHERE role='supplier' AND active=1").fetchone()[0],
+            "buyers":conn.execute("SELECT COUNT(*) FROM users WHERE role='buyer' AND active=1").fetchone()[0],
+            "pending_listings":conn.execute("SELECT COUNT(*) FROM listings WHERE status='pending'").fetchone()[0],
+            "open_rfqs":conn.execute("SELECT COUNT(*) FROM rfqs WHERE status='open'").fetchone()[0],
+            "active_orders":conn.execute("SELECT COUNT(*) FROM orders WHERE status IN ('awaiting_supplier_confirmation','confirmed','in_progress')").fetchone()[0],
+        }
     body="""<h1>Dashboard {{u.company}}</h1><p class=muted>Peran: {{u.role}}</p>
+    {% if u.role=='admin' %}<div class=grid><div class=card><small>Total akun</small><h2>{{stats.users}}</h2></div><div class=card><small>Supplier aktif</small><h2>{{stats.suppliers}}</h2></div><div class=card><small>Buyer aktif</small><h2>{{stats.buyers}}</h2></div><div class=card><small>Listing menunggu</small><h2>{{stats.pending_listings}}</h2></div><div class=card><small>RFQ terbuka</small><h2>{{stats.open_rfqs}}</h2></div><div class=card><small>Order berjalan</small><h2>{{stats.active_orders}}</h2></div></div>{% endif %}
     {% if u.role=='supplier' %}<p><a class=btn href=/listing/new>Tambah listing</a></p>{% elif u.role=='buyer' %}<p><a class=btn href=/rfq/new>Buat RFQ</a></p>{% endif %}
     {% if u.role in ['supplier','admin'] %}<h2>Listing</h2><table><tr><th>Nama</th><th>Jenis</th><th>Status</th><th>Aksi</th></tr>{% for x in listings %}<tr><td>{{x.title}}</td><td>{{x.kind}}</td><td>{{x.status}}</td><td>{% if u.role=='admin' and x.status=='pending' %}{% for a in ['approved','rejected'] %}<form method=post style=display:inline action=/admin/listing/{{x.id}}/{{a}}><input type=hidden name=_csrf value='{{csrf}}'><button>{{a}}</button></form>{% endfor %}{% elif u.role=='admin' and x.status=='approved' %}<form method=post action=/admin/listing/{{x.id}}/inactive><input type=hidden name=_csrf value='{{csrf}}'><button>Nonaktifkan</button></form>{% elif u.role=='admin' and x.status in ['inactive','rejected'] %}<form method=post action=/admin/listing/{{x.id}}/approved><input type=hidden name=_csrf value='{{csrf}}'><button>Aktifkan kembali</button></form>{% endif %}</td></tr>{% endfor %}</table>{% endif %}
     <h2>RFQ</h2><div class=grid>{% for r in rfqs %}<div class=card><b>{{r.title}}</b><p>{{r.quantity}} {{r.unit}} · {{r.location}}</p><small>{{r.status}}</small>{% if u.role=='supplier' %}<p><a class=btn href=/quote/{{r.id}}>Kirim penawaran</a></p>{% endif %}</div>{% endfor %}</div>
@@ -520,7 +531,7 @@ def dashboard():
     {% elif u.role=='buyer' and o.status in ['awaiting_supplier_confirmation','confirmed'] %}<form method=post action=/order/{{o.id}}/transition/cancel><input type=hidden name=_csrf value='{{csrf}}'><button>Batalkan</button></form>{% endif %}
     </td></tr>{% endfor %}</table>
     {% if u.role=='admin' %}<h2>Pengguna</h2><table><tr><th>Perusahaan</th><th>Email</th><th>Role</th><th>Status</th><th>Aksi</th></tr>{% for x in users %}<tr><td>{{x.company}}</td><td>{{x.email}}</td><td>{{x.role}}</td><td>{{'Aktif' if x.active else 'Nonaktif'}}</td><td>{% if x.role!='admin' %}<form method=post action=/admin/user/{{x.id}}/toggle><input type=hidden name=_csrf value='{{csrf}}'><button>Ubah status</button></form>{% endif %}</td></tr>{% endfor %}</table>{% endif %}"""
-    return page("Dashboard",body,u=u,listings=listings,rfqs=rfqs,quotes=quotes,orders=orders,order_events=order_events,users=users)
+    return page("Dashboard",body,u=u,listings=listings,rfqs=rfqs,quotes=quotes,orders=orders,order_events=order_events,users=users,stats=stats)
 
 @app.cli.command("create-admin")
 def create_admin():
