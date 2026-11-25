@@ -20,6 +20,7 @@ Pengujian penerimaan dilakukan satu putaran setelah implementasi dinyatakan leng
 - [ ] Supplier hanya menerima RFQ yang cocok pada jenis barang, kategori, dan tipe transaksi.
 - [ ] Pencarian kata kunci dan lokasi serta pagination bekerja.
 - [ ] Detail alat menampilkan spesifikasi; detail spare part menampilkan part number/stok/garansi.
+- [ ] Foto listing JPG/PNG/WEBP tervalidasi, dibatasi ukuran/resolusi, dan tidak dapat diakses publik sebelum listing disetujui.
 
 ## C. RFQ dan quotation
 - [ ] Buyer membuat RFQ untuk alat berat dan spare part.
