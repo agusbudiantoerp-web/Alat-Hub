@@ -111,6 +111,9 @@ def test_supplier_matching_and_quote_decision(client):
     token=csrf(buyer)
     decision=buyer.post("/quote/1/decision/accepted",data={"_csrf":token},follow_redirects=True)
     assert decision.status_code == 200
+    assert b"Supplier One" in decision.data
+    assert b"total" in decision.data
+    assert b"Termasuk mobilisasi" in decision.data
     with flask_app.app_context():
         rfq=db().execute("SELECT status FROM rfqs WHERE id=?",(rfq_id,)).fetchone()
         quote=db().execute("SELECT status,valid_until,lead_time FROM quotes WHERE rfq_id=?",(rfq_id,)).fetchone()
