@@ -57,4 +57,4 @@ Halaman Tentang, FAQ, Syarat dan Ketentuan, serta Kebijakan Privasi tersedia pad
 Supplier dapat mengirim dokumen NIB/NPWP/akta (PDF/JPG/PNG maksimal 5 MB) melalui halaman verifikasi. Dokumen privat hanya dapat diakses pemilik akun dan admin; admin dapat menyetujui atau menolak dengan alasan.
 
 ## Fitur yang belum termasuk MVP
-Escrow/pembayaran, chat real-time, verifikasi dokumen perusahaan supplier melalui review admin, verifikasi eksternal perusahaan, notifikasi email/WhatsApp, dan integrasi logistik.
+Escrow/pembayaran, chat real-time, verifikasi eksternal perusahaan, notifikasi email/WhatsApp, dan integrasi logistik.
