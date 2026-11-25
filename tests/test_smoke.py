@@ -1358,3 +1358,26 @@ def test_supplier_invoice_page_shows_only_own_payment_history(client):
     assert b"Rp 550,000" in response.data
     assert b"HISTORY-REF-01" in response.data
     assert b"Supplier invoice history" not in response.data
+
+
+def test_admin_billing_dashboard_reconciles_receivables_and_invoice_balances(client):
+    register(client,"Receivables Supplier","receivables@example.com","supplier")
+    with flask_app.app_context():
+        sid=db().execute("SELECT id FROM users WHERE email=?",( "receivables@example.com",)).fetchone()["id"]
+    add_admin()
+    login(client,"admin@example.com")
+    client.post("/admin/billing",data={
+        "_csrf":csrf(client),"supplier_id":str(sid),"invoice_type":"supplier_plan",
+        "description":"Receivables dashboard invoice","subtotal_amount":"900000","tax_amount":"0"
+    })
+    with flask_app.app_context():
+        iid=db().execute("SELECT id FROM billing_invoices WHERE supplier_id=?",(sid,)).fetchone()["id"]
+    client.post("/admin/billing",data={"_csrf":csrf(client),"action":"issue_draft","invoice_id":str(iid),"due_days":"14"})
+    client.post("/admin/billing",data={"_csrf":csrf(client),"action":"record_payment","invoice_id":str(iid),
+        "amount":"350000","payment_method":"bank_transfer","external_reference":"REC-REF-001"})
+    response=client.get("/admin/billing")
+    assert response.status_code==200
+    assert b"Total piutang terbuka" in response.data
+    assert b"Rp 550,000" in response.data
+    assert b"Total invoice lunas" in response.data
+    assert b"Piutang lewat jatuh tempo" in response.data
