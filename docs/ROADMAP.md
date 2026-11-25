@@ -32,7 +32,8 @@ Status diperbarui berdasarkan source code di branch `development`. Checklist han
 
 ## Phase 3 — Marketplace
 - [x] Listing alat berat dan spare part.
-- [x] Keyword search, filter jenis, filter lokasi, dan pagination.
+- [x] Equipment transaction type: sale or rent; spare parts are sale-only.
+- [x] Keyword search, filter jenis barang, filter jual/sewa, filter lokasi, dan pagination.
 - [x] Brand, model, kapasitas, tahun, kondisi, availability.
 - [x] Part number, stok, dan garansi.
 - [ ] Structured province/city master data dan service coverage.
@@ -43,7 +44,7 @@ Status diperbarui berdasarkan source code di branch `development`. Checklist han
 ## Phase 4 — RFQ and quotation engine
 - [x] Buyer creates RFQ with kind, category, quantity, location, needed date, and specification.
 - [ ] RFQ multi-line items and attachment upload.
-- [x] Supplier matching by approved listing kind and category.
+- [x] Supplier matching by approved listing kind, transaction type, and category.
 - [x] One quotation per supplier/RFQ with controlled revision.
 - [x] Explicit IDR price, price unit, lead time, and expiry date.
 - [ ] Tax, delivery/mobilization components, and quotation line items.
