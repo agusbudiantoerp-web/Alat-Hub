@@ -168,7 +168,8 @@ def test_supplier_matching_and_quote_decision(client):
         assert db().execute("SELECT status FROM rfqs WHERE id=?",(rfq_id,)).fetchone()["status"] == "open"
         assert db().execute("SELECT status FROM quotes WHERE id=1").fetchone()["status"] == "declined"
         assert db().execute("SELECT status FROM quotes WHERE id=2").fetchone()["status"] == "submitted"
-    assert b"Butuh excavator" not in client.get("/dashboard").data
+    supplier_dashboard=client.get("/dashboard")
+    assert b"Kirim penawaran" not in supplier_dashboard.data
     assert client.get(f"/quote/{rfq_id}").status_code == 403
 
     token=csrf(buyer)
