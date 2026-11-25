@@ -461,6 +461,7 @@ def dashboard():
 @app.cli.command("create-admin")
 def create_admin():
     import click
+    init_db()
     email=click.prompt("Admin email").strip().lower()
     company=click.prompt("Nama perusahaan/admin")
     password=click.prompt("Password",hide_input=True,confirmation_prompt=True)
@@ -473,6 +474,7 @@ def create_admin():
 
 @app.cli.command("seed-demo")
 def seed_demo():
+    init_db()
     if os.environ.get("FLASK_ENV")=="production" or os.environ.get("RENDER")=="true": raise SystemExit("Demo seed dinonaktifkan di production.")
     users=[("buyer@alathub.local","BuyerDemo123!","buyer","PT Kontraktor Demo"),("supplier@alathub.local","SupplierDemo123!","supplier","PT Demo Alat"),("admin@alathub.local","AdminDemo123!","admin","AlatHub Admin")]
     for email,pw,role,company in users:
