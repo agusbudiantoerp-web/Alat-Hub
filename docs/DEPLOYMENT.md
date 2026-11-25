@@ -5,7 +5,7 @@ Wajib set SECRET_KEY acak yang panjang. Untuk Render, gunakan environment variab
 
 ## Render
 1. Hubungkan repository GitHub dan pilih branch development untuk staging.
-2. Gunakan render.yaml sebagai konfigurasi awal.
+2. Gunakan render.yaml sebagai konfigurasi awal; health check menggunakan `/health` dan memeriksa koneksi database.
 3. Pastikan persistent disk terpasang di /var/data.
 4. Build: pip install -r requirements.txt.
 5. Start: gunicorn app:app.
