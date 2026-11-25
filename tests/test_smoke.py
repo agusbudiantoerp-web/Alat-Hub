@@ -269,9 +269,9 @@ def test_additive_listing_schema_migration(tmp_path):
             init_db()
             columns={row["name"] for row in db().execute("PRAGMA table_info(listings)")}
             user_columns={row["name"] for row in db().execute("PRAGMA table_info(users)")}
+            rfq_columns={row["name"] for row in db().execute("PRAGMA table_info(rfqs)")}
         assert {"deal_type","condition","part_number","stock","capacity","manufacture_year","warranty","availability"} <= columns
         assert "phone" in user_columns
-        rfq_columns={row["name"] for row in db().execute("PRAGMA table_info(rfqs)")}
         assert "deal_type" in rfq_columns
     finally:
         flask_app.config["DATABASE"]=previous
