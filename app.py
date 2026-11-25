@@ -388,32 +388,48 @@ def listing_detail(listing_id):
     if not x or (x["status"]!="approved" and (not viewer or (viewer["role"]!="admin" and viewer["id"]!=x["supplier_id"]))) or (not x["supplier_active"] and (not viewer or viewer["role"]!="admin")): abort(404)
     return page(x["title"],"""<div class=card><span class=pill>{{x.kind}}</span><h1>{{x.title}}</h1><p>{{x.description}}</p><p>{{x.category}} · {{x.brand}} {{x.model}} · {{'Sewa' if x.deal_type=='rent' else 'Jual'}}</p><p>Lokasi: {{x.location}}</p><p>Kondisi: {{x.condition or 'Tidak disebutkan'}} · Ketersediaan: {{x.availability}}</p>{% if x.part_number %}<p>Part number: {{x.part_number}} · Stok: {{x.stock if x.stock is not none else 'Konfirmasi pemasok'}}</p>{% endif %}{% if x.capacity %}<p>Kapasitas: {{x.capacity}}</p>{% endif %}{% if x.manufacture_year %}<p>Tahun produksi: {{x.manufacture_year}}</p>{% endif %}{% if x.warranty %}<p>Garansi: {{x.warranty}}</p>{% endif %}<h2>{{'Rp {:,.0f}'.format(x.price) if x.price else 'Harga berdasarkan permintaan'}} / {{x.price_unit}}</h2><p>Pemasok: {{x.company}}</p></div>""",x=x)
 
-@app.route("/listing/new",methods=["GET","POST"])
+@app.route("/listing/new",defaults={"listing_id":None},methods=["GET","POST"])
+@app.route("/listing/<int:listing_id>/edit",methods=["GET","POST"])
 @role_required("supplier")
-def listing_new():
+def listing_new(listing_id):
+    existing=None
+    if listing_id is not None:
+        existing=db().execute("SELECT * FROM listings WHERE id=? AND supplier_id=?",(listing_id,current_user()["id"])).fetchone()
+        if not existing: abort(404)
     if request.method=="POST":
         f=request.form
         title=f.get("title","").strip(); desc=f.get("description","").strip(); loc=f.get("location","").strip()
         kind=f.get("kind",""); deal_type=f.get("deal_type","sale"); category=f.get("category","").strip(); price=f.get("price","").strip()
         price_unit=f.get("price_unit","").strip(); availability=f.get("availability","available")
         if not title or not desc or not loc or kind not in ("equipment","parts") or deal_type not in ("sale","rent") or (kind=="parts" and deal_type!="sale") or not category or not price_unit or availability not in ("available","limited","on_request"):
-            flash("Lengkapi data listing dan pilih ketersediaan yang valid."); return redirect(url_for("listing_new"))
+            flash("Lengkapi data listing dan pilih ketersediaan yang valid."); return redirect(url_for("listing_new",listing_id=listing_id))
         try: price_value=float(price) if price else None
         except ValueError: price_value=None
-        if price and (price_value is None or not math.isfinite(price_value) or price_value<0): flash("Harga tidak valid."); return redirect(url_for("listing_new"))
+        if price and (price_value is None or not math.isfinite(price_value) or price_value<0):
+            flash("Harga tidak valid."); return redirect(url_for("listing_new",listing_id=listing_id))
         try:
             stock=float(f.get("stock","")) if f.get("stock","").strip() else None
             year=int(f.get("manufacture_year","")) if f.get("manufacture_year","").strip() else None
         except ValueError:
-            flash("Stok atau tahun produksi tidak valid."); return redirect(url_for("listing_new"))
+            flash("Stok atau tahun produksi tidak valid."); return redirect(url_for("listing_new",listing_id=listing_id))
         if stock is not None and (not math.isfinite(stock) or stock < 0):
-            flash("Stok tidak boleh negatif."); return redirect(url_for("listing_new"))
+            flash("Stok tidak boleh negatif."); return redirect(url_for("listing_new",listing_id=listing_id))
         if year is not None and not (1950 <= year <= today_local().year + 1):
-            flash("Tahun produksi tidak valid."); return redirect(url_for("listing_new"))
-        cur=db().execute("""INSERT INTO listings(supplier_id,kind,deal_type,title,description,category,brand,model,location,price,price_unit,condition,part_number,stock,capacity,manufacture_year,warranty,availability,created_at)
-          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",(current_user()["id"],kind,deal_type,title,desc,category,f.get("brand","").strip(),f.get("model","").strip(),loc,price_value,price_unit,f.get("condition","").strip(),f.get("part_number","").strip(),stock,f.get("capacity","").strip(),year,f.get("warranty","").strip(),availability,datetime.now(timezone.utc).isoformat()))
-        audit("listing_submitted","listing",cur.lastrowid); db().commit(); flash("Listing dikirim untuk moderasi admin."); return redirect(url_for("dashboard"))
-    return page("Tambah listing", """<div class=card><h1>Tambah listing</h1><form method=post><input type=hidden name=_csrf value="{{csrf}}"><label>Jenis</label><select name=kind><option value=equipment>Alat berat</option><option value=parts>Spare part</option></select><label>Jenis transaksi</label><select name=deal_type><option value=sale>Jual</option><option value=rent>Sewa (khusus alat berat)</option></select><label>Nama produk</label><input name=title required><label>Kategori</label><input name=category list=alathub-categories required><datalist id=alathub-categories><option value=Excavator><option value=Bulldozer><option value="Dump Truck"><option value="Wheel Loader"><option value="Motor Grader"><option value=Crane><option value=Compactor><option value=Forklift><option value="Generator Set"><option value=Engine><option value=Hydraulic><option value=Undercarriage><option value=Filter><option value=Electrical><option value=Tyre><option value=GET><option value=Lubricants></datalist><label>Brand</label><input name=brand><label>Model / part number</label><input name=model><label>Deskripsi / spesifikasi</label><textarea name=description required></textarea><label>Lokasi kota / provinsi</label><input name=location required><label>Kondisi barang / unit</label><input name=condition placeholder="Baru / bekas / siap operasi"><label>Part number (khusus spare part)</label><input name=part_number><label>Stok (khusus spare part)</label><input name=stock type=number min=0 step=1><label>Kapasitas / spesifikasi utama alat</label><input name=capacity><label>Tahun produksi (jika relevan)</label><input name=manufacture_year type=number min=1950><label>Garansi</label><input name=warranty><label>Ketersediaan</label><select name=availability><option value=available>Tersedia</option><option value=limited>Terbatas</option><option value=on_request>By request</option></select><label>Harga (IDR, opsional)</label><input name=price type=number min=0 step=0.01><label>Satuan harga</label><input name=price_unit placeholder="per hari / per unit / per set" required><button>Kirim untuk moderasi</button></form></div>""")
+            flash("Tahun produksi tidak valid."); return redirect(url_for("listing_new",listing_id=listing_id))
+        values=(kind,deal_type,title,desc,category,f.get("brand","").strip(),f.get("model","").strip(),loc,price_value,price_unit,f.get("condition","").strip(),f.get("part_number","").strip(),stock,f.get("capacity","").strip(),year,f.get("warranty","").strip(),availability)
+        if listing_id is None:
+            cur=db().execute("""INSERT INTO listings(supplier_id,kind,deal_type,title,description,category,brand,model,location,price,price_unit,condition,part_number,stock,capacity,manufacture_year,warranty,availability,created_at)
+              VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",(current_user()["id"],*values,datetime.now(timezone.utc).isoformat()))
+            audit("listing_submitted","listing",cur.lastrowid)
+            flash("Listing dikirim untuk moderasi admin.")
+        else:
+            db().execute("""UPDATE listings SET kind=?,deal_type=?,title=?,description=?,category=?,brand=?,model=?,location=?,price=?,price_unit=?,condition=?,part_number=?,stock=?,capacity=?,manufacture_year=?,warranty=?,availability=?,status='pending' WHERE id=? AND supplier_id=?""",(*values,listing_id,current_user()["id"]))
+            audit("listing_updated","listing",listing_id)
+            flash("Listing diperbarui dan dikirim ulang untuk moderasi admin.")
+        db().commit()
+        return redirect(url_for("dashboard"))
+    body="""<div class=card><h1>{{'Edit listing' if editing else 'Tambah listing'}}</h1><form method=post><input type=hidden name=_csrf value="{{csrf}}"><label>Jenis</label><select name=kind><option value=equipment {% if x and x.kind=='equipment' %}selected{% endif %}>Alat berat</option><option value=parts {% if x and x.kind=='parts' %}selected{% endif %}>Spare part</option></select><label>Jenis transaksi</label><select name=deal_type><option value=sale {% if not x or x.deal_type=='sale' %}selected{% endif %}>Jual</option><option value=rent {% if x and x.deal_type=='rent' %}selected{% endif %}>Sewa (khusus alat berat)</option></select><label>Nama produk</label><input name=title value="{{x.title if x else ''}}" required><label>Kategori</label><input name=category list=alathub-categories value="{{x.category if x else ''}}" required><datalist id=alathub-categories><option value=Excavator><option value=Bulldozer><option value="Dump Truck"><option value="Wheel Loader"><option value="Motor Grader"><option value=Crane><option value=Compactor><option value=Forklift><option value="Generator Set"><option value=Engine><option value=Hydraulic><option value=Undercarriage><option value=Filter><option value=Electrical><option value=Tyre><option value=GET><option value=Lubricants></datalist><label>Brand</label><input name=brand value="{{x.brand if x else ''}}"><label>Model / part number</label><input name=model value="{{x.model if x else ''}}"><label>Deskripsi / spesifikasi</label><textarea name=description required>{{x.description if x else ''}}</textarea><label>Lokasi kota / provinsi</label><input name=location value="{{x.location if x else ''}}" required><label>Kondisi barang / unit</label><input name=condition value="{{x.condition if x else ''}}" placeholder="Baru / bekas / siap operasi"><label>Part number (khusus spare part)</label><input name=part_number value="{{x.part_number if x else ''}}"><label>Stok (khusus spare part)</label><input name=stock type=number min=0 step=1 value="{{x.stock if x and x.stock is not none else ''}}"><label>Kapasitas / spesifikasi utama alat</label><input name=capacity value="{{x.capacity if x else ''}}"><label>Tahun produksi (jika relevan)</label><input name=manufacture_year type=number min=1950 value="{{x.manufacture_year if x and x.manufacture_year else ''}}"><label>Garansi</label><input name=warranty value="{{x.warranty if x else ''}}"><label>Ketersediaan</label><select name=availability><option value=available {% if not x or x.availability=='available' %}selected{% endif %}>Tersedia</option><option value=limited {% if x and x.availability=='limited' %}selected{% endif %}>Terbatas</option><option value=on_request {% if x and x.availability=='on_request' %}selected{% endif %}>By request</option></select><label>Harga (IDR, opsional)</label><input name=price type=number min=0 step=0.01 value="{{x.price if x and x.price is not none else ''}}"><label>Satuan harga</label><input name=price_unit value="{{x.price_unit if x else ''}}" placeholder="per hari / per unit / per set" required><button>{{'Simpan perubahan' if editing else 'Kirim untuk moderasi'}}</button></form></div>"""
+    return page("Edit listing" if existing else "Tambah listing",body,x=existing,editing=bool(existing))
 
 @app.route("/rfq/new",methods=["GET","POST"])
 @role_required("buyer")
