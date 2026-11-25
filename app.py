@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS users (
 );
 CREATE TABLE IF NOT EXISTS listings (
  id INTEGER PRIMARY KEY, supplier_id INTEGER NOT NULL REFERENCES users(id),
- kind TEXT NOT NULL CHECK(kind IN ('equipment','parts')), title TEXT NOT NULL,
+ kind TEXT NOT NULL CHECK(kind IN ('equipment','parts')), deal_type TEXT NOT NULL DEFAULT 'sale' CHECK(deal_type IN ('sale','rent')), title TEXT NOT NULL,
  description TEXT NOT NULL, category TEXT NOT NULL, brand TEXT DEFAULT '',
  model TEXT DEFAULT '', location TEXT NOT NULL, price REAL, price_unit TEXT NOT NULL,
  condition TEXT DEFAULT '', part_number TEXT DEFAULT '', stock REAL,
@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS listings (
 CREATE TABLE IF NOT EXISTS rfqs (
  id INTEGER PRIMARY KEY, buyer_id INTEGER NOT NULL REFERENCES users(id),
  title TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('equipment','parts')),
+ deal_type TEXT NOT NULL DEFAULT 'sale' CHECK(deal_type IN ('sale','rent')),
  category TEXT NOT NULL, specification TEXT NOT NULL, quantity REAL NOT NULL,
  unit TEXT NOT NULL, location TEXT NOT NULL, needed_by TEXT,
  status TEXT NOT NULL DEFAULT 'open', created_at TEXT NOT NULL
@@ -119,8 +120,12 @@ def init_db():
     user_columns={row["name"] for row in conn.execute("PRAGMA table_info(users)").fetchall()}
     if "phone" not in user_columns:
         conn.execute("ALTER TABLE users ADD COLUMN phone TEXT DEFAULT ''")
+    rfq_columns={row["name"] for row in conn.execute("PRAGMA table_info(rfqs)").fetchall()}
+    if "deal_type" not in rfq_columns:
+        conn.execute("ALTER TABLE rfqs ADD COLUMN deal_type TEXT NOT NULL DEFAULT 'sale'")
     existing={row["name"] for row in conn.execute("PRAGMA table_info(listings)").fetchall()}
     additions={
+        "deal_type":"TEXT NOT NULL DEFAULT 'sale'",
         "condition":"TEXT DEFAULT ''",
         "part_number":"TEXT DEFAULT ''",
         "stock":"REAL",
@@ -316,9 +321,9 @@ def marketplace():
     rows=conn.execute("SELECT l.*,u.company"+where+" ORDER BY l.id DESC LIMIT ? OFFSET ?",args+[per_page,(page_no-1)*per_page]).fetchall()
     pages=max(1,(total+per_page-1)//per_page)
     return page("Marketplace", """<h1>Marketplace</h1>
-    <form method=get class=card><div class=grid><div><label>Kata kunci</label><input name=q value="{{q}}" placeholder="Nama alat, brand, model, part number"></div><div><label>Jenis</label><select name=kind><option value="">Semua</option><option value=equipment {% if kind=='equipment' %}selected{% endif %}>Alat berat</option><option value=parts {% if kind=='parts' %}selected{% endif %}>Spare part</option></select></div><div><label>Lokasi</label><input name=location value="{{location}}" placeholder="Kota / provinsi"></div></div><button>Cari listing</button> <a href=/marketplace>Reset</a></form>
+    <form method=get class=card><div class=grid><div><label>Kata kunci</label><input name=q value="{{q}}" placeholder="Nama alat, brand, model, part number"></div><div><label>Jenis transaksi</label><select name=deal_type><option value="">Semua</option><option value=sale {% if deal_type=='sale' %}selected{% endif %}>Jual</option><option value=rent {% if deal_type=='rent' %}selected{% endif %}>Sewa</option></select></div><div><label>Jenis barang</label><select name=kind><option value="">Semua</option><option value=equipment {% if kind=='equipment' %}selected{% endif %}>Alat berat</option><option value=parts {% if kind=='parts' %}selected{% endif %}>Spare part</option></select></div><div><label>Lokasi</label><input name=location value="{{location}}" placeholder="Kota / provinsi"></div></div><button>Cari listing</button> <a href=/marketplace>Reset</a></form>
     <p class=muted>{{total}} listing ditemukan · Halaman {{page_no}} dari {{pages}}</p>
-    <div class=grid>{% for x in rows %}<div class=card><span class=pill>{{'Alat berat' if x.kind=='equipment' else 'Spare part'}}</span><h3><a href=/listing/{{x.id}}>{{x.title}}</a></h3><p>{{x.category}} · {{x.brand}} {{x.model}}</p><p>{{x.location}} · {{x.company}}</p>{% if x.part_number %}<p>Part number: {{x.part_number}}</p>{% endif %}<b>{{'Rp {:,.0f}'.format(x.price) if x.price else 'Hubungi pemasok'}} / {{x.price_unit}}</b></div>{% else %}<p>Belum ada listing yang sesuai pencarian.</p>{% endfor %}</div>
+    <div class=grid>{% for x in rows %}<div class=card><span class=pill>{{'Alat berat' if x.kind=='equipment' else 'Spare part'}}</span><h3><a href=/listing/{{x.id}}>{{x.title}}</a></h3><p>{{x.category}} · {{x.brand}} {{x.model}} · {{'Sewa' if x.deal_type=='rent' else 'Jual'}}</p><p>{{x.location}} · {{x.company}}</p>{% if x.part_number %}<p>Part number: {{x.part_number}}</p>{% endif %}<b>{{'Rp {:,.0f}'.format(x.price) if x.price else 'Hubungi pemasok'}} / {{x.price_unit}}</b></div>{% else %}<p>Belum ada listing yang sesuai pencarian.</p>{% endfor %}</div>
     {% if pages>1 %}<p>{% if page_no>1 %}<a href="{{url_for('marketplace',kind=kind,q=q,location=location,page=page_no-1)}}">← Sebelumnya</a>{% endif %} {% if page_no<pages %}<a href="{{url_for('marketplace',kind=kind,q=q,location=location,page=page_no+1)}}">Berikutnya →</a>{% endif %}</p>{% endif %}""",rows=rows,kind=kind,q=q,location=location,total=total,page_no=page_no,pages=pages)
 
 @app.route("/listing/<int:listing_id>")
@@ -326,7 +331,7 @@ def listing_detail(listing_id):
     x=db().execute("SELECT l.*,u.company,u.active AS supplier_active FROM listings l JOIN users u ON u.id=l.supplier_id WHERE l.id=?",(listing_id,)).fetchone()
     viewer=current_user()
     if not x or (x["status"]!="approved" and (not viewer or (viewer["role"]!="admin" and viewer["id"]!=x["supplier_id"]))) or (not x["supplier_active"] and (not viewer or viewer["role"]!="admin")): abort(404)
-    return page(x["title"],"""<div class=card><span class=pill>{{x.kind}}</span><h1>{{x.title}}</h1><p>{{x.description}}</p><p>{{x.category}} · {{x.brand}} {{x.model}}</p><p>Lokasi: {{x.location}}</p><p>Kondisi: {{x.condition or 'Tidak disebutkan'}} · Ketersediaan: {{x.availability}}</p>{% if x.part_number %}<p>Part number: {{x.part_number}} · Stok: {{x.stock if x.stock is not none else 'Konfirmasi pemasok'}}</p>{% endif %}{% if x.capacity %}<p>Kapasitas: {{x.capacity}}</p>{% endif %}{% if x.manufacture_year %}<p>Tahun produksi: {{x.manufacture_year}}</p>{% endif %}{% if x.warranty %}<p>Garansi: {{x.warranty}}</p>{% endif %}<h2>{{'Rp {:,.0f}'.format(x.price) if x.price else 'Harga berdasarkan permintaan'}} / {{x.price_unit}}</h2><p>Pemasok: {{x.company}}</p></div>""",x=x)
+    return page(x["title"],"""<div class=card><span class=pill>{{x.kind}}</span><h1>{{x.title}}</h1><p>{{x.description}}</p><p>{{x.category}} · {{x.brand}} {{x.model}} · {{'Sewa' if x.deal_type=='rent' else 'Jual'}}</p><p>Lokasi: {{x.location}}</p><p>Kondisi: {{x.condition or 'Tidak disebutkan'}} · Ketersediaan: {{x.availability}}</p>{% if x.part_number %}<p>Part number: {{x.part_number}} · Stok: {{x.stock if x.stock is not none else 'Konfirmasi pemasok'}}</p>{% endif %}{% if x.capacity %}<p>Kapasitas: {{x.capacity}}</p>{% endif %}{% if x.manufacture_year %}<p>Tahun produksi: {{x.manufacture_year}}</p>{% endif %}{% if x.warranty %}<p>Garansi: {{x.warranty}}</p>{% endif %}<h2>{{'Rp {:,.0f}'.format(x.price) if x.price else 'Harga berdasarkan permintaan'}} / {{x.price_unit}}</h2><p>Pemasok: {{x.company}}</p></div>""",x=x)
 
 @app.route("/listing/new",methods=["GET","POST"])
 @role_required("supplier")
