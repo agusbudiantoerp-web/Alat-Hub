@@ -70,7 +70,7 @@ def test_pending_listing_is_not_public(client):
     assert b"Listing Excavator" not in client.get("/marketplace").data
 
 def test_supplier_matching_and_quote_decision(client):
-    # Supplier 1 has an approved excavator listing; supplier 2 has a different category.
+    # Supplier 1 and the alternative supplier offer sale; supplier 2 has a different category.
     register(client,"Supplier One","supplier1@example.com","supplier",phone="+6281234567890")
     add_listing("supplier1@example.com","Excavator","equipment","approved")
     register(client,"Supplier Two","supplier2@example.com","supplier")
@@ -82,11 +82,10 @@ def test_supplier_matching_and_quote_decision(client):
     token=csrf(buyer)
     buyer.post("/rfq/new",data={
         "_csrf":token,"title":"Butuh excavator","kind":"equipment",
-        "category":"Excavator","quantity":"2","unit":"unit",
+        "category":"Excavator","deal_type":"sale","quantity":"2","unit":"unit",
         "location":"Bekasi, Jawa Barat","specification":"20 ton"
     },follow_redirects=True)
 
-    # Supplier 1 sees the RFQ; supplier 2 cannot see or quote it.
     login(client,"supplier1@example.com")
     dashboard=client.get("/dashboard")
     assert b"Butuh excavator" in dashboard.data
@@ -108,14 +107,19 @@ def test_supplier_matching_and_quote_decision(client):
     assert b"Butuh excavator" not in rental.get("/dashboard").data
     assert rental.get(f"/quote/{rfq_id}").status_code == 403
 
-    # Supplier 1 sends a quote; buyer accepts it.
+    alternative=flask_app.test_client()
+    register(alternative,"Alternative Supplier","alternative@example.com","supplier",phone="+628555666777")
+    add_listing("alternative@example.com","Excavator","equipment","approved")
+    login(alternative,"alternative@example.com")
+    assert b"Butuh excavator" in alternative.get("/dashboard").data
+
+    # Supplier 1 submits and revises its quotation.
     token=csrf(client)
     response=client.post(f"/quote/{rfq_id}",data={
         "_csrf":token,"price":"2500000","price_unit":"total",
         "lead_time":"7 hari","valid_until":"2099-12-31","notes":"Termasuk mobilisasi"
     },follow_redirects=True)
     assert response.status_code == 200
-    # A supplier may revise its still-submitted quotation; it updates the same record.
     token=csrf(client)
     revised=client.post(f"/quote/{rfq_id}",data={
         "_csrf":token,"price":"2400000","price_unit":"total",
@@ -123,9 +127,18 @@ def test_supplier_matching_and_quote_decision(client):
     },follow_redirects=True)
     assert revised.status_code == 200
 
-    # Contact details stay private until the buyer selects a quotation.
+    # Alternative supplier submits a second quotation.
+    token=csrf(alternative)
+    alt_quote=alternative.post(f"/quote/{rfq_id}",data={
+        "_csrf":token,"price":"2600000","price_unit":"total",
+        "lead_time":"6 hari","valid_until":"2099-12-31","notes":"Unit siap operasi"
+    },follow_redirects=True)
+    assert alt_quote.status_code == 200
+
+    # Contact details remain private before selection.
     before_acceptance=buyer.get("/dashboard")
     assert b"+6281234567890" not in before_acceptance.data
+    assert b"+628555666777" not in before_acceptance.data
     token=csrf(buyer)
     decision=buyer.post("/quote/1/decision/accepted",data={"_csrf":token},follow_redirects=True)
     assert decision.status_code == 200
@@ -134,31 +147,52 @@ def test_supplier_matching_and_quote_decision(client):
     assert b"total" in decision.data
     assert b"Termasuk mobilisasi dan operator" in decision.data
     assert b"2,400,000" in decision.data
+
     with flask_app.app_context():
         rfq=db().execute("SELECT status FROM rfqs WHERE id=?",(rfq_id,)).fetchone()
-        quote=db().execute("SELECT status,valid_until,lead_time FROM quotes WHERE rfq_id=?",(rfq_id,)).fetchone()
+        quote=db().execute("SELECT status,valid_until,lead_time FROM quotes WHERE id=1").fetchone()
         assert rfq["status"] == "awarded"
         assert quote["status"] == "accepted"
-        assert db().execute("SELECT COUNT(*) AS n FROM quotes WHERE rfq_id=?",(rfq_id,)).fetchone()["n"] == 1
-        assert db().execute("SELECT price FROM quotes WHERE rfq_id=?",(rfq_id,)).fetchone()["price"] == 2400000
+        assert db().execute("SELECT COUNT(*) AS n FROM quotes WHERE rfq_id=?",(rfq_id,)).fetchone()["n"] == 2
         assert quote["valid_until"] == "2099-12-31"
         assert quote["lead_time"] == "5 hari"
-        order=db().execute("SELECT id,status FROM orders WHERE rfq_id=?",(rfq_id,)).fetchone()
-        assert order["status"] == "awaiting_supplier_confirmation"
-        order_id=order["id"]
+        order1=db().execute("SELECT id,status FROM orders WHERE quote_id=1").fetchone()
+        assert order1["status"] == "awaiting_supplier_confirmation"
+        order1_id=order1["id"]
 
-    # Supplier confirms the order, starts work, and marks it complete.
+    # If the selected supplier declines, RFQ reopens and the buyer can choose the alternative.
+    token=csrf(client)
+    declined=client.post(f"/order/{order1_id}/transition/decline",data={"_csrf":token},follow_redirects=True)
+    assert declined.status_code == 200
+    with flask_app.app_context():
+        assert db().execute("SELECT status FROM rfqs WHERE id=?",(rfq_id,)).fetchone()["status"] == "open"
+        assert db().execute("SELECT status FROM quotes WHERE id=1").fetchone()["status"] == "declined"
+        assert db().execute("SELECT status FROM quotes WHERE id=2").fetchone()["status"] == "submitted"
+
+    token=csrf(buyer)
+    second_decision=buyer.post("/quote/2/decision/accepted",data={"_csrf":token},follow_redirects=True)
+    assert second_decision.status_code == 200
+    assert b"Alternative Supplier" in second_decision.data
+    assert b"+628555666777" in second_decision.data
+    with flask_app.app_context():
+        order2=db().execute("SELECT id,status FROM orders WHERE quote_id=2").fetchone()
+        assert order2["status"] == "awaiting_supplier_confirmation"
+        order2_id=order2["id"]
+
+    # The alternative supplier confirms, starts, and completes the order.
     for action in ("confirm","start","complete"):
-        token=csrf(client)
-        result=client.post(f"/order/{order_id}/transition/{action}",data={"_csrf":token},follow_redirects=True)
+        token=csrf(alternative)
+        result=alternative.post(f"/order/{order2_id}/transition/{action}",data={"_csrf":token},follow_redirects=True)
         assert result.status_code == 200
         if action=="confirm":
             assert b"+628111222333" in result.data
     with flask_app.app_context():
-        order=db().execute("SELECT status FROM orders WHERE id=?",(order_id,)).fetchone()
-        events=db().execute("SELECT COUNT(*) AS n FROM order_events WHERE order_id=?",(order_id,)).fetchone()
-        assert order["status"] == "completed"
+        statuses={row["id"]:row["status"] for row in db().execute("SELECT id,status FROM orders WHERE rfq_id=?",(rfq_id,)).fetchall()}
+        events=db().execute("SELECT COUNT(*) AS n FROM order_events WHERE order_id=?",(order2_id,)).fetchone()
+        assert statuses[order1_id] == "declined"
+        assert statuses[order2_id] == "completed"
         assert events["n"] == 4
+        assert db().execute("SELECT status FROM rfqs WHERE id=?",(rfq_id,)).fetchone()["status"] == "awarded"
 
 def test_admin_can_moderate_listing(client):
     register(client,"Supplier Co","supplier@example.com","supplier")
