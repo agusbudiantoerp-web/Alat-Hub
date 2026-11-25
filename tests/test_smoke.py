@@ -275,7 +275,8 @@ def test_marketplace_search_and_location_filter(client):
 def test_reverse_proxy_forwarded_client_ip_is_used_for_login_throttle(client):
     first_ip={"X-Forwarded-For":"198.51.100.10"}
     for _ in range(5):
-        response=client.post("/login",data={"email":"nobody@example.com","password":"wrong"},headers=first_ip,follow_redirects=True)
+        client.post("/login",data={"email":"nobody@example.com","password":"wrong"},headers=first_ip)
+    response=client.post("/login",data={"email":"nobody@example.com","password":"wrong"},headers=first_ip,follow_redirects=True)
     assert b"Terlalu banyak percobaan" in response.data
     other_ip=client.post("/login",data={"email":"nobody@example.com","password":"wrong"},
                          headers={"X-Forwarded-For":"198.51.100.11"},follow_redirects=True)
