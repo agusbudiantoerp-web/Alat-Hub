@@ -19,7 +19,7 @@ Pengujian penerimaan dilakukan satu putaran setelah implementasi dinyatakan leng
 - [ ] Filter jenis alat berat dan spare part bekerja.
 - [ ] Filter jual/sewa bekerja; spare part hanya dapat dijual.
 - [ ] Supplier hanya menerima RFQ yang cocok pada jenis barang, kategori, dan tipe transaksi.
-- [ ] Pencarian kata kunci dan lokasi serta pagination bekerja.
+- [ ] Pencarian kata kunci dan lokasi, filter rentang harga, pengurutan harga, serta pagination bekerja.
 - [ ] Detail alat menampilkan spesifikasi; detail spare part menampilkan part number/stok/garansi.
 - [ ] Foto listing JPG/PNG/WEBP tervalidasi, dibatasi ukuran/resolusi, dan tidak dapat diakses publik sebelum listing disetujui.
 
