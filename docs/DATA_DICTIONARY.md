@@ -32,7 +32,7 @@ Permintaan penawaran dari buyer.
 ## quotes
 Penawaran supplier untuk satu RFQ.
 - `rfq_id`, `supplier_id`: relasi RFQ dan supplier.
-- Unique constraint: satu record quotation aktif per kombinasi RFQ/supplier; revisi memperbarui record yang sama.
+- Unique constraint: satu record quotation per kombinasi RFQ/supplier; revisi saat status masih submitted memperbarui record yang sama.
 - `price`, `currency`, `price_unit`: nilai dan basis penawaran. Currency default IDR.
 - `lead_time`: estimasi pemenuhan/durasi; bukan masa berlaku.
 - `valid_until`: tanggal akhir berlakunya penawaran.
