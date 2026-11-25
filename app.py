@@ -62,6 +62,9 @@ app.wsgi_app=ProxyFix(app.wsgi_app,x_for=1,x_proto=1,x_host=1)
 _initialized_databases = set()
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS schema_migrations (
+ version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS users (
  id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL,
  role TEXT NOT NULL CHECK(role IN ('buyer','supplier','admin')),
@@ -186,7 +189,36 @@ def init_db():
     conn.commit()
     migrate_order_attempts(conn)
     conn.commit()
+    # Record the migration state after all compatibility upgrades have succeeded.
+    # Legacy databases are baselined only after their columns and order constraints
+    # have been upgraded by the idempotent migration routines above.
+    migration_rows=[
+        (1,"initial marketplace schema"),
+        (2,"listing and RFQ additive fields"),
+        (3,"multiple order attempts per RFQ"),
+    ]
+    for version,name in migration_rows:
+        conn.execute(
+            "INSERT OR IGNORE INTO schema_migrations(version,name,applied_at) VALUES(?,?,?)",
+            (version,name,datetime.now(timezone.utc).isoformat())
+        )
+    conn.commit()
     _initialized_databases.add(path)
+
+@app.cli.command("db-status")
+def db_status():
+    """Show database engine, schema migration history, and SQLite integrity."""
+    conn=db()
+    versions=conn.execute("SELECT version,name,applied_at FROM schema_migrations ORDER BY version").fetchall()
+    integrity=conn.execute("PRAGMA integrity_check").fetchone()[0]
+    click.echo("Engine: SQLite")
+    click.echo("Database: "+str(app.config["DATABASE"]))
+    click.echo("Integrity: "+integrity)
+    click.echo("Applied schema migrations:")
+    for row in versions:
+        click.echo(f"- {row['version']:04d} {row['name']} ({row['applied_at']})")
+    if integrity!="ok":
+        raise click.ClickException("Database integrity check failed.")
 
 def migrate_order_attempts(conn):
     # Earlier MVP versions allowed only one order per RFQ. Rebuild the two
