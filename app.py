@@ -19,6 +19,8 @@ def save_listing_image(upload):
         image_format=image.format
         if image_format not in ("JPEG","PNG","WEBP"):
             raise ValueError("Format gambar harus JPG, PNG, atau WEBP.")
+        if image.width*image.height > 25000000:
+            raise ValueError("Resolusi gambar terlalu besar.")
         image.verify()
         upload.stream.seek(0)
         image=Image.open(upload.stream)
@@ -28,9 +30,10 @@ def save_listing_image(upload):
         extension={"JPEG":".jpg","PNG":".png","WEBP":".webp"}[image_format]
         filename=uuid.uuid4().hex+extension
         os.makedirs(app.config["UPLOAD_FOLDER"],exist_ok=True)
-        image.save(os.path.join(app.config["UPLOAD_FOLDER"],filename),format=image_format,optimize=True)
+        save_options={"optimize":True} if image_format in ("JPEG","PNG") else {"quality":85,"method":6}
+        image.save(os.path.join(app.config["UPLOAD_FOLDER"],filename),format=image_format,**save_options)
         return filename
-    except (UnidentifiedImageError,OSError,ValueError):
+    except (UnidentifiedImageError,Image.DecompressionBombError,OSError,ValueError):
         raise ValueError("File gambar tidak valid. Gunakan JPG, PNG, atau WEBP.")
 
 def valid_phone(value):
