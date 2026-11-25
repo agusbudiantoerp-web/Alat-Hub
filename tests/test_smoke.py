@@ -408,6 +408,14 @@ def test_supplier_listing_submission_waits_for_admin_approval(client):
         assert listing["part_number"] == "HF6555"
         assert listing["stock"] == 12
     assert b"Hydraulic Filter" not in client.get("/marketplace").data
+    token=csrf(client)
+    client.post("/listing/new",data={
+        "_csrf":token,"kind":"parts","deal_type":"rent","title":"Rental Spare Part",
+        "category":"Filter","description":"Invalid rental spare part","location":"Bekasi",
+        "price_unit":"per unit","availability":"available"
+    },follow_redirects=True)
+    with flask_app.app_context():
+        assert db().execute("SELECT COUNT(*) AS n FROM listings WHERE title='Rental Spare Part'").fetchone()["n"] == 0
 
 def test_local_demo_seed_creates_sample_rental_listing(client, monkeypatch):
     monkeypatch.delenv("RENDER",raising=False)
