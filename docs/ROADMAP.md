@@ -1,117 +1,93 @@
 # AlatHub Implementation Roadmap
 
-This roadmap is a delivery plan, not a claim that the listed work is complete.
-
-## Baseline already demonstrated manually in the local MVP
-
-- Buyer, supplier, and administrator demo accounts can log in.
-- Supplier dashboard displays supplier-owned demo listings.
-- Buyer can submit an equipment RFQ.
-- Supplier dashboard displays that RFQ.
-- Supplier can submit a quotation.
-- Buyer dashboard displays the submitted quotation.
-- Administrator dashboard displays listings and RFQs.
-
-These are manual observations from the local MVP. Automated acceptance tests and production security have not yet been established.
+Status diperbarui berdasarkan source code di branch `development`. Checklist hanya menandai fungsi yang sudah ada pada source dan/atau diuji oleh GitHub Actions; belum berarti platform production-ready.
 
 ## Phase 0 — Source baseline and reproducibility
-
-- [ ] Import the reviewed local MVP source code into this repository.
-- [ ] Exclude virtual environments, local secrets, generated caches, and private database content.
-- [ ] Record Python and dependency versions.
-- [ ] Add deterministic setup and run instructions.
-- [ ] Add automated tests for existing behavior before refactoring.
-
-Exit criteria: a clean checkout can install dependencies, initialize a test database, start the app, and pass baseline tests.
+- [x] Import source aplikasi ke repository.
+- [x] Exclude virtual environments, secrets, caches, dan database lokal.
+- [x] Record Python/dependency versions.
+- [x] Setup dan run instructions untuk Windows.
+- [x] Automated tests dan GitHub Actions.
 
 ## Phase 1 — Security and authorization
-
-- [ ] Use environment-only production secrets; fail closed when required secrets are absent.
-- [ ] Add CSRF protection to state-changing forms.
-- [ ] Add login throttling and safe password handling.
-- [ ] Enforce role checks on every protected route and object-level ownership checks.
-- [ ] Ensure public listing queries include active and approved/verified status.
-- [ ] Prevent public access to unapproved listing details.
-- [ ] Define RFQ supplier visibility rules and minimize buyer data disclosure.
-- [ ] Add secure session cookie settings for production.
-- [ ] Add input validation and safe error handling.
-
-Exit criteria: automated tests prove unauthorized users cannot access or mutate another party's records.
+- [x] Production secret wajib disediakan melalui environment.
+- [x] CSRF protection untuk request POST.
+- [x] Login throttling dan password hashing.
+- [x] Role checks dan ownership checks pada endpoint inti.
+- [x] Public listing hanya menampilkan status approved.
+- [x] Halaman detail listing pending tidak dibuka publik.
+- [x] RFQ supplier visibility berdasarkan jenis dan kategori listing approved.
+- [x] Secure session cookie flags dapat diaktifkan untuk HTTPS.
+- [x] Validasi input numerik, tanggal quotation, dan field inti.
+- [ ] Email verification, password reset, MFA, dan rate limit terdistribusi.
 
 ## Phase 2 — Data model and migrations
-
-- [ ] Normalize company and user relationships.
-- [ ] Add explicit listing approval and company verification states.
-- [ ] Model RFQs and RFQ line items.
-- [ ] Model quotations, quotation line items, revisions, expiry, and supplier response status.
-- [ ] Add orders and immutable status history.
-- [ ] Add schema migrations and indexes.
-- [ ] Test SQLite development and PostgreSQL production compatibility.
-
-Exit criteria: migrations can create and upgrade an empty database without losing valid records.
+- [ ] Normalisasi company terpisah dari user.
+- [ ] Company verification dan document review.
+- [ ] RFQ line items dan multi-item quotation.
+- [x] Quotation per supplier/RFQ, revisi, dan expiry.
+- [x] Orders dan order event history.
+- [x] Additive SQLite schema migration untuk kolom listing.
+- [ ] Migration framework formal dan PostgreSQL compatibility tests.
 
 ## Phase 3 — Marketplace
-
-- [ ] Equipment and spare-parts categories.
-- [ ] Search, filters, sorting, and pagination.
-- [ ] Indonesia province/city coverage and delivery/mobilization fields.
-- [ ] Equipment specifications: type, brand, model, capacity, year, condition, availability, rental/sale terms.
-- [ ] Spare-part specifications: part number, brand, compatible equipment, condition, stock, warranty.
-- [ ] Listing images and document handling with file validation.
-- [ ] Public visibility limited to approved listings.
+- [x] Listing alat berat dan spare part.
+- [x] Keyword search, filter jenis, filter lokasi, dan pagination.
+- [x] Brand, model, kapasitas, tahun, kondisi, availability.
+- [x] Part number, stok, dan garansi.
+- [ ] Structured province/city master data dan service coverage.
+- [ ] Equipment sale/rental terms, mobilization, and delivery details.
+- [ ] Listing images and document upload with file validation.
+- [x] Public visibility limited to approved listings.
 
 ## Phase 4 — RFQ and quotation engine
-
-- [ ] Buyer creates and manages RFQs.
-- [ ] RFQ supports multiple line items, quantities, target location, needed date, and attachments.
-- [ ] Supplier matching by category and service region.
-- [ ] Supplier submits one quotation per RFQ with controlled revisions.
-- [ ] Explicit price unit, currency, quantity, tax, delivery/mobilization, lead time, and quotation expiry.
-- [x] Buyer can review supplier quotations in a consolidated dashboard table.
-- [x] Buyer can accept or decline a quotation.
-- [ ] Buyer requests revision, accepts, or declines a quotation.
-- [ ] RFQ and quotation state transitions are validated server-side.
-- [ ] Notifications and activity history.
+- [x] Buyer creates RFQ with kind, category, quantity, location, needed date, and specification.
+- [ ] RFQ multi-line items and attachment upload.
+- [x] Supplier matching by approved listing kind and category.
+- [x] One quotation per supplier/RFQ with controlled revision.
+- [x] Explicit IDR price, price unit, lead time, and expiry date.
+- [ ] Tax, delivery/mobilization components, and quotation line items.
+- [x] Buyer can compare submitted quotations in dashboard.
+- [x] Buyer can accept or reject quotations.
+- [x] Expired quotations cannot be accepted.
+- [x] Important RFQ/quotation actions recorded in audit log.
+- [ ] Email/WhatsApp notifications.
 
 ## Phase 5 — Order workflow
-
-- [x] Create an order from an accepted quotation.
-- [x] Supplier confirms/declines, starts, and completes an order.
-- [x] Buyer cancellation before work starts.
+- [x] Create order from accepted quotation.
+- [x] Supplier confirms or declines order.
+- [x] Supplier can start and complete work.
+- [x] Buyer can cancel before work starts.
 - [x] Order status history.
-- [ ] Buyer and supplier order views.
-- [x] Order confirmation and status history.
-- [ ] Cancellation and dispute/contact workflow.
-- [ ] No escrow or payment custody in the initial launch unless separately designed and legally reviewed.
+- [x] Buyer and supplier order views in dashboard.
+- [ ] Dispute/contact workflow.
+- [x] No escrow or custody of customer funds in MVP.
 
 ## Phase 6 — Admin Control Center
-
+- [x] Listing approval and rejection.
+- [x] User activation/deactivation.
+- [x] Admin can review users, listings, RFQs, quotations, and orders.
+- [x] Important administrative actions recorded in audit log.
 - [ ] Company verification queue and document review.
-- [ ] Listing approval, rejection, suspension, and reason tracking.
-- [ ] User and company suspension controls.
-- [ ] RFQ, quotation, and order monitoring.
-- [ ] Reports, complaints, and audit logs.
-- [ ] Administrative actions require authorization and are recorded.
+- [ ] Rejection reason tracking, complaints, reports, and moderation analytics.
 
 ## Phase 7 — Commercial model and analytics
-
 - [ ] Supplier subscription plans and entitlements.
 - [ ] Commission rules and transparent fee disclosures.
 - [ ] Verification service workflow.
-- [ ] Invoice and payment status records (without handling funds unless separately approved).
+- [ ] Invoice and payment status records (without custody of funds).
 - [ ] Platform activity and conversion analytics.
 
 ## Phase 8 — Production readiness
-
-- [ ] PostgreSQL deployment configuration.
-- [ ] Database backup and restore procedure.
-- [ ] Structured logging and monitoring.
-- [ ] Production environment variables and secret rotation.
-- [ ] Privacy notice, terms, supplier/buyer policies, and contact process.
+- [x] Render deployment configuration and persistent disk declaration.
+- [x] Production environment variables and secret generation declaration.
+- [ ] PostgreSQL migration.
+- [ ] Automated backup and restore procedure.
+- [ ] Structured logging, monitoring, and alerting.
+- [ ] Privacy notice, terms, supplier/buyer policies, and support contact.
 - [ ] Accessibility and responsive UI review.
-- [ ] Load, security, regression, and end-to-end acceptance tests.
-- [ ] Deployment runbook and rollback plan.
+- [ ] Security, load, regression, and full end-to-end acceptance tests.
+- [ ] Staging deployment, deployment runbook, and rollback plan.
 
 ## Release gate
-
-Do not label the platform production-ready until all critical security tests, core Buyer–Supplier–Admin workflows, database migration tests, backup/restore checks, and deployment smoke tests pass.
+AlatHub belum production-ready. Jangan buka untuk transaksi riil sampai seluruh kontrol keamanan, migrasi dan backup database, dokumen kebijakan, deployment staging, serta satu putaran acceptance test menyeluruh dinyatakan lulus.
