@@ -120,13 +120,13 @@ def test_supplier_matching_and_quote_decision(client):
     token=csrf(client)
     response=client.post(f"/quote/{rfq_id}",data={
         "_csrf":token,"price":"2500000","price_unit":"total",
-        "lead_time":"7 hari","valid_until":"2099-12-31","notes":"Termasuk mobilisasi"
+        "lead_time":"7 hari","valid_until":"2099-12-31","notes":"Termasuk mobilisasi","mobilization_cost":"500000","deposit_amount":"1000000","operator_included":"yes","fuel_included":"no","delivery_estimate":"3 hari","warranty_terms":"Garansi 30 hari","return_terms":"Unit dikembalikan sesuai kondisi awal","exclusions":"Biaya BBM"
     },follow_redirects=True)
     assert response.status_code == 200
     token=csrf(client)
     revised=client.post(f"/quote/{rfq_id}",data={
         "_csrf":token,"price":"2400000","price_unit":"total",
-        "lead_time":"5 hari","valid_until":"2099-12-31","notes":"Termasuk mobilisasi dan operator"
+        "lead_time":"5 hari","valid_until":"2099-12-31","notes":"Termasuk mobilisasi dan operator","mobilization_cost":"650000","deposit_amount":"1500000","operator_included":"yes","fuel_included":"yes","delivery_estimate":"2 hari","warranty_terms":"Garansi 60 hari","return_terms":"Inspeksi saat pengembalian","exclusions":"Biaya tol"
     },follow_redirects=True)
     assert revised.status_code == 200
 
@@ -153,12 +153,12 @@ def test_supplier_matching_and_quote_decision(client):
 
     with flask_app.app_context():
         rfq=db().execute("SELECT status FROM rfqs WHERE id=?",(rfq_id,)).fetchone()
-        quote=db().execute("SELECT status,valid_until,lead_time FROM quotes WHERE id=1").fetchone()
+        quote=db().execute("SELECT status,valid_until,lead_time,commercial_terms FROM quotes WHERE id=1").fetchone()
         assert rfq["status"] == "awarded"
         assert quote["status"] == "accepted"
         assert db().execute("SELECT COUNT(*) AS n FROM quotes WHERE rfq_id=?",(rfq_id,)).fetchone()["n"] == 2
         assert quote["valid_until"] == "2099-12-31"
-        assert quote["lead_time"] == "5 hari"
+        assert quote["lead_time"] == "5 hari"\n        assert '"mobilization_cost": 650000.0' in quote["commercial_terms"]\n        assert '"fuel_included": true' in quote["commercial_terms"]\n        assert '"warranty_terms": "Garansi 60 hari"' in quote["commercial_terms"]
         order1=db().execute("SELECT id,status FROM orders WHERE quote_id=1").fetchone()
         assert order1["status"] == "awaiting_supplier_confirmation"
         order1_id=order1["id"]
