@@ -24,7 +24,7 @@ Status diperbarui berdasarkan source code di branch `development`. Checklist han
 
 ## Phase 2 — Data model and migrations
 - [ ] Normalisasi company terpisah dari user.
-- [ ] Company verification dan document review.
+- [x] Internal supplier company document review; external verification remains pending.
 - [ ] RFQ line items dan multi-item quotation.
 - [x] Quotation per supplier/RFQ, revisi, dan expiry.
 - [x] Orders dan order event history.
@@ -81,8 +81,8 @@ Status diperbarui berdasarkan source code di branch `development`. Checklist han
 - [ ] Rejection reason tracking, complaints, reports, and moderation analytics.
 
 ## Phase 7 — Commercial model and analytics
-- [ ] Supplier subscription plans and entitlements.
-- [ ] Commission rules and transparent fee disclosures.
+- [x] Manual supplier plan assignment and listing caps (Starter 10, Growth 50, Enterprise unlimited); no billing.
+- [ ] Commission rules, fee disclosures, and billing.
 - [ ] Verification service workflow and external registry checks.
 - [ ] Invoice and payment status records (without custody of funds).
 - [ ] Platform activity and conversion analytics.
