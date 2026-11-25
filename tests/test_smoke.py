@@ -1040,3 +1040,23 @@ def test_security_headers_and_database_path_validation(client):
         validate_database_path("postgresql://user:pass@host/db")
     with pytest.raises(RuntimeError):
         validate_database_path("")
+
+
+def test_private_company_document_orphan_cleanup_when_metadata_write_fails(client, monkeypatch):
+    register(client,"Supplier Cleanup Co","cleanup@example.com","supplier")
+    login(client,"cleanup@example.com")
+    token=csrf(client)
+    def fail_execute(*args, **kwargs):
+        raise sqlite3.OperationalError("simulated metadata failure")
+    monkeypatch.setattr("app.db", lambda: type("BrokenDB", (), {
+        "execute": fail_execute,
+        "rollback": lambda self: None,
+        "commit": lambda self: None
+    })())
+    response=client.post("/supplier/verification",data={
+        "_csrf":token,"document_type":"nib",
+        "document":(BytesIO(b"%PDF-1.7 test document"),"nib.pdf")
+    })
+    assert response.status_code == 500
+    private_dir=Path(flask_app.config["UPLOAD_FOLDER"])/"private"/"company-documents"
+    assert list(private_dir.glob("*")) == []
