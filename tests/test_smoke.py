@@ -18,11 +18,11 @@ def csrf(c):
     with c.session_transaction() as s:
         return s["_csrf"]
 
-def register(c, company, email, role):
+def register(c, company, email, role, phone=""):
     token=csrf(c)
     return c.post("/register", data={
         "_csrf":token,"company":company,"email":email,"role":role,
-        "password":"StrongPass123!"
+        "password":"StrongPass123!","phone":phone
     }, follow_redirects=True)
 
 def login(c, email):
@@ -71,13 +71,13 @@ def test_pending_listing_is_not_public(client):
 
 def test_supplier_matching_and_quote_decision(client):
     # Supplier 1 has an approved excavator listing; supplier 2 has a different category.
-    register(client,"Supplier One","supplier1@example.com","supplier")
+    register(client,"Supplier One","supplier1@example.com","supplier",phone="+6281234567890")
     add_listing("supplier1@example.com","Excavator","equipment","approved")
     register(client,"Supplier Two","supplier2@example.com","supplier")
     add_listing("supplier2@example.com","Dump Truck","equipment","approved")
 
     buyer=flask_app.test_client()
-    register(buyer,"Buyer Co","buyer@example.com","buyer")
+    register(buyer,"Buyer Co","buyer@example.com","buyer",phone="+628111222333")
     login(buyer,"buyer@example.com")
     token=csrf(buyer)
     buyer.post("/rfq/new",data={
@@ -119,6 +119,7 @@ def test_supplier_matching_and_quote_decision(client):
     decision=buyer.post("/quote/1/decision/accepted",data={"_csrf":token},follow_redirects=True)
     assert decision.status_code == 200
     assert b"Supplier One" in decision.data
+    assert b"+6281234567890" in decision.data
     assert b"total" in decision.data
     assert b"Termasuk mobilisasi dan operator" in decision.data
     assert b"2,400,000" in decision.data
@@ -140,6 +141,8 @@ def test_supplier_matching_and_quote_decision(client):
         token=csrf(client)
         result=client.post(f"/order/{order_id}/transition/{action}",data={"_csrf":token},follow_redirects=True)
         assert result.status_code == 200
+        if action=="confirm":
+            assert b"+628111222333" in result.data
     with flask_app.app_context():
         order=db().execute("SELECT status FROM orders WHERE id=?",(order_id,)).fetchone()
         events=db().execute("SELECT COUNT(*) AS n FROM order_events WHERE order_id=?",(order_id,)).fetchone()
@@ -242,6 +245,8 @@ def test_additive_listing_schema_migration(tmp_path):
             init_db()
             columns={row["name"] for row in db().execute("PRAGMA table_info(listings)")}
         assert {"condition","part_number","stock","capacity","manufacture_year","warranty","availability"} <= columns
+        user_columns={row["name"] for row in db().execute("PRAGMA table_info(users)")}
+        assert "phone" in user_columns
     finally:
         flask_app.config["DATABASE"]=previous
 
