@@ -250,3 +250,13 @@ def test_demo_seed_is_blocked_on_render(client, monkeypatch):
     with flask_app.app_context():
         count=db().execute("SELECT COUNT(*) AS n FROM users").fetchone()["n"]
         assert count == 0
+
+def test_deactivated_supplier_listing_is_hidden(client):
+    register(client,"Supplier Co","supplier@example.com","supplier")
+    listing_id=add_listing("supplier@example.com","Excavator","equipment","approved")
+    with flask_app.app_context():
+        db().execute("UPDATE users SET active=0 WHERE email='supplier@example.com'")
+        db().commit()
+    assert client.get(f"/listing/{listing_id}").status_code == 404
+    assert b"Listing Excavator" not in client.get("/marketplace").data
+    assert b"Listing Excavator" not in client.get("/").data
