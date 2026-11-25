@@ -639,3 +639,41 @@ def test_marketplace_can_sort_by_price(client):
     descending=client.get("/marketplace?sort=price_desc")
     positions=[descending.data.index(b"Listing "+name.encode()) for name in ("Highest","Middle","Lowest")]
     assert positions == sorted(positions)
+
+def test_in_app_notifications_are_user_scoped_and_mark_read(client):
+    register(client,"Supplier Co","supplier@example.com","supplier")
+    add_listing("supplier@example.com","Excavator","equipment","approved")
+    buyer=flask_app.test_client()
+    register(buyer,"Buyer Co","buyer@example.com","buyer")
+    login(buyer,"buyer@example.com")
+    token=csrf(buyer)
+    buyer.post("/rfq/new",data={
+        "_csrf":token,"title":"Notification RFQ","kind":"equipment","deal_type":"sale",
+        "category":"Excavator","quantity":"1","unit":"unit","location":"Bekasi",
+        "specification":"20 ton"
+    },follow_redirects=True)
+    with flask_app.app_context():
+        notice=db().execute("SELECT * FROM notifications WHERE user_id=(SELECT id FROM users WHERE email='supplier@example.com')").fetchone()
+        notice_id=notice["id"]
+        assert "RFQ baru" in notice["title"]
+    login(client,"supplier@example.com")
+    inbox=client.get("/notifications")
+    assert b"RFQ baru tersedia" in inbox.data
+    token=csrf(client)
+    marked=client.post(f"/notifications/{notice_id}/read",data={"_csrf":token},follow_redirects=True)
+    assert marked.status_code == 200
+    assert b"Notifikasi (0)" in marked.data
+
+    # Another account cannot mark the supplier's notification as read.
+    token=csrf(buyer)
+    denied=buyer.post(f"/notifications/{notice_id}/read",data={"_csrf":token})
+    assert denied.status_code == 404
+
+    # Supplier quotation triggers a notification for the buyer.
+    token=csrf(client)
+    client.post("/quote/1",data={
+        "_csrf":token,"price":"1000000","price_unit":"total",
+        "lead_time":"5 hari","valid_until":"2099-12-31","notes":"Ready"
+    },follow_redirects=True)
+    buyer_inbox=buyer.get("/notifications")
+    assert b"Penawaran baru diterima" in buyer_inbox.data
