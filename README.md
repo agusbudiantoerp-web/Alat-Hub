@@ -1,6 +1,6 @@
 # AlatHub — B2B Heavy Equipment & Spare Parts Marketplace
 
-AlatHub adalah marketplace B2B nasional Indonesia untuk alat berat dan spare part. MVP menyediakan listing supplier, moderasi admin, RFQ dari buyer, quotation supplier, serta keputusan menerima/menolak penawaran.
+AlatHub adalah marketplace B2B nasional Indonesia untuk alat berat dan spare part. MVP menyediakan listing supplier, moderasi admin, RFQ buyer, quotation supplier dengan masa berlaku dan revisi, keputusan buyer, serta order lifecycle tanpa escrow.
 
 ## Status
 Branch `development` berisi implementasi MVP awal. Belum dinyatakan production-ready dan belum di-deploy. Pengujian penerimaan menyeluruh dilakukan setelah seluruh pengembangan selesai.
@@ -33,6 +33,7 @@ Setelah environment aktif, jalankan `flask --app app create-admin` dan ikuti pro
 - `docs/ROADMAP.md` — roadmap pengembangan.
 - `docs/DEPLOYMENT.md` — panduan deployment.
 - `docs/ACCEPTANCE_TEST.md` — daftar pengujian penerimaan.
+- `orders` dibuat otomatis setelah buyer menerima quotation; supplier dapat mengonfirmasi, memulai, dan menyelesaikan order.
 
 ## Fitur yang belum termasuk MVP
 Escrow/pembayaran, chat real-time, upload dokumen legal, verifikasi eksternal perusahaan, notifikasi email/WhatsApp, dan integrasi logistik.
