@@ -1,4 +1,4 @@
-import os, sqlite3, secrets
+import os, sqlite3, secrets, math
 from datetime import datetime, date, timezone
 from functools import wraps
 from flask import Flask, g, request, redirect, url_for, session, flash, abort, render_template_string
@@ -255,13 +255,13 @@ def listing_new():
             flash("Lengkapi data listing."); return redirect(url_for("listing_new"))
         try: price_value=float(price) if price else None
         except ValueError: price_value=None
-        if price and (price_value is None or price_value<0): flash("Harga tidak valid."); return redirect(url_for("listing_new"))
+        if price and (price_value is None or not math.isfinite(price_value) or price_value<0): flash("Harga tidak valid."); return redirect(url_for("listing_new"))
         try:
             stock=float(f.get("stock","")) if f.get("stock","").strip() else None
             year=int(f.get("manufacture_year","")) if f.get("manufacture_year","").strip() else None
         except ValueError:
             flash("Stok atau tahun produksi tidak valid."); return redirect(url_for("listing_new"))
-        if stock is not None and stock < 0:
+        if stock is not None and (not math.isfinite(stock) or stock < 0):
             flash("Stok tidak boleh negatif."); return redirect(url_for("listing_new"))
         if year is not None and not (1950 <= year <= date.today().year + 1):
             flash("Tahun produksi tidak valid."); return redirect(url_for("listing_new"))
@@ -277,7 +277,7 @@ def rfq_new():
         f=request.form
         try: qty=float(f.get("quantity","0"))
         except ValueError: qty=0
-        if not f.get("title","").strip() or f.get("kind") not in ("equipment","parts") or qty<=0 or not f.get("unit") or not f.get("location") or not f.get("category"):
+        if not f.get("title","").strip() or f.get("kind") not in ("equipment","parts") or not math.isfinite(qty) or qty<=0 or not f.get("unit") or not f.get("location") or not f.get("category"):
             flash("Lengkapi data RFQ dan pastikan jumlah lebih dari nol."); return redirect(url_for("rfq_new"))
         cur=db().execute("""INSERT INTO rfqs(buyer_id,title,kind,category,specification,quantity,unit,location,needed_by,created_at)
           VALUES(?,?,?,?,?,?,?,?,?,?)""",(current_user()["id"],f["title"].strip(),f["kind"],f["category"],f.get("specification",""),qty,f["unit"],f["location"],f.get("needed_by") or None,datetime.now(timezone.utc).isoformat()))
@@ -296,7 +296,11 @@ def quote_new(rfq_id):
         try: price=float(f.get("price","0"))
         except ValueError: price=0
         valid=f.get("valid_until","")
-        if price<=0 or not f.get("price_unit") or not f.get("lead_time") or not valid or valid<date.today().isoformat():
+        try:
+            valid_date=date.fromisoformat(valid) if valid else None
+        except ValueError:
+            valid_date=None
+        if not math.isfinite(price) or price<=0 or not f.get("price_unit") or not f.get("lead_time") or valid_date is None or valid_date<date.today():
             flash("Periksa harga, satuan, lead time, dan masa berlaku penawaran."); return redirect(url_for("quote_new",rfq_id=rfq_id))
         now=datetime.now(timezone.utc).isoformat()
         existing=db().execute("SELECT * FROM quotes WHERE rfq_id=? AND supplier_id=?",(rfq_id,current_user()["id"])).fetchone()
