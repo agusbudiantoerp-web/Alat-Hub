@@ -1,3 +1,10 @@
+## schema_migrations
+Riwayat versi skema yang telah diterapkan oleh proses inisialisasi database.
+- `version`: nomor versi migrasi.
+- `name`: nama perubahan skema.
+- `applied_at`: waktu pencatatan UTC.
+Periksa dengan `flask --app app db-status`. Pencatatan ini belum menggantikan migration framework lintas-engine.
+
 # AlatHub Data Dictionary
 
 Dokumen ini menggambarkan skema SQLite yang digunakan oleh branch development.
