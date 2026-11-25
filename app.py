@@ -90,6 +90,12 @@ CREATE TABLE IF NOT EXISTS quotes (
  created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
  UNIQUE(rfq_id, supplier_id)
 );
+CREATE TABLE IF NOT EXISTS notifications (
+ id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),
+ title TEXT NOT NULL, message TEXT NOT NULL, link TEXT DEFAULT '/dashboard',
+ read_at TEXT, created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id,read_at,created_at);
 CREATE TABLE IF NOT EXISTS login_attempts (
  ip TEXT PRIMARY KEY, attempts INTEGER NOT NULL DEFAULT 0,
  window_started TEXT NOT NULL, locked_until TEXT
@@ -137,6 +143,11 @@ def close_db(_=None):
 def audit(action, entity, entity_id=None, detail=""):
     db().execute("INSERT INTO audit_logs(actor_id,action,entity,entity_id,detail,created_at) VALUES(?,?,?,?,?,?)",
                  (session.get("uid"), action, entity, entity_id, detail[:500], datetime.now(timezone.utc).isoformat()))
+
+def notify_user(user_id,title,message,link="/dashboard"):
+    db().execute("INSERT INTO notifications(user_id,title,message,link,created_at) VALUES(?,?,?,?,?)",
+                 (user_id,title,message,link,datetime.now(timezone.utc).isoformat()))
+
 
 def init_db():
     path=app.config["DATABASE"]
@@ -232,7 +243,9 @@ def security_headers(response):
 @app.context_processor
 def common():
     if "_csrf" not in session: session["_csrf"] = secrets.token_urlsafe(32)
-    return {"me": current_user(), "csrf": session["_csrf"]}
+    me=current_user()
+    unread_count=db().execute("SELECT COUNT(*) FROM notifications WHERE user_id=? AND read_at IS NULL",(me["id"],)).fetchone()[0] if me else 0
+    return {"me": me, "csrf": session["_csrf"], "unread_count": unread_count}
 
 def current_user():
     uid = session.get("uid")
@@ -261,7 +274,7 @@ BASE = """
 :root{font-family:Arial,sans-serif;color:#172033;background:#f4f6fa}body{margin:0}header{background:#10243a;color:white;padding:16px 5%;display:flex;justify-content:space-between;gap:15px;flex-wrap:wrap}a{color:#087e8b;text-decoration:none}header a{color:white;margin-right:14px}.wrap{max-width:1100px;margin:28px auto;padding:0 18px}.card{background:white;border:1px solid #e1e6ee;border-radius:12px;padding:18px;margin:12px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}input,select,textarea{box-sizing:border-box;width:100%;padding:11px;margin:6px 0 14px;border:1px solid #ccd4df;border-radius:7px}button,.btn{background:#087e8b;color:white;border:0;border-radius:7px;padding:10px 15px;cursor:pointer;display:inline-block}small,.muted{color:#657386}.pill{background:#e8f4f5;border-radius:20px;padding:4px 9px;font-size:12px}label{font-weight:600}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:10px;border-bottom:1px solid #e4e9ef}footer{padding:25px;text-align:center;color:#778}h1{font-size:30px}.flash{padding:12px;background:#fff4d6;border-radius:8px;margin:10px 0}
 header strong{font-size:22px;letter-spacing:.2px}header nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header a:hover{text-decoration:underline}.wrap{min-height:70vh}h1,h2,h3{line-height:1.25}h2{margin-top:28px}button:hover,.btn:hover{background:#066874;color:#fff}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #7ccbd2;outline-offset:2px}input:focus,select:focus,textarea:focus{border-color:#087e8b;box-shadow:0 0 0 2px #087e8b22}textarea{min-height:110px;resize:vertical}table{display:block;overflow-x:auto;white-space:nowrap}th{background:#f7f9fc}footer a{color:#087e8b}footer a:hover{text-decoration:underline}.card h3{margin-top:10px}.pill{display:inline-block}
 @media(max-width:640px){header{padding:14px 18px}header nav{width:100%;gap:10px}header nav a{margin-right:2px}.wrap{margin:18px auto;padding:0 12px}h1{font-size:26px}.card{padding:14px}button,.btn{padding:10px 12px}}
-</style></head><body><header><strong>AlatHub</strong><nav><a href="/">Beranda</a><a href="/marketplace">Marketplace</a><a href="/about">Tentang</a><a href="/faq">FAQ</a>{% if me %}<a href="/dashboard">Dashboard</a><a href="/profile">Profil</a><form style="display:inline" method="post" action="/logout"><input type="hidden" name="_csrf" value="{{csrf}}"><button>Keluar</button></form>{% else %}<a href="/login">Masuk</a><a href="/register">Daftar</a>{% endif %}</nav></header><main class="wrap">
+</style></head><body><header><strong>AlatHub</strong><nav><a href="/">Beranda</a><a href="/marketplace">Marketplace</a><a href="/about">Tentang</a><a href="/faq">FAQ</a>{% if me %}<a href="/dashboard">Dashboard</a><a href="/profile">Profil</a><a href="/notifications">Notifikasi ({{unread_count}})</a><form style="display:inline" method="post" action="/logout"><input type="hidden" name="_csrf" value="{{csrf}}"><button>Keluar</button></form>{% else %}<a href="/login">Masuk</a><a href="/register">Daftar</a>{% endif %}</nav></header><main class="wrap">
 {% for m in get_flashed_messages() %}<div class="flash">{{m}}</div>{% endfor %}{{body|safe}}</main><footer>AlatHub · Marketplace B2B alat berat dan suku cadang Indonesia<br><a href="/terms">Syarat dan Ketentuan</a> · <a href="/privacy">Kebijakan Privasi</a></footer></body></html>
 """
 def page(title, body, **ctx):
@@ -632,6 +645,22 @@ def toggle_user(user_id):
     cur=db().execute("UPDATE users SET active=CASE active WHEN 1 THEN 0 ELSE 1 END WHERE id=? AND role<>'admin'",(user_id,))
     if not cur.rowcount: abort(404)
     audit("user_toggled","user",user_id); db().commit(); return redirect(url_for("dashboard"))
+
+@app.route("/notifications")
+@login_required
+def notifications():
+    rows=db().execute("SELECT * FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 100",(current_user()["id"],)).fetchall()
+    body="""<h1>Notifikasi</h1><div class=grid>{% for n in rows %}<div class=card><b>{{n.title}}</b><p>{{n.message}}</p><small>{{n.created_at[:16]}} UTC · {{'Sudah dibaca' if n.read_at else 'Belum dibaca'}}</small><p><a href="{{n.link}}">Buka terkait</a></p>{% if not n.read_at %}<form method=post action=/notifications/{{n.id}}/read><input type=hidden name=_csrf value='{{csrf}}'><button>Tandai dibaca</button></form>{% endif %}</div>{% else %}<p>Belum ada notifikasi.</p>{% endfor %}</div>"""
+    return page("Notifikasi",body,rows=rows)
+
+@app.post("/notifications/<int:notification_id>/read")
+@login_required
+def notification_read(notification_id):
+    cur=db().execute("UPDATE notifications SET read_at=? WHERE id=? AND user_id=? AND read_at IS NULL",
+                     (datetime.now(timezone.utc).isoformat(),notification_id,current_user()["id"]))
+    if not cur.rowcount: abort(404)
+    db().commit()
+    return redirect(url_for("notifications"))
 
 @app.route("/health")
 def health():
