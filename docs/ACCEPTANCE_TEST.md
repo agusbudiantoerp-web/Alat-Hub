@@ -54,6 +54,7 @@ Pengujian penerimaan dilakukan satu putaran setelah implementasi dinyatakan leng
 - [ ] SECRET_KEY production wajib diset melalui environment.
 - [ ] Demo seed tidak dijalankan di production.
 - [ ] GitHub Actions menjalankan pytest.
+- [ ] robots.txt dan sitemap.xml dapat diakses; sitemap hanya memuat halaman publik dan listing approved.
 - [ ] Deploy staging dan smoke test URL publik sebelum peluncuran.
 
 Catatan: escrow, pembayaran, chat real-time, unggah dokumen legal, verifikasi perusahaan eksternal, notifikasi email/WhatsApp, serta integrasi logistik bukan bagian dari MVP tahap ini.
