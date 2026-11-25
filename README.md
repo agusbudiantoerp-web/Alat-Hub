@@ -24,6 +24,7 @@ Untuk pengembangan, install `requirements-dev.txt`, lalu jalankan `pytest -q`. G
 
 ## Backup dan restore database SQLite
 - Backup konsisten tanpa menghentikan aplikasi: `flask --app app backup-db`.
+- Periksa versi skema dan integritas: `flask --app app db-status`.
 - Backup ke lokasi tertentu: `flask --app app backup-db --output C:\\AlatHubBackups\\alathub.sqlite3`.
 - Restore memerlukan konfirmasi eksplisit: `flask --app app restore-db C:\\AlatHubBackups\\alathub.sqlite3 --confirm`.
 - Sebelum restore, aplikasi otomatis membuat snapshot database aktif dengan akhiran `.pre-restore-<timestamp>.sqlite3`. Simpan backup di lokasi terpisah dari server untuk pemulihan bencana; perintah ini belum mengirim backup ke cloud.
