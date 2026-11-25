@@ -315,6 +315,7 @@ def logout():
 @app.route("/marketplace")
 def marketplace():
     kind=request.args.get("kind","")
+    deal_type=request.args.get("deal_type","")
     q=request.args.get("q","").strip()
     location=request.args.get("location","").strip()
     page_no=max(1,request.args.get("page",1,type=int))
@@ -323,6 +324,8 @@ def marketplace():
     args=[]
     if kind in ("equipment","parts"):
         where+=" AND l.kind=?"; args.append(kind)
+    if deal_type in ("sale","rent"):
+        where+=" AND l.deal_type=?"; args.append(deal_type)
     if q:
         where+=" AND (l.title LIKE ? OR l.brand LIKE ? OR l.model LIKE ? OR l.category LIKE ? OR l.part_number LIKE ?)"
         args.extend([f"%{q}%"]*5)
