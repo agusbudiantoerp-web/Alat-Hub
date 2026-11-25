@@ -1,0 +1,80 @@
+# Commercial Model — Commission, Supplier Plans, and Billing
+
+Date: 2026-11-25
+Status: Product and engineering specification; not implemented in runtime
+
+## 1. Commercial principles
+
+AlatHub is a B2B marketplace and RFQ platform for heavy equipment and spare parts. The MVP must not imply that AlatHub guarantees goods, equipment condition, delivery, or payment. AlatHub does not hold customer funds and does not provide escrow.
+
+Commercial charges must be disclosed before a party accepts a quotation or purchases a paid platform service. No fee may be silently deducted from supplier proceeds.
+
+## 2. Revenue streams
+
+1. Supplier subscriptions: Starter, Growth, and Enterprise entitlements. Current plan assignment is manual and does not prove payment.
+2. Success commission: a configurable fee may apply to a completed, platform-attributed transaction only after the commercial policy, legal terms, and collection mechanism are approved.
+3. Verification services: optional paid document review or assisted verification, clearly separated from government registry verification.
+4. Promoted listings / advertising: future optional service; paid placement must be visibly labelled.
+
+## 3. Commission rule requirements
+
+The commission engine must be configurable by:
+- effective start/end date;
+- transaction category (equipment / spare parts);
+- transaction type (sale / rental);
+- payer (supplier / buyer / shared);
+- percentage and/or fixed fee;
+- minimum and maximum fee;
+- taxable/non-taxable treatment as approved by finance and legal;
+- currency (initially IDR);
+- status (draft / active / retired);
+- admin author and approval audit trail.
+
+Do not invent a commission percentage in application code. Rates and payer responsibility require explicit business approval. Existing and accepted quotations must retain the fee policy version disclosed at acceptance; later rule changes must not rewrite historical orders.
+
+## 4. Fee calculation basis
+
+Before implementation, define for each transaction type:
+- Sale: whether commission base is goods value only or includes separately itemized delivery/mobilization, taxes, and deposits.
+- Rental: whether base is rental value per billing period, full committed rental value, or actual paid rental installments.
+- Spare parts: treatment of shipping, discounts, returns, and partial fulfilment.
+- Cancellation, dispute, refund, and non-payment: when a fee is voided, reversed, or remains due.
+
+Deposits and refundable security amounts must not automatically be treated as revenue or commission base.
+
+## 5. Billing and invoice records
+
+A later billing module should create immutable invoice snapshots containing:
+- invoice number and issue/due dates;
+- legal seller/buyer identity and tax identifiers where required;
+- line items, quantity, unit price, discounts, tax, and total;
+- referenced order / supplier plan / verification service;
+- commission rule version and calculation breakdown;
+- payment status and external payment reference;
+- credit note / reversal linkage.
+
+Do not store card credentials or collect/hold buyer transaction funds in the MVP. Payment integrations must use a compliant external provider and store only provider references and status callbacks. Webhook signatures, replay protection, idempotency, and reconciliation are mandatory.
+
+## 6. Required workflow and controls
+
+- Admin drafts a rule; a second authorized approver activates it.
+- Supplier and buyer see applicable fees before binding acceptance.
+- The accepted order stores an immutable fee snapshot.
+- Changes to active rules apply only to future eligible transactions.
+- Invoice creation is idempotent.
+- Payment status changes are append-only events with actor/source and timestamp.
+- Refunds, credit notes, disputes, and cancellation are auditable.
+- Finance reports reconcile order value, commission earned, invoiced amount, cash received, tax, and outstanding receivables separately.
+
+## 7. Release gates
+
+No live commission charging until:
+- rates, payer, basis, cancellation and refund treatment are approved by business owners;
+- Indonesian tax and invoicing requirements are reviewed by qualified advisers;
+- supplier/buyer terms and fee disclosures are published;
+- calculation, rounding, versioning, idempotency, and reconciliation tests pass;
+- external payment provider and webhook security are reviewed if online collection is enabled.
+
+## 8. Current status
+
+The current application only supports manual supplier plan assignment and listing caps. It does not implement commission calculation, billing, invoices, payment processing, or automatic subscription collection. This document is a specification, not evidence of a live commercial feature.
