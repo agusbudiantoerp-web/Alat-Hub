@@ -38,7 +38,7 @@ Persetujuan akrual bukan invoice, bukan bukti penerimaan uang, dan belum memoton
 
 Admin dapat membuka Dashboard → Komisi (/admin/commission) untuk mencatat kebijakan komisi versi baru. Tarif dibatasi 0–10%, dua angka desimal, dengan alasan perubahan wajib. Kebijakan memiliki waktu efektif dan audit trail. Saat buyer menerima quotation, sistem menyimpan snapshot tarif dan harga quotation pada order. Kebijakan default adalah 0% sampai admin menetapkan tarif.
 
-**Batasan penting:** fitur ini belum membuat invoice komisi, belum menagih supplier, dan tidak memproses pembayaran. Dasar komisi (nilai bruto/neto, komponen yang dikecualikan, pajak, pembatalan, serta perjanjian supplier) wajib disetujui secara bisnis dan legal sebelum penagihan komersial diaktifkan.
+**Batasan penting:** modul saat ini mencatat kebijakan, snapshot order, akrual indikatif, pemeriksaan admin, dan pembuatan draft invoice internal dari akrual yang disetujui. Draft belum menjadi tagihan resmi dan tidak otomatis menagih supplier. Dasar komisi (nilai bruto/neto, komponen yang dikecualikan, pajak, pembatalan, serta perjanjian supplier) wajib disetujui secara bisnis dan legal sebelum penagihan komersial diaktifkan.
 
 ## Backup dan restore database SQLite
 - Backup konsisten tanpa menghentikan aplikasi: `flask --app app backup-db`.
@@ -103,7 +103,7 @@ The production database and file-storage decisions, required adapter work, migra
 
 ## Commercial model specification
 
-The proposed supplier subscription, commission, invoice, and payment controls are specified in [docs/COMMERCIAL_MODEL.md](docs/COMMERCIAL_MODEL.md). This is a specification only: commission charging, billing, invoices, and payment processing are not implemented in the current runtime.
+The business rules and remaining legal/finance decisions are specified in [docs/COMMERCIAL_MODEL.md](docs/COMMERCIAL_MODEL.md). The current SQLite runtime contains an internal billing workflow: admin draft invoice creation and issuance, manual payment ledger entries, full payment reversals, and commission policy/accrual review with draft commission invoice creation. These records are not payment-provider confirmations, tax invoices, bank settlement, or proof of funds received. See the release gate for test and production limitations.
 
 ## CI diagnostics
 
