@@ -165,6 +165,10 @@ def test_supplier_matching_and_quote_decision(client):
         assert '"price": 2400000.0' in order1["accepted_snapshot"]
         assert '"mobilization_cost": 650000.0' in order1["accepted_snapshot"]
         order1_id=order1["id"]
+    buyer_order_view=buyer.get("/dashboard")
+    assert b"Snapshot penawaran saat diterima" in buyer_order_view.data
+    assert b"2,400,000" in buyer_order_view.data
+    assert b"1,500,000" in buyer_order_view.data
 
     # If the selected supplier declines, RFQ reopens and the buyer can choose the alternative.
     token=csrf(client)
@@ -822,7 +826,7 @@ def test_schema_migration_history_is_recorded_and_idempotent(client):
     with flask_app.app_context():
         init_db()
         first=db().execute("SELECT version,name FROM schema_migrations ORDER BY version").fetchall()
-        assert [row["version"] for row in first]==[1,2,3,4,5]
+        assert [row["version"] for row in first]==[1,2,3,4,5,6,7,8]
         init_db()
         second=db().execute("SELECT version,name FROM schema_migrations ORDER BY version").fetchall()
         assert [(row["version"],row["name"]) for row in second]==[(row["version"],row["name"]) for row in first]
@@ -834,6 +838,9 @@ def test_schema_migration_history_is_recorded_and_idempotent(client):
     assert "0003 multiple order attempts per RFQ" in result.output
     assert "0004 private supplier company verification documents" in result.output
     assert "0005 manual supplier plan assignment and listing entitlements" in result.output
+    assert "0006 listing reports and admin moderation" in result.output
+    assert "0007 structured commercial terms for quotations" in result.output
+    assert "0008 accepted order commercial snapshot and disputes" in result.output
 
 def test_supplier_company_document_private_upload_and_admin_review(client):
     register(client,"Supplier Verification Co","verify@example.com","supplier")
