@@ -40,6 +40,8 @@ Pengujian penerimaan dilakukan satu putaran setelah implementasi dinyatakan leng
 - [ ] Supplier mengubah status menjadi in progress dan completed.
 - [ ] Buyer dapat membatalkan order sebelum pekerjaan dimulai.
 - [ ] Setiap perubahan status memiliki order event.
+- [ ] Notifikasi RFQ, quotation, order, dan moderasi listing diterima oleh pengguna yang tepat.
+- [ ] Pengguna hanya dapat menandai notifikasinya sendiri sebagai dibaca.
 - [ ] Nomor kontak buyer baru terlihat oleh supplier setelah order terbentuk.
 
 ## E. Admin dan audit
