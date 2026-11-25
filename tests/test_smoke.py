@@ -772,3 +772,24 @@ def test_marketplace_minimum_and_maximum_price_filters(client):
     invalid=client.get("/marketplace?min_price=not-a-number&max_price=-1")
     assert invalid.status_code==200
     assert b"Listing LowPrice" in invalid.data
+
+def test_sqlite_backup_and_confirmed_restore_roundtrip(client,tmp_path):
+    register(client,"Backup Supplier","backup@example.com","supplier")
+    backup=tmp_path/"alathub-backup.sqlite3"
+    runner=flask_app.test_cli_runner()
+    created=runner.invoke(args=["backup-db","--output",str(backup)])
+    assert created.exit_code==0,created.output
+    assert backup.exists()
+    with flask_app.app_context():
+        db().execute("DELETE FROM users WHERE email='backup@example.com'")
+        db().commit()
+        assert db().execute("SELECT COUNT(*) FROM users WHERE email='backup@example.com'").fetchone()[0]==0
+    refused=runner.invoke(args=["restore-db",str(backup)])
+    assert refused.exit_code!=0
+    restored=runner.invoke(args=["restore-db",str(backup),"--confirm"])
+    assert restored.exit_code==0,restored.output
+    with flask_app.app_context():
+        assert db().execute("SELECT COUNT(*) FROM users WHERE email='backup@example.com'").fetchone()[0]==1
+        assert db().execute("PRAGMA integrity_check").fetchone()[0]=="ok"
+    snapshot=list(tmp_path.glob("test.sqlite3.pre-restore-*.sqlite3"))
+    assert snapshot
