@@ -793,3 +793,18 @@ def test_sqlite_backup_and_confirmed_restore_roundtrip(client,tmp_path):
         assert db().execute("PRAGMA integrity_check").fetchone()[0]=="ok"
     snapshot=list(tmp_path.glob("test.sqlite3.pre-restore-*.sqlite3"))
     assert snapshot
+
+def test_schema_migration_history_is_recorded_and_idempotent(client):
+    with flask_app.app_context():
+        init_db()
+        first=db().execute("SELECT version,name FROM schema_migrations ORDER BY version").fetchall()
+        assert [row["version"] for row in first]==[1,2,3]
+        init_db()
+        second=db().execute("SELECT version,name FROM schema_migrations ORDER BY version").fetchall()
+        assert [(row["version"],row["name"]) for row in second]==[(row["version"],row["name"]) for row in first]
+        assert db().execute("PRAGMA integrity_check").fetchone()[0]=="ok"
+    result=flask_app.test_cli_runner().invoke(args=["db-status"])
+    assert result.exit_code==0,result.output
+    assert "Engine: SQLite" in result.output
+    assert "Integrity: ok" in result.output
+    assert "0003 multiple order attempts per RFQ" in result.output
