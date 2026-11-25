@@ -73,3 +73,10 @@ Dokumen verifikasi perusahaan yang dikirim supplier.
 - `status`: pending, approved, rejected.
 - `review_note`, `reviewed_at`, `reviewer_id`: catatan dan jejak pemeriksaan admin.
 Akses download dibatasi pada supplier pemilik dan admin. Status approved berarti dokumen disetujui dalam review internal AlatHub, bukan hasil verifikasi ke instansi pemerintah.
+
+## supplier_plan_assignments
+Penetapan entitlement listing supplier oleh admin.
+- `supplier_id`: akun supplier, satu assignment aktif.
+- `plan_code`: starter (default jika belum ada row, 10 listing), growth (50 listing), enterprise (tanpa batas).
+- `changed_by`, `changed_at`, `note`: admin penetap, waktu, dan catatan audit.
+Ini bukan sistem subscription billing. Tidak ada penagihan atau komisi otomatis.
