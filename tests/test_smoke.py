@@ -348,3 +348,9 @@ def test_hsts_is_enabled_with_secure_cookie_configuration(client):
         assert "Strict-Transport-Security" in response.headers
     finally:
         flask_app.config["SESSION_COOKIE_SECURE"]=previous
+
+def test_registration_rejects_invalid_phone(client):
+    response=register(client,"Buyer Co","buyer@example.com","buyer",phone="abcdefgh123")
+    assert b"nomor telepon valid" in response.data
+    with flask_app.app_context():
+        assert db().execute("SELECT COUNT(*) AS n FROM users").fetchone()["n"] == 0
