@@ -42,7 +42,8 @@ Status diperbarui berdasarkan source code di branch `development`. Checklist han
 - [x] Public visibility limited to approved listings.
 
 ## Phase 4 — RFQ and quotation engine
-- [x] Buyer creates RFQ with kind, category, quantity, location, needed date, and specification.
+- [x] Buyer creates RFQ with kind, transaction type, category, quantity, location, needed date, and specification.
+- [x] Buyer can cancel an open RFQ it owns.
 - [ ] RFQ multi-line items and attachment upload.
 - [x] Supplier matching by approved listing kind, transaction type, and category.
 - [x] One quotation per supplier/RFQ with controlled revision.
