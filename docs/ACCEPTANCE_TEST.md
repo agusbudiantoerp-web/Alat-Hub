@@ -8,12 +8,15 @@ Pengujian penerimaan dilakukan satu putaran setelah implementasi dinyatakan leng
 - [ ] Buyer tidak dapat membuka fungsi supplier/admin.
 - [ ] Supplier tidak dapat membuka fungsi buyer/admin.
 - [ ] Akun nonaktif tidak dapat login.
+- [ ] Percobaan login berulang dibatasi.
 
 ## B. Marketplace
 - [ ] Listing baru berstatus pending dan tidak terlihat publik.
 - [ ] Admin menyetujui/menolak listing.
 - [ ] Hanya listing approved tampil di marketplace dan halaman detail.
 - [ ] Filter jenis alat berat dan spare part bekerja.
+- [ ] Pencarian kata kunci dan lokasi serta pagination bekerja.
+- [ ] Detail alat menampilkan spesifikasi; detail spare part menampilkan part number/stok/garansi.
 
 ## C. RFQ dan quotation
 - [ ] Buyer membuat RFQ untuk alat berat dan spare part.
