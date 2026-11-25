@@ -41,7 +41,9 @@ Action required outside code: inspect repository Actions settings and billing/us
 - [ ] Tax/legal invoice review
 - [x] Versioned admin-only commission policy (0–10%, up to 2 decimals) with effective timestamp and audit reason
 - [x] Immutable commission rate and quoted price snapshot captured when buyer accepts a quotation
-- [ ] Commission invoice/receivable creation, order completion/cancellation adjustments and settlement reconciliation
+- [x] Indicative commission accrual created when an order reaches completed status, based on accepted-order commission snapshot
+- [x] Admin review/approve/void workflow for accruals, with mandatory notes, audit trail and supplier notification
+- [ ] Commission invoice/receivable issuance, tax handling, cancellation adjustments, credit notes and settlement reconciliation
 - [ ] Approved commercial commission rate and legal supplier fee disclosure
 - [x] Admin-only full payment reversal ledger (append-only, one reversal per payment, reason, audit/event and net balance recalculation)
 - [ ] Credit notes/refunds and partial reversals
@@ -63,7 +65,7 @@ Action required outside code: inspect repository Actions settings and billing/us
 
 ## C. Explicit current limitations
 
-Commission policies currently default to 0% until an administrator explicitly sets a policy. A policy snapshot records the rate and quote price at acceptance, but it does not calculate or issue a commission invoice, debit a supplier, collect money, or settle funds. Rate approval and the commercial basis (gross/net price, exclusions, tax and cancellation handling) remain business/legal decisions.
+Commission policies currently default to 0% until an administrator explicitly sets a policy. A policy snapshot records the rate and quote price at acceptance. When an order is marked completed, the app creates an indicative accrual for admin review. Approval is a review status only; it does not issue an invoice, debit a supplier, collect money, or settle funds. Rate approval and the commercial basis (gross/net price, exclusions, tax and cancellation handling) remain business/legal decisions.
 
 The current runtime is SQLite and local filesystem based. PostgreSQL, object storage, automatic commission invoicing, tax invoice issuance, bank/payment-gateway processing, credit notes/partial reversals, and production monitoring are not established as implemented. Manual payment recording is an administrative ledger entry, not verified settlement. The app must be treated as a development/staging MVP, not a production-ready national marketplace.
 
