@@ -78,3 +78,9 @@ No live commission charging until:
 ## 8. Current status
 
 The current application only supports manual supplier plan assignment and listing caps. It does not implement commission calculation, billing, invoices, payment processing, or automatic subscription collection. This document is a specification, not evidence of a live commercial feature.
+
+## Implementation note — invoice data foundation
+
+The runtime schema now includes `billing_invoices` and `billing_invoice_events` (migration version 9). Invoice rows carry an IDR amount breakdown, immutable JSON snapshot field, order/supplier/buyer references, invoice type, status, due/issue timestamps, and an external payment reference. Billing event rows record status transitions and source metadata. SQLite triggers reject update/delete operations on billing event history.
+
+This is a data foundation only. There is no invoice creation UI/API, commission calculation, tax calculation, payment collection, payment-provider webhook, supplier subscription billing, or finance reconciliation workflow yet. No invoice can be treated as issued or paid merely because the schema exists.
