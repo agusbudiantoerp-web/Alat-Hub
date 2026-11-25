@@ -50,6 +50,7 @@ app.config.update(
     SECRET_KEY=_secret or secrets.token_hex(32),
     DATABASE=os.environ.get("DATABASE_PATH", "instance/alathub.sqlite3"),
     UPLOAD_FOLDER=os.environ.get("UPLOAD_FOLDER", os.path.join(os.path.dirname(__file__),"instance","uploads")),
+    PUBLIC_BASE_URL=os.environ.get("PUBLIC_BASE_URL","").rstrip("/"),
     MAX_CONTENT_LENGTH=5*1024*1024,
     SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=os.environ.get("COOKIE_SECURE", "0") == "1",
@@ -308,15 +309,17 @@ def home():
 
 @app.route("/robots.txt")
 def robots_txt():
-    body="User-agent: *\nAllow: /\nDisallow: /dashboard\nDisallow: /profile\nDisallow: /notifications\nDisallow: /admin\nDisallow: /login\nDisallow: /register\nDisallow: /rfq/\nDisallow: /quote/\nDisallow: /order/\nSitemap: "+url_for("sitemap_xml",_external=True)+"\n"
+    base=app.config["PUBLIC_BASE_URL"] or request.url_root.rstrip("/")
+    body="User-agent: *\nAllow: /\nDisallow: /dashboard\nDisallow: /profile\nDisallow: /notifications\nDisallow: /admin\nDisallow: /login\nDisallow: /register\nDisallow: /rfq/\nDisallow: /quote/\nDisallow: /order/\nSitemap: "+base+"/sitemap.xml\n"
     return Response(body,mimetype="text/plain")
 
 @app.route("/sitemap.xml")
 def sitemap_xml():
-    urls=[url_for(endpoint,_external=True) for endpoint in ("home","marketplace","about","faq","terms","privacy")]
+    base=app.config["PUBLIC_BASE_URL"] or request.url_root.rstrip("/")
+    urls=[base+url_for(endpoint) for endpoint in ("home","marketplace","about","faq","terms","privacy")]
     listings=db().execute("""SELECT l.id FROM listings l JOIN users u ON u.id=l.supplier_id
         WHERE l.status='approved' AND u.active=1 ORDER BY l.id DESC LIMIT 5000""").fetchall()
-    urls.extend(url_for("listing_detail",listing_id=row["id"],_external=True) for row in listings)
+    urls.extend(base+url_for("listing_detail",listing_id=row["id"]) for row in listings)
     entries="".join(f"<url><loc>{url}</loc></url>" for url in urls)
     xml='<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+entries+"</urlset>"
     return Response(xml,mimetype="application/xml")
