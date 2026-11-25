@@ -14,7 +14,7 @@ Pengujian penerimaan dilakukan satu putaran setelah implementasi dinyatakan leng
 ## B. Marketplace
 - [ ] Listing baru berstatus pending dan tidak terlihat publik.
 - [ ] Supplier dapat mengedit listing miliknya; perubahan kembali ke pending dan supplier lain tidak dapat mengeditnya.
-- [ ] Admin menyetujui/menolak listing.
+- [ ] Admin menyetujui listing; penolakan wajib menyertakan alasan yang tampil pada dashboard dan notifikasi supplier.
 - [ ] Hanya listing approved tampil di marketplace dan halaman detail.
 - [ ] Filter jenis alat berat dan spare part bekerja.
 - [ ] Filter jual/sewa bekerja; spare part hanya dapat dijual.
