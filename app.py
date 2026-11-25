@@ -184,6 +184,16 @@ CREATE TABLE IF NOT EXISTS billing_invoice_events (
  created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_invoice_events_invoice ON billing_invoice_events(invoice_id,created_at);
+CREATE TRIGGER IF NOT EXISTS billing_invoice_events_no_update
+BEFORE UPDATE ON billing_invoice_events
+BEGIN
+ SELECT RAISE(ABORT, 'billing invoice events are append-only');
+END;
+CREATE TRIGGER IF NOT EXISTS billing_invoice_events_no_delete
+BEFORE DELETE ON billing_invoice_events
+BEGIN
+ SELECT RAISE(ABORT, 'billing invoice events are append-only');
+END;
 CREATE INDEX IF NOT EXISTS idx_orders_buyer ON orders(buyer_id,status);
 CREATE INDEX IF NOT EXISTS idx_orders_supplier ON orders(supplier_id,status);
 CREATE TABLE IF NOT EXISTS audit_logs (
