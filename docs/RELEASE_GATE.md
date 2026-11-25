@@ -4,7 +4,7 @@ This checklist is an engineering control, not a declaration that release gates h
 
 ## A. CI runner availability — current blocker
 
-Latest observed workflow run: `45720840468`, commit `2098eae794e50df5cc89cd3d9b646502ef444f82` (25 November 2026).
+Latest observed workflow run: `45723328165`, commit `b72e942102f32889cec6d969e475904dcdd31227` (26 November 2026).
 GitHub job metadata reported:
 - conclusion: failure;
 - runner_id: 0;
