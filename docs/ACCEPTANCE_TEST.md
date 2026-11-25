@@ -1,0 +1,38 @@
+# AlatHub — Acceptance Test Plan
+
+Pengujian penerimaan dilakukan satu putaran setelah implementasi dinyatakan lengkap.
+
+## A. Akun dan akses
+- [ ] Registrasi buyer dan supplier.
+- [ ] Login/logout dan proteksi CSRF pada seluruh aksi POST.
+- [ ] Buyer tidak dapat membuka fungsi supplier/admin.
+- [ ] Supplier tidak dapat membuka fungsi buyer/admin.
+- [ ] Akun nonaktif tidak dapat login.
+
+## B. Marketplace
+- [ ] Listing baru berstatus pending dan tidak terlihat publik.
+- [ ] Admin menyetujui/menolak listing.
+- [ ] Hanya listing approved tampil di marketplace dan halaman detail.
+- [ ] Filter jenis alat berat dan spare part bekerja.
+
+## C. RFQ dan quotation
+- [ ] Buyer membuat RFQ untuk alat berat dan spare part.
+- [ ] RFQ hanya ditampilkan kepada supplier yang memiliki listing approved dengan jenis yang sesuai.
+- [ ] Supplier mengirim satu quotation per RFQ.
+- [ ] Harga, satuan, lead time, dan tanggal berlaku tampil sebagai field berbeda.
+- [ ] Buyer menerima atau menolak quotation.
+- [ ] Saat quotation diterima, RFQ berubah menjadi awarded dan quotation lain ditolak.
+
+## D. Admin dan audit
+- [ ] Admin melihat listing, RFQ, quotation, dan pengguna.
+- [ ] Admin dapat menonaktifkan/mengaktifkan akun buyer/supplier.
+- [ ] Aksi penting tercatat pada audit_logs.
+
+## E. Operasional
+- [ ] Database persisten setelah restart.
+- [ ] SECRET_KEY production wajib diset melalui environment.
+- [ ] Demo seed tidak dijalankan di production.
+- [ ] GitHub Actions menjalankan pytest.
+- [ ] Deploy staging dan smoke test URL publik sebelum peluncuran.
+
+Catatan: escrow, pembayaran, chat real-time, unggah dokumen legal, verifikasi perusahaan eksternal, notifikasi email/WhatsApp, serta integrasi logistik bukan bagian dari MVP tahap ini.
