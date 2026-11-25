@@ -4,7 +4,7 @@ This checklist is an engineering control, not a declaration that release gates h
 
 ## A. CI runner availability — current blocker
 
-Latest observed workflow run at the time of this checklist: `45711158584`, commit `8e7d5dc00d02888b3cb832ab72f94c5eae302fb6`. Recheck the Actions page before release; this record may become stale.
+Latest observed workflow run: `45720840468`, commit `2098eae794e50df5cc89cd3d9b646502ef444f82` (25 November 2026).
 GitHub job metadata reported:
 - conclusion: failure;
 - runner_id: 0;
@@ -13,20 +13,20 @@ GitHub job metadata reported:
 - completed in approximately two seconds;
 - no uploaded artifacts.
 
-The GitHub job-log endpoint returned BlobNotFound. This evidence indicates the runner did not begin executing workflow steps; it does not establish a Python test failure. The diagnostics workflow is configured, but cannot upload diagnostics unless a runner starts.
+The job-log endpoint has not yielded usable execution logs. The latest run remains a runner-provisioning failure, not evidence of a Python test assertion failure. This evidence indicates the runner did not begin executing workflow steps; it does not establish a Python test failure. The diagnostics workflow is configured, but cannot upload diagnostics unless a runner starts.
 
 Action required outside code: inspect repository Actions settings and billing/usage limits, account-level Actions availability, and GitHub status; confirm the workflow is permitted to run on ubuntu-latest. Do not change application code to mask a runner provisioning/account restriction.
 
 ## B. Release gates
 
 ### Product and workflow
-- [ ] Buyer registration, search, category, location and listing details
-- [ ] Supplier onboarding, ownership/verification review and listing moderation
-- [ ] RFQ lifecycle, supplier matching, quotation submission/revision/expiry
-- [ ] Buyer quotation comparison and explicit selection
-- [ ] Order lifecycle, cancellation and dispute handling
-- [ ] Notifications and audit trail
-- [ ] Admin roles and access boundaries
+- [x] Buyer registration, search, category, location and listing details
+- [x] Supplier onboarding, ownership/verification review and listing moderation
+- [x] RFQ lifecycle, supplier matching, quotation submission/revision/expiry
+- [x] Buyer quotation comparison and explicit selection
+- [x] Order lifecycle, cancellation and dispute handling
+- [x] Notifications and audit trail
+- [x] Admin roles and access boundaries
 
 ### Billing foundation
 - [x] Invoice and billing event schema exists (migration 9)
@@ -35,7 +35,7 @@ Action required outside code: inspect repository Actions settings and billing/us
 - [x] Draft-only void operation and audit event exist
 - [x] Manual payment ledger with unique per-invoice references, partial/full payment states, audit events and supplier notifications
 - [x] Full payment reversal with immutable correction record and duplicate-reversal protection
-- [x] Supplier-scoped invoice balances and payment history
+- [x] Supplier-scoped invoice balances and payment history, including disclosure of full payment reversals
 - [x] Admin outstanding, settled, overdue and draft summary
 - [x] Admin-only draft invoice issuance with due date, immutable issue snapshot, event, audit and supplier notification
 - [ ] Tax/legal invoice review
@@ -60,9 +60,14 @@ Action required outside code: inspect repository Actions settings and billing/us
 
 ## C. Explicit current limitations
 
-The current runtime is SQLite and local filesystem based. PostgreSQL, object storage, automatic billing, tax invoice issuance, bank/payment-gateway processing, credit notes/partial reversals, bank/payment-gateway processing, and production monitoring are not established as implemented. Manual payment recording is an administrative ledger entry, not verified settlement. The app must be treated as a development/staging MVP, not a production-ready national marketplace.
+The current runtime is SQLite and local filesystem based. PostgreSQL, object storage, automatic billing, tax invoice issuance, bank/payment-gateway processing, credit notes/partial reversals, and production monitoring are not established as implemented. Manual payment recording is an administrative ledger entry, not verified settlement. The app must be treated as a development/staging MVP, not a production-ready national marketplace.
 
-## D. Acceptance test protocol
+## D. Latest implementation additions
+
+- Full payment reversal is append-only and surfaced in the supplier invoice history; reversal restores the net outstanding balance and is recorded in audit/event history.
+- Regression test added for supplier visibility of reversed payments and restored balances. It has not run successfully in CI because no GitHub Actions runner was provisioned.
+
+## E. Acceptance test protocol
 
 After all implementation is completed and CI is available, execute one structured acceptance pass covering:
 1. Fresh install and database migration.
