@@ -21,6 +21,8 @@ app.config.update(
     SESSION_COOKIE_SECURE=os.environ.get("COOKIE_SECURE", "0") == "1",
 )
 
+_initialized_databases = set()
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
  id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL,
@@ -103,6 +105,9 @@ def audit(action, entity, entity_id=None, detail=""):
                  (session.get("uid"), action, entity, entity_id, detail[:500], datetime.now(timezone.utc).isoformat()))
 
 def init_db():
+    path=app.config["DATABASE"]
+    if path in _initialized_databases:
+        return
     conn=db()
     conn.executescript(SCHEMA)
     # Idempotent additive migrations for databases created by earlier AlatHub iterations.
@@ -120,6 +125,7 @@ def init_db():
         if name not in existing:
             conn.execute(f"ALTER TABLE listings ADD COLUMN {name} {definition}")
     conn.commit()
+    _initialized_databases.add(path)
 
 @app.before_request
 def prepare():
