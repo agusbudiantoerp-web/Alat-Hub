@@ -66,3 +66,7 @@ Supplier dapat mengirim dokumen NIB/NPWP/akta (PDF/JPG/PNG maksimal 5 MB) melalu
 
 ## Fitur yang belum termasuk MVP
 Escrow/pembayaran, chat real-time, verifikasi eksternal perusahaan, notifikasi email/WhatsApp, dan integrasi logistik.
+
+
+## Next implementation work
+See [`docs/NEXT_IMPLEMENTATION.md`](docs/NEXT_IMPLEMENTATION.md) for the consolidated engineering sequence and release gate. This is a work plan, not a claim that these items have been implemented or accepted.
