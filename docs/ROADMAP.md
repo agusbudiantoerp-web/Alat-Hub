@@ -83,9 +83,9 @@ Status diperbarui berdasarkan source code di branch `development`. Checklist han
 
 ## Phase 7 — Commercial model and analytics
 - [x] Manual supplier plan assignment and listing caps (Starter 10, Growth 50, Enterprise unlimited); no billing.
-- [ ] Commission rules, fee disclosures, and billing.
+- [ ] Commission rules, fee disclosures, and billing (specification documented in `docs/COMMERCIAL_MODEL.md`; runtime not implemented).
 - [ ] Verification service workflow and external registry checks.
-- [ ] Invoice and payment status records (without custody of funds).
+- [ ] Invoice and payment status records (without custody of funds; requirements documented in `docs/COMMERCIAL_MODEL.md`).
 - [ ] Platform activity and conversion analytics.
 
 ## Phase 8 — Production readiness
