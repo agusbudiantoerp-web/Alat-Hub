@@ -3,7 +3,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import pytest
-from app import app as flask_app
+from werkzeug.security import generate_password_hash
+from app import app as flask_app, db
 
 @pytest.fixture()
 def client(tmp_path):
@@ -16,18 +17,113 @@ def csrf(c):
     with c.session_transaction() as s:
         return s["_csrf"]
 
-def test_public_pages(client):
+def register(c, company, email, role):
+    token=csrf(c)
+    return c.post("/register", data={
+        "_csrf":token,"company":company,"email":email,"role":role,
+        "password":"StrongPass123!"
+    }, follow_redirects=True)
+
+def login(c, email):
+    token=csrf(c)
+    return c.post("/login", data={
+        "_csrf":token,"email":email,"password":"StrongPass123!"
+    }, follow_redirects=True)
+
+def add_admin():
+    with flask_app.app_context():
+        conn=db()
+        conn.execute(
+            "INSERT INTO users(email,password_hash,role,company,created_at) VALUES(?,?,?,?,?)",
+            ("admin@example.com",generate_password_hash("AdminStrongPass123!"),"admin","AlatHub Admin","2026-01-01T00:00:00")
+        )
+        conn.commit()
+
+def add_listing(email, category="Excavator", kind="equipment", status="approved"):
+    with flask_app.app_context():
+        conn=db()
+        user=conn.execute("SELECT id FROM users WHERE email=?",(email,)).fetchone()
+        cur=conn.execute("""INSERT INTO listings
+            (supplier_id,kind,title,description,category,brand,model,location,price,price_unit,status,created_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (user["id"],kind,"Listing "+category,"Unit / barang untuk tes",category,"Brand","Model",
+             "Bekasi, Jawa Barat",1000000,"per unit",status,"2026-01-01T00:00:00"))
+        conn.commit()
+        return cur.lastrowid
+
+def test_public_pages_and_csrf(client):
     assert client.get("/").status_code == 200
     assert client.get("/marketplace").status_code == 200
-
-def test_csrf_required(client):
     assert client.post("/login", data={"email":"a","password":"b"}).status_code == 400
 
-def test_register_login(client):
-    t=csrf(client)
-    r=client.post("/register", data={"_csrf":t,"company":"Buyer Co","email":"buyer@example.com","role":"buyer","password":"StrongPass123!"}, follow_redirects=True)
-    assert r.status_code == 200
-    t=csrf(client)
-    r=client.post("/login", data={"_csrf":t,"email":"buyer@example.com","password":"StrongPass123!"}, follow_redirects=True)
-    assert r.status_code == 200
-    assert b"Dashboard" in r.data
+def test_register_login_and_role_access(client):
+    register(client,"Buyer Co","buyer@example.com","buyer")
+    assert login(client,"buyer@example.com").status_code == 200
+    assert client.get("/listing/new").status_code == 403
+    assert client.get("/rfq/new").status_code == 200
+
+def test_pending_listing_is_not_public(client):
+    register(client,"Supplier Co","supplier@example.com","supplier")
+    listing_id=add_listing("supplier@example.com",status="pending")
+    assert client.get(f"/listing/{listing_id}").status_code == 404
+    assert b"Listing Excavator" not in client.get("/marketplace").data
+
+def test_supplier_matching_and_quote_decision(client):
+    # Supplier 1 has an approved excavator listing; supplier 2 has a different category.
+    register(client,"Supplier One","supplier1@example.com","supplier")
+    add_listing("supplier1@example.com","Excavator","equipment","approved")
+    register(client,"Supplier Two","supplier2@example.com","supplier")
+    add_listing("supplier2@example.com","Dump Truck","equipment","approved")
+
+    buyer=flask_app.test_client()
+    register(buyer,"Buyer Co","buyer@example.com","buyer")
+    token=csrf(buyer)
+    buyer.post("/rfq/new",data={
+        "_csrf":token,"title":"Butuh excavator","kind":"equipment",
+        "category":"Excavator","quantity":"2","unit":"unit",
+        "location":"Bekasi, Jawa Barat","specification":"20 ton"
+    },follow_redirects=True)
+
+    # Supplier 1 sees the RFQ; supplier 2 cannot see or quote it.
+    login(client,"supplier1@example.com")
+    dashboard=client.get("/dashboard")
+    assert b"Butuh excavator" in dashboard.data
+    with flask_app.app_context():
+        rfq=db().execute("SELECT id FROM rfqs WHERE title='Butuh excavator'").fetchone()
+        rfq_id=rfq["id"]
+
+    other=flask_app.test_client()
+    register(other,"Supplier Two","supplier2@example.com","supplier")
+    login(other,"supplier2@example.com")
+    assert b"Butuh excavator" not in other.get("/dashboard").data
+    assert other.get(f"/quote/{rfq_id}").status_code == 403
+
+    # Supplier 1 sends a quote; buyer accepts it.
+    token=csrf(client)
+    response=client.post(f"/quote/{rfq_id}",data={
+        "_csrf":token,"price":"2500000","price_unit":"total",
+        "lead_time":"7 hari","valid_until":"2099-12-31","notes":"Termasuk mobilisasi"
+    },follow_redirects=True)
+    assert response.status_code == 200
+
+    token=csrf(buyer)
+    decision=buyer.post("/quote/1/decision/accepted",data={"_csrf":token},follow_redirects=True)
+    assert decision.status_code == 200
+    with flask_app.app_context():
+        rfq=db().execute("SELECT status FROM rfqs WHERE id=?",(rfq_id,)).fetchone()
+        quote=db().execute("SELECT status,valid_until,lead_time FROM quotes WHERE rfq_id=?",(rfq_id,)).fetchone()
+        assert rfq["status"] == "awarded"
+        assert quote["status"] == "accepted"
+        assert quote["valid_until"] == "2099-12-31"
+        assert quote["lead_time"] == "7 hari"
+
+def test_admin_can_moderate_listing(client):
+    register(client,"Supplier Co","supplier@example.com","supplier")
+    listing_id=add_listing("supplier@example.com",status="pending")
+    add_admin()
+    admin=flask_app.test_client()
+    login(admin,"admin@example.com")
+    token=csrf(admin)
+    response=admin.post(f"/admin/listing/{listing_id}/approved",data={"_csrf":token},follow_redirects=True)
+    assert response.status_code == 200
+    assert client.get(f"/listing/{listing_id}").status_code == 200
