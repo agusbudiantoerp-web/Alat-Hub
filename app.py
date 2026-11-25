@@ -361,10 +361,19 @@ def rfq_new():
         f=request.form
         try: qty=float(f.get("quantity","0"))
         except ValueError: qty=0
-        if not f.get("title","").strip() or f.get("kind") not in ("equipment","parts") or not math.isfinite(qty) or qty<=0 or not f.get("unit") or not f.get("location") or not f.get("category"):
-            flash("Lengkapi data RFQ dan pastikan jumlah lebih dari nol."); return redirect(url_for("rfq_new"))
+        title=f.get("title","").strip()
+        category=f.get("category","").strip()
+        unit=f.get("unit","").strip()
+        location=f.get("location","").strip()
+        needed_by=f.get("needed_by","").strip()
+        try:
+            needed_date=date.fromisoformat(needed_by) if needed_by else None
+        except ValueError:
+            needed_date=None
+        if not title or f.get("kind") not in ("equipment","parts") or not math.isfinite(qty) or qty<=0 or not unit or not location or not category or (needed_by and (needed_date is None or needed_date<today_local())):
+            flash("Lengkapi data RFQ, pastikan jumlah valid, dan tanggal kebutuhan tidak keliru."); return redirect(url_for("rfq_new"))
         cur=db().execute("""INSERT INTO rfqs(buyer_id,title,kind,category,specification,quantity,unit,location,needed_by,created_at)
-          VALUES(?,?,?,?,?,?,?,?,?,?)""",(current_user()["id"],f["title"].strip(),f["kind"],f["category"],f.get("specification",""),qty,f["unit"],f["location"],f.get("needed_by") or None,datetime.now(timezone.utc).isoformat()))
+          VALUES(?,?,?,?,?,?,?,?,?,?)""",(current_user()["id"],title,f["kind"],category,f.get("specification","").strip(),qty,unit,location,needed_by or None,datetime.now(timezone.utc).isoformat()))
         audit("rfq_created","rfq",cur.lastrowid); db().commit(); flash("RFQ berhasil diterbitkan."); return redirect(url_for("dashboard"))
     return page("Buat RFQ", """<div class=card><h1>Buat permintaan penawaran</h1><form method=post><input type=hidden name=_csrf value="{{csrf}}"><label>Judul kebutuhan</label><input name=title required><label>Jenis</label><select name=kind><option value=equipment>Alat berat</option><option value=parts>Spare part</option></select><label>Kategori</label><input name=category list=alathub-categories required><datalist id=alathub-categories><option value=Excavator><option value=Bulldozer><option value="Dump Truck"><option value="Wheel Loader"><option value="Motor Grader"><option value=Crane><option value=Compactor><option value=Forklift><option value="Generator Set"><option value=Engine><option value=Hydraulic><option value=Undercarriage><option value=Filter><option value=Electrical><option value=Tyre><option value=GET><option value=Lubricants></datalist><label>Spesifikasi</label><textarea name=specification></textarea><label>Jumlah</label><input name=quantity type=number min=0.01 step=0.01 required><label>Satuan</label><input name=unit placeholder="unit / pcs / set" required><label>Lokasi proyek</label><input name=location required><label>Dibutuhkan tanggal</label><input name=needed_by type=date><button>Terbitkan RFQ</button></form></div>""")
 
