@@ -1271,3 +1271,65 @@ def test_invoice_issue_rejects_invalid_due_days_and_non_draft(client):
     assert b"Jatuh tempo harus antara 1 sampai 90 hari" in bad.data
     with flask_app.app_context():
         assert db().execute("SELECT status FROM billing_invoices WHERE id=?",(iid,)).fetchone()["status"]=="draft"
+
+
+def test_admin_records_partial_and_full_invoice_payments_with_audit(client):
+    register(client,"Payment Ledger Supplier","payment-ledger@example.com","supplier")
+    with flask_app.app_context():
+        sid=db().execute("SELECT id FROM users WHERE email=?",( "payment-ledger@example.com",)).fetchone()["id"]
+    add_admin()
+    login(client,"admin@example.com")
+    client.post("/admin/billing",data={
+        "_csrf":csrf(client),"supplier_id":str(sid),"invoice_type":"supplier_plan",
+        "description":"Payment ledger test invoice","subtotal_amount":"1000000","tax_amount":"0"
+    })
+    with flask_app.app_context():
+        iid=db().execute("SELECT id FROM billing_invoices WHERE supplier_id=?",(sid,)).fetchone()["id"]
+    issued=client.post("/admin/billing",data={
+        "_csrf":csrf(client),"action":"issue_draft","invoice_id":str(iid),"due_days":"14"
+    },follow_redirects=True)
+    assert issued.status_code==200
+    first=client.post("/admin/billing",data={
+        "_csrf":csrf(client),"action":"record_payment","invoice_id":str(iid),"amount":"400000",
+        "payment_method":"bank_transfer","external_reference":"BANK-REF-001","payment_note":"Pembayaran tahap pertama"
+    },follow_redirects=True)
+    assert first.status_code==200
+    with flask_app.app_context():
+        assert db().execute("SELECT status FROM billing_invoices WHERE id=?",(iid,)).fetchone()["status"]=="partially_paid"
+        assert db().execute("SELECT COALESCE(SUM(amount),0) FROM billing_payments WHERE invoice_id=?",(iid,)).fetchone()[0]==400000
+    second=client.post("/admin/billing",data={
+        "_csrf":csrf(client),"action":"record_payment","invoice_id":str(iid),"amount":"600000",
+        "payment_method":"bank_transfer","external_reference":"BANK-REF-002","payment_note":"Pelunasan"
+    },follow_redirects=True)
+    assert second.status_code==200
+    with flask_app.app_context():
+        assert db().execute("SELECT status FROM billing_invoices WHERE id=?",(iid,)).fetchone()["status"]=="paid"
+        assert db().execute("SELECT COUNT(*) FROM billing_payments WHERE invoice_id=?",(iid,)).fetchone()[0]==2
+        statuses=db().execute("SELECT to_status FROM billing_invoice_events WHERE invoice_id=? ORDER BY id",(iid,)).fetchall()
+        assert [r["to_status"] for r in statuses]==["draft","issued","partially_paid","paid"]
+        assert db().execute("SELECT COUNT(*) FROM audit_logs WHERE action='billing_payment_recorded' AND entity_id=?",(iid,)).fetchone()[0]==2
+
+
+def test_invoice_payment_rejects_duplicate_reference_and_overpayment(client):
+    register(client,"Payment Guard Supplier","payment-guard@example.com","supplier")
+    with flask_app.app_context():
+        sid=db().execute("SELECT id FROM users WHERE email=?",( "payment-guard@example.com",)).fetchone()["id"]
+    add_admin()
+    login(client,"admin@example.com")
+    client.post("/admin/billing",data={
+        "_csrf":csrf(client),"supplier_id":str(sid),"invoice_type":"supplier_plan",
+        "description":"Payment guard invoice","subtotal_amount":"500000","tax_amount":"0"
+    })
+    with flask_app.app_context():
+        iid=db().execute("SELECT id FROM billing_invoices WHERE supplier_id=?",(sid,)).fetchone()["id"]
+    client.post("/admin/billing",data={"_csrf":csrf(client),"action":"issue_draft","invoice_id":str(iid),"due_days":"14"})
+    form={"_csrf":csrf(client),"action":"record_payment","invoice_id":str(iid),"amount":"300000",
+          "payment_method":"bank_transfer","external_reference":"UNIQUE-REF-1"}
+    client.post("/admin/billing",data=form)
+    duplicate=client.post("/admin/billing",data=form,follow_redirects=True)
+    assert b"Referensi pembayaran ini sudah pernah dicatat" in duplicate.data
+    excessive=client.post("/admin/billing",data={**form,"amount":"250000","external_reference":"UNIQUE-REF-2"},follow_redirects=True)
+    assert b"melebihi sisa tagihan" in excessive.data
+    with flask_app.app_context():
+        assert db().execute("SELECT COALESCE(SUM(amount),0) FROM billing_payments WHERE invoice_id=?",(iid,)).fetchone()[0]==300000
+        assert db().execute("SELECT status FROM billing_invoices WHERE id=?",(iid,)).fetchone()["status"]=="partially_paid"
