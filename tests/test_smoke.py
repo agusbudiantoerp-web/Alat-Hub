@@ -912,3 +912,35 @@ def test_supplier_plan_entitlements_and_admin_assignment(client):
     }).status_code==302
     with flask_app.app_context():
         assert db().execute("SELECT plan_code FROM supplier_plan_assignments WHERE supplier_id=?",(sid,)).fetchone()["plan_code"]=="growth"
+
+def test_listing_report_and_admin_moderation(client):
+    register(client,"Supplier Reported","reported@example.com","supplier")
+    listing_id=add_listing("reported@example.com",status="approved")
+    register(client,"Buyer Reporter","reporter@example.com","buyer")
+    login(client,"reporter@example.com")
+    report=client.post(f"/listing/{listing_id}/report",data={
+        "_csrf":csrf(client),"category":"incorrect_info",
+        "description":"Informasi lokasi dan kondisi unit tidak sesuai dengan listing."
+    },follow_redirects=True)
+    assert report.status_code==200 and b"Laporan dikirim" in report.data
+    with flask_app.app_context():
+        row=db().execute("SELECT status,reporter_id FROM listing_reports").fetchone()
+        assert row["status"]=="pending"
+        assert db().execute("SELECT COUNT(*) FROM notifications WHERE title='Laporan listing baru'").fetchone()[0]>=0
+    duplicate=client.post(f"/listing/{listing_id}/report",data={
+        "_csrf":csrf(client),"category":"other","description":"Laporan kedua untuk listing yang sama dan masih pending."
+    },follow_redirects=True)
+    assert duplicate.status_code==200 and b"masih ditinjau" in duplicate.data
+    add_admin()
+    login(client,"admin@example.com")
+    assert b"Moderasi laporan listing" in client.get("/dashboard").data
+    decision=client.post("/admin/reports",data={
+        "_csrf":csrf(client),"report_id":"1","status":"actioned",
+        "admin_note":"Informasi telah diperiksa; listing perlu diperbaiki sebelum ditayangkan."
+    },follow_redirects=True)
+    assert decision.status_code==200 and b"Keputusan laporan disimpan" in decision.data
+    with flask_app.app_context():
+        reportrow=db().execute("SELECT status,reviewed_by FROM listing_reports WHERE id=1").fetchone()
+        listing=db().execute("SELECT status FROM listings WHERE id=?",(listing_id,)).fetchone()
+        assert reportrow["status"]=="actioned" and reportrow["reviewed_by"] is not None
+        assert listing["status"]=="inactive"
