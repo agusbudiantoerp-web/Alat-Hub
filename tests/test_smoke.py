@@ -1072,3 +1072,5 @@ def test_billing_invoice_schema_and_append_only_event_history(client):
         assert {"invoice_id","actor_id","from_status","to_status","source","external_reference","created_at"} <= event_cols
         migration=conn.execute("SELECT name FROM schema_migrations WHERE version=9").fetchone()
         assert migration and "invoice" in migration["name"]
+        triggers={row["name"] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='trigger'")}
+        assert {"billing_invoice_events_no_update","billing_invoice_events_no_delete"} <= triggers
