@@ -82,3 +82,7 @@ See [`docs/NEXT_IMPLEMENTATION.md`](docs/NEXT_IMPLEMENTATION.md) for the consoli
 ## Architecture and production data services
 
 The production database and file-storage decisions, required adapter work, migration gates, and release blockers are documented in [docs/ADR_PRODUCTION_DATA_SERVICES.md](docs/ADR_PRODUCTION_DATA_SERVICES.md). The current application remains SQLite/filesystem-based; the migration script does not provide PostgreSQL runtime support.
+
+## Commercial model specification
+
+The proposed supplier subscription, commission, invoice, and payment controls are specified in [docs/COMMERCIAL_MODEL.md](docs/COMMERCIAL_MODEL.md). This is a specification only: commission charging, billing, invoices, and payment processing are not implemented in the current runtime.
