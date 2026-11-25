@@ -259,6 +259,11 @@ def quote_decision(quote_id,decision):
     if decision not in ("accepted","rejected"): abort(404)
     q=db().execute("SELECT q.*,r.buyer_id FROM quotes q JOIN rfqs r ON r.id=q.rfq_id WHERE q.id=?",(quote_id,)).fetchone()
     if not q or q["buyer_id"]!=current_user()["id"] or q["status"]!="submitted": abort(403)
+    if decision == "accepted" and q["valid_until"] < date.today().isoformat():
+        db().execute("UPDATE quotes SET status='expired' WHERE id=?", (quote_id,))
+        db().commit()
+        flash("Masa berlaku penawaran sudah berakhir dan tidak dapat diterima.")
+        return redirect(url_for("dashboard"))
     db().execute("UPDATE quotes SET status=? WHERE id=?",(decision,quote_id))
     if decision=="accepted":
         db().execute("UPDATE quotes SET status='rejected' WHERE rfq_id=? AND id<>? AND status='submitted'",(q["rfq_id"],quote_id))
@@ -320,7 +325,7 @@ def create_admin():
 
 @app.cli.command("seed-demo")
 def seed_demo():
-    if os.environ.get("FLASK_ENV")=="production": raise SystemExit("Demo seed dinonaktifkan di production.")
+    if os.environ.get("FLASK_ENV")=="production" or os.environ.get("RENDER")=="true": raise SystemExit("Demo seed dinonaktifkan di production.")
     users=[("buyer@alathub.local","BuyerDemo123!","buyer","PT Kontraktor Demo"),("supplier@alathub.local","SupplierDemo123!","supplier","PT Demo Alat"),("admin@alathub.local","AdminDemo123!","admin","AlatHub Admin")]
     for email,pw,role,company in users:
         db().execute("INSERT OR IGNORE INTO users(email,password_hash,role,company,created_at) VALUES(?,?,?,?,?)",(email,generate_password_hash(pw),role,company,datetime.now(timezone.utc).isoformat()))
