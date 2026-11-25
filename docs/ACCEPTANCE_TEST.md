@@ -6,6 +6,7 @@ Pengujian penerimaan dilakukan satu putaran setelah implementasi dinyatakan leng
 - [ ] Registrasi buyer dan supplier.
 - [ ] Login/logout dan proteksi CSRF pada seluruh aksi POST.
 - [ ] Buyer tidak dapat membuka fungsi supplier/admin.
+- [ ] Buyer dan supplier dapat memperbarui nomor kontak melalui profil.
 - [ ] Supplier tidak dapat membuka fungsi buyer/admin.
 - [ ] Akun nonaktif tidak dapat login.
 - [ ] Percobaan login berulang dibatasi.
@@ -27,12 +28,14 @@ Pengujian penerimaan dilakukan satu putaran setelah implementasi dinyatakan leng
 - [ ] Saat quotation diterima, RFQ berubah menjadi awarded dan quotation lain ditolak.
 - [ ] Quotation kedaluwarsa tidak dapat diterima.
 - [ ] Quotation yang diterima otomatis membuat order.
+- [ ] Nomor kontak pemasok baru terlihat oleh buyer setelah quotation diterima.
 
 ## D. Order
 - [ ] Supplier mengonfirmasi atau menolak order.
 - [ ] Supplier mengubah status menjadi in progress dan completed.
 - [ ] Buyer dapat membatalkan order sebelum pekerjaan dimulai.
 - [ ] Setiap perubahan status memiliki order event.
+- [ ] Nomor kontak buyer baru terlihat oleh supplier setelah order terbentuk.
 
 ## E. Admin dan audit
 - [ ] Admin melihat listing, RFQ, quotation, dan pengguna.
