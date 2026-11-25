@@ -535,3 +535,26 @@ def test_marketplace_pagination_preserves_rental_filter(client):
     second=client.get("/marketplace?deal_type=rent&page=2")
     assert b"13 listing ditemukan" in second.data
     assert b"Halaman 2 dari 2" in second.data
+
+def test_buyer_can_cancel_own_open_rfq(client):
+    register(client,"Buyer One","buyer1@example.com","buyer")
+    login(client,"buyer1@example.com")
+    token=csrf(client)
+    client.post("/rfq/new",data={
+        "_csrf":token,"title":"Cancel this RFQ","kind":"equipment","deal_type":"sale",
+        "category":"Excavator","quantity":"1","unit":"unit","location":"Bekasi",
+        "specification":"20 ton"
+    },follow_redirects=True)
+    with flask_app.app_context():
+        rfq_id=db().execute("SELECT id FROM rfqs WHERE title='Cancel this RFQ'").fetchone()["id"]
+    other=flask_app.test_client()
+    register(other,"Buyer Two","buyer2@example.com","buyer")
+    login(other,"buyer2@example.com")
+    token=csrf(other)
+    denied=other.post(f"/rfq/{rfq_id}/cancel",data={"_csrf":token})
+    assert denied.status_code == 403
+    token=csrf(client)
+    cancelled=client.post(f"/rfq/{rfq_id}/cancel",data={"_csrf":token},follow_redirects=True)
+    assert cancelled.status_code == 200
+    with flask_app.app_context():
+        assert db().execute("SELECT status FROM rfqs WHERE id=?",(rfq_id,)).fetchone()["status"] == "cancelled"
