@@ -57,5 +57,12 @@ Halaman Tentang, FAQ, Syarat dan Ketentuan, serta Kebijakan Privasi tersedia pad
 
 Supplier dapat mengirim dokumen NIB/NPWP/akta (PDF/JPG/PNG maksimal 5 MB) melalui halaman verifikasi. Dokumen privat hanya dapat diakses pemilik akun dan admin; admin dapat menyetujui atau menolak dengan alasan.
 
+## Paket supplier (administrasi manual)
+- Paket default Starter: maksimum 10 listing per supplier.
+- Growth: maksimum 50 listing.
+- Enterprise: tanpa batas listing.
+- Admin menetapkan paket secara manual dari dashboard; perubahan tercatat di audit log dan menghasilkan notifikasi supplier.
+- Tidak ada billing, langganan otomatis, pembayaran, invoice, atau komisi yang dieksekusi. Paket ini hanya kontrol entitlement internal untuk pengujian dan perencanaan komersial.
+
 ## Fitur yang belum termasuk MVP
 Escrow/pembayaran, chat real-time, verifikasi eksternal perusahaan, notifikasi email/WhatsApp, dan integrasi logistik.
