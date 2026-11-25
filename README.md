@@ -29,6 +29,12 @@ Untuk pengembangan, install `requirements-dev.txt`, lalu jalankan `pytest -q`. G
 - Restore memerlukan konfirmasi eksplisit: `flask --app app restore-db C:\\AlatHubBackups\\alathub.sqlite3 --confirm`.
 - Sebelum restore, aplikasi otomatis membuat snapshot database aktif dengan akhiran `.pre-restore-<timestamp>.sqlite3`. Simpan backup di lokasi terpisah dari server untuk pemulihan bencana; perintah ini belum mengirim backup ke cloud.
 
+## Persiapan migrasi PostgreSQL
+
+Panduan migrasi dan rollback tersedia di [docs/POSTGRESQL_MIGRATION.md](docs/POSTGRESQL_MIGRATION.md). Utilitas migrasi satu kali ada di `scripts/migrate_sqlite_to_postgres.py`; mode default hanya dry-run dan `--apply` mensyaratkan target schema kosong.
+
+**Penting:** aplikasi Flask saat ini masih berjalan dengan SQLite. Utilitas ini hanya memindahkan struktur dan data; belum mengubah runtime Flask menjadi kompatibel dengan PostgreSQL. Jangan lakukan cutover atau mengarahkan aplikasi ke URL PostgreSQL sebelum adapter runtime, migrasi, dan acceptance test PostgreSQL selesai. File upload perlu dipindahkan dan diverifikasi secara terpisah.
+
 ## Membuat admin
 Setelah environment aktif, jalankan `flask --app app create-admin` dan ikuti prompt. Buat admin dengan password kuat. Jangan menggunakan akun demo pada production.
 
