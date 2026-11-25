@@ -621,3 +621,20 @@ def test_listing_image_upload_validation_and_visibility(client,tmp_path):
     assert b"File gambar tidak valid" in rejected.data
     with flask_app.app_context():
         assert db().execute("SELECT COUNT(*) AS n FROM listings WHERE title='Invalid image listing'").fetchone()["n"] == 0
+
+def test_marketplace_can_sort_by_price(client):
+    register(client,"Supplier Co","supplier@example.com","supplier")
+    add_listing("supplier@example.com","Lowest")
+    add_listing("supplier@example.com","Middle")
+    add_listing("supplier@example.com","Highest")
+    with flask_app.app_context():
+        db().execute("UPDATE listings SET price=100000 WHERE title='Listing Lowest'")
+        db().execute("UPDATE listings SET price=500000 WHERE title='Listing Middle'")
+        db().execute("UPDATE listings SET price=900000 WHERE title='Listing Highest'")
+        db().commit()
+    ascending=client.get("/marketplace?sort=price_asc")
+    positions=[ascending.data.index(b"Listing "+name.encode()) for name in ("Lowest","Middle","Highest")]
+    assert positions == sorted(positions)
+    descending=client.get("/marketplace?sort=price_desc")
+    positions=[descending.data.index(b"Listing "+name.encode()) for name in ("Highest","Middle","Lowest")]
+    assert positions == sorted(positions)
