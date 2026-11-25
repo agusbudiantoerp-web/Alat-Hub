@@ -35,7 +35,7 @@ def add_admin():
         conn=db()
         conn.execute(
             "INSERT INTO users(email,password_hash,role,company,created_at) VALUES(?,?,?,?,?)",
-            ("admin@example.com",generate_password_hash("AdminStrongPass123!"),"admin","AlatHub Admin","2026-01-01T00:00:00")
+            ("admin@example.com",generate_password_hash("StrongPass123!"),"admin","AlatHub Admin","2026-01-01T00:00:00")
         )
         conn.commit()
 
@@ -77,6 +77,7 @@ def test_supplier_matching_and_quote_decision(client):
 
     buyer=flask_app.test_client()
     register(buyer,"Buyer Co","buyer@example.com","buyer")
+    login(buyer,"buyer@example.com")
     token=csrf(buyer)
     buyer.post("/rfq/new",data={
         "_csrf":token,"title":"Butuh excavator","kind":"equipment",
