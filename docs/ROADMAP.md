@@ -57,6 +57,7 @@ Status diperbarui berdasarkan source code di branch `development`. Checklist han
 - [x] Buyer can accept or reject quotations.
 - [x] Expired quotations cannot be accepted.
 - [x] Important RFQ/quotation actions recorded in audit log.
+- [x] In-app notifications for RFQ, quotation, order, and listing moderation events.
 - [ ] Email/WhatsApp notifications.
 
 ## Phase 5 — Order workflow
