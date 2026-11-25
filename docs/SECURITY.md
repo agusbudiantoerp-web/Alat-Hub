@@ -5,7 +5,7 @@
 - Production startup requires SECRET_KEY; Render blueprint generates it.
 - CSRF token is checked on every POST request.
 - Logout is POST-only.
-- Login attempts are throttled after repeated failures (per source IP, SQLite-backed).
+- Login attempts are throttled after repeated failures (per client IP, SQLite-backed); one trusted reverse-proxy hop is normalized with ProxyFix.
 - Role-based route checks and object ownership checks protect buyer/supplier/admin actions.
 - Public listings require approved status and an active supplier account.
 - RFQs are visible to suppliers with an approved listing matching kind and category; buyer identity is not broadcast in the supplier RFQ dashboard.
