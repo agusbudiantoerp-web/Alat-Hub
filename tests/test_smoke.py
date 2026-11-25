@@ -241,3 +241,12 @@ def test_create_admin_cli_initializes_database(client):
     with flask_app.app_context():
         admin=db().execute("SELECT role FROM users WHERE email='admin@example.com'").fetchone()
         assert admin["role"] == "admin"
+
+def test_demo_seed_is_blocked_on_render(client, monkeypatch):
+    monkeypatch.setenv("RENDER","true")
+    runner=flask_app.test_cli_runner()
+    result=runner.invoke(args=["seed-demo"])
+    assert result.exit_code != 0
+    with flask_app.app_context():
+        count=db().execute("SELECT COUNT(*) AS n FROM users").fetchone()["n"]
+        assert count == 0
