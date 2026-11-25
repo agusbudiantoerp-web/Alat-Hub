@@ -247,8 +247,8 @@ def test_additive_listing_schema_migration(tmp_path):
         with flask_app.app_context():
             init_db()
             columns={row["name"] for row in db().execute("PRAGMA table_info(listings)")}
+            user_columns={row["name"] for row in db().execute("PRAGMA table_info(users)")}
         assert {"condition","part_number","stock","capacity","manufacture_year","warranty","availability"} <= columns
-        user_columns={row["name"] for row in db().execute("PRAGMA table_info(users)")}
         assert "phone" in user_columns
     finally:
         flask_app.config["DATABASE"]=previous
