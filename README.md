@@ -22,6 +22,12 @@ Branch `development` berisi implementasi MVP awal. Belum dinyatakan production-r
 ## Menjalankan tes otomatis
 Untuk pengembangan, install `requirements-dev.txt`, lalu jalankan `pytest -q`. GitHub Actions menjalankan rangkaian tes yang sama pada setiap push dan pull request.
 
+## Kebijakan komisi marketplace
+
+Admin dapat membuka Dashboard → Komisi (/admin/commission) untuk mencatat kebijakan komisi versi baru. Tarif dibatasi 0–10%, dua angka desimal, dengan alasan perubahan wajib. Kebijakan memiliki waktu efektif dan audit trail. Saat buyer menerima quotation, sistem menyimpan snapshot tarif dan harga quotation pada order. Kebijakan default adalah 0% sampai admin menetapkan tarif.
+
+**Batasan penting:** fitur ini belum membuat invoice komisi, belum menagih supplier, dan tidak memproses pembayaran. Dasar komisi (nilai bruto/neto, komponen yang dikecualikan, pajak, pembatalan, serta perjanjian supplier) wajib disetujui secara bisnis dan legal sebelum penagihan komersial diaktifkan.
+
 ## Backup dan restore database SQLite
 - Backup konsisten tanpa menghentikan aplikasi: `flask --app app backup-db`.
 - Periksa versi skema dan integritas: `flask --app app db-status`.
