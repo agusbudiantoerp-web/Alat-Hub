@@ -800,7 +800,7 @@ def quote_new(rfq_id):
             audit("quote_revised","quote",existing["id"])
         else:
             cur=db().execute("""INSERT INTO quotes(rfq_id,supplier_id,price,price_unit,lead_time,valid_until,notes,commercial_terms,created_at,updated_at)
-             VALUES(?,?,?,?,?,?,?,?,?,?)""",(rfq_id,current_user()["id"],price,f["price_unit"],lead_time,valid,f.get("notes",""),commercial_terms,now,now))
+             VALUES(?,?,?,?,?,?,?,?,?,?)""",(rfq_id,current_user()["id"],price,f["price_unit"],f["lead_time"],valid,f.get("notes",""),commercial_terms,now,now))
             audit("quote_submitted","quote",cur.lastrowid)
         notify_user(r["buyer_id"],"Penawaran baru diterima",f"{current_user()['company']} mengirim atau memperbarui penawaran untuk {r['title']}.","/dashboard")
         db().commit(); flash("Penawaran berhasil disimpan."); return redirect(url_for("dashboard"))
