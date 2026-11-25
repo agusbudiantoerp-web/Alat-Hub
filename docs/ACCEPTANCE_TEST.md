@@ -9,7 +9,7 @@ Pengujian penerimaan dilakukan satu putaran setelah implementasi dinyatakan leng
 - [ ] Buyer dan supplier dapat memperbarui nomor kontak melalui profil.
 - [ ] Supplier tidak dapat membuka fungsi buyer/admin.
 - [ ] Akun nonaktif tidak dapat login.
-- [ ] Percobaan login berulang dibatasi.
+- [ ] Percobaan login berulang dibatasi per IP client melalui reverse proxy.
 
 ## B. Marketplace
 - [ ] Listing baru berstatus pending dan tidak terlihat publik.
