@@ -151,6 +151,39 @@ CREATE TABLE IF NOT EXISTS order_events (
  actor_id INTEGER REFERENCES users(id), from_status TEXT, to_status TEXT NOT NULL,
  note TEXT DEFAULT '', created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS billing_invoices (
+ id INTEGER PRIMARY KEY,
+ invoice_number TEXT NOT NULL UNIQUE,
+ order_id INTEGER REFERENCES orders(id),
+ supplier_id INTEGER NOT NULL REFERENCES users(id),
+ buyer_id INTEGER REFERENCES users(id),
+ invoice_type TEXT NOT NULL CHECK(invoice_type IN ('supplier_plan','verification_service','commission','order_reference')),
+ status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','issued','partially_paid','paid','void','overdue')),
+ currency TEXT NOT NULL DEFAULT 'IDR' CHECK(currency='IDR'),
+ subtotal_amount INTEGER NOT NULL DEFAULT 0 CHECK(subtotal_amount>=0),
+ tax_amount INTEGER NOT NULL DEFAULT 0 CHECK(tax_amount>=0),
+ total_amount INTEGER NOT NULL DEFAULT 0 CHECK(total_amount>=0),
+ snapshot_json TEXT NOT NULL DEFAULT '{}',
+ external_payment_reference TEXT DEFAULT '',
+ issued_at TEXT,
+ due_at TEXT,
+ created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_billing_invoices_supplier ON billing_invoices(supplier_id,status,created_at);
+CREATE INDEX IF NOT EXISTS idx_billing_invoices_order ON billing_invoices(order_id);
+CREATE TABLE IF NOT EXISTS billing_invoice_events (
+ id INTEGER PRIMARY KEY,
+ invoice_id INTEGER NOT NULL REFERENCES billing_invoices(id),
+ actor_id INTEGER REFERENCES users(id),
+ from_status TEXT,
+ to_status TEXT NOT NULL,
+ source TEXT NOT NULL DEFAULT 'manual',
+ external_reference TEXT DEFAULT '',
+ note TEXT DEFAULT '',
+ created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_invoice_events_invoice ON billing_invoice_events(invoice_id,created_at);
 CREATE INDEX IF NOT EXISTS idx_orders_buyer ON orders(buyer_id,status);
 CREATE INDEX IF NOT EXISTS idx_orders_supplier ON orders(supplier_id,status);
 CREATE TABLE IF NOT EXISTS audit_logs (
@@ -263,6 +296,7 @@ def init_db():
         (6,"listing reports and admin moderation"),
         (7,"structured commercial terms for quotations"),
         (8,"accepted order commercial snapshot and disputes"),
+        (9,"invoice records and append-only billing status events"),
     ]
     for version,name in migration_rows:
         conn.execute(
