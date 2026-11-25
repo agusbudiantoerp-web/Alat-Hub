@@ -1,8 +1,14 @@
 import os, sqlite3, secrets, math
 from datetime import datetime, date, timezone
+from zoneinfo import ZoneInfo
 from functools import wraps
 from flask import Flask, g, request, redirect, url_for, session, flash, abort, render_template_string
 from werkzeug.security import generate_password_hash, check_password_hash
+
+APP_TZ = ZoneInfo('Asia/Jakarta')
+
+def today_local():
+    return datetime.now(APP_TZ).date()
 
 app = Flask(__name__)
 _secret = os.environ.get("SECRET_KEY")
@@ -305,7 +311,7 @@ def listing_new():
             flash("Stok atau tahun produksi tidak valid."); return redirect(url_for("listing_new"))
         if stock is not None and (not math.isfinite(stock) or stock < 0):
             flash("Stok tidak boleh negatif."); return redirect(url_for("listing_new"))
-        if year is not None and not (1950 <= year <= date.today().year + 1):
+        if year is not None and not (1950 <= year <= today_local().year + 1):
             flash("Tahun produksi tidak valid."); return redirect(url_for("listing_new"))
         cur=db().execute("""INSERT INTO listings(supplier_id,kind,title,description,category,brand,model,location,price,price_unit,condition,part_number,stock,capacity,manufacture_year,warranty,availability,created_at)
           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",(current_user()["id"],kind,title,desc,f["category"],f.get("brand",""),f.get("model",""),loc,price_value,f["price_unit"],f.get("condition",""),f.get("part_number",""),stock,f.get("capacity",""),year,f.get("warranty",""),f.get("availability","available"),datetime.now(timezone.utc).isoformat()))
@@ -342,7 +348,7 @@ def quote_new(rfq_id):
             valid_date=date.fromisoformat(valid) if valid else None
         except ValueError:
             valid_date=None
-        if not math.isfinite(price) or price<=0 or not f.get("price_unit") or not f.get("lead_time") or valid_date is None or valid_date<date.today():
+        if not math.isfinite(price) or price<=0 or not f.get("price_unit") or not f.get("lead_time") or valid_date is None or valid_date<today_local():
             flash("Periksa harga, satuan, lead time, dan masa berlaku penawaran."); return redirect(url_for("quote_new",rfq_id=rfq_id))
         now=datetime.now(timezone.utc).isoformat()
         existing=db().execute("SELECT * FROM quotes WHERE rfq_id=? AND supplier_id=?",(rfq_id,current_user()["id"])).fetchone()
@@ -356,7 +362,7 @@ def quote_new(rfq_id):
              VALUES(?,?,?,?,?,?,?,?,?)""",(rfq_id,current_user()["id"],price,f["price_unit"],f["lead_time"],valid,f.get("notes",""),now,now))
             audit("quote_submitted","quote",cur.lastrowid)
         db().commit(); flash("Penawaran berhasil disimpan."); return redirect(url_for("dashboard"))
-    return page("Kirim penawaran", """<div class=card><h1>{{r.title}}</h1><p>{{r.quantity}} {{r.unit}} · {{r.location}}</p><form method=post><input type=hidden name=_csrf value="{{csrf}}"><label>Harga total (IDR)</label><input name=price type=number min=1 step=0.01 required><label>Satuan harga</label><input name=price_unit placeholder="total / per unit / per hari" required><label>Lead time / durasi pemenuhan</label><input name=lead_time required><label>Berlaku sampai</label><input name=valid_until type=date min="{{today}}" required><label>Catatan</label><textarea name=notes></textarea><button>Kirim penawaran</button></form></div>""",r=r,today=date.today().isoformat())
+    return page("Kirim penawaran", """<div class=card><h1>{{r.title}}</h1><p>{{r.quantity}} {{r.unit}} · {{r.location}}</p><form method=post><input type=hidden name=_csrf value="{{csrf}}"><label>Harga total (IDR)</label><input name=price type=number min=1 step=0.01 required><label>Satuan harga</label><input name=price_unit placeholder="total / per unit / per hari" required><label>Lead time / durasi pemenuhan</label><input name=lead_time required><label>Berlaku sampai</label><input name=valid_until type=date min="{{today}}" required><label>Catatan</label><textarea name=notes></textarea><button>Kirim penawaran</button></form></div>""",r=r,today=today_local().isoformat())
 
 @app.route("/quote/<int:quote_id>/decision/<decision>",methods=["POST"])
 @role_required("buyer")
@@ -364,7 +370,7 @@ def quote_decision(quote_id,decision):
     if decision not in ("accepted","rejected"): abort(404)
     q=db().execute("SELECT q.*,r.buyer_id,r.status AS rfq_status FROM quotes q JOIN rfqs r ON r.id=q.rfq_id WHERE q.id=?",(quote_id,)).fetchone()
     if not q or q["buyer_id"]!=current_user()["id"] or q["status"]!="submitted" or q["rfq_status"]!="open": abort(403)
-    if decision == "accepted" and q["valid_until"] < date.today().isoformat():
+    if decision == "accepted" and q["valid_until"] < today_local().isoformat():
         db().execute("UPDATE quotes SET status='expired' WHERE id=?", (quote_id,))
         db().commit()
         flash("Masa berlaku penawaran sudah berakhir dan tidak dapat diterima.")
