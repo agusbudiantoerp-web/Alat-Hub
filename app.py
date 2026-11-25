@@ -435,29 +435,32 @@ def dashboard():
         rfqs=conn.execute("SELECT * FROM rfqs WHERE status='open' AND EXISTS (SELECT 1 FROM listings l WHERE l.supplier_id=? AND l.status='approved' AND l.kind=rfqs.kind AND lower(trim(l.category))=lower(trim(rfqs.category))) ORDER BY id DESC",(u["id"],)).fetchall()
         quotes=conn.execute("SELECT q.*,r.title FROM quotes q JOIN rfqs r ON r.id=q.rfq_id WHERE q.supplier_id=? ORDER BY q.id DESC",(u["id"],)).fetchall()
         orders=conn.execute("SELECT o.*,r.title FROM orders o JOIN rfqs r ON r.id=o.rfq_id WHERE o.supplier_id=? ORDER BY o.id DESC",(u["id"],)).fetchall()
+        order_events=conn.execute("SELECT e.*,o.id AS order_id FROM order_events e JOIN orders o ON o.id=e.order_id WHERE o.supplier_id=? ORDER BY e.id",(u["id"],)).fetchall()
     elif u["role"]=="buyer":
         listings=[]; rfqs=conn.execute("SELECT * FROM rfqs WHERE buyer_id=? ORDER BY id DESC",(u["id"],)).fetchall()
         quotes=conn.execute("SELECT q.*,r.title FROM quotes q JOIN rfqs r ON r.id=q.rfq_id WHERE r.buyer_id=? ORDER BY q.id DESC",(u["id"],)).fetchall()
         orders=conn.execute("SELECT o.*,r.title FROM orders o JOIN rfqs r ON r.id=o.rfq_id WHERE o.buyer_id=? ORDER BY o.id DESC",(u["id"],)).fetchall()
+        order_events=conn.execute("SELECT e.*,o.id AS order_id FROM order_events e JOIN orders o ON o.id=e.order_id WHERE o.buyer_id=? ORDER BY e.id",(u["id"],)).fetchall()
     else:
         listings=conn.execute("SELECT l.*,u.company FROM listings l JOIN users u ON u.id=l.supplier_id ORDER BY l.id DESC").fetchall()
         rfqs=conn.execute("SELECT r.*,u.company FROM rfqs r JOIN users u ON u.id=r.buyer_id ORDER BY r.id DESC").fetchall()
         quotes=conn.execute("SELECT q.*,r.title,u.company FROM quotes q JOIN rfqs r ON r.id=q.rfq_id JOIN users u ON u.id=q.supplier_id ORDER BY q.id DESC").fetchall()
         orders=conn.execute("SELECT o.*,r.title,b.company AS buyer_company,s.company AS supplier_company FROM orders o JOIN rfqs r ON r.id=o.rfq_id JOIN users b ON b.id=o.buyer_id JOIN users s ON s.id=o.supplier_id ORDER BY o.id DESC").fetchall()
+        order_events=conn.execute("SELECT e.*,o.id AS order_id FROM order_events e JOIN orders o ON o.id=e.order_id ORDER BY e.id").fetchall()
     users=conn.execute("SELECT id,email,role,company,active FROM users ORDER BY id") .fetchall() if u["role"]=="admin" else []
     body="""<h1>Dashboard {{u.company}}</h1><p class=muted>Peran: {{u.role}}</p>
     {% if u.role=='supplier' %}<p><a class=btn href=/listing/new>Tambah listing</a></p>{% elif u.role=='buyer' %}<p><a class=btn href=/rfq/new>Buat RFQ</a></p>{% endif %}
     {% if u.role in ['supplier','admin'] %}<h2>Listing</h2><table><tr><th>Nama</th><th>Jenis</th><th>Status</th><th>Aksi</th></tr>{% for x in listings %}<tr><td>{{x.title}}</td><td>{{x.kind}}</td><td>{{x.status}}</td><td>{% if u.role=='admin' and x.status=='pending' %}{% for a in ['approved','rejected'] %}<form method=post style=display:inline action=/admin/listing/{{x.id}}/{{a}}><input type=hidden name=_csrf value='{{csrf}}'><button>{{a}}</button></form>{% endfor %}{% elif u.role=='admin' and x.status=='approved' %}<form method=post action=/admin/listing/{{x.id}}/inactive><input type=hidden name=_csrf value='{{csrf}}'><button>Nonaktifkan</button></form>{% elif u.role=='admin' and x.status in ['inactive','rejected'] %}<form method=post action=/admin/listing/{{x.id}}/approved><input type=hidden name=_csrf value='{{csrf}}'><button>Aktifkan kembali</button></form>{% endif %}</td></tr>{% endfor %}</table>{% endif %}
     <h2>RFQ</h2><div class=grid>{% for r in rfqs %}<div class=card><b>{{r.title}}</b><p>{{r.quantity}} {{r.unit}} · {{r.location}}</p><small>{{r.status}}</small>{% if u.role=='supplier' %}<p><a class=btn href=/quote/{{r.id}}>Kirim penawaran</a></p>{% endif %}</div>{% endfor %}</div>
     <h2>Penawaran</h2><table><tr><th>RFQ</th><th>Harga</th><th>Lead time</th><th>Berlaku sampai</th><th>Status / aksi</th></tr>{% for q in quotes %}<tr><td>{{q.title}}</td><td>Rp {{'{:,.0f}'.format(q.price)}}</td><td>{{q.lead_time}}</td><td>{{q.valid_until}}</td><td>{{q.status}} {% if u.role=='buyer' and q.status=='submitted' %}{% for d in ['accepted','rejected'] %}<form method=post style=display:inline action=/quote/{{q.id}}/decision/{{d}}><input type=hidden name=_csrf value='{{csrf}}'><button>{{d}}</button></form>{% endfor %}{% endif %}</td></tr>{% endfor %}</table>
-    <h2>Order</h2><table><tr><th>RFQ</th><th>Status</th><th>Aksi</th></tr>{% for o in orders %}<tr><td>{{o.title}}</td><td>{{o.status}}</td><td>
+    <h2>Order</h2><table><tr><th>RFQ</th><th>Status</th><th>Aksi</th></tr>{% for o in orders %}<tr><td>{{o.title}}<br><small>{% for e in order_events if e.order_id==o.id %}{{e.to_status}} · {{e.created_at[:10]}}{% if not loop.last %} → {% endif %}{% endfor %}</small></td><td>{{o.status}}</td><td>
     {% if u.role=='supplier' and o.status=='awaiting_supplier_confirmation' %}{% for a in ['confirm','decline'] %}<form method=post style=display:inline action=/order/{{o.id}}/transition/{{a}}><input type=hidden name=_csrf value='{{csrf}}'><button>{{a}}</button></form>{% endfor %}
     {% elif u.role=='supplier' and o.status=='confirmed' %}<form method=post action=/order/{{o.id}}/transition/start><input type=hidden name=_csrf value='{{csrf}}'><button>Mulai pekerjaan</button></form>
     {% elif u.role=='supplier' and o.status=='in_progress' %}<form method=post action=/order/{{o.id}}/transition/complete><input type=hidden name=_csrf value='{{csrf}}'><button>Selesaikan</button></form>
     {% elif u.role=='buyer' and o.status in ['awaiting_supplier_confirmation','confirmed'] %}<form method=post action=/order/{{o.id}}/transition/cancel><input type=hidden name=_csrf value='{{csrf}}'><button>Batalkan</button></form>{% endif %}
     </td></tr>{% endfor %}</table>
     {% if u.role=='admin' %}<h2>Pengguna</h2><table><tr><th>Perusahaan</th><th>Email</th><th>Role</th><th>Status</th><th>Aksi</th></tr>{% for x in users %}<tr><td>{{x.company}}</td><td>{{x.email}}</td><td>{{x.role}}</td><td>{{'Aktif' if x.active else 'Nonaktif'}}</td><td>{% if x.role!='admin' %}<form method=post action=/admin/user/{{x.id}}/toggle><input type=hidden name=_csrf value='{{csrf}}'><button>Ubah status</button></form>{% endif %}</td></tr>{% endfor %}</table>{% endif %}"""
-    return page("Dashboard",body,u=u,listings=listings,rfqs=rfqs,quotes=quotes,orders=orders,users=users)
+    return page("Dashboard",body,u=u,listings=listings,rfqs=rfqs,quotes=quotes,orders=orders,order_events=order_events,users=users)
 
 @app.cli.command("create-admin")
 def create_admin():
