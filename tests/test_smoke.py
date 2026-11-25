@@ -231,3 +231,13 @@ def test_additive_listing_schema_migration(tmp_path):
         assert {"condition","part_number","stock","capacity","manufacture_year","warranty","availability"} <= columns
     finally:
         flask_app.config["DATABASE"]=previous
+
+def test_create_admin_cli_initializes_database(client):
+    runner=flask_app.test_cli_runner()
+    result=runner.invoke(args=["create-admin"],input=(
+        "admin@example.com\nAdmin Company\nStrongAdminPass123!\nStrongAdminPass123!\n"
+    ))
+    assert result.exit_code == 0, result.output
+    with flask_app.app_context():
+        admin=db().execute("SELECT role FROM users WHERE email='admin@example.com'").fetchone()
+        assert admin["role"] == "admin"
