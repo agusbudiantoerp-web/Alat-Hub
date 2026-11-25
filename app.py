@@ -504,7 +504,7 @@ def listing_new(listing_id):
             audit("listing_submitted","listing",cur.lastrowid)
             flash("Listing dikirim untuk moderasi admin.")
         else:
-            db().execute("""UPDATE listings SET kind=?,deal_type=?,title=?,description=?,category=?,brand=?,model=?,location=?,price=?,price_unit=?,condition=?,part_number=?,stock=?,capacity=?,manufacture_year=?,warranty=?,availability=?,image_filename=?,status='pending' WHERE id=? AND supplier_id=?""",(*values,listing_id,current_user()["id"]))
+            db().execute("""UPDATE listings SET kind=?,deal_type=?,title=?,description=?,category=?,brand=?,model=?,location=?,price=?,price_unit=?,condition=?,part_number=?,stock=?,capacity=?,manufacture_year=?,warranty=?,availability=?,image_filename=?,status='pending',moderation_note='' WHERE id=? AND supplier_id=?""",(*values,listing_id,current_user()["id"]))
             audit("listing_updated","listing",listing_id)
             flash("Listing diperbarui dan dikirim ulang untuk moderasi admin.")
         for admin in db().execute("SELECT id FROM users WHERE role='admin' AND active=1").fetchall():
