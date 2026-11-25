@@ -491,6 +491,8 @@ def listing_new(listing_id):
             db().execute("""UPDATE listings SET kind=?,deal_type=?,title=?,description=?,category=?,brand=?,model=?,location=?,price=?,price_unit=?,condition=?,part_number=?,stock=?,capacity=?,manufacture_year=?,warranty=?,availability=?,image_filename=?,status='pending' WHERE id=? AND supplier_id=?""",(*values,listing_id,current_user()["id"]))
             audit("listing_updated","listing",listing_id)
             flash("Listing diperbarui dan dikirim ulang untuk moderasi admin.")
+        for admin in db().execute("SELECT id FROM users WHERE role='admin' AND active=1").fetchall():
+            notify_user(admin["id"],"Listing menunggu moderasi",f"{title} dikirim oleh {current_user()['company']}.","/dashboard")
         db().commit()
         if old_image and uploaded_image and old_image!=uploaded_image:
             try: os.remove(os.path.join(app.config["UPLOAD_FOLDER"],old_image))
@@ -520,7 +522,13 @@ def rfq_new():
             flash("Lengkapi data RFQ, pastikan jumlah valid, dan tanggal kebutuhan tidak keliru."); return redirect(url_for("rfq_new"))
         cur=db().execute("""INSERT INTO rfqs(buyer_id,title,kind,deal_type,category,specification,quantity,unit,location,needed_by,created_at)
           VALUES(?,?,?,?,?,?,?,?,?,?,?)""",(current_user()["id"],title,f["kind"],deal_type,category,f.get("specification","").strip(),qty,unit,location,needed_by or None,datetime.now(timezone.utc).isoformat()))
-        audit("rfq_created","rfq",cur.lastrowid); db().commit(); flash("RFQ berhasil diterbitkan."); return redirect(url_for("dashboard"))
+        audit("rfq_created","rfq",cur.lastrowid)
+        suppliers=db().execute("""SELECT DISTINCT l.supplier_id FROM listings l JOIN users u ON u.id=l.supplier_id
+            WHERE l.status='approved' AND u.active=1 AND l.kind=? AND l.deal_type=?
+            AND lower(trim(l.category))=lower(trim(?))""",(f["kind"],deal_type,category)).fetchall()
+        for supplier in suppliers:
+            notify_user(supplier["supplier_id"],"RFQ baru tersedia",f"{title} sesuai dengan kategori listing Anda.","/dashboard")
+        db().commit(); flash("RFQ berhasil diterbitkan."); return redirect(url_for("dashboard"))
     return page("Buat RFQ", """<div class=card><h1>Buat permintaan penawaran</h1><form method=post><input type=hidden name=_csrf value="{{csrf}}"><label>Judul kebutuhan</label><input name=title required><label>Jenis</label><select name=kind><option value=equipment>Alat berat</option><option value=parts>Spare part</option></select><label>Jenis transaksi</label><select name=deal_type><option value=sale>Jual</option><option value=rent>Sewa (khusus alat berat)</option></select><label>Kategori</label><input name=category list=alathub-categories required><datalist id=alathub-categories><option value=Excavator><option value=Bulldozer><option value="Dump Truck"><option value="Wheel Loader"><option value="Motor Grader"><option value=Crane><option value=Compactor><option value=Forklift><option value="Generator Set"><option value=Engine><option value=Hydraulic><option value=Undercarriage><option value=Filter><option value=Electrical><option value=Tyre><option value=GET><option value=Lubricants></datalist><label>Spesifikasi</label><textarea name=specification></textarea><label>Jumlah</label><input name=quantity type=number min=0.01 step=0.01 required><label>Satuan</label><input name=unit placeholder="unit / pcs / set" required><label>Lokasi proyek</label><input name=location required><label>Dibutuhkan tanggal (WIB)</label><input name=needed_by type=date><button>Terbitkan RFQ</button></form></div>""")
 
 @app.post("/rfq/<int:rfq_id>/cancel")
@@ -532,6 +540,9 @@ def rfq_cancel(rfq_id):
     db().execute("UPDATE rfqs SET status='cancelled' WHERE id=?",(rfq_id,))
     db().execute("UPDATE quotes SET status='rejected' WHERE rfq_id=? AND status='submitted'",(rfq_id,))
     audit("rfq_cancelled","rfq",rfq_id)
+    suppliers=db().execute("SELECT DISTINCT supplier_id FROM quotes WHERE rfq_id=?",(rfq_id,)).fetchall()
+    for supplier in suppliers:
+        notify_user(supplier["supplier_id"],"RFQ dibatalkan",f"Buyer membatalkan RFQ: {rfq['title']}.","/dashboard")
     db().commit()
     flash("RFQ dibatalkan.")
     return redirect(url_for("dashboard"))
@@ -567,6 +578,7 @@ def quote_new(rfq_id):
             cur=db().execute("""INSERT INTO quotes(rfq_id,supplier_id,price,price_unit,lead_time,valid_until,notes,created_at,updated_at)
              VALUES(?,?,?,?,?,?,?,?,?)""",(rfq_id,current_user()["id"],price,f["price_unit"],f["lead_time"],valid,f.get("notes",""),now,now))
             audit("quote_submitted","quote",cur.lastrowid)
+        notify_user(r["buyer_id"],"Penawaran baru diterima",f"{current_user()['company']} mengirim atau memperbarui penawaran untuk {r['title']}.","/dashboard")
         db().commit(); flash("Penawaran berhasil disimpan."); return redirect(url_for("dashboard"))
     return page("Kirim penawaran", """<div class=card><h1>{{r.title}}</h1><p>{{r.category}} · {{r.quantity}} {{r.unit}} · {{r.location}} · {{'Sewa' if r.deal_type=='rent' else 'Jual'}}</p><p>{{r.specification}}</p><p>Dibutuhkan: {{r.needed_by or 'Tanggal belum ditentukan'}}</p><form method=post><input type=hidden name=_csrf value="{{csrf}}"><label>Harga total (IDR)</label><input name=price type=number min=1 step=0.01 required><label>Satuan harga</label><input name=price_unit placeholder="total / per unit / per hari" required><label>Lead time / durasi pemenuhan</label><input name=lead_time required><label>Berlaku sampai (WIB)</label><input name=valid_until type=date min="{{today}}" required><label>Catatan</label><textarea name=notes></textarea><button>Kirim penawaran</button></form></div>""",r=r,today=today_local().isoformat())
 
@@ -591,6 +603,7 @@ def quote_decision(quote_id,decision):
         db().execute("INSERT INTO order_events(order_id,actor_id,from_status,to_status,note,created_at) VALUES(?,?,?,?,?,?)",
                      (order_id,current_user()["id"],None,"awaiting_supplier_confirmation",f"Order dibuat dari quotation #{quote_id}",now))
         audit("order_created","order",order_id)
+    notify_user(q["supplier_id"],"Keputusan quotation",f"Buyer {decision} penawaran Anda untuk RFQ #{q['rfq_id']}.","/dashboard")
     audit("quote_"+decision,"quote",quote_id); db().commit(); flash("Keputusan penawaran disimpan."); return redirect(url_for("dashboard"))
 
 @app.route("/order/<int:order_id>/transition/<action>",methods=["POST"])
@@ -625,6 +638,9 @@ def order_transition(order_id,action):
         db().execute("UPDATE rfqs SET status='cancelled' WHERE id=?",(order["rfq_id"],))
     db().execute("INSERT INTO order_events(order_id,actor_id,from_status,to_status,note,created_at) VALUES(?,?,?,?,?,?)",
                  (order_id,actor["id"],old,new,"Perubahan status oleh pengguna",now))
+    counterpart=order["buyer_id"] if actor["role"]=="supplier" else order["supplier_id"]
+    labels={"confirmed":"Order dikonfirmasi pemasok","declined":"Pemasok menolak order; RFQ dibuka kembali","in_progress":"Pekerjaan dimulai","completed":"Pekerjaan ditandai selesai","cancelled":"Order dibatalkan buyer"}
+    notify_user(counterpart,labels.get(new,"Status order berubah"),f"Order #{order_id}: {old} → {new}.","/dashboard")
     audit("order_"+new,"order",order_id)
     db().commit()
     flash("Status order diperbarui.")
@@ -634,8 +650,10 @@ def order_transition(order_id,action):
 @role_required("admin")
 def moderate_listing(listing_id,action):
     if action not in ("approved","rejected","inactive"): abort(404)
-    cur=db().execute("UPDATE listings SET status=? WHERE id=?",(action,listing_id))
-    if not cur.rowcount: abort(404)
+    listing=db().execute("SELECT supplier_id,title FROM listings WHERE id=?",(listing_id,)).fetchone()
+    if not listing: abort(404)
+    db().execute("UPDATE listings SET status=? WHERE id=?",(action,listing_id))
+    notify_user(listing["supplier_id"],"Status listing diperbarui",f"Listing {listing['title']} sekarang berstatus {action}.","/dashboard")
     audit("listing_"+action,"listing",listing_id); db().commit(); flash("Status listing diperbarui."); return redirect(url_for("dashboard"))
 
 @app.route("/admin/user/<int:user_id>/toggle",methods=["POST"])
