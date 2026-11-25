@@ -907,8 +907,20 @@ def order_transition(order_id,action):
         if action=="cancel" and old in ("awaiting_supplier_confirmation","confirmed"):
             new="cancelled"
     if not new: abort(403)
+    transition_note=request.form.get("reason","").strip()[:500]
+    if new=="cancelled" and len(transition_note)<20:
+        flash("Alasan pembatalan minimal 20 karakter.")
+        return redirect(url_for("dashboard"))
+    if new=="cancelled":
+        active_dispute=db().execute("SELECT id FROM order_disputes WHERE order_id=? AND status IN ('open','investigating')",(order_id,)).fetchone()
+        if active_dispute:
+            flash("Order memiliki sengketa aktif. Pembatalan harus melalui penanganan admin.")
+            return redirect(url_for("dashboard"))
     now=datetime.now(timezone.utc).isoformat()
-    db().execute("UPDATE orders SET status=?,updated_at=? WHERE id=?",(new,now,order_id))
+    changed=db().execute("UPDATE orders SET status=?,updated_at=? WHERE id=? AND status=?",(new,now,order_id,old))
+    if changed.rowcount!=1:
+        db().rollback()
+        abort(409)
     if new=="confirmed":
         db().execute("UPDATE quotes SET status='rejected' WHERE rfq_id=? AND id<>? AND status='submitted'",(order["rfq_id"],order["quote_id"]))
     elif new=="declined":
@@ -918,7 +930,7 @@ def order_transition(order_id,action):
         db().execute("UPDATE quotes SET status='rejected' WHERE id=? AND status='accepted'",(order["quote_id"],))
         db().execute("UPDATE rfqs SET status='cancelled' WHERE id=?",(order["rfq_id"],))
     db().execute("INSERT INTO order_events(order_id,actor_id,from_status,to_status,note,created_at) VALUES(?,?,?,?,?,?)",
-                 (order_id,actor["id"],old,new,"Perubahan status oleh pengguna",now))
+                 (order_id,actor["id"],old,new,transition_note or "Perubahan status oleh pengguna",now))
     counterpart=order["buyer_id"] if actor["role"]=="supplier" else order["supplier_id"]
     labels={"confirmed":"Order dikonfirmasi pemasok","declined":"Pemasok menolak order; RFQ dibuka kembali","in_progress":"Pekerjaan dimulai","completed":"Pekerjaan ditandai selesai","cancelled":"Order dibatalkan buyer"}
     notify_user(counterpart,labels.get(new,"Status order berubah"),f"Order #{order_id}: {old} → {new}.","/dashboard")
