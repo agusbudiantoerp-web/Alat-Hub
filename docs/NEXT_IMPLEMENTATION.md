@@ -1,0 +1,32 @@
+# AlatHub — Next Implementation Work Package
+
+Dokumen ini adalah urutan implementasi berikutnya pada branch `development`. Item yang ditulis sebagai target belum dianggap selesai hanya karena tercantum di sini.
+
+## Work package 1 — CI and reproducible test execution
+- Resolve GitHub Actions failure before interpreting pytest as pass/fail.
+- Inspect the failed check annotation and runner allocation details; the latest retry completed in about two seconds with no job steps and no runner ID.
+- Confirm the workflow actually starts Python, installs requirements, and runs pytest.
+- Keep the JUnit artifact required (do not silently ignore a missing report after a runner has started).
+- Once CI executes, fix all failures in one consolidated pass and retain the final report.
+
+## Work package 2 — Commercial trust workflow
+- Define supplier verification levels and what each badge means; do not call internal document review "externally verified".
+- Add an admin review queue with decision reasons and a review audit trail.
+- Define complaint/report handling, moderation escalation, and account suspension reasons.
+- Define supplier subscription entitlement behavior, effective dates, upgrade/downgrade rules, and listing-cap behavior. Billing remains out of scope until a payment provider and legal terms are selected.
+
+## Work package 3 — Transaction clarity
+- Make equipment sale and rental quotation terms explicit: unit rate, rental period, mobilization/delivery, operator/fuel inclusions, deposit, and exclusions.
+- For spare parts, clarify part number, condition, quantity/stock, warranty/return terms, shipping, and delivery estimates.
+- Preserve quotation revision history and the accepted commercial snapshot in an order.
+- Add a buyer/supplier dispute and cancellation pathway without holding funds or promising escrow.
+
+## Work package 4 — Production data and operations
+- Plan and implement PostgreSQL-compatible migrations before multi-instance deployment.
+- Add structured application logs with sensitive-data redaction and operational health checks.
+- Specify backup retention, off-site encrypted copies, and a tested restore procedure.
+- Define data retention/deletion rules for identity and company documents; add malware scanning before public launch.
+- Complete staging, security review, load test, accessibility review, and rollback instructions.
+
+## Release rule
+Do not advertise AlatHub as production-ready or invite real transactions until CI is reproducibly green, critical workflows pass the consolidated acceptance suite, and the production blockers in `docs/ROADMAP.md` are closed or explicitly accepted with documented risk.
