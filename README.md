@@ -22,6 +22,12 @@ Branch `development` berisi implementasi MVP awal. Belum dinyatakan production-r
 ## Menjalankan tes otomatis
 Untuk pengembangan, install `requirements-dev.txt`, lalu jalankan `pytest -q`. GitHub Actions menjalankan rangkaian tes yang sama pada setiap push dan pull request.
 
+## Backup dan restore database SQLite
+- Backup konsisten tanpa menghentikan aplikasi: `flask --app app backup-db`.
+- Backup ke lokasi tertentu: `flask --app app backup-db --output C:\\AlatHubBackups\\alathub.sqlite3`.
+- Restore memerlukan konfirmasi eksplisit: `flask --app app restore-db C:\\AlatHubBackups\\alathub.sqlite3 --confirm`.
+- Sebelum restore, aplikasi otomatis membuat snapshot database aktif dengan akhiran `.pre-restore-<timestamp>.sqlite3`. Simpan backup di lokasi terpisah dari server untuk pemulihan bencana; perintah ini belum mengirim backup ke cloud.
+
 ## Membuat admin
 Setelah environment aktif, jalankan `flask --app app create-admin` dan ikuti prompt. Buat admin dengan password kuat. Jangan menggunakan akun demo pada production.
 
