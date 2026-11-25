@@ -77,13 +77,13 @@ Status diperbarui berdasarkan source code di branch `development`. Checklist han
 - [x] Admin can review users, listings, RFQs, quotations, and orders.
 - [x] Important administrative actions recorded in audit log.
 - [x] Admin dashboard operational summary metrics.
-- [ ] Company verification queue and document review.
+- [x] Supplier company document upload, private access control, and admin review queue.
 - [ ] Rejection reason tracking, complaints, reports, and moderation analytics.
 
 ## Phase 7 — Commercial model and analytics
 - [ ] Supplier subscription plans and entitlements.
 - [ ] Commission rules and transparent fee disclosures.
-- [ ] Verification service workflow.
+- [ ] Verification service workflow and external registry checks.
 - [ ] Invoice and payment status records (without custody of funds).
 - [ ] Platform activity and conversion analytics.
 
