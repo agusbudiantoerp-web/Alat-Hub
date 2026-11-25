@@ -340,7 +340,7 @@ def test_additive_listing_schema_migration(tmp_path):
                     unique_columns.append([row["name"] for row in db().execute(f'PRAGMA index_info("{idx["name"]}")')])
             order=db().execute("SELECT * FROM orders WHERE id=1").fetchone()
             event=db().execute("SELECT * FROM order_events WHERE id=1").fetchone()
-        assert {"deal_type","condition","part_number","stock","capacity","manufacture_year","warranty","availability"} <= columns
+        assert {"deal_type","condition","part_number","stock","capacity","manufacture_year","warranty","availability","image_filename"} <= columns
         assert "phone" in user_columns
         assert "deal_type" in rfq_columns
         assert ["rfq_id"] not in unique_columns
