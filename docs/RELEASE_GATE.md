@@ -34,12 +34,14 @@ Action required outside code: inspect repository Actions settings and billing/us
 - [x] Supplier invoice view is scoped by supplier ID
 - [x] Draft-only void operation and audit event exist
 - [x] Manual payment ledger with unique per-invoice references, partial/full payment states, audit events and supplier notifications
+- [x] Full payment reversal with immutable correction record and duplicate-reversal protection
 - [x] Supplier-scoped invoice balances and payment history
 - [x] Admin outstanding, settled, overdue and draft summary
 - [x] Admin-only draft invoice issuance with due date, immutable issue snapshot, event, audit and supplier notification
 - [ ] Tax/legal invoice review
 - [ ] Approved commission policy and immutable order fee snapshot
-- [ ] Credit note/refund/reversal workflow (payment corrections are not yet implemented)
+- [x] Admin-only full payment reversal ledger (append-only, one reversal per payment, reason, audit/event and net balance recalculation)
+- [ ] Credit notes/refunds and partial reversals
 - [ ] Payment provider, signed webhooks, idempotency and reconciliation
 - [x] Basic accounts-receivable summary and supplier payment-history view (manual payment records only; no bank reconciliation)
 - [ ] Finance reports reconciled against order commission and settlement events
@@ -58,7 +60,7 @@ Action required outside code: inspect repository Actions settings and billing/us
 
 ## C. Explicit current limitations
 
-The current runtime is SQLite and local filesystem based. PostgreSQL, object storage, automatic billing, tax invoice issuance, bank/payment-gateway processing, credit notes/reversals, and production monitoring are not established as implemented. Manual payment recording is an administrative ledger entry, not verified settlement. The app must be treated as a development/staging MVP, not a production-ready national marketplace.
+The current runtime is SQLite and local filesystem based. PostgreSQL, object storage, automatic billing, tax invoice issuance, bank/payment-gateway processing, credit notes/partial reversals, bank/payment-gateway processing, and production monitoring are not established as implemented. Manual payment recording is an administrative ledger entry, not verified settlement. The app must be treated as a development/staging MVP, not a production-ready national marketplace.
 
 ## D. Acceptance test protocol
 
@@ -67,7 +69,7 @@ After all implementation is completed and CI is available, execute one structure
 2. Buyer/supplier/admin end-to-end RFQ and order.
 3. Access control and privacy boundary tests.
 4. Supplier verification document upload/download.
-5. Draft invoice creation and issuance, supplier isolation, manual payment recording, partial/full settlement, draft void and immutable audit.
+5. Draft invoice creation and issuance, supplier isolation, manual payment recording, partial/full settlement, full payment reversal, draft void and immutable audit.
 6. Backup, restore and recovery.
 7. Load/concurrency and deployment health.
 8. Review generated test reports and sign off before any main merge or production deployment.
