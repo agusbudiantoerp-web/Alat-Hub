@@ -1,4 +1,6 @@
+import os
 import sys
+import uuid
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -13,9 +15,35 @@ from app import app as flask_app, db, init_db, validate_database_path
 
 @pytest.fixture()
 def client(tmp_path):
-    flask_app.config.update(TESTING=True, SECRET_KEY="test-secret", DATABASE=str(tmp_path/"test.sqlite3"), UPLOAD_FOLDER=str(tmp_path/"uploads"))
-    with flask_app.test_client() as c:
-        yield c
+    old_config = dict(flask_app.config)
+    use_postgres = os.environ.get("ALATHUB_RUN_POSTGRES_APP_TESTS") == "1"
+    schema = None
+    if use_postgres:
+        import psycopg
+        database_url = os.environ["ALATHUB_TEST_DATABASE_URL"]
+        schema = "alathub_smoke_" + uuid.uuid4().hex
+        with psycopg.connect(database_url, autocommit=True) as admin:
+            admin.execute(f'CREATE SCHEMA "{schema}"')
+        flask_app.config.update(
+            TESTING=True, SECRET_KEY="test-secret",
+            DATABASE_BACKEND="postgresql", DATABASE_URL=database_url,
+            DATABASE_SCHEMA=schema, DATABASE=str(tmp_path/"test.sqlite3"),
+            UPLOAD_FOLDER=str(tmp_path/"uploads"),
+        )
+    else:
+        flask_app.config.update(
+            TESTING=True, SECRET_KEY="test-secret", DATABASE_BACKEND="sqlite",
+            DATABASE=str(tmp_path/"test.sqlite3"), UPLOAD_FOLDER=str(tmp_path/"uploads"),
+        )
+    try:
+        with flask_app.test_client() as test_client:
+            yield test_client
+    finally:
+        flask_app.config.update(old_config)
+        if use_postgres:
+            import psycopg
+            with psycopg.connect(os.environ["ALATHUB_TEST_DATABASE_URL"], autocommit=True) as admin:
+                admin.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
 
 def csrf(c):
     c.get("/")
@@ -383,6 +411,7 @@ def test_public_information_pages_and_security_headers(client):
     assert b"https://www.alathub.id/listing/" in sitemap.data
     flask_app.config["PUBLIC_BASE_URL"]=""
 
+@pytest.mark.skipif(os.environ.get("ALATHUB_RUN_POSTGRES_APP_TESTS") == "1", reason="SQLite-only test")
 def test_additive_listing_schema_migration(tmp_path):
     path=tmp_path/"legacy.sqlite3"
     conn=sqlite3.connect(path)
@@ -527,7 +556,10 @@ def test_buyer_can_cancel_order_before_work_starts(client):
 def test_health_endpoint_checks_database(client):
     response=client.get("/health")
     assert response.status_code == 200
-    assert response.json == {"status":"ok","database":"ok"}
+    if flask_app.config.get("DATABASE_BACKEND")=="postgresql":
+        assert response.json["database"]=="postgresql"
+    else:
+        assert response.json == {"status":"ok","database":"sqlite","foreign_key_violations":0}
 
 def test_render_gunicorn_binds_to_platform_port():
     root=Path(__file__).resolve().parents[1]
@@ -812,6 +844,7 @@ def test_marketplace_minimum_and_maximum_price_filters(client):
     assert invalid.status_code==200
     assert b"Listing LowPrice" in invalid.data
 
+@pytest.mark.skipif(os.environ.get("ALATHUB_RUN_POSTGRES_APP_TESTS") == "1", reason="SQLite-only backup/restore test")
 def test_sqlite_backup_and_confirmed_restore_roundtrip(client,tmp_path):
     register(client,"Backup Supplier","backup@example.com","supplier")
     backup=tmp_path/"alathub-backup.sqlite3"
@@ -837,15 +870,21 @@ def test_schema_migration_history_is_recorded_and_idempotent(client):
     with flask_app.app_context():
         init_db()
         first=db().execute("SELECT version,name FROM schema_migrations ORDER BY version").fetchall()
-        assert [row["version"] for row in first]==[1,2,3,4,5,6,7,8]
+        expected_versions=list(range(1,15)) if flask_app.config.get("DATABASE_BACKEND")=="postgresql" else [1,2,3,4,5,6,7,8]
+        assert [row["version"] for row in first]==expected_versions
         init_db()
         second=db().execute("SELECT version,name FROM schema_migrations ORDER BY version").fetchall()
         assert [(row["version"],row["name"]) for row in second]==[(row["version"],row["name"]) for row in first]
-        assert db().execute("PRAGMA integrity_check").fetchone()[0]=="ok"
+        if flask_app.config.get("DATABASE_BACKEND")=="sqlite":
+            assert db().execute("PRAGMA integrity_check").fetchone()[0]=="ok"
     result=flask_app.test_cli_runner().invoke(args=["db-status"])
     assert result.exit_code==0,result.output
-    assert "Engine: SQLite" in result.output
-    assert "Integrity: ok" in result.output
+    if flask_app.config.get("DATABASE_BACKEND")=="postgresql":
+        assert "Engine: PostgreSQL" in result.output
+        assert "Connection: OK" in result.output
+    else:
+        assert "Engine: SQLite" in result.output
+        assert "Integrity: ok" in result.output
     assert "0003 multiple order attempts per RFQ" in result.output
     assert "0004 private supplier company verification documents" in result.output
     assert "0005 manual supplier plan assignment and listing entitlements" in result.output
@@ -988,6 +1027,7 @@ def test_listing_report_and_admin_moderation(client):
         assert listing["status"]=="inactive"
 
 
+@pytest.mark.skipif(os.environ.get("ALATHUB_RUN_POSTGRES_APP_TESTS") == "1", reason="SQLite PRAGMA integrity test")
 def test_health_detects_foreign_key_violations(client):
     with flask_app.app_context():
         init_db()
@@ -1049,7 +1089,7 @@ def test_postgres_migration_ddl_conversion():
 def test_database_path_rejects_postgresql_url():
     from app import validate_database_path
     import pytest
-    with pytest.raises(RuntimeError, match="PostgreSQL runtime belum didukung"):
+    with pytest.raises(RuntimeError, match="PostgreSQL URL tidak boleh dipasang"):
         validate_database_path("postgresql://user:secret@localhost/alathub")
     with pytest.raises(RuntimeError, match="path file SQLite"):
         validate_database_path("mysql://localhost/alathub")
@@ -1090,6 +1130,7 @@ def test_private_company_document_orphan_cleanup_when_metadata_write_fails(clien
     assert list(private_dir.glob("*")) == []
 
 
+@pytest.mark.skipif(os.environ.get("ALATHUB_RUN_POSTGRES_APP_TESTS") == "1", reason="SQLite schema/trigger catalog test")
 def test_billing_invoice_schema_and_append_only_event_history(client):
     with flask_app.app_context():
         init_db()
