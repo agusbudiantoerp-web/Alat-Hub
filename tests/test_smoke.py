@@ -760,6 +760,32 @@ def test_buyer_can_cancel_own_open_rfq(client):
     with flask_app.app_context():
         assert db().execute("SELECT status FROM rfqs WHERE id=?",(rfq_id,)).fetchone()["status"] == "cancelled"
 
+def test_listing_image_is_removed_when_database_transaction_fails(client,tmp_path,monkeypatch):
+    import app as app_module
+    register(client,"Image Rollback Supplier","image-rollback@example.com","supplier")
+    login(client,"image-rollback@example.com")
+    image_buffer=BytesIO()
+    Image.new("RGB",(80,60),(30,90,150)).save(image_buffer,format="PNG")
+    image_buffer.seek(0)
+
+    def fail_audit(*args,**kwargs):
+        raise RuntimeError("simulated audit persistence failure")
+
+    monkeypatch.setattr(app_module,"audit",fail_audit)
+    with pytest.raises(RuntimeError,match="simulated audit persistence failure"):
+        client.post("/listing/new",data={
+            "_csrf":csrf(client),"kind":"equipment","deal_type":"sale",
+            "title":"Listing rollback image","category":"Excavator",
+            "description":"Testing file cleanup on database rollback","location":"Bekasi",
+            "price":"1000000","price_unit":"per unit","availability":"available",
+            "image":(image_buffer,"rollback.png")
+        })
+    assert list((tmp_path/"uploads").glob("*"))==[]
+    with flask_app.app_context():
+        assert db().execute("SELECT COUNT(*) FROM listings WHERE title=?",
+            ("Listing rollback image",)).fetchone()[0]==0
+
+
 def test_listing_image_upload_validation_and_visibility(client,tmp_path):
     register(client,"Supplier Co","supplier@example.com","supplier")
     login(client,"supplier@example.com")
