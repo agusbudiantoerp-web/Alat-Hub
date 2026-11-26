@@ -2,6 +2,7 @@ from scripts.migrate_sqlite_to_postgres import (
     APPEND_ONLY_GUARDS,
     TABLE_ORDER,
     convert_table_ddl,
+    copy_table_in_batches,
     integer_primary_key_columns,
     postgres_append_only_guard_ddl,
     validate_foreign_key_table_order,
@@ -276,3 +277,74 @@ def test_authoritative_application_schema_respects_foreign_key_creation_order():
         validate_foreign_key_table_order(connection, TABLE_ORDER)
     finally:
         connection.close()
+
+
+class FakeSQLExpression:
+    def __init__(self, value):
+        self.value = value
+
+    def format(self, *args):
+        value = self.value
+        for argument in args:
+            value = value.replace("{}", str(argument), 1)
+        return value
+
+    def __str__(self):
+        return self.value
+
+
+class FakeSQLModule:
+    @staticmethod
+    def SQL(value):
+        return FakeSQLExpression(value)
+
+    @staticmethod
+    def Identifier(value):
+        return '"' + value.replace('"', '""') + '"'
+
+    @staticmethod
+    def Placeholder():
+        return "%s"
+
+
+def test_table_copy_uses_bounded_batches_and_preserves_all_rows():
+    import sqlite3
+
+    source = sqlite3.connect(":memory:")
+    source.execute("CREATE TABLE equipment (id INTEGER PRIMARY KEY, name TEXT NOT NULL)")
+    source.executemany(
+        "INSERT INTO equipment(name) VALUES (?)",
+        [(f"Machine-{index}",) for index in range(5)],
+    )
+
+    class BatchCursor:
+        def __init__(self):
+            self.calls = []
+        def executemany(self, statement, parameters):
+            self.calls.append((str(statement), list(parameters)))
+
+    target = BatchCursor()
+    try:
+        copied = copy_table_in_batches(
+            source, target, FakeSQLModule, "equipment", batch_size=2
+        )
+        assert copied == 5
+        assert [len(batch) for _, batch in target.calls] == [2, 2, 1]
+        assert all("INSERT INTO \"equipment\"" in statement for statement, _ in target.calls)
+        assert [row[1] for _, batch in target.calls for row in batch] == [
+            "Machine-0", "Machine-1", "Machine-2", "Machine-3", "Machine-4"
+        ]
+    finally:
+        source.close()
+
+
+def test_table_copy_rejects_invalid_batch_size_and_identifier():
+    import sqlite3
+    source = sqlite3.connect(":memory:")
+    try:
+        with pytest.raises(ValueError, match="positive integer"):
+            copy_table_in_batches(source, object(), FakeSQLModule, "equipment", 0)
+        with pytest.raises(ValueError, match="simple SQL identifier"):
+            copy_table_in_batches(source, object(), FakeSQLModule, "equipment;DROP", 10)
+    finally:
+        source.close()
