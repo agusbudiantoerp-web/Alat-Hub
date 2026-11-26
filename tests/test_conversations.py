@@ -91,6 +91,16 @@ def test_rfq_conversation_is_scoped_and_blocked_contact_is_not_stored(tmp_path):
         assert sent.status_code == 200
         assert b"1R-1808" in sent.data
 
+        visit = buyer.post(thread, data={
+            "_csrf": _csrf(buyer, thread),
+            "action": "site_visit",
+            "visit_location": "Site proyek Bekasi - Gate utama",
+            "scheduled_at": "2030-05-10T10:00",
+            "visit_purpose": "Inspeksi fisik unit dan pemeriksaan kecocokan part number.",
+        }, follow_redirects=True)
+        assert visit.status_code == 200
+        assert b"USULAN KUNJUNGAN" in visit.data or b"SCHEDULED" in visit.data
+
         _login(supplier, "supplier@example.com")
         assert supplier.get(thread).status_code == 200
 
@@ -109,6 +119,13 @@ def test_rfq_conversation_is_scoped_and_blocked_contact_is_not_stored(tmp_path):
             assert len(messages) == 1
             assert "0812-3456-7890" not in messages[0]["body"]
             assert [row["reason_code"] for row in moderation] == ["phone_number"]
+            visits = db().execute(
+                "SELECT location,status,purpose FROM site_visits WHERE scope_type='rfq' AND scope_id=?",
+                (rfq_id,),
+            ).fetchall()
+            assert len(visits) == 1
+            assert visits[0]["status"] == "scheduled"
+            assert visits[0]["location"] == "Site proyek Bekasi - Gate utama"
     finally:
         flask_app.config.update(old_config)
         alathub._initialized_databases.discard(database_path)
