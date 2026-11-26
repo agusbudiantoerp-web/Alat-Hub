@@ -748,6 +748,60 @@ def current_user():
     uid = session.get("uid")
     return db().execute("SELECT * FROM users WHERE id=? AND active=1", (uid,)).fetchone() if uid else None
 
+
+def company_membership_for_user(user_id=None):
+    uid=user_id or (current_user()["id"] if current_user() else None)
+    if not uid:
+        return None
+    return db().execute(
+        """SELECT m.*,c.legal_name,c.account_type,c.status AS company_status,
+                  c.verification_status,c.id AS organization_id
+           FROM company_memberships m JOIN companies c ON c.id=m.company_id
+           WHERE m.user_id=? AND m.status='active' AND c.status='active'""",
+        (uid,)
+    ).fetchone()
+
+
+def create_company_for_user(user_id,email,account_type,legal_name):
+    legal_name=(legal_name or "").strip()
+    normalized=" ".join(legal_name.casefold().split())
+    if not normalized:
+        raise ValueError("Nama perusahaan wajib diisi.")
+    now=datetime.now(timezone.utc).isoformat()
+    conn=db()
+    conn.execute(
+        """INSERT INTO companies
+           (legal_name,normalized_name,account_type,status,verification_status,created_by,created_at,updated_at)
+           VALUES(?,?,?,'active','pending',?,?,?)
+           ON CONFLICT(normalized_name,account_type) DO NOTHING""",
+        (legal_name,normalized,account_type,user_id,now,now)
+    )
+    company=conn.execute(
+        "SELECT id FROM companies WHERE normalized_name=? AND account_type=?",
+        (normalized,account_type)
+    ).fetchone()
+    if not company:
+        raise RuntimeError("Company account gagal dibuat.")
+    conn.execute(
+        """INSERT INTO company_memberships
+           (company_id,user_id,role,status,joined_at,created_at)
+           VALUES(?,?,'owner','active',?,?)
+           ON CONFLICT(user_id) DO NOTHING""",
+        (company["id"],user_id,now,now)
+    )
+    conn.execute(
+        """INSERT INTO company_audit_events
+           (company_id,actor_user_id,target_user_id,event_type,detail,created_at)
+           SELECT ?,?,?, 'member_owner_created', ?,?
+           WHERE NOT EXISTS (
+             SELECT 1 FROM company_audit_events
+             WHERE company_id=? AND target_user_id=? AND event_type='member_owner_created'
+           )""",
+        (company["id"],user_id,user_id,"Initial company owner",now,company["id"],user_id)
+    )
+    return company["id"]
+
+
 def login_required(fn):
     @wraps(fn)
     def wrapped(*a, **kw):
@@ -771,7 +825,7 @@ BASE = """
 :root{font-family:Arial,sans-serif;color:#172033;background:#f4f6fa}body{margin:0}header{background:#10243a;color:white;padding:16px 5%;display:flex;justify-content:space-between;gap:15px;flex-wrap:wrap}a{color:#087e8b;text-decoration:none}header a{color:white;margin-right:14px}.wrap{max-width:1100px;margin:28px auto;padding:0 18px}.card{background:white;border:1px solid #e1e6ee;border-radius:12px;padding:18px;margin:12px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}input,select,textarea{box-sizing:border-box;width:100%;padding:11px;margin:6px 0 14px;border:1px solid #ccd4df;border-radius:7px}button,.btn{background:#087e8b;color:white;border:0;border-radius:7px;padding:10px 15px;cursor:pointer;display:inline-block}small,.muted{color:#657386}.pill{background:#e8f4f5;border-radius:20px;padding:4px 9px;font-size:12px}label{font-weight:600}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:10px;border-bottom:1px solid #e4e9ef}footer{padding:25px;text-align:center;color:#778}h1{font-size:30px}.flash{padding:12px;background:#fff4d6;border-radius:8px;margin:10px 0}
 header strong{font-size:22px;letter-spacing:.2px}header nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header a:hover{text-decoration:underline}.wrap{min-height:70vh}h1,h2,h3{line-height:1.25}h2{margin-top:28px}button:hover,.btn:hover{background:#066874;color:#fff}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #7ccbd2;outline-offset:2px}input:focus,select:focus,textarea:focus{border-color:#087e8b;box-shadow:0 0 0 2px #087e8b22}textarea{min-height:110px;resize:vertical}table{display:block;overflow-x:auto;white-space:nowrap}th{background:#f7f9fc}footer a{color:#087e8b}footer a:hover{text-decoration:underline}.card h3{margin-top:10px}.pill{display:inline-block}
 @media(max-width:640px){header{padding:14px 18px}header nav{width:100%;gap:10px}header nav a{margin-right:2px}.wrap{margin:18px auto;padding:0 12px}h1{font-size:26px}.card{padding:14px}button,.btn{padding:10px 12px}}
-</style></head><body><header><strong>AlatHub</strong><nav><a href="/">Beranda</a><a href="/marketplace">Marketplace</a><a href="/about">Tentang</a><a href="/faq">FAQ</a>{% if me %}<a href="/dashboard">Dashboard</a>{% if me.role == "admin" %}<a href="/admin/commission">Komisi</a><a href="/admin/commission/accruals">Akrual komisi</a><a href="/admin/commission/invoices">Invoice komisi</a><a href="/admin/billing">Billing</a><a href="/admin/disputes">Sengketa</a>{% endif %}<a href="/profile">Profil</a><a href="/notifications">Notifikasi ({{unread_count}})</a><form style="display:inline" method="post" action="/logout"><input type="hidden" name="_csrf" value="{{csrf}}"><button>Keluar</button></form>{% else %}<a href="/login">Masuk</a><a href="/register">Daftar</a>{% endif %}</nav></header><main class="wrap">
+</style></head><body><header><strong>AlatHub</strong><nav><a href="/">Beranda</a><a href="/marketplace">Marketplace</a><a href="/about">Tentang</a><a href="/faq">FAQ</a>{% if me %}<a href="/dashboard">Dashboard</a>{% if me.role == "admin" %}<a href="/admin/commission">Komisi</a><a href="/admin/commission/accruals">Akrual komisi</a><a href="/admin/commission/invoices">Invoice komisi</a><a href="/admin/billing">Billing</a><a href="/admin/disputes">Sengketa</a>{% endif %}<a href="/company">Organisasi</a><a href="/profile">Profil</a><a href="/notifications">Notifikasi ({{unread_count}})</a><form style="display:inline" method="post" action="/logout"><input type="hidden" name="_csrf" value="{{csrf}}"><button>Keluar</button></form>{% else %}<a href="/login">Masuk</a><a href="/register">Daftar</a>{% endif %}</nav></header><main class="wrap">
 {% for m in get_flashed_messages() %}<div class="flash">{{m}}</div>{% endfor %}{{body|safe}}</main><footer>AlatHub · Marketplace B2B alat berat dan suku cadang Indonesia<br><a href="/terms">Syarat dan Ketentuan</a> · <a href="/privacy">Kebijakan Privasi</a></footer></body></html>
 """
 def page(title, body, **ctx):
@@ -859,10 +913,12 @@ def register():
         if not email or "@" not in email or not company or role not in ("buyer","supplier") or len(password)<10 or not valid_phone(phone):
             flash("Lengkapi data perusahaan, email, nomor telepon valid, dan kata sandi minimal 10 karakter."); return redirect(url_for("register"))
         try:
-            db().execute("INSERT INTO users(email,password_hash,role,company,phone,created_at) VALUES(?,?,?,?,?,?)",
-                         (email,generate_password_hash(password),role,company,phone,datetime.now(timezone.utc).isoformat()))
-            db().commit(); flash("Akun dibuat. Silakan masuk."); return redirect(url_for("login"))
+            cur=db().execute("INSERT INTO users(email,password_hash,role,company,phone,created_at) VALUES(?,?,?,?,?,?)",
+                             (email,generate_password_hash(password),role,company,phone,datetime.now(timezone.utc).isoformat()))
+            create_company_for_user(cur.lastrowid,email,role,company)
+            db().commit(); flash("Akun dan organisasi perusahaan berhasil dibuat. Silakan masuk."); return redirect(url_for("login"))
         except sqlite3.IntegrityError:
+            db().rollback()
             flash("Email sudah terdaftar.")
     return page("Daftar", """<div class=card><h1>Daftar AlatHub</h1><form method=post><input type=hidden name=_csrf value="{{csrf}}"><label>Nama perusahaan</label><input name=company required><label>Nomor telepon / WhatsApp</label><input name=phone type=tel placeholder="+62..." required><label>Email</label><input name=email type=email required><label>Peran</label><select name=role><option value=buyer>Pembeli</option><option value=supplier>Pemasok</option></select><label>Kata sandi (min. 10 karakter)</label><input name=password type=password minlength=10 required><button>Buat akun</button></form></div>""")
 
@@ -994,6 +1050,181 @@ def review_company_document(document_id,action):
     db().commit()
     flash("Hasil pemeriksaan dokumen disimpan.")
     return redirect(url_for("dashboard"))
+
+@app.get("/company")
+@login_required
+def company_home():
+    membership=company_membership_for_user()
+    if not membership:
+        abort(403)
+    company_id=membership["company_id"]
+    members=db().execute(
+        """SELECT m.role,m.status,m.joined_at,u.email,u.company,u.active
+           FROM company_memberships m JOIN users u ON u.id=m.user_id
+           WHERE m.company_id=? ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'company_admin' THEN 1 ELSE 2 END,m.id""",
+        (company_id,)
+    ).fetchall()
+    invitations=db().execute(
+        """SELECT email,role,expires_at,created_at FROM company_invitations
+           WHERE company_id=? AND accepted_at IS NULL AND revoked_at IS NULL
+             AND expires_at>? ORDER BY id DESC""",
+        (company_id,datetime.now(timezone.utc).isoformat())
+    ).fetchall()
+    can_manage=membership["role"] in ("owner","company_admin")
+    return page("Organisasi perusahaan","""<div class=card>
+      <h1>Organisasi perusahaan</h1><p><b>{{company.legal_name}}</b></p>
+      <p>Jenis akun: {{company.account_type}} · Status organisasi: {{company.company_status}} · Pemeriksaan dokumen: {{company.verification_status}}</p>
+      <p class=muted>Persetujuan dokumen adalah pemeriksaan internal AlatHub, bukan verifikasi pemerintah.</p>
+      </div>
+      <div class=card><h2>Anggota perusahaan</h2><table><tr><th>Email</th><th>Peran</th><th>Status</th><th>Bergabung</th></tr>
+      {% for m in members %}<tr><td>{{m.email}}</td><td>{{m.role}}</td><td>{{m.status}}</td><td>{{m.joined_at[:10]}}</td></tr>{% else %}<tr><td colspan=4>Belum ada anggota.</td></tr>{% endfor %}</table></div>
+      {% if can_manage %}<div class=card><h2>Undang anggota</h2>
+      <form method=post action=/company/invitations><input type=hidden name=_csrf value="{{csrf}}">
+      <label>Email anggota</label><input type=email name=email required>
+      <label>Hak akses</label><select name=role required>
+      {% if company.account_type=='buyer' %}<option value=company_admin>Company Admin</option><option value=procurement_manager>Procurement Manager</option><option value=procurement_staff>Procurement Staff</option><option value=finance>Finance</option><option value=viewer>Viewer</option>
+      {% else %}<option value=company_admin>Company Admin</option><option value=supplier_manager>Supplier Manager</option><option value=supplier_staff>Supplier Staff</option><option value=finance>Finance</option><option value=viewer>Viewer</option>{% endif %}
+      </select><button>Buat undangan</button></form>
+      <p class=muted>Undangan berlaku 7 hari. Salin tautan undangan dan kirimkan melalui kanal perusahaan yang Anda pilih.</p>
+      </div>
+      <div class=card><h2>Undangan aktif</h2><table><tr><th>Email</th><th>Peran</th><th>Kedaluwarsa</th></tr>
+      {% for inv in invitations %}<tr><td>{{inv.email}}</td><td>{{inv.role}}</td><td>{{inv.expires_at[:10]}}</td></tr>{% else %}<tr><td colspan=3>Tidak ada undangan aktif.</td></tr>{% endfor %}</table></div>{% endif %}
+      """,company=membership,members=members,invitations=invitations,can_manage=can_manage)
+
+
+@app.post("/company/invitations")
+@login_required
+def company_create_invitation():
+    membership=company_membership_for_user()
+    if not membership or membership["role"] not in ("owner","company_admin"):
+        abort(403)
+    email=request.form.get("email","").strip().lower()
+    role=request.form.get("role","")
+    buyer_roles={"company_admin","procurement_manager","procurement_staff","finance","viewer"}
+    supplier_roles={"company_admin","supplier_manager","supplier_staff","finance","viewer"}
+    allowed=buyer_roles if membership["account_type"]=="buyer" else supplier_roles
+    if "@" not in email or len(email)>254 or role not in allowed:
+        flash("Email atau hak akses undangan tidak valid.")
+        return redirect(url_for("company_home"))
+    existing=db().execute("SELECT id FROM users WHERE email=?",(email,)).fetchone()
+    if existing:
+        existing_membership=db().execute("SELECT company_id FROM company_memberships WHERE user_id=?",(existing["id"],)).fetchone()
+        if existing_membership:
+            flash("Email tersebut sudah terhubung ke organisasi. Gunakan akun anggota yang belum terhubung.")
+            return redirect(url_for("company_home"))
+        if existing["role"]!=membership["account_type"]:
+            flash("Jenis akun email tersebut tidak sesuai dengan organisasi.")
+            return redirect(url_for("company_home"))
+    raw_token=secrets.token_urlsafe(32)
+    token_hash=hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+    now=datetime.now(timezone.utc)
+    expires=(now+timedelta(days=7)).isoformat()
+    conn=db()
+    conn.execute(
+        """INSERT INTO company_invitations
+           (company_id,email,role,token_hash,invited_by,expires_at,created_at)
+           VALUES(?,?,?,?,?,?,?)""",
+        (membership["company_id"],email,role,token_hash,current_user()["id"],expires,now.isoformat())
+    )
+    conn.execute(
+        """INSERT INTO company_audit_events
+           (company_id,actor_user_id,event_type,detail,created_at)
+           VALUES(?,?, 'member_invited', ?,?)""",
+        (membership["company_id"],current_user()["id"],email+" | "+role,now.isoformat())
+    )
+    audit("company_member_invited","company",membership["company_id"],email+" | "+role)
+    conn.commit()
+    invite_url=url_for("company_accept_invitation",token=raw_token,_external=True)
+    return page("Undangan AlatHub","""<div class=card><h1>Undangan berhasil dibuat</h1>
+      <p>Berikan tautan ini hanya kepada {{email}}. Tautan berlaku sampai {{expires}}.</p>
+      <textarea readonly>{{invite_url}}</textarea><p class=muted>Token undangan hanya ditampilkan sekali. Jangan bagikan tautan ini di ruang publik.</p>
+      <a class=btn href=/company>Kembali ke organisasi</a></div>""",
+      email=email,expires=expires[:10],invite_url=invite_url)
+
+
+@app.route("/company/invitations/<token>",methods=["GET","POST"])
+def company_accept_invitation(token):
+    if len(token)<32 or len(token)>128:
+        abort(404)
+    token_hash=hashlib.sha256(token.encode("utf-8")).hexdigest()
+    invitation=db().execute(
+        """SELECT i.*,c.legal_name,c.account_type,c.status AS company_status
+           FROM company_invitations i JOIN companies c ON c.id=i.company_id
+           WHERE i.token_hash=?""",(token_hash,)
+    ).fetchone()
+    now=datetime.now(timezone.utc)
+    if (not invitation or invitation["accepted_at"] or invitation["revoked_at"]
+            or invitation["company_status"]!="active"
+            or datetime.fromisoformat(invitation["expires_at"])<=now):
+        abort(404)
+    if request.method=="GET":
+        me=current_user()
+        if me and me["email"]==invitation["email"]:
+            body="""<div class=card><h1>Terima undangan organisasi</h1><p>Anda diundang bergabung dengan {{company}} sebagai {{role}}.</p><form method=post><input type=hidden name=_csrf value="{{csrf}}"><button>Terima undangan</button></form></div>"""
+            return page("Terima undangan",body,company=invitation["legal_name"],role=invitation["role"])
+        if me:
+            abort(403)
+        body="""<div class=card><h1>Aktivasi undangan organisasi</h1><p>Undangan untuk {{email}} dari {{company}}.</p>
+        <form method=post><input type=hidden name=_csrf value="{{csrf}}">
+        <label>Nama perusahaan</label><input value="{{company}}" disabled>
+        <label>Nomor telepon</label><input name=phone type=tel required>
+        <label>Kata sandi (minimal 10 karakter)</label><input name=password type=password minlength=10 required>
+        <button>Buat akun dan terima undangan</button></form></div>"""
+        return page("Aktivasi undangan",body,email=invitation["email"],company=invitation["legal_name"])
+    me=current_user()
+    conn=db()
+    if me:
+        if me["email"]!=invitation["email"]:
+            abort(403)
+        user_id=me["id"]
+    else:
+        if conn.execute("SELECT id FROM users WHERE email=?",(invitation["email"],)).fetchone():
+            flash("Email sudah memiliki akun. Masuk terlebih dahulu, lalu buka kembali tautan undangan.")
+            return redirect(url_for("login"))
+        phone=request.form.get("phone","").strip()
+        password=request.form.get("password","")
+        if not valid_phone(phone) or len(password)<10:
+            flash("Nomor telepon atau kata sandi tidak valid.")
+            return redirect(url_for("company_accept_invitation",token=token))
+        cur=conn.execute(
+            """INSERT INTO users(email,password_hash,role,company,phone,created_at)
+               VALUES(?,?,?,?,?,?)""",
+            (invitation["email"],generate_password_hash(password),invitation["account_type"],
+             invitation["legal_name"],phone,now.isoformat())
+        )
+        user_id=cur.lastrowid
+    if conn.execute("SELECT id FROM company_memberships WHERE user_id=?",(user_id,)).fetchone():
+        conn.rollback()
+        flash("Akun ini sudah menjadi anggota organisasi lain.")
+        return redirect(url_for("login"))
+    accepted=conn.execute(
+        """UPDATE company_invitations SET accepted_at=?
+           WHERE id=? AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at>?""",
+        (now.isoformat(),invitation["id"],now.isoformat())
+    )
+    if accepted.rowcount!=1:
+        conn.rollback()
+        abort(409)
+    conn.execute(
+        """INSERT INTO company_memberships
+           (company_id,user_id,role,status,invited_by,joined_at,created_at)
+           VALUES(?,?,?,'active',?,?,?)""",
+        (invitation["company_id"],user_id,invitation["role"],invitation["invited_by"],now.isoformat(),now.isoformat())
+    )
+    conn.execute(
+        """INSERT INTO company_audit_events
+           (company_id,actor_user_id,target_user_id,event_type,detail,created_at)
+           VALUES(?,?,?,'member_joined',?,?)""",
+        (invitation["company_id"],user_id,user_id,invitation["role"],now.isoformat())
+    )
+    audit("company_member_joined","company",invitation["company_id"],invitation["email"])
+    conn.commit()
+    session.clear()
+    session["uid"]=user_id
+    session["_csrf"]=secrets.token_urlsafe(32)
+    flash("Anda berhasil bergabung dengan organisasi perusahaan.")
+    return redirect(url_for("company_home"))
+
 
 @app.route("/profile",methods=["GET","POST"])
 @login_required
