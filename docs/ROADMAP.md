@@ -125,3 +125,8 @@ The source-level compatibility inventory and gated implementation sequence are d
 
 
 - [x] Isolated query result facade and generated ID contract added, with SQLite tests and PostgreSQL SQL-generation fake-cursor coverage; live PostgreSQL integration remains pending.
+
+
+- [x] Versioned PostgreSQL migration ledger runner added with checksums, idempotency, and immutable-version checks.
+- [x] Live PostgreSQL integration tests and PostgreSQL 16 CI service configured; execution result still needs confirmation from GitHub Actions.
+- [ ] Define and review the initial business schema migration set before any runtime cutover.
