@@ -101,3 +101,21 @@ Important limitations remain:
 ## Draft cancellation control
 
 Admin billing now supports cancelling a draft invoice only. The cancellation changes the invoice status to `void`, appends a billing event, writes an audit record, and notifies the supplier. Issued/paid/partially-paid invoices are not voided through this action; they require a future controlled credit-note/reversal workflow. The UI labels this action as draft cancellation, not payment cancellation.
+
+
+## Runtime implementation status — development branch review (2026-11-26)
+
+A source review of the current `development` branch confirms the following internal SQLite workflows are present in `app.py`:
+
+- Admin-only draft invoice creation for supplier-plan and verification-service charges.
+- Admin draft invoice issuance with due-date validation and invoice snapshot.
+- Supplier-scoped invoice view.
+- Admin manual payment recording, including partial/full payment status updates.
+- Full payment reversal as an append-only record, with one reversal per payment and recalculated net balance.
+- Versioned commission policy, order-acceptance snapshot, completion-triggered indicative accrual, admin review, and a route to create a draft commission invoice from an approved accrual.
+
+These are application-level bookkeeping workflows only. Manual payment entry is not confirmation from a bank or payment provider. An issued internal invoice is not asserted to be a compliant Indonesian tax invoice. A commission draft is not an issued commission demand. No payment gateway, signed webhook, bank reconciliation, credit note, refund workflow, or settlement proof is established by this review.
+
+The current test file contains regression tests for invoice, manual payment, reversal, commission policy, and accrual workflows. The source-level presence of tests does not prove they pass: the GitHub Actions runner issue remains unresolved, and no green CI result is recorded in this review.
+
+The current application remains SQLite and local-filesystem based. PostgreSQL runtime support and production object storage are not implemented. Keep live collection and production deployment disabled until the commercial/legal basis, tax review, runtime migration, security review, backup/restore drill, and full acceptance suite are complete.
