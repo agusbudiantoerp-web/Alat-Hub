@@ -142,7 +142,7 @@ Supplier quotations now capture a base amount plus mobilization, freight/shippin
 
 For spare-part quotations, the form also records availability status, available quantity, part number, and item condition. The buyer/supplier dashboard displays the breakdown, and the complete terms JSON is copied into immutable quote revision history and the accepted-order snapshot.
 
-This is an amount breakdown, not a tax engine: suppliers remain responsible for entering the correct tax amount and treatment. It does not yet support multiple independently priced RFQ line items, automatic stock reservation/decrement, tax invoice generation, or contract validation. Legacy quotations remain readable; missing breakdown fields fall back to zero or the stored quote amount.
+This is an amount breakdown, not a tax engine: suppliers remain responsible for entering the correct tax amount and treatment. The multi-item workflow supports up to 20 line items within one RFQ category. Independent supplier matching per line, automatic stock reservation/decrement, tax invoice generation, and contract validation remain future work. Legacy quotations remain readable; missing breakdown fields fall back to zero or the stored quote amount.
 
 
 ## Multi-item RFQ and per-item quotation — development update (2026-11-26)

@@ -2505,10 +2505,13 @@ def test_multi_item_rfq_and_per_item_quotation(client):
         rfq=db().execute("SELECT * FROM rfqs WHERE title='Filter package CAT 320D'").fetchone()
         items=rfq_items_for_row(rfq)
         assert len(items)==2 and rfq["unit"]=="line items"
+    assert b"Oil filter 1R-1808" in buyer.get("/dashboard").data
     register(flask_app.test_client(),"Multi Item Supplier","multi-supplier@example.com","supplier")
     add_listing("multi-supplier@example.com",category="Filter",kind="parts")
     supplier=flask_app.test_client()
     login(supplier,"multi-supplier@example.com")
+    quote_page=supplier.get(f"/quote/{rfq['id']}")
+    assert quote_page.status_code==200 and b"Fuel filter 1R-0750" in quote_page.data
     payload={"_csrf":csrf(supplier),"line_item_prices":"250000\n175000",
         "price":"0","price_unit":"per item","lead_time":"4 hari","valid_until":"2099-12-31",
         "mobilization_cost":"0","shipping_cost":"100000","tax_amount":"0",
@@ -2525,6 +2528,14 @@ def test_multi_item_rfq_and_per_item_quotation(client):
         assert len(terms["line_items"])==2
         assert terms["line_items"][0]["line_total"]==2500000
         assert terms["line_items"][1]["line_total"]==875000
+        quote_id=quote["id"]
+    accepted=buyer.post(f"/quote/{quote_id}/decision/accepted",data={"_csrf":csrf(buyer)})
+    assert accepted.status_code==302
+    with flask_app.app_context():
+        order=db().execute("SELECT accepted_snapshot FROM orders WHERE quote_id=?",(quote_id,)).fetchone()
+        snapshot=json.loads(order["accepted_snapshot"])
+        assert len(snapshot["commercial_terms"]["line_items"])==2
+        assert snapshot["commercial_terms"]["line_items"][1]["name"]=="Fuel filter 1R-0750"
 
 def test_multi_item_rfq_rejects_mismatched_line_prices(client):
     register(client,"RFQ Buyer","rfq-buyer@example.com","buyer")
