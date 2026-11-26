@@ -2148,10 +2148,13 @@ def restore_bundle(bundle_path,confirm):
     if app.config.get("DATABASE_BACKEND","sqlite")!="sqlite":
         raise click.ClickException("Restore bundle otomatis saat ini hanya mendukung SQLite.")
     init_db()
-    active_db=os.path.abspath(app.config["DATABASE"])
-    if active_db==":memory:":
+    configured_db=app.config["DATABASE"]
+    if configured_db==":memory:":
         raise click.ClickException("Restore bundle tidak mendukung database in-memory.")
+    active_db=os.path.abspath(configured_db)
     upload_root=os.path.abspath(app.config["UPLOAD_FOLDER"])
+    if os.path.islink(upload_root):
+        raise click.ClickException("Direktori upload aktif tidak boleh berupa symlink.")
     bundle_path=os.path.abspath(bundle_path)
     try:
         if os.path.commonpath((os.path.realpath(upload_root),os.path.realpath(bundle_path)))==os.path.realpath(upload_root):
