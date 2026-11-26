@@ -9,11 +9,31 @@ import re
 import sqlite3
 from urllib.parse import urlparse
 
+# Keep this order aligned with the foreign-key dependencies in app.SCHEMA.
+# A source schema with any missing table is rejected before a target is touched.
 TABLE_ORDER = [
-    "schema_migrations", "users", "listings", "rfqs", "quotes",
-    "supplier_plan_assignments", "company_verification_documents",
-    "notifications", "login_attempts", "orders", "order_disputes",
-    "order_events", "audit_logs", "listing_reports",
+    "schema_migrations",
+    "users",
+    "listings",
+    "rfqs",
+    "quotes",
+    "supplier_plan_assignments",
+    "company_verification_documents",
+    "notifications",
+    "login_attempts",
+    "orders",
+    "order_disputes",
+    "order_events",
+    "billing_invoices",
+    "billing_invoice_events",
+    "billing_payments",
+    "billing_payment_reversals",
+    "platform_commission_policies",
+    "order_commission_snapshots",
+    "commission_accruals",
+    "commission_accrual_invoices",
+    "audit_logs",
+    "listing_reports",
 ]
 
 def convert_table_ddl(sql: str) -> str:
@@ -45,9 +65,16 @@ def main():
     if integrity != "ok" or fk_errors:
         raise SystemExit(f"Source database is not clean: integrity={integrity}, foreign_key_errors={len(fk_errors)}")
     present = {r[0] for r in source.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")}
-    missing = set(TABLE_ORDER) - present
-    if missing:
-        raise SystemExit("Source schema is missing expected tables: " + ", ".join(sorted(missing)))
+    expected = set(TABLE_ORDER)
+    missing = expected - present
+    unexpected = present - expected
+    if missing or unexpected:
+        details = []
+        if missing:
+            details.append("missing: " + ", ".join(sorted(missing)))
+        if unexpected:
+            details.append("not in migration allowlist: " + ", ".join(sorted(unexpected)))
+        raise SystemExit("Source schema does not match the migration allowlist (" + "; ".join(details) + "). Update TABLE_ORDER and review dependencies before retrying.")
     counts = {name: source.execute(f'SELECT COUNT(*) FROM "{name}"').fetchone()[0] for name in TABLE_ORDER}
     print("Source integrity: OK")
     for name in TABLE_ORDER:
