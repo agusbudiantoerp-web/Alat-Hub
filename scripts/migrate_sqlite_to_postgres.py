@@ -300,6 +300,30 @@ def main():
                 for statement in postgres_append_only_guard_ddl():
                     cur.execute(statement)
                 sync_identity_sequences(source, cur, sql)
+                # Record the reviewed initial schema as a baseline so the
+                # PostgreSQL app migration runner does not re-create imported tables.
+                schema_migration_path = (
+                    Path(__file__).resolve().parents[1]
+                    / "migrations"
+                    / "postgres"
+                    / "0001_initial_schema.sql"
+                )
+                schema_migration_checksum = hashlib.sha256(
+                    schema_migration_path.read_bytes()
+                ).hexdigest()
+                cur.execute("""
+                    CREATE TABLE IF NOT EXISTS alathub_schema_migrations (
+                        version BIGINT PRIMARY KEY,
+                        name TEXT NOT NULL,
+                        checksum CHAR(64) NOT NULL,
+                        applied_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    )
+                """)
+                cur.execute(
+                    "INSERT INTO alathub_schema_migrations(version,name,checksum) "
+                    "VALUES(%s,%s,%s)",
+                    (1, "AlatHub initial schema (SQLite import baseline)", schema_migration_checksum),
+                )
                 for name, expected in counts.items():
                     actual = cur.execute(sql.SQL("SELECT count(*) FROM {}").format(sql.Identifier(name))).fetchone()[0]
                     if actual != expected:
