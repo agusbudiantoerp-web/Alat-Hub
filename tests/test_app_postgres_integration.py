@@ -5,7 +5,6 @@ import uuid
 import pytest
 
 from app import app as flask_app, db
-import psycopg
 
 DATABASE_URL = os.environ.get("ALATHUB_TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(
@@ -16,6 +15,8 @@ pytestmark = pytest.mark.skipif(
 
 @pytest.fixture
 def postgres_marketplace_clients(tmp_path):
+    import psycopg
+
     schema = "alathub_app_smoke_" + uuid.uuid4().hex
     with psycopg.connect(DATABASE_URL, autocommit=True) as admin:
         admin.execute(f'CREATE SCHEMA "{schema}"')
