@@ -2969,11 +2969,14 @@ def health():
 @login_required
 def dashboard():
     u=current_user(); conn=db()
-    if not company_membership_for_user():
-        abort(403)
-    member_ids=company_member_ids()
-    if not member_ids:
-        abort(403)
+    if u["role"]=="admin":
+        member_ids=[u["id"]]
+    else:
+        if not company_membership_for_user():
+            abort(403)
+        member_ids=company_member_ids()
+        if not member_ids:
+            abort(403)
     member_marks=",".join("?" for _ in member_ids)
     member_params=tuple(member_ids)
     if u["role"]=="supplier":
