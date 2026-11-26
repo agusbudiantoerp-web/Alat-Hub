@@ -1714,7 +1714,7 @@ def health():
         if foreign_key_violations:
             return {"status":"error","database":"ok","foreign_key_violations":len(foreign_key_violations)},503
         return {"status":"ok","database":"sqlite","foreign_key_violations":0}, 200
-    except sqlite3.Error:
+    except Exception:
         return {"status":"error","database":"unavailable"}, 503
 
 @app.route("/dashboard")
@@ -1781,6 +1781,8 @@ def dashboard():
 def backup_db(output_path):
     """Create a consistent SQLite online backup without stopping the application."""
     import click
+    if app.config.get("DATABASE_BACKEND", "sqlite")!="sqlite":
+        raise click.ClickException("Perintah backup-db ini khusus SQLite. Backup PostgreSQL harus menggunakan pg_dump dan diuji terpisah.")
     init_db()
     source_path=app.config["DATABASE"]
     if source_path==":memory:":
@@ -1819,6 +1821,8 @@ def restore_db(source_path,confirm):
     import click
     if not confirm:
         raise click.ClickException("Restore membatalkan/mengganti data aktif. Ulangi dengan --confirm setelah memastikan file backup.")
+    if app.config.get("DATABASE_BACKEND", "sqlite")!="sqlite":
+        raise click.ClickException("Perintah restore-db ini khusus SQLite. Pemulihan PostgreSQL harus menggunakan prosedur pg_restore yang tervalidasi.")
     init_db()
     active_path=app.config["DATABASE"]
     if active_path==":memory:":
