@@ -155,8 +155,14 @@ def test_postgres_financial_append_only_guards_reject_mutation(postgres_connecti
 
 
 def test_postgres_app_initializer_is_idempotent_and_baselines_legacy_migrations(postgres_connection):
-    assert initialize_postgres_database(postgres_connection) == [1]
+    assert initialize_postgres_database(postgres_connection) == [1, 2]
     assert initialize_postgres_database(postgres_connection) == []
+
+    active_index = postgres_connection.execute(
+        "SELECT indexname FROM pg_indexes WHERE schemaname=current_schema() "
+        "AND indexname='uq_order_disputes_one_active_per_order'"
+    ).fetchone()
+    assert active_index is not None
 
     versions = postgres_connection.execute(
         "SELECT version FROM schema_migrations ORDER BY version"
@@ -191,7 +197,7 @@ def test_postgres_app_initializer_supports_dict_row_connection():
     try:
         with psycopg.connect(DATABASE_URL, row_factory=dict_row) as connection:
             connection.execute(f'SET search_path TO "{schema}"')
-            assert initialize_postgres_database(connection) == [1]
+            assert initialize_postgres_database(connection) == [1, 2]
             assert initialize_postgres_database(connection) == []
             row = connection.execute(
                 "SELECT count(*) AS table_count FROM information_schema.tables "
