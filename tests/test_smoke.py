@@ -995,6 +995,32 @@ def test_supplier_company_document_private_upload_and_admin_review(client):
     approved_upload=client.get(f"/company-document/{document_id}")
     assert approved_upload.status_code==200
 
+    # A repeated decision must not create duplicate audit events or notifications.
+    with flask_app.app_context():
+        audit_before=db().execute(
+            "SELECT COUNT(*) FROM audit_logs WHERE action='company_document_rejected' AND entity_id=?",
+            (document_id,),
+        ).fetchone()[0]
+        notifications_before=db().execute(
+            "SELECT COUNT(*) FROM notifications WHERE user_id=(SELECT id FROM users WHERE email='verify@example.com') AND title='Hasil verifikasi perusahaan'"
+        ).fetchone()[0]
+    repeated=client.post(f"/admin/company-document/{document_id}/approved",data={
+        "_csrf":csrf(client),"reason":"Perubahan keputusan setelah pemeriksaan."
+    },follow_redirects=True)
+    assert repeated.status_code==200
+    with flask_app.app_context():
+        doc=db().execute("SELECT status FROM company_verification_documents WHERE id=?",(document_id,)).fetchone()
+        audit_after=db().execute(
+            "SELECT COUNT(*) FROM audit_logs WHERE action='company_document_approved' AND entity_id=?",
+            (document_id,),
+        ).fetchone()[0]
+        notifications_after=db().execute(
+            "SELECT COUNT(*) FROM notifications WHERE user_id=(SELECT id FROM users WHERE email='verify@example.com') AND title='Hasil verifikasi perusahaan'"
+        ).fetchone()[0]
+        assert doc["status"]=="rejected"
+        assert audit_after==0
+        assert notifications_after==notifications_before
+
 def test_supplier_document_exactly_5_mib_is_accepted(client):
     register(client,"Exact Limit Co","exact-limit@example.com","supplier")
     login(client,"exact-limit@example.com")
