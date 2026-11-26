@@ -125,7 +125,7 @@ def qmark_to_format(sql: str) -> str:
 
         if state == "line_comment":
             out.append(ch)
-            if ch == "\\n":
+            if ch == "\n":
                 state = "normal"
             i += 1
             continue
@@ -164,7 +164,7 @@ def qmark_to_format(sql: str) -> str:
             state = "block_comment"
             block_depth = 1
         elif ch == "$":
-            match = re.match(r"\\$[A-Za-z_][A-Za-z0-9_]*\\$|\\$\\$", sql[i:])
+            match = re.match(r"\$[A-Za-z_][A-Za-z0-9_]*\$|\$\$", sql[i:])
             if match:
                 dollar_delimiter = match.group(0)
                 out.append(dollar_delimiter)
