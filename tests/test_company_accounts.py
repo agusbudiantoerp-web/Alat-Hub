@@ -322,3 +322,32 @@ def test_owner_transfer_is_audited_and_preserves_one_owner(client):
         assert db().execute(
             "SELECT COUNT(*) FROM company_audit_events WHERE event_type='company_owner_transferred'"
         ).fetchone()[0]==1
+
+def test_only_company_admin_roles_can_change_canonical_company_name(client):
+    register(client,"owner-name@example.com","PT Old Legal Name","buyer")
+    login(client,"owner-name@example.com")
+    invitation=client.post("/company/invitations",data={
+        "_csrf":csrf(client),"email":"staff-name@example.com","role":"procurement_staff",
+    })
+    token=re.search(rb"/company/invitations/([A-Za-z0-9_-]{32,128})",invitation.data).group(1).decode("ascii")
+    client.post("/logout",data={"_csrf":csrf(client)})
+    client.post(f"/company/invitations/{token}",data={
+        "_csrf":csrf(client),"phone":"+6281234567898","password":"StrongPass123!",
+    },follow_redirects=True)
+    client.post("/logout",data={"_csrf":csrf(client)})
+    login(client,"owner-name@example.com")
+    updated=client.post("/profile",data={
+        "_csrf":csrf(client),"company":"PT New Legal Name","phone":"+6281234567890",
+    },follow_redirects=True)
+    assert updated.status_code==200
+    client.post("/logout",data={"_csrf":csrf(client)})
+    login(client,"staff-name@example.com")
+    denied_edit=client.post("/profile",data={
+        "_csrf":csrf(client),"company":"PT Unauthorized Name","phone":"+6281234567899",
+    },follow_redirects=True)
+    assert denied_edit.status_code==200
+    with flask_app.app_context():
+        company=db().execute("SELECT legal_name FROM companies").fetchone()["legal_name"]
+        names=db().execute("SELECT DISTINCT company FROM users WHERE role='buyer'").fetchall()
+        assert company=="PT New Legal Name"
+        assert {row["company"] for row in names}=={"PT New Legal Name"}
