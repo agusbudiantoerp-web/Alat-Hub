@@ -183,3 +183,9 @@ Review of the SQLite schema showed three tables whose primary key is also a fore
 These keys must be supplied from the parent record, not generated independently. The PostgreSQL initial schema now keeps them as BIGINT primary keys with their foreign-key references and no identity generator. The SQLite DDL converter applies the same rule. Identity synchronization now asks PostgreSQL whether a sequence exists and skips ordinary shared keys that have no identity sequence.
 
 Regression tests cover both shared primary/foreign keys and ordinary integer identity primary keys. These changes are not yet runtime-integrated or verified by an executed CI run.
+
+## Foreign-key dependency order guard — 2026-11-26
+
+A programmatic comparison of the current `app.py` SQLite schema and the importer allowlist confirms that the existing 22-table order already places all referenced parent tables before their child tables. In particular, `platform_commission_policies` is created before `order_commission_snapshots`; no reorder was required.
+
+To prevent a future regression, the importer now inspects SQLite `PRAGMA foreign_key_list` metadata and rejects an invalid table order before touching the PostgreSQL target. Tests cover both a valid dependency order and an intentionally invalid child-before-parent order.
