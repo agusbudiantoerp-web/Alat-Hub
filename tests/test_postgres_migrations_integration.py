@@ -89,6 +89,10 @@ def test_full_alathub_initial_schema_migration(postgres_connection):
 def test_postgres_financial_append_only_guards_reject_mutation(postgres_connection):
     """Exercise all seven append-only protections on a real PostgreSQL server."""
     connection = postgres_connection
+    initial_schema = Path("migrations/postgres/0001_initial_schema.sql").read_text(encoding="utf-8")
+    assert apply_migrations(
+        connection, [Migration(1, "AlatHub initial schema", initial_schema)]
+    ) == [1]
     connection.execute(
         "INSERT INTO users(id,email,password_hash,role,company,created_at) VALUES "
         "(9101,'guard-buyer@example.test','x','buyer','Buyer','2026-11-26'),"
