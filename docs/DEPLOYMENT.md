@@ -59,4 +59,12 @@ Verifikasi arsip sebelum dipindahkan atau dipakai untuk pemulihan:
 flask --app app verify-bundle <file-arsip.zip>
 \`\`\`
 
-Verifikasi memeriksa daftar anggota arsip, path traversal, checksum setiap file, integritas SQLite, foreign key, dan tabel inti. Fitur ini belum melakukan restore otomatis bundle. Untuk pemulihan, verifikasi arsip terlebih dahulu, ekstrak database dan folder upload dalam maintenance window, buat snapshot kondisi aktif, lalu ikuti prosedur restore database dan jalankan \`audit-media\`. Jangan menimpa data aktif sebelum arsip diverifikasi dan backup kondisi terkini tersedia.
+Verifikasi memeriksa daftar anggota arsip, path traversal, checksum setiap file, integritas SQLite, foreign key, dan tabel inti.
+
+Untuk memulihkan database dan seluruh upload sekaligus, gunakan perintah berikut hanya dalam maintenance window (hentikan sementara akses tulis aplikasi):
+
+```bash
+flask --app app restore-bundle <file-arsip.zip> --confirm
+```
+
+Perintah akan memverifikasi seluruh arsip terlebih dahulu, membuat snapshot database dan menyimpan folder upload lama sebagai cadangan di samping lokasi aktif, lalu mengganti keduanya. Cadangan sebelum restore tidak dihapus otomatis. Pastikan ruang disk cukup untuk arsip, staging, dan salinan sebelum restore. Fitur restore bundle saat ini hanya mendukung SQLite; PostgreSQL tetap memerlukan prosedur `pg_dump`/`pg_restore` terpisah. Arsip memuat dokumen perusahaan privat sehingga harus disimpan terenkripsi dan dengan akses terbatas.

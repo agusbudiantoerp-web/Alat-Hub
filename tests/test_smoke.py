@@ -2078,3 +2078,54 @@ def test_postgres_append_only_guard_ddl_uses_valid_dollar_quoting():
     function_ddl = statements[::2]
     assert all("LANGUAGE plpgsql AS $alathub_guard$" in statement for statement in function_ddl)
     assert all(statement.endswith("END; $alathub_guard$") for statement in function_ddl)
+
+
+def test_restore_bundle_replaces_database_and_uploads_with_rollback_snapshots(client,tmp_path):
+    register(client,"Before Restore","before-restore@example.com","supplier")
+    upload_root=Path(flask_app.config["UPLOAD_FOLDER"])
+    upload_root.mkdir(parents=True,exist_ok=True)
+    (upload_root/"original.jpg").write_bytes(b"original-upload")
+    bundle=tmp_path/"restore-source.zip"
+    runner=flask_app.test_cli_runner()
+    created=runner.invoke(args=["backup-bundle","--output",str(bundle)])
+    assert created.exit_code==0,created.output
+    (upload_root/"original.jpg").write_bytes(b"changed-upload")
+    (upload_root/"extra.txt").write_text("must disappear",encoding="utf-8")
+    register(client,"After Backup","after-backup@example.com","supplier")
+    refused=runner.invoke(args=["restore-bundle",str(bundle)])
+    assert refused.exit_code!=0
+    assert (upload_root/"extra.txt").exists()
+    restored=runner.invoke(args=["restore-bundle",str(bundle),"--confirm"])
+    assert restored.exit_code==0,restored.output
+    assert (upload_root/"original.jpg").read_bytes()==b"original-upload"
+    assert not (upload_root/"extra.txt").exists()
+    with flask_app.app_context():
+        assert db().execute("SELECT COUNT(*) FROM users WHERE email='before-restore@example.com'").fetchone()[0]==1
+        assert db().execute("SELECT COUNT(*) FROM users WHERE email='after-backup@example.com'").fetchone()[0]==0
+        assert db().execute("PRAGMA integrity_check").fetchone()[0]=="ok"
+    assert "Snapshot database sebelum restore:" in restored.output
+    assert list(tmp_path.glob("uploads.pre-restore-bundle-*"))
+
+
+def test_restore_bundle_rejects_tampered_archive_without_changing_live_data(client,tmp_path):
+    register(client,"Keep Live Data","keep-live@example.com","supplier")
+    upload_root=Path(flask_app.config["UPLOAD_FOLDER"])
+    upload_root.mkdir(parents=True,exist_ok=True)
+    (upload_root/"keep.txt").write_text("keep",encoding="utf-8")
+    bundle=tmp_path/"valid-source.zip"
+    runner=flask_app.test_cli_runner()
+    created=runner.invoke(args=["backup-bundle","--output",str(bundle)])
+    assert created.exit_code==0,created.output
+    tampered=tmp_path/"tampered-source.zip"
+    with zipfile.ZipFile(bundle) as source,zipfile.ZipFile(tampered,"w",zipfile.ZIP_DEFLATED) as target:
+        for name in source.namelist():
+            payload=source.read(name)
+            if name=="uploads/keep.txt":
+                payload=b"tampered"
+            target.writestr(name,payload)
+    rejected=runner.invoke(args=["restore-bundle",str(tampered),"--confirm"])
+    assert rejected.exit_code!=0
+    assert (upload_root/"keep.txt").read_text(encoding="utf-8")=="keep"
+    with flask_app.app_context():
+        assert db().execute("SELECT COUNT(*) FROM users WHERE email='keep-live@example.com'").fetchone()[0]==1
+    assert not list(tmp_path.glob("test.sqlite3.pre-restore-bundle-*.sqlite3"))

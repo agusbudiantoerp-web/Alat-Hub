@@ -1,4 +1,4 @@
-import os, sqlite3, secrets, math, uuid, json, hashlib, zipfile, tempfile, shutil
+import os, sqlite3, secrets, math, uuid, json, hashlib, zipfile, tempfile, shutil, stat
 from pathlib import Path
 import click
 from datetime import datetime, date, timezone, timedelta
@@ -2046,7 +2046,8 @@ def backup_bundle(output_path):
                         relative=os.path.relpath(full,upload_root).replace(os.sep,"/")
                         archive_name="uploads/"+relative
                         archive.write(full,archive_name)
-                        with open(full,"rb") as stream:
+                        # Hash the exact bytes stored in the ZIP, not the live source file.
+                        with archive.open(archive_name) as stream:
                             digest,size=_sha256_stream(stream)
                         entries.append({"path":archive_name,"sha256":digest,"size":size})
                 manifest={"format":"alathub-backup-bundle","version":1,
@@ -2082,11 +2083,21 @@ def verify_bundle(bundle_path):
             expected={"manifest.json"}
             database_member="database/alathub.sqlite3"
             for record in records:
+                if not isinstance(record,dict):
+                    raise click.ClickException("Entri manifest tidak valid.")
                 name=record.get("path","")
-                parts=Path(name).parts
+                parts=name.split("/") if isinstance(name,str) else []
                 if (not name or name.startswith("/") or "\\" in name or
-                    any(part in ("",".","..") for part in parts) or name not in names):
-                    raise click.ClickException("Path file dalam manifest tidak aman atau tidak ditemukan.")
+                    any(part in ("",".","..") for part in parts) or
+                    (parts and parts[0].endswith(":")) or
+                    (name!="database/alathub.sqlite3" and not name.startswith("uploads/")) or
+                    name in expected or name not in names):
+                    raise click.ClickException("Path file dalam manifest tidak aman, duplikat, atau tidak ditemukan.")
+                info=archive.getinfo(name)
+                if stat.S_ISLNK((info.external_attr >> 16) & 0xffff) or info.is_dir():
+                    raise click.ClickException("Arsip tidak boleh memuat symlink atau direktori sebagai file.")
+                if not isinstance(record.get("sha256"),str) or not isinstance(record.get("size"),int) or record["size"]<0:
+                    raise click.ClickException("Checksum atau ukuran pada manifest tidak valid.")
                 expected.add(name)
                 with archive.open(name) as stream:
                     digest,size=_sha256_stream(stream)
@@ -2118,6 +2129,110 @@ def verify_bundle(bundle_path):
         click.echo("Checksum SHA-256 dan integritas database: OK")
     except (zipfile.BadZipFile,json.JSONDecodeError,OSError,KeyError,TypeError,ValueError) as exc:
         raise click.ClickException("Backup bundle tidak valid atau rusak: "+str(exc))
+
+
+@app.cli.command("restore-bundle")
+@click.argument("bundle_path",type=click.Path(exists=True,dir_okay=False))
+@click.option("--confirm",is_flag=True,help="Wajib untuk mengganti database dan seluruh file upload aktif.")
+def restore_bundle(bundle_path,confirm):
+    """Restore a verified SQLite + uploads bundle with retained rollback snapshots."""
+    if not confirm:
+        raise click.ClickException("Restore bundle akan mengganti database dan seluruh file upload aktif. Ulangi dengan --confirm setelah memeriksa arsip.")
+    if app.config.get("DATABASE_BACKEND","sqlite")!="sqlite":
+        raise click.ClickException("Restore bundle otomatis saat ini hanya mendukung SQLite.")
+    init_db()
+    active_db=os.path.abspath(app.config["DATABASE"])
+    if active_db==":memory:":
+        raise click.ClickException("Restore bundle tidak mendukung database in-memory.")
+    upload_root=os.path.abspath(app.config["UPLOAD_FOLDER"])
+    bundle_path=os.path.abspath(bundle_path)
+    try:
+        if os.path.commonpath((os.path.realpath(upload_root),os.path.realpath(bundle_path)))==os.path.realpath(upload_root):
+            raise click.ClickException("File bundle harus berada di luar direktori upload aktif.")
+    except ValueError:
+        pass
+    verify_bundle(bundle_path)
+    parent=os.path.dirname(upload_root)
+    os.makedirs(parent,exist_ok=True)
+    work=tempfile.mkdtemp(prefix=".alathub-restore-stage-",dir=parent)
+    staged_upload=os.path.join(work,"uploads")
+    os.makedirs(staged_upload,exist_ok=True)
+    timestamp=datetime.now(APP_TZ).strftime("%Y%m%d-%H%M%S")
+    suffix=uuid.uuid4().hex[:8]
+    snapshot_path=active_db+".pre-restore-bundle-"+timestamp+"-"+suffix+".sqlite3"
+    upload_backup=upload_root+".pre-restore-bundle-"+timestamp+"-"+suffix
+    active_conn=None
+    snapshot_conn=None
+    source_conn=None
+    moved_old_upload=False
+    installed_new_upload=False
+    database_changed=False
+    try:
+        with zipfile.ZipFile(bundle_path,"r") as archive:
+            for member in archive.namelist():
+                if not member.startswith("uploads/"):
+                    continue
+                relative=member[len("uploads/"):]
+                parts=relative.split("/")
+                if (not relative or any(part in ("",".","..") for part in parts) or parts[0].endswith(":") or "\\" in relative):
+                    raise click.ClickException("Path upload di dalam bundle tidak aman.")
+                destination=os.path.join(staged_upload,*parts)
+                os.makedirs(os.path.dirname(destination),exist_ok=True)
+                with archive.open(member) as source,open(destination,"xb") as target:
+                    shutil.copyfileobj(source,target)
+        active_conn=db()
+        snapshot_conn=sqlite3.connect(snapshot_path)
+        active_conn.backup(snapshot_conn)
+        snapshot_conn.close()
+        snapshot_conn=None
+        if os.path.lexists(upload_root):
+            if os.path.islink(upload_root):
+                raise click.ClickException("Direktori upload aktif tidak boleh berupa symlink.")
+            os.replace(upload_root,upload_backup)
+            moved_old_upload=True
+        os.replace(staged_upload,upload_root)
+        installed_new_upload=True
+        restored_db_path=os.path.join(work,"restore.sqlite3")
+        with zipfile.ZipFile(bundle_path,"r") as archive,archive.open("database/alathub.sqlite3") as source,open(restored_db_path,"wb") as target:
+            shutil.copyfileobj(source,target)
+        source_conn=sqlite3.connect("file:"+restored_db_path+"?mode=ro",uri=True)
+        source_conn.backup(active_conn)
+        active_conn.commit()
+        database_changed=True
+        if active_conn.execute("PRAGMA integrity_check").fetchone()[0]!="ok":
+            raise click.ClickException("Database hasil restore gagal integrity_check.")
+        if active_conn.execute("PRAGMA foreign_key_check").fetchone():
+            raise click.ClickException("Database hasil restore memiliki pelanggaran foreign key.")
+        click.echo("Restore bundle berhasil.")
+        click.echo("Snapshot database sebelum restore: "+snapshot_path)
+        click.echo("Folder upload sebelum restore: "+upload_backup if moved_old_upload else "Tidak ada folder upload lama yang perlu disimpan.")
+    except Exception as exc:
+        rollback_errors=[]
+        if database_changed and active_conn is not None and os.path.exists(snapshot_path):
+            try:
+                rollback_conn=sqlite3.connect("file:"+snapshot_path+"?mode=ro",uri=True)
+                rollback_conn.backup(active_conn)
+                active_conn.commit()
+                rollback_conn.close()
+            except Exception as rollback_exc:
+                rollback_errors.append("pemulihan database: "+str(rollback_exc))
+        try:
+            if installed_new_upload and os.path.isdir(upload_root):
+                shutil.rmtree(upload_root)
+            if moved_old_upload and os.path.lexists(upload_backup):
+                os.replace(upload_backup,upload_root)
+        except Exception as rollback_exc:
+            rollback_errors.append("pemulihan folder upload: "+str(rollback_exc))
+        detail="Restore bundle gagal; data aktif dipulihkan sejauh memungkinkan. Detail: "+str(exc)
+        if rollback_errors:
+            detail+=". PERHATIAN: "+"; ".join(rollback_errors)
+        raise click.ClickException(detail)
+    finally:
+        if source_conn is not None:
+            source_conn.close()
+        if snapshot_conn is not None:
+            snapshot_conn.close()
+        shutil.rmtree(work,ignore_errors=True)
 
 @app.cli.command("restore-db")
 @click.argument("source_path", type=click.Path(exists=True, dir_okay=False))
