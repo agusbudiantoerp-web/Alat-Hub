@@ -375,10 +375,24 @@ class PostgresConnectionFacade:
         primary_key = cls._primary_keys.get(table, "id")
         return statement.rstrip().rstrip(";") + f" RETURNING {primary_key}", primary_key, True
 
+    @staticmethod
+    def _raise_compatible_integrity_error(error: Exception) -> None:
+        try:
+            import psycopg
+        except ImportError:
+            raise error
+        if isinstance(error, psycopg.IntegrityError):
+            raise sqlite3.IntegrityError(str(error)) from error
+        raise error
+
     def execute(self, statement: str, parameters: tuple[Any, ...] | list[Any] = ()) -> CompatibleCursor:
         prepared, pk, added_returning = self._prepare_insert(statement)
         cursor = self.connection.cursor()
-        cursor.execute(qmark_to_format(prepared), parameters)
+        try:
+            cursor.execute(qmark_to_format(prepared), parameters)
+        except Exception as error:
+            cursor.close()
+            self._raise_compatible_integrity_error(error)
         generated_id = None
         if added_returning:
             row = cursor.fetchone()
@@ -395,7 +409,11 @@ class PostgresConnectionFacade:
         if added_returning:
             raise ValueError("executemany does not support generated-ID RETURNING; use a batch without lastrowid")
         cursor = self.connection.cursor()
-        cursor.executemany(qmark_to_format(prepared), parameter_sets)
+        try:
+            cursor.executemany(qmark_to_format(prepared), parameter_sets)
+        except Exception as error:
+            cursor.close()
+            self._raise_compatible_integrity_error(error)
         return CompatibleCursor(cursor)
 
     def commit(self) -> None:
