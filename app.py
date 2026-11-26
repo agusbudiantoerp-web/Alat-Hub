@@ -153,6 +153,7 @@ CREATE TABLE IF NOT EXISTS order_disputes (
  resolution TEXT DEFAULT '', resolved_by INTEGER REFERENCES users(id), created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_order_disputes_status ON order_disputes(status,created_at);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_order_disputes_one_active_per_order ON order_disputes(order_id) WHERE status IN ('open','investigating');
 CREATE TABLE IF NOT EXISTS order_events (
  id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id),
  actor_id INTEGER REFERENCES users(id), from_status TEXT, to_status TEXT NOT NULL,
