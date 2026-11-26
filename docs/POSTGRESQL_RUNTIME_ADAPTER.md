@@ -105,3 +105,16 @@ Limitations are intentional and explicit:
 - It is not wired into `app.py`; no existing route behavior has changed.
 
 Optional driver dependency is listed in `requirements-postgres.txt` and is not added to the default runtime requirements.
+
+
+## Query result facade and generated identifiers — 2026-11-26
+
+Added `DatabaseSession` and `QueryResult` to the isolated backend module:
+- `execute()` provides one execution interface for SQLite and PostgreSQL and uses the qmark translator for PostgreSQL.
+- `QueryResult` exposes `fetchone()`, `fetchall()`, `rowcount`, and an explicit `lastrowid` compatibility property.
+- `execute_insert()` retrieves SQLite `cursor.lastrowid`; for PostgreSQL it appends a validated `RETURNING <id_column>` clause and captures the generated key.
+- `open_database_session()` creates the connection and facade together.
+
+Identifier validation only accepts simple ASCII identifiers beginning with a letter or underscore. PostgreSQL INSERT statements passed to `execute_insert()` must not already contain a RETURNING clause.
+
+The new contract tests cover SQLite insert/read behavior and generated IDs, plus PostgreSQL SQL generation using a fake cursor. The fake cursor test checks statement construction only; it is **not** a PostgreSQL server integration test. The facade remains isolated and is not imported by `app.py`. It does not yet cover all application-specific query patterns, executemany, server-side cursors, savepoints, or conflict/replace semantics.
