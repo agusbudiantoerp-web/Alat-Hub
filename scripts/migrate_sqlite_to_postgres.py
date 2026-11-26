@@ -5,6 +5,7 @@ application PostgreSQL-compatible; runtime support is a separate engineering pha
 """
 from __future__ import annotations
 import argparse
+from contextlib import closing
 import hashlib
 import json
 import re
@@ -248,70 +249,68 @@ def main():
         except ImportError:
             raise SystemExit("Install dependencies: pip install -r requirements-postgres.txt")
 
-    source = open_readonly_source(args.source)
-    integrity = source.execute("PRAGMA integrity_check").fetchone()[0]
-    fk_errors = source.execute("PRAGMA foreign_key_check").fetchall()
-    if integrity != "ok" or fk_errors:
-        raise SystemExit(f"Source database is not clean: integrity={integrity}, foreign_key_errors={len(fk_errors)}")
-    present = {r[0] for r in source.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")}
-    expected = set(TABLE_ORDER)
-    missing = expected - present
-    unexpected = present - expected
-    if missing or unexpected:
-        details = []
-        if missing:
-            details.append("missing: " + ", ".join(sorted(missing)))
-        if unexpected:
-            details.append("not in migration allowlist: " + ", ".join(sorted(unexpected)))
-        raise SystemExit("Source schema does not match the migration allowlist (" + "; ".join(details) + "). Update TABLE_ORDER and review dependencies before retrying.")
-    try:
-        validate_foreign_key_table_order(source, TABLE_ORDER)
-    except ValueError as exc:
-        raise SystemExit(str(exc)) from exc
-    counts = {name: source.execute(f'SELECT COUNT(*) FROM "{name}"').fetchone()[0] for name in TABLE_ORDER}
-    print("Source integrity: OK")
-    for name in TABLE_ORDER:
-        print(f"  {name}: {counts[name]} rows")
-    if not args.apply:
-        print("DRY RUN ONLY. Re-run with --apply after taking a verified backup.")
-        source.close()
-        return
-
-    with psycopg.connect(args.target_url) as target:
-        with target.cursor() as cur:
-            existing = cur.execute("SELECT count(*) FROM information_schema.tables WHERE table_schema=current_schema() AND table_type='BASE TABLE'").fetchone()[0]
-            if existing:
-                raise SystemExit("Target schema is not empty; refusing to overwrite existing tables.")
-            for name in TABLE_ORDER:
-                row = source.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone()
-                cur.execute(convert_table_ddl(row["sql"]))
-            for name in TABLE_ORDER:
-                copied = copy_table_in_batches(
-                    source, cur, sql, name, batch_size=args.batch_size
-                )
-                if copied != counts[name]:
-                    raise RuntimeError(
-                        f"Copied-row mismatch for {name}: {counts[name]} != {copied}"
+    with closing(open_readonly_source(args.source)) as source:
+        integrity = source.execute("PRAGMA integrity_check").fetchone()[0]
+        fk_errors = source.execute("PRAGMA foreign_key_check").fetchall()
+        if integrity != "ok" or fk_errors:
+            raise SystemExit(f"Source database is not clean: integrity={integrity}, foreign_key_errors={len(fk_errors)}")
+        present = {r[0] for r in source.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")}
+        expected = set(TABLE_ORDER)
+        missing = expected - present
+        unexpected = present - expected
+        if missing or unexpected:
+            details = []
+            if missing:
+                details.append("missing: " + ", ".join(sorted(missing)))
+            if unexpected:
+                details.append("not in migration allowlist: " + ", ".join(sorted(unexpected)))
+            raise SystemExit("Source schema does not match the migration allowlist (" + "; ".join(details) + "). Update TABLE_ORDER and review dependencies before retrying.")
+        try:
+            validate_foreign_key_table_order(source, TABLE_ORDER)
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
+        counts = {name: source.execute(f'SELECT COUNT(*) FROM "{name}"').fetchone()[0] for name in TABLE_ORDER}
+        print("Source integrity: OK")
+        for name in TABLE_ORDER:
+            print(f"  {name}: {counts[name]} rows")
+        if not args.apply:
+            print("DRY RUN ONLY. Re-run with --apply after taking a verified backup.")
+            return
+    
+        with psycopg.connect(args.target_url) as target:
+            with target.cursor() as cur:
+                existing = cur.execute("SELECT count(*) FROM information_schema.tables WHERE table_schema=current_schema() AND table_type='BASE TABLE'").fetchone()[0]
+                if existing:
+                    raise SystemExit("Target schema is not empty; refusing to overwrite existing tables.")
+                for name in TABLE_ORDER:
+                    row = source.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone()
+                    cur.execute(convert_table_ddl(row["sql"]))
+                for name in TABLE_ORDER:
+                    copied = copy_table_in_batches(
+                        source, cur, sql, name, batch_size=args.batch_size
                     )
-            indexes = source.execute("SELECT sql FROM sqlite_master WHERE type='index' AND sql IS NOT NULL ORDER BY name").fetchall()
-            for index in indexes:
-                cur.execute(index["sql"])
-            # Preserve append-only protections that are implemented as SQLite triggers.
-            for statement in postgres_append_only_guard_ddl():
-                cur.execute(statement)
-            sync_identity_sequences(source, cur, sql)
-            for name, expected in counts.items():
-                actual = cur.execute(sql.SQL("SELECT count(*) FROM {}").format(sql.Identifier(name))).fetchone()[0]
-                if actual != expected:
-                    raise RuntimeError(f"Row-count mismatch for {name}: {expected} != {actual}")
-                checked_rows, checksum = table_content_checksum(
-                    source, cur, sql, name, batch_size=args.batch_size
-                )
-                if checked_rows != expected:
-                    raise RuntimeError(f"Checksum row-count mismatch for {name}: {expected} != {checked_rows}")
-                print(f"  verified {name}: rows={checked_rows}, sha256={checksum}")
-    source.close()
-    print("Migration committed. Row counts match. Test the PostgreSQL-compatible application before cutover.")
-
+                    if copied != counts[name]:
+                        raise RuntimeError(
+                            f"Copied-row mismatch for {name}: {counts[name]} != {copied}"
+                        )
+                indexes = source.execute("SELECT sql FROM sqlite_master WHERE type='index' AND sql IS NOT NULL ORDER BY name").fetchall()
+                for index in indexes:
+                    cur.execute(index["sql"])
+                # Preserve append-only protections that are implemented as SQLite triggers.
+                for statement in postgres_append_only_guard_ddl():
+                    cur.execute(statement)
+                sync_identity_sequences(source, cur, sql)
+                for name, expected in counts.items():
+                    actual = cur.execute(sql.SQL("SELECT count(*) FROM {}").format(sql.Identifier(name))).fetchone()[0]
+                    if actual != expected:
+                        raise RuntimeError(f"Row-count mismatch for {name}: {expected} != {actual}")
+                    checked_rows, checksum = table_content_checksum(
+                        source, cur, sql, name, batch_size=args.batch_size
+                    )
+                    if checked_rows != expected:
+                        raise RuntimeError(f"Checksum row-count mismatch for {name}: {expected} != {checked_rows}")
+                    print(f"  verified {name}: rows={checked_rows}, sha256={checksum}")
+        print("Migration committed. Row counts match. Test the PostgreSQL-compatible application before cutover.")
+    
 if __name__ == "__main__":
     main()
