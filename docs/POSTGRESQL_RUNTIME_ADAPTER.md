@@ -160,3 +160,15 @@ The isolated adapter now also provides:
 Contract tests now cover SQLite batch inserts, PostgreSQL batch statement translation with a fake cursor, explicit nonstandard primary-key names, and cursor closure. These are adapter-level tests only. They have not been executed in this environment, and fake PostgreSQL cursors do not replace a live PostgreSQL integration test.
 
 The module remains deliberately isolated from `app.py`. Runtime integration, full business-flow parity, CI verification, and production cutover remain blocked until the complete SQL inventory and acceptance suite are addressed.
+
+## SQLite/PostgreSQL schema parity and identity sequence correction — 2026-11-26
+
+A second source comparison found two application columns introduced by additive SQLite migrations but missing from the original PostgreSQL initial schema:
+- `quotes.commercial_terms`
+- `orders.accepted_snapshot`
+
+Both are now included in the PostgreSQL initial schema with the same non-null JSON-text defaults used by the SQLite application. The source-level migration tests assert their presence.
+
+The SQLite-to-PostgreSQL importer previously advanced identity sequences only for tables with a primary-key column literally named `id`. It now detects integer primary-key columns from SQLite table metadata and synchronizes each corresponding PostgreSQL identity sequence, including `schema_migrations.version`, `supplier_plan_assignments.supplier_id`, `commission_accrual_invoices.accrual_id`, and `order_commission_snapshots.order_id`. Text primary keys such as `login_attempts.ip` are excluded.
+
+These are source changes and regression tests. They have not yet been executed against a local or CI PostgreSQL service in this session. The Flask runtime remains SQLite-only, and production migration is still not authorized.
