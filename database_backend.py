@@ -342,6 +342,8 @@ class PostgresConnectionFacade:
     suite, operational backup/restore, and production-storage review.
     """
 
+    _savepoint_ids = count(1)
+
     _primary_keys = {
         "supplier_plan_assignments": "supplier_id",
         "commission_accrual_invoices": "accrual_id",
@@ -415,7 +417,7 @@ class PostgresConnectionFacade:
     @staticmethod
     def _statement_savepoint(statement: str) -> str | None:
         if re.match(r"^\s*(INSERT|UPDATE|DELETE|MERGE)\b", statement, re.I):
-            return f"alathub_stmt_{id(statement):x}"
+            return f"alathub_stmt_{next(PostgresConnectionFacade._savepoint_ids)}"
         return None
 
     def execute(self, statement: str, parameters: tuple[Any, ...] | list[Any] = ()) -> CompatibleCursor:
