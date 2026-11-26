@@ -100,3 +100,7 @@ The detailed, Windows PowerShell-friendly dry-run/apply procedure is documented 
 ## Adapter contract follow-up
 
 Added nested transaction/savepoint behavior and corrected placeholder lexer edge cases, with regression coverage. Added a live psycopg adapter test module to the PostgreSQL CI suite. The latest push-triggered Actions job still ends in a runner-level failure with no steps or logs available (runner_id 0); therefore it does not provide evidence of a Python test failure or a passing test run. Runtime integration remains blocked pending executable CI and route-by-route SQL compatibility.
+
+## Latest adapter work
+
+Nested transaction savepoint semantics are implemented for SQLite and psycopg, and a live PostgreSQL adapter contract suite has been added. The test suite now includes real-server checks for adapter behavior and all seven append-only financial protections. CI is still not executable: the latest observed job ended with `failure`, no job steps/logs, and runner ID 0. This remains an infrastructure blocker rather than an accepted test result.
