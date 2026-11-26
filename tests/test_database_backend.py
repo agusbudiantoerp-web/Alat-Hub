@@ -65,14 +65,13 @@ def test_close_database_accepts_none():
     close_database(None)
 
 
-
 @pytest.mark.parametrize(
     ("source", "expected"),
     [
         ("SELECT * FROM users WHERE id=? AND active=?", "SELECT * FROM users WHERE id=%s AND active=%s"),
         ("SELECT '?' AS marker, ? AS value", "SELECT '?' AS marker, %s AS value"),
         ('SELECT "?" AS marker, ? AS value', 'SELECT "?" AS marker, %s AS value'),
-        ("SELECT ? -- ignore ?\nFROM users", "SELECT %s -- ignore ?\nFROM users"),
+        ("SELECT ? -- ignore ?\\nFROM users", "SELECT %s -- ignore ?\\nFROM users"),
         ("SELECT ? /* ignore ? */ + ?", "SELECT %s /* ignore ? */ + %s"),
         ("SELECT 'it''s ?' AS note, ?", "SELECT 'it''s ?' AS note, %s"),
     ],
@@ -86,18 +85,37 @@ def test_qmark_to_format_rejects_non_string():
         qmark_to_format(None)
 
 
-
 def test_sqlite_session_execute_and_result_facade(tmp_path):
     session = open_database_session("sqlite", str(tmp_path / "session.sqlite3"))
     try:
-        session.execute("CREATE TABLE item (id INTEGER PRIMARY KEY, name TEXT NOT NULL)")
+        session.execute("CREATE TABLE item (id INTEGER PRIMARY KEY, name TEXT NOT NULL)").close()
         result = session.execute_insert("INSERT INTO item(name) VALUES (?)", ("bucket",))
         assert result.lastrowid == 1
         assert result.rowcount == 1
-        row = session.execute("SELECT id, name FROM item WHERE id=?", (1,)).fetchone()
-        assert row["name"] == "bucket"
-        assert row["id"] == 1
-        assert session.execute("SELECT id FROM item").fetchall()[0]["id"] == 1
+        result.close()
+        with session.execute("SELECT id, name FROM item WHERE id=?", (1,)) as query:
+            row = query.fetchone()
+            assert row["name"] == "bucket"
+            assert row["id"] == 1
+        with session.execute("SELECT id FROM item") as query:
+            assert query.fetchall()[0]["id"] == 1
+    finally:
+        session.close()
+
+
+def test_sqlite_executemany_inserts_all_rows_and_reports_count(tmp_path):
+    session = open_database_session("sqlite", str(tmp_path / "batch.sqlite3"))
+    try:
+        session.execute("CREATE TABLE item (id INTEGER PRIMARY KEY, name TEXT NOT NULL)").close()
+        with session.executemany(
+            "INSERT INTO item(name) VALUES (?)",
+            [("Excavator",), ("Bulldozer",), ("Wheel loader",)],
+        ) as result:
+            assert result.rowcount == 3
+        with session.execute("SELECT name FROM item ORDER BY id") as result:
+            assert [row["name"] for row in result.fetchall()] == [
+                "Excavator", "Bulldozer", "Wheel loader"
+            ]
     finally:
         session.close()
 
@@ -115,65 +133,92 @@ def test_execute_insert_rejects_unsafe_identifier(tmp_path):
         session.close()
 
 
-def test_postgresql_session_translates_and_appends_returning():
-    class FakeCursor:
-        rowcount = 1
+class FakeCursor:
+    rowcount = 1
 
-        def __init__(self):
-            self.statement = None
-            self.parameters = None
-            self._row = {"id": 73}
+    def __init__(self, row=None):
+        self.statement = None
+        self.parameters = None
+        self._row = row
+        self.closed = False
+        self.batch = None
 
-        def execute(self, statement, parameters):
-            self.statement = statement
-            self.parameters = parameters
+    def execute(self, statement, parameters):
+        self.statement = statement
+        self.parameters = parameters
 
-        def fetchone(self):
-            row, self._row = self._row, None
-            return row
+    def executemany(self, statement, parameter_sets):
+        self.statement = statement
+        self.batch = list(parameter_sets)
 
-        def fetchall(self):
-            return []
+    def fetchone(self):
+        row, self._row = self._row, None
+        return row
 
-    class FakeConnection:
-        def __init__(self):
-            self.cursor_instance = FakeCursor()
+    def fetchall(self):
+        return []
 
-        def cursor(self):
-            return self.cursor_instance
+    def close(self):
+        self.closed = True
 
-        def close(self):
-            self.closed = True
 
-    conn = FakeConnection()
-    session = DatabaseSession(conn, "postgresql")
+class FakeConnection:
+    def __init__(self, cursor):
+        self.cursor_instance = cursor
+
+    def cursor(self):
+        return self.cursor_instance
+
+    def close(self):
+        self.closed = True
+
+
+@pytest.mark.parametrize(
+    ("pk_column", "pk_value"),
+    [("id", 73), ("supplier_id", 19), ("accrual_id", 44), ("order_id", 82)],
+)
+def test_postgresql_insert_returns_explicit_primary_key(pk_column, pk_value):
+    cursor = FakeCursor({pk_column: pk_value})
+    session = DatabaseSession(FakeConnection(cursor), "postgresql")
     result = session.execute_insert(
-        "INSERT INTO equipment(name) VALUES (?)",
-        ("Excavator",),
+        "INSERT INTO sample(value) VALUES (?)",
+        ("test",),
+        id_column=pk_column,
     )
-    assert conn.cursor_instance.statement == (
-        "INSERT INTO equipment(name) VALUES (%s) RETURNING id"
+    assert cursor.statement == (
+        f"INSERT INTO sample(value) VALUES (%s) RETURNING {pk_column}"
     )
-    assert conn.cursor_instance.parameters == ("Excavator",)
-    assert result.lastrowid == 73
-    assert result.rowcount == 1
+    assert result.lastrowid == pk_value
+    result.close()
+    assert cursor.closed
+
+
+def test_postgresql_insert_requires_explicit_primary_key():
+    cursor = FakeCursor({"id": 1})
+    session = DatabaseSession(FakeConnection(cursor), "postgresql")
+    with pytest.raises(ValueError, match="requires an explicit id_column"):
+        session.execute_insert("INSERT INTO sample(value) VALUES (?)", ("x",))
+
+
+def test_postgresql_executemany_translates_placeholders():
+    cursor = FakeCursor()
+    session = DatabaseSession(FakeConnection(cursor), "postgresql")
+    result = session.executemany(
+        "INSERT INTO sample(value) VALUES (?)",
+        [("one",), ("two",)],
+    )
+    assert cursor.statement == "INSERT INTO sample(value) VALUES (%s)"
+    assert cursor.batch == [("one",), ("two",)]
+    result.close()
+    assert cursor.closed
 
 
 def test_postgresql_execute_rejects_existing_returning_clause():
-    class FakeCursor:
-        rowcount = 1
-
-        def execute(self, statement, parameters):
-            self.statement = statement
-
-    class FakeConnection:
-        def cursor(self):
-            self.cursor_instance = FakeCursor()
-            return self.cursor_instance
-
-    session = DatabaseSession(FakeConnection(), "postgresql")
+    cursor = FakeCursor()
+    session = DatabaseSession(FakeConnection(cursor), "postgresql")
     with pytest.raises(ValueError, match="do not supply it in SQL"):
         session.execute_insert(
             "INSERT INTO equipment(name) VALUES (?) RETURNING id",
             ("Excavator",),
+            id_column="id",
         )
