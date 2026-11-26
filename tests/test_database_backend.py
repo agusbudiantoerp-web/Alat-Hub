@@ -2,7 +2,7 @@ import sqlite3
 
 import pytest
 
-from database_backend import close_database, connect_database, transaction
+from database_backend import close_database, connect_database, qmark_to_format, transaction
 
 
 def test_sqlite_connection_uses_mapping_rows_and_foreign_keys(tmp_path):
@@ -60,3 +60,24 @@ def test_unknown_backend_is_rejected():
 
 def test_close_database_accepts_none():
     close_database(None)
+
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("SELECT * FROM users WHERE id=? AND active=?", "SELECT * FROM users WHERE id=%s AND active=%s"),
+        ("SELECT '?' AS marker, ? AS value", "SELECT '?' AS marker, %s AS value"),
+        ('SELECT "?" AS marker, ? AS value', 'SELECT "?" AS marker, %s AS value'),
+        ("SELECT ? -- ignore ?\\nFROM users", "SELECT %s -- ignore ?\\nFROM users"),
+        ("SELECT ? /* ignore ? */ + ?", "SELECT %s /* ignore ? */ + %s"),
+        ("SELECT 'it''s ?' AS note, ?", "SELECT 'it''s ?' AS note, %s"),
+    ],
+)
+def test_qmark_to_format_preserves_quoted_text_and_comments(source, expected):
+    assert qmark_to_format(source) == expected
+
+
+def test_qmark_to_format_rejects_non_string():
+    with pytest.raises(TypeError, match="SQL statement must be a string"):
+        qmark_to_format(None)
