@@ -177,3 +177,27 @@ def test_postgres_app_initializer_refuses_untracked_nonempty_schema(postgres_con
     postgres_connection.commit()
     with pytest.raises(RuntimeError, match="non-empty PostgreSQL schema"):
         initialize_postgres_database(postgres_connection)
+
+
+
+def test_postgres_app_initializer_supports_dict_row_connection():
+    """The Flask PostgreSQL connection uses psycopg dict_row, not tuple rows."""
+    import psycopg
+    from psycopg.rows import dict_row
+
+    schema = "alathub_dictrow_" + uuid.uuid4().hex
+    with psycopg.connect(DATABASE_URL, autocommit=True) as admin:
+        admin.execute(f'CREATE SCHEMA "{schema}"')
+    try:
+        with psycopg.connect(DATABASE_URL, row_factory=dict_row) as connection:
+            connection.execute(f'SET search_path TO "{schema}"')
+            assert initialize_postgres_database(connection) == [1]
+            assert initialize_postgres_database(connection) == []
+            row = connection.execute(
+                "SELECT count(*) AS table_count FROM information_schema.tables "
+                "WHERE table_schema=current_schema() AND table_type='BASE TABLE'"
+            ).fetchone()
+            assert row["table_count"] == 24
+    finally:
+        with psycopg.connect(DATABASE_URL, autocommit=True) as admin:
+            admin.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
