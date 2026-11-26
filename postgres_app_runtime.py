@@ -45,6 +45,31 @@ def initialize_postgres_database(
         / "0001_initial_schema.sql"
     )
     migration = Migration(1, "AlatHub initial schema", path.read_text(encoding="utf-8"))
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT to_regclass('alathub_schema_migrations')"
+        )
+        ledger_exists = cursor.fetchone()[0] is not None
+        cursor.execute(
+            "SELECT count(*) FROM information_schema.tables "
+            "WHERE table_schema=current_schema() AND table_type='BASE TABLE'"
+        )
+        existing_tables = cursor.fetchone()[0]
+        if not ledger_exists and existing_tables:
+            raise RuntimeError(
+                "Refusing to initialize a non-empty PostgreSQL schema without "
+                "the AlatHub migration ledger. Use a dedicated empty schema or "
+                "complete the verified SQLite importer first."
+            )
+        if ledger_exists:
+            cursor.execute(
+                "SELECT checksum FROM alathub_schema_migrations WHERE version=1"
+            )
+            baseline = cursor.fetchone()
+            if existing_tables and baseline is None:
+                raise RuntimeError(
+                    "PostgreSQL schema has tables but no initial AlatHub baseline record."
+                )
     applied = apply_migrations(connection, [migration])
 
     timestamp = datetime.now(timezone.utc).isoformat()
