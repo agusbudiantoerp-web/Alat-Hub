@@ -1440,21 +1440,18 @@ def listing_new(listing_id):
     return page("Edit listing" if existing else "Tambah listing",body,x=existing,editing=bool(existing))
 
 def contact_sharing_reason(text_value):
-    """Return a moderation reason without retaining or logging the submitted content."""
+    """Return a moderation reason without retaining or logging submitted content."""
     import re
     value=(text_value or "").casefold()
-    if re.search(r"(?i)[a-z0-9._%+-]+\\s*(?:@|\\[at\\]|\\(at\\))\\s*[a-z0-9.-]+\\s*(?:\\.|\\[dot\\]|\\(dot\\))\\s*[a-z]{2,}", value):
+    if re.search(r"[a-z0-9._%+-]+\\s*(?:@|\\[at\\]|\\(at\\))\\s*[a-z0-9.-]+\\s*(?:\\.|\\[dot\\]|\\(dot\\))\\s*[a-z]{2,}", value):
         return "email"
-    if re.search(r"(?i)(?:https?://|www\\.|t\\.me/|wa\\.me/|bit\\.ly/|tinyurl\\.com/|instagram\\.com/|facebook\\.com/)", value):
+    if re.search(r"(?:https?://|www\\.|t\\.me/|wa\\.me/|bit\\.ly/|tinyurl\\.com/|instagram\\.com/|facebook\\.com/)", value):
         return "external_link"
-    if re.search(r"(?i)(?:whats\\s*app|wa\\.me|telegram|t\\.me|instagram|facebook|linkedin)\\s*[:@/]\\s*[a-z0-9_.+-]{3,}", value):
+    if re.search(r"(?:whats\\s*app|wa\\.me|telegram|t\\.me|instagram|facebook|linkedin)\\s*[:@/]\\s*[a-z0-9_.+-]{3,}", value):
         return "social_handle"
-    # Require an Indonesian/international prefix or a clearly phone-like sequence;
-    # ordinary part numbers, quantities and equipment model codes remain allowed.
-    if re.search(r"(?<![A-Za-z0-9])(?:\\+62|62|0)[\\s().-]*(?:8[0-9][\\s().-]*){3,}[0-9\\s().-]{3,}(?![A-Za-z0-9])", value):
+    if re.search(r"(?<![a-z0-9])(?:\\+62|62|0)[\\s().-]*(?:8[0-9][\\s().-]*){3,}[0-9\\s().-]{3,}(?![a-z0-9])", value):
         return "phone_number"
     return None
-
 
 def conversation_pair(scope_type, scope_id, other_user_id, actor_id):
     """Resolve and authorize one buyer-supplier thread; never trust IDs from the form."""
