@@ -1027,6 +1027,11 @@ def register():
 @app.route("/supplier/verification",methods=["GET","POST"])
 @role_required("supplier")
 def supplier_verification():
+    membership=company_membership_for_user()
+    if not membership or membership["account_type"]!="supplier" or membership["role"] not in ("owner","company_admin","supplier_manager","finance"):
+        abort(403)
+    supplier_ids=company_member_ids("supplier")
+    supplier_marks=",".join("?" for _ in supplier_ids)
     if request.method=="POST":
         upload=request.files.get("document")
         doc_type=request.form.get("document_type","")
@@ -1082,10 +1087,10 @@ def supplier_verification():
             raise
         flash("Dokumen terkirim dan menunggu pemeriksaan admin.")
         return redirect(url_for("supplier_verification"))
-    docs=db().execute("SELECT * FROM company_verification_documents WHERE user_id=? ORDER BY id DESC",
-                      (current_user()["id"],)).fetchall()
+    docs=db().execute("SELECT d.*,u.email AS uploaded_by_email FROM company_verification_documents d JOIN users u ON u.id=d.user_id WHERE d.user_id IN ({}) ORDER BY d.id DESC".format(supplier_marks),
+                      supplier_ids).fetchall()
     return page("Verifikasi perusahaan","""<div class=card><h1>Verifikasi perusahaan supplier</h1>
-    <p>Status menunjukkan hasil pemeriksaan dokumen secara internal oleh tim AlatHub. Persetujuan dokumen bukan verifikasi ke instansi pemerintah, bukan jaminan keabsahan legalitas, dan bukan sertifikasi perusahaan. Dokumen hanya dapat dilihat oleh pemilik akun dan admin.</p>
+    <p>Status menunjukkan hasil pemeriksaan dokumen secara internal oleh tim AlatHub. Persetujuan dokumen bukan verifikasi ke instansi pemerintah, bukan jaminan keabsahan legalitas, dan bukan sertifikasi perusahaan. Dokumen hanya dapat dilihat oleh anggota organisasi supplier dengan peran owner, company admin, supplier manager, atau finance, serta admin AlatHub.</p>
     <form method=post enctype=multipart/form-data><input type=hidden name=_csrf value="{{csrf}}">
     <label>Jenis dokumen</label><select name=document_type required><option value=nib>NIB</option><option value=npwp>NPWP</option><option value=deed>Akta perusahaan</option><option value=other>Dokumen pendukung lain</option></select>
     <label>File (PDF/JPG/PNG, maksimal 5 MB)</label><input type=file name=document accept=".pdf,.jpg,.jpeg,.png" required><button>Kirim dokumen</button></form></div>
@@ -1098,7 +1103,10 @@ def company_document_download(document_id):
     me=current_user()
     doc=db().execute("SELECT * FROM company_verification_documents WHERE id=?",(document_id,)).fetchone()
     if not doc: abort(404)
-    if me["role"]!="admin" and doc["user_id"]!=me["id"]: abort(403)
+    if me["role"]!="admin":
+        membership=company_membership_for_user()
+        if not membership or membership["account_type"]!="supplier" or membership["role"] not in ("owner","company_admin","supplier_manager","finance") or not same_company_member(doc["user_id"],me["id"]):
+            abort(403)
     # Stored names are generated UUIDs, never user paths. Validate the
     # database value as well as the resolved path before serving sensitive files.
     stored=doc["stored_filename"] or ""
