@@ -168,3 +168,7 @@ Pre-acceptance revisions archive the prior quote values before the current quote
 - [x] Dashboard supplier menunjukkan indikasi pencocokan katalog per item; part number tepat diprioritaskan, listing generik menjadi fallback.
 - [x] RFQ multi-item meminta deklarasi jumlah stok per baris dan menyimpan potensi kekurangan dalam rincian quotation.
 - [ ] Reservasi/pengurangan stok, inventory ledger, mixed-category RFQ, dan split award belum tersedia.
+
+
+### RC11 — Percakapan transaksi internal
+Fondasi thread RFQ/order dan moderasi kontak awal telah ditambahkan pada branch `codex/company-accounts-foundation`. Lihat [ANTI_DISINTERMEDIATION_POLICY.md](ANTI_DISINTERMEDIATION_POLICY.md) untuk batasan yang belum terselesaikan. Ini belum menjadi fitur anti-bypass yang lengkap dan belum melewati acceptance test.
