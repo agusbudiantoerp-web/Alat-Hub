@@ -144,7 +144,7 @@ class FakeCursor:
         self.closed = False
         self.batch = None
 
-    def execute(self, statement, parameters):
+    def execute(self, statement, parameters=()):
         self.statement = statement
         self.parameters = parameters
         self.history.append(("execute", statement, parameters))
