@@ -148,3 +148,15 @@ Added `migrations/postgres/0001_initial_schema.sql`, derived from the current `a
 The migration is executed through the versioned migration ledger, not by the Flask app at startup. A live PostgreSQL integration test now applies this complete migration in a temporary schema, re-runs it to check idempotency, and asserts the expected table and trigger counts. A separate source-level test checks the migration inventory.
 
 This is a schema migration artifact, not proof that the entire SQLite importer or Flask runtime is PostgreSQL-ready. Full data parity, all route query compatibility, and actual CI execution remain outstanding. Do not run it against a non-empty production schema.
+
+## Batch execution and cursor lifecycle hardening — 2026-11-26
+
+The isolated adapter now also provides:
+- `DatabaseSession.executemany()` for SQLite and psycopg batch execution using the same placeholder conversion.
+- `QueryResult.close()` and context-manager support so callers can deterministically release cursors after fetching.
+- An explicit PostgreSQL `id_column` requirement for `execute_insert()`. This avoids assuming every table uses an `id` key; the current schema includes primary keys such as `supplier_id`, `accrual_id`, and `order_id`.
+- SQLite continues to use the driver's native `lastrowid`; the optional `id_column` is only validated when supplied.
+
+Contract tests now cover SQLite batch inserts, PostgreSQL batch statement translation with a fake cursor, explicit nonstandard primary-key names, and cursor closure. These are adapter-level tests only. They have not been executed in this environment, and fake PostgreSQL cursors do not replace a live PostgreSQL integration test.
+
+The module remains deliberately isolated from `app.py`. Runtime integration, full business-flow parity, CI verification, and production cutover remain blocked until the complete SQL inventory and acceptance suite are addressed.
