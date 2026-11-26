@@ -1,17 +1,17 @@
 # Architecture Decision Record: Production data and file services
 
 Date: 2026-11-25
-Status: Accepted as implementation plan; not yet implemented
+Status: Partially superseded by the opt-in PostgreSQL runtime implementation on `development`; production acceptance remains pending
 
 ## Context
 
-The current Flask application is SQLite-specific. The runtime opens connections with `sqlite3.connect`, uses SQLite pragmas, SQLite row behavior, and SQLite-specific backup/restore operations. The migration script is a data-transfer utility; it does not make the application PostgreSQL-compatible.
+The application retains SQLite as its default runtime and local development backend. An opt-in PostgreSQL runtime path, adapter, versioned schema setup, and importer/startup handoff are now present on `development`. This is implementation progress, not production acceptance: the complete route suite, concurrency behavior, backup/restore, and staging migration have not been demonstrated on a functioning CI runner.
 
 Listing images and private supplier documents are currently stored on the application filesystem under the configured upload directory. This is suitable only when the deployment has persistent storage attached and a single application instance. It is not a safe shared-storage design for horizontally scaled instances.
 
 ## Decision
 
-Do not enable PostgreSQL by merely accepting `DATABASE_URL`. Implement and validate a database adapter before enabling it.
+Do not enable PostgreSQL in production merely because the opt-in runtime exists. The runtime requires explicit `DATABASE_BACKEND=postgresql`, a valid `DATABASE_URL`, and a validated `DATABASE_SCHEMA`; it must fail closed for invalid configuration. Complete all acceptance gates before production enablement.
 
 The adapter work must include:
 1. A single connection/session interface used by routes and CLI commands.
@@ -57,4 +57,4 @@ The platform must not accept real transactions until:
 
 ## Current implementation status
 
-As of this decision record, PostgreSQL runtime support and object-storage adapters are not implemented. The existing SQLite migration script is not evidence of runtime compatibility. No production deployment or restore drill is claimed.
+Current status on `development`: opt-in PostgreSQL runtime and SQLite-to-PostgreSQL importer are implemented at source level; CI execution and acceptance remain pending. Object-storage adapters are not implemented. The app still uses configured filesystem storage for uploads, so multi-instance shared storage is not supported. No production deployment, backup/restore drill, or production cutover is claimed.
