@@ -1047,6 +1047,26 @@ def test_supplier_company_document_private_upload_and_admin_review(client):
         assert audit_after==0
         assert notifications_after==notifications_before
 
+def test_private_company_document_rejects_tampered_storage_path(client,tmp_path):
+    register(client,"Path Guard Supplier","path-guard@example.com","supplier")
+    login(client,"path-guard@example.com")
+    upload_root=Path(flask_app.config["UPLOAD_FOLDER"])
+    upload_root.mkdir(parents=True,exist_ok=True)
+    (upload_root/"secret.txt").write_text("must not be downloadable")
+    with flask_app.app_context():
+        user=db().execute("SELECT id FROM users WHERE email=?",
+            ("path-guard@example.com",)).fetchone()
+        cur=db().execute("""INSERT INTO company_verification_documents
+            (user_id,document_type,stored_filename,original_filename,mime_type,status,uploaded_at)
+            VALUES(?,?,?,?,?,'pending',?)""",
+            (user["id"],"nib","../../secret.txt","nib.pdf","application/pdf","2026-11-26T00:00:00Z"))
+        db().commit()
+        document_id=cur.lastrowid
+    response=client.get(f"/company-document/{document_id}")
+    assert response.status_code==404
+    assert b"must not be downloadable" not in response.data
+
+
 def test_supplier_document_exactly_5_mib_is_accepted(client):
     register(client,"Exact Limit Co","exact-limit@example.com","supplier")
     login(client,"exact-limit@example.com")
