@@ -223,3 +223,12 @@ Added `tests/test_sqlite_to_postgres_importer_integration.py`, gated by the CI P
 - importer row counts and streaming SHA-256 checksums pass before transaction commit.
 
 This test is written but has not run successfully in CI yet. It does not authorize production migration or runtime cutover.
+
+## Adapter contract hardening and live test coverage — 2026-11-26
+
+The isolated backend contract has received additional source-level hardening:
+- qmark conversion now preserves nested block comments without duplicating comment characters, handles PostgreSQL dollar-quoted bodies, and correctly exits line comments at an actual newline;
+- SQLite nested transactions use SAVEPOINT/ROLLBACK TO/RELEASE, while psycopg 3 uses its native nested transaction context;
+- new regression tests cover nested commit/rollback, dollar-quoted and nested-comment SQL, and a live PostgreSQL adapter contract for mapping rows, generated IDs, batch execution, cursor lifecycle, and rollback.
+
+The adapter remains intentionally isolated. The live PostgreSQL contract test is gated by `ALATHUB_TEST_DATABASE_URL`; neither it nor the full application parity suite has been accepted by a successful CI run.
