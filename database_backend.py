@@ -383,8 +383,7 @@ class PostgresConnectionFacade:
         primary_key = cls._primary_keys.get(table, "id")
         return statement.rstrip().rstrip(";") + f" RETURNING {primary_key}", primary_key, True
 
-    @staticmethod
-    def _raise_compatible_integrity_error(error: Exception) -> None:
+    def _raise_compatible_integrity_error(self, error: Exception) -> None:
         try:
             import psycopg
         except ImportError:
