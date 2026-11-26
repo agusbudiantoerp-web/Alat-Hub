@@ -180,6 +180,18 @@ def test_supplier_matching_and_quote_decision(client):
     },follow_redirects=True)
     assert alt_quote.status_code == 200
 
+    # Contact details remain private before selection.
+    before_acceptance=buyer.get("/dashboard")
+    assert b"+6281234567890" not in before_acceptance.data
+    assert b"+628555666777" not in before_acceptance.data
+    token=csrf(buyer)
+    decision=buyer.post("/quote/1/decision/accepted",data={"_csrf":token},follow_redirects=True)
+    assert decision.status_code == 200
+    assert b"Supplier One" in decision.data
+    assert b"+6281234567890" in decision.data
+    assert b"total" in decision.data
+    assert b"Termasuk mobilisasi dan operator" in decision.data
+    assert b"2,400,000" in decision.data
     # A supplier cannot revise a quotation after the buyer has accepted it.
     with flask_app.app_context():
         quote_before=db().execute("SELECT price,commercial_terms FROM quotes WHERE id=1").fetchone()
@@ -195,18 +207,6 @@ def test_supplier_matching_and_quote_decision(client):
         assert quote_after["price"]==quote_before["price"]
         assert quote_after["commercial_terms"]==quote_before["commercial_terms"]
 
-    # Contact details remain private before selection.
-    before_acceptance=buyer.get("/dashboard")
-    assert b"+6281234567890" not in before_acceptance.data
-    assert b"+628555666777" not in before_acceptance.data
-    token=csrf(buyer)
-    decision=buyer.post("/quote/1/decision/accepted",data={"_csrf":token},follow_redirects=True)
-    assert decision.status_code == 200
-    assert b"Supplier One" in decision.data
-    assert b"+6281234567890" in decision.data
-    assert b"total" in decision.data
-    assert b"Termasuk mobilisasi dan operator" in decision.data
-    assert b"2,400,000" in decision.data
     # A competing quotation cannot be accepted after the RFQ was awarded.
     competing=buyer.post("/quote/2/decision/accepted",data={"_csrf":csrf(buyer)})
     assert competing.status_code==403
