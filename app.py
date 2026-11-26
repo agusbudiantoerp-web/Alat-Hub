@@ -2782,17 +2782,20 @@ def health():
 @login_required
 def dashboard():
     u=current_user(); conn=db()
+    member_ids=company_member_ids()
+    member_marks=",".join("?" for _ in member_ids)
+    member_params=tuple(member_ids)
     if u["role"]=="supplier":
-        listings=conn.execute("SELECT * FROM listings WHERE supplier_id=? ORDER BY id DESC",(u["id"],)).fetchall()
+        listings=conn.execute("SELECT * FROM listings WHERE supplier_id IN ({}) ORDER BY id DESC".format(member_marks),member_params).fetchall()
         rfqs=conn.execute("SELECT * FROM rfqs WHERE status='open' AND EXISTS (SELECT 1 FROM listings l WHERE l.supplier_id=? AND l.status='approved' AND l.kind=rfqs.kind AND l.deal_type=rfqs.deal_type AND lower(trim(l.category))=lower(trim(rfqs.category))) AND NOT EXISTS (SELECT 1 FROM quotes q WHERE q.rfq_id=rfqs.id AND q.supplier_id=? AND q.status<>'submitted') ORDER BY id DESC",(u["id"],u["id"])).fetchall()
-        quotes=conn.execute("SELECT q.*,r.title FROM quotes q JOIN rfqs r ON r.id=q.rfq_id WHERE q.supplier_id=? ORDER BY q.id DESC",(u["id"],)).fetchall()
-        orders=conn.execute("SELECT o.*,r.title,b.phone AS buyer_phone FROM orders o JOIN rfqs r ON r.id=o.rfq_id JOIN users b ON b.id=o.buyer_id WHERE o.supplier_id=? ORDER BY o.id DESC",(u["id"],)).fetchall()
-        order_events=conn.execute("SELECT e.*,o.id AS order_id FROM order_events e JOIN orders o ON o.id=e.order_id WHERE o.supplier_id=? ORDER BY e.id",(u["id"],)).fetchall()
+        quotes=conn.execute("SELECT q.*,r.title FROM quotes q JOIN rfqs r ON r.id=q.rfq_id WHERE q.supplier_id IN ({}) ORDER BY q.id DESC".format(member_marks),member_params).fetchall()
+        orders=conn.execute("SELECT o.*,r.title,NULL AS buyer_phone FROM orders o JOIN rfqs r ON r.id=o.rfq_id WHERE o.supplier_id IN ({}) ORDER BY o.id DESC".format(member_marks),member_params).fetchall()
+        order_events=conn.execute("SELECT e.*,o.id AS order_id FROM order_events e JOIN orders o ON o.id=e.order_id WHERE o.supplier_id IN ({}) ORDER BY e.id".format(member_marks),member_params).fetchall()
     elif u["role"]=="buyer":
-        listings=[]; rfqs=conn.execute("SELECT * FROM rfqs WHERE buyer_id=? ORDER BY id DESC",(u["id"],)).fetchall()
-        quotes=conn.execute("SELECT q.*,r.title,r.status AS rfq_status,u.company AS supplier_company,u.phone AS supplier_phone FROM quotes q JOIN rfqs r ON r.id=q.rfq_id JOIN users u ON u.id=q.supplier_id WHERE r.buyer_id=? ORDER BY q.id DESC",(u["id"],)).fetchall()
-        orders=conn.execute("SELECT o.*,r.title,s.phone AS supplier_phone FROM orders o JOIN rfqs r ON r.id=o.rfq_id JOIN users s ON s.id=o.supplier_id WHERE o.buyer_id=? ORDER BY o.id DESC",(u["id"],)).fetchall()
-        order_events=conn.execute("SELECT e.*,o.id AS order_id FROM order_events e JOIN orders o ON o.id=e.order_id WHERE o.buyer_id=? ORDER BY e.id",(u["id"],)).fetchall()
+        listings=[]; rfqs=conn.execute("SELECT * FROM rfqs WHERE buyer_id IN ({}) ORDER BY id DESC".format(member_marks),member_params).fetchall()
+        quotes=conn.execute("SELECT q.*,r.title,r.status AS rfq_status,u.company AS supplier_company,NULL AS supplier_phone FROM quotes q JOIN rfqs r ON r.id=q.rfq_id JOIN users u ON u.id=q.supplier_id WHERE r.buyer_id IN ({}) ORDER BY q.id DESC".format(member_marks),member_params).fetchall()
+        orders=conn.execute("SELECT o.*,r.title,NULL AS supplier_phone FROM orders o JOIN rfqs r ON r.id=o.rfq_id WHERE o.buyer_id IN ({}) ORDER BY o.id DESC".format(member_marks),member_params).fetchall()
+        order_events=conn.execute("SELECT e.*,o.id AS order_id FROM order_events e JOIN orders o ON o.id=e.order_id WHERE o.buyer_id IN ({}) ORDER BY e.id".format(member_marks),member_params).fetchall()
     else:
         listings=conn.execute("SELECT l.*,u.company FROM listings l JOIN users u ON u.id=l.supplier_id ORDER BY l.id DESC").fetchall()
         rfqs=conn.execute("SELECT r.*,u.company FROM rfqs r JOIN users u ON u.id=r.buyer_id ORDER BY r.id DESC").fetchall()
@@ -2804,19 +2807,19 @@ def dashboard():
     elif u["role"]=="supplier":
         quote_revision_history=conn.execute(
             "SELECT h.* FROM quote_revision_history h JOIN quotes q ON q.id=h.quote_id "
-            "WHERE q.supplier_id=? ORDER BY h.quote_id,h.revision_number DESC",(u["id"],)
+            "WHERE q.supplier_id IN ({}) ORDER BY h.quote_id,h.revision_number DESC".format(member_marks),member_params
         ).fetchall()
     else:
         quote_revision_history=conn.execute(
             "SELECT h.* FROM quote_revision_history h JOIN quotes q ON q.id=h.quote_id "
-            "JOIN rfqs r ON r.id=q.rfq_id WHERE r.buyer_id=? ORDER BY h.quote_id,h.revision_number DESC",
-            (u["id"],)
+            "JOIN rfqs r ON r.id=q.rfq_id WHERE r.buyer_id IN ({}) ORDER BY h.quote_id,h.revision_number DESC".format(member_marks),
+            member_params
         ).fetchall()
-    disputes=conn.execute("SELECT d.*,o.buyer_id,o.supplier_id,o.status AS order_status FROM order_disputes d JOIN orders o ON o.id=d.order_id WHERE o.buyer_id=? OR o.supplier_id=? ORDER BY d.id DESC",(u["id"],u["id"])).fetchall() if u["role"] in ("buyer","supplier") else []
+    disputes=conn.execute("SELECT d.*,o.buyer_id,o.supplier_id,o.status AS order_status FROM order_disputes d JOIN orders o ON o.id=d.order_id WHERE o.buyer_id IN ({}) OR o.supplier_id IN ({}) ORDER BY d.id DESC".format(member_marks,member_marks),member_params+member_params).fetchall() if u["role"] in ("buyer","supplier") else []
     rfq_items_map={rfq["id"]:rfq_items_for_row(rfq) for rfq in rfqs}
     rfq_match_map={}
     if u["role"]=="supplier":
-        catalog=conn.execute("SELECT id,part_number,kind,deal_type,category FROM listings WHERE supplier_id=? AND status='approved'",(u["id"],)).fetchall()
+        catalog=conn.execute("SELECT id,part_number,kind,deal_type,category FROM listings WHERE supplier_id IN ({}) AND status='approved'".format(member_marks),member_params).fetchall()
         for rfq in rfqs:
             rfq_match_map[rfq["id"]]=supplier_rfq_match_summary(rfq,catalog)
     quote_terms={q["id"]:json.loads(q["commercial_terms"] or "{}") for q in quotes}
@@ -2825,9 +2828,9 @@ def dashboard():
     users=conn.execute("SELECT u.id,u.email,u.role,u.company,u.active,COALESCE(p.plan_code,'starter') AS plan_code FROM users u LEFT JOIN supplier_plan_assignments p ON p.supplier_id=u.id ORDER BY u.id").fetchall() if u["role"]=="admin" else []
     company_docs=conn.execute("""SELECT d.*,u.company,u.email FROM company_verification_documents d
         JOIN users u ON u.id=d.user_id WHERE d.status='pending' ORDER BY d.id""").fetchall() if u["role"]=="admin" else []
-    supplier_doc_status=conn.execute("SELECT status FROM company_verification_documents WHERE user_id=? ORDER BY id DESC LIMIT 1",(u["id"],)).fetchone() if u["role"]=="supplier" else None
-    supplier_plan=conn.execute("SELECT plan_code FROM supplier_plan_assignments WHERE supplier_id=?",(u["id"],)).fetchone() if u["role"]=="supplier" else None
-    supplier_listing_count=conn.execute("SELECT COUNT(*) FROM listings WHERE supplier_id=?",(u["id"],)).fetchone()[0] if u["role"]=="supplier" else 0
+    supplier_doc_status=conn.execute("SELECT status FROM company_verification_documents WHERE user_id IN ({}) ORDER BY id DESC LIMIT 1".format(member_marks),member_params).fetchone() if u["role"]=="supplier" else None
+    supplier_plan=conn.execute("SELECT plan_code FROM supplier_plan_assignments WHERE supplier_id IN ({}) ORDER BY changed_at DESC LIMIT 1".format(member_marks),member_params).fetchone() if u["role"]=="supplier" else None
+    supplier_listing_count=conn.execute("SELECT COUNT(*) FROM listings WHERE supplier_id IN ({})".format(member_marks),member_params).fetchone()[0] if u["role"]=="supplier" else 0
     supplier_plans=conn.execute("SELECT p.supplier_id,p.plan_code,u.company,u.email FROM supplier_plan_assignments p JOIN users u ON u.id=p.supplier_id ORDER BY u.company").fetchall() if u["role"]=="admin" else []
     account_status_events=conn.execute("""SELECT l.action,l.detail,l.created_at,
         target.company AS target_company,actor.company AS actor_company
