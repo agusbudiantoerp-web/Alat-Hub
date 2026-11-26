@@ -116,3 +116,34 @@ def test_live_postgres_sqlite_compatibility_facade(postgres_session):
         row = result.fetchone()
         assert row["label"] == "first"
         assert row[0] == first_id
+
+
+def test_live_postgres_nested_transaction_uses_savepoint(postgres_session):
+    postgres_session.execute(
+        "CREATE TABLE adapter_nested (value TEXT NOT NULL)"
+    ).close()
+    postgres_session.connection.commit()
+
+    with transaction(postgres_session.connection):
+        postgres_session.execute(
+            "INSERT INTO adapter_nested(value) VALUES (?)",
+            ("outer-before",),
+        ).close()
+        with pytest.raises(RuntimeError, match="inner failure"):
+            with transaction(postgres_session.connection):
+                postgres_session.execute(
+                    "INSERT INTO adapter_nested(value) VALUES (?)",
+                    ("inner-rolled-back",),
+                ).close()
+                raise RuntimeError("inner failure")
+        postgres_session.execute(
+            "INSERT INTO adapter_nested(value) VALUES (?)",
+            ("outer-after",),
+        ).close()
+
+    with postgres_session.execute(
+        "SELECT value FROM adapter_nested ORDER BY value"
+    ) as result:
+        assert [row["value"] for row in result.fetchall()] == [
+            "outer-after", "outer-before"
+        ]
