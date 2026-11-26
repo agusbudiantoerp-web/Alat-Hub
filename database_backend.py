@@ -156,3 +156,92 @@ def qmark_to_format(sql: str) -> str:
             i += 1
 
     return "".join(out)
+
+
+
+class QueryResult:
+    """Small result facade with mapping rows and an optional generated ID."""
+
+    def __init__(self, cursor: Any, generated_id: Any = None):
+        self._cursor = cursor
+        self._generated_id = generated_id
+
+    @property
+    def rowcount(self) -> int:
+        return self._cursor.rowcount
+
+    @property
+    def lastrowid(self) -> Any:
+        # PostgreSQL IDs are supplied by execute_insert(); raw INSERTs do not
+        # pretend to expose SQLite's lastrowid behavior.
+        return self._generated_id
+
+    def fetchone(self) -> Any:
+        return self._cursor.fetchone()
+
+    def fetchall(self) -> list[Any]:
+        return self._cursor.fetchall()
+
+
+class DatabaseSession:
+    """Backend-aware execution facade; intentionally not wired into Flask yet."""
+
+    def __init__(self, connection: Any, backend: Backend):
+        if backend not in ("sqlite", "postgresql"):
+            raise ValueError(f"Unsupported database backend: {backend!r}")
+        self.connection = connection
+        self.backend = backend
+
+    def execute(self, sql: str, parameters: tuple[Any, ...] | list[Any] = ()) -> QueryResult:
+        if self.backend == "sqlite":
+            cursor = self.connection.execute(sql, parameters)
+        else:
+            cursor = self.connection.cursor()
+            cursor.execute(qmark_to_format(sql), parameters)
+        return QueryResult(cursor)
+
+    def execute_insert(
+        self,
+        sql: str,
+        parameters: tuple[Any, ...] | list[Any] = (),
+        *,
+        id_column: str = "id",
+    ) -> QueryResult:
+        """Execute one INSERT and expose its generated primary key.
+
+        For PostgreSQL, callers must pass a single-row INSERT without an
+        existing RETURNING clause. The identifier is validated before being
+        interpolated because SQL identifiers cannot be bind parameters.
+        """
+        if not id_column or not id_column.replace("_", "").isalnum():
+            raise ValueError("id_column must be a simple SQL identifier")
+
+        if self.backend == "sqlite":
+            cursor = self.connection.execute(sql, parameters)
+            return QueryResult(cursor, cursor.lastrowid)
+
+        if " returning " in sql.lower():
+            raise ValueError("execute_insert adds RETURNING; do not supply it in SQL")
+        cursor = self.connection.cursor()
+        statement = qmark_to_format(sql.rstrip().rstrip(";")) + f" RETURNING {id_column}"
+        cursor.execute(statement, parameters)
+        row = cursor.fetchone()
+        if row is None:
+            raise RuntimeError("PostgreSQL INSERT returned no generated ID")
+        generated_id = row[id_column] if isinstance(row, dict) else row[0]
+        return QueryResult(cursor, generated_id)
+
+    def close(self) -> None:
+        self.connection.close()
+
+
+def open_database_session(
+    backend: Backend,
+    database: str,
+    *,
+    sqlite_timeout: float = 5.0,
+) -> DatabaseSession:
+    return DatabaseSession(
+        connect_database(backend, database, sqlite_timeout=sqlite_timeout),
+        backend,
+    )
