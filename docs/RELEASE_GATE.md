@@ -104,3 +104,5 @@ Added nested transaction/savepoint behavior and corrected placeholder lexer edge
 ## Latest adapter work
 
 Nested transaction savepoint semantics are implemented for SQLite and psycopg, and a live PostgreSQL adapter contract suite has been added. The test suite now includes real-server checks for adapter behavior and all seven append-only financial protections. CI is still not executable: the latest observed job ended with `failure`, no job steps/logs, and runner ID 0. This remains an infrastructure blocker rather than an accepted test result.
+
+The live PostgreSQL acceptance suite has been expanded to include the opt-in SQLite-compatible facade and nested psycopg savepoint behavior. All are pending execution because Actions is still failing before runner steps begin.
