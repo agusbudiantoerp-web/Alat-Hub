@@ -18,6 +18,7 @@ pytestmark = pytest.mark.skipif(
 def test_full_sqlite_importer_migrates_and_verifies_a_real_database(tmp_path, monkeypatch):
     import psycopg
     from scripts import migrate_sqlite_to_postgres
+    from postgres_app_runtime import initialize_postgres_database
 
     app_source = Path("app.py").read_text(encoding="utf-8")
     schema_match = re.search(r'SCHEMA\s*=\s*"""([\s\S]*?)"""', app_source)
@@ -62,6 +63,10 @@ def test_full_sqlite_importer_migrates_and_verifies_a_real_database(tmp_path, mo
         target = real_connect(DATABASE_URL)
         target.execute(f'SET search_path TO "{schema_name}"')
         target.commit()
+        # Verify that the Flask initializer recognizes the importer's baseline
+        # migration checksum and only seeds the legacy app migration history.
+        assert initialize_postgres_database(target) == []
+        assert target.execute("SELECT count(*) FROM schema_migrations").fetchone()[0] == 14
         assert target.execute(
             "SELECT email FROM users WHERE id=41"
         ).fetchone() == ("migration-probe@example.test",)
