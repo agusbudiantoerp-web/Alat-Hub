@@ -1791,7 +1791,7 @@ def conversations():
            WHERE o.buyer_id IN ({buyer_marks}) OR o.supplier_id IN ({supplier_marks})
            ORDER BY last_message_id DESC,scope_type,scope_id DESC LIMIT 200""".format(
                 buyer_marks=buyer_marks,supplier_marks=supplier_marks),
-        tuple(buyer_ids)+tuple(supplier_ids)+tuple(buyer_ids)+tuple(buyer_ids)+tuple(supplier_ids)
+        tuple(buyer_ids)*6+tuple(supplier_ids)*2
     ).fetchall()
     body="""<h1>Pesan transaksi</h1><p class=muted>Setiap percakapan terikat pada RFQ atau order dan hanya dapat diakses anggota aktif dari organisasi buyer dan supplier yang terkait.</p>
     {% for c in rows %}<div class=card><b>{{c.subject}}</b><p>{{c.scope_type|upper}} #{{c.scope_id}} · {{c.other_company}}</p>
@@ -1879,7 +1879,7 @@ def quote_new(rfq_id):
     if not r: abort(404)
     matched = db().execute("SELECT 1 FROM listings WHERE supplier_id IN ({}) AND status='approved' AND kind=? AND deal_type=? AND lower(trim(category))=lower(trim(?)) LIMIT 1".format(member_marks), (*member_ids,r["kind"],r["deal_type"],r["category"])).fetchone()
     if not matched: abort(403)
-    existing=db().execute("SELECT id,status,valid_until FROM quotes WHERE rfq_id=? AND supplier_id=?",(rfq_id,current_user()["id"])).fetchone()
+    existing=db().execute("SELECT id,status,valid_until FROM quotes WHERE rfq_id=? AND supplier_id IN ({}) ORDER BY id LIMIT 1".format(member_marks),(rfq_id,*member_ids)).fetchone()
     if existing and existing["status"]!="submitted":
         abort(403)
     if existing and existing["valid_until"]<today_local().isoformat():
@@ -2105,7 +2105,7 @@ def open_order_dispute(order_id):
         return redirect(url_for("dashboard"))
     now=datetime.now(timezone.utc).isoformat()
     cur=db().execute("INSERT INTO order_disputes(order_id,opened_by,category,description,created_at,updated_at) VALUES(?,?,?,?,?,?)",(order_id,actor["id"],category,description,now,now))
-    other=order["supplier_id"] if actor["id"]==order["buyer_id"] else order["buyer_id"]
+    other=order["supplier_id"] if same_company_member(order["buyer_id"],actor["id"]) else order["buyer_id"]
     notify_user(other,"Sengketa order dibuka",f"Sengketa #{cur.lastrowid} pada order #{order_id}.","/dashboard")
     admins=db().execute("SELECT id FROM users WHERE role='admin' AND active=1").fetchall()
     for admin in admins: notify_user(admin["id"],"Sengketa order baru",f"Sengketa #{cur.lastrowid} pada order #{order_id}.","/admin/disputes")
