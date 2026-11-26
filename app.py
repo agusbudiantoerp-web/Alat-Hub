@@ -1571,7 +1571,12 @@ def conversation_pair(scope_type, scope_id, other_user_id, actor_id):
     if not row:
         abort(404)
     buyer_id=int(row["buyer_id"]); supplier_id=int(row["supplier_id"])
-    if actor_id not in (buyer_id,supplier_id) or other_user_id not in (buyer_id,supplier_id) or actor_id==other_user_id:
+    buyer_side=same_company_member(buyer_id,actor_id)
+    supplier_side=same_company_member(supplier_id,actor_id)
+    if not (buyer_side or supplier_side):
+        abort(404)
+    expected_other=supplier_id if buyer_side else buyer_id
+    if int(other_user_id)!=int(expected_other):
         abort(404)
     return buyer_id,supplier_id
 
@@ -1679,31 +1684,38 @@ def render_conversation(scope_type,scope_id,other_user_id):
 @login_required
 def conversations():
     actor=current_user()
+    membership=company_membership_for_user()
+    if not membership:
+        abort(403)
+    buyer_ids=company_member_ids("buyer") if membership["account_type"]=="buyer" else [-1]
+    supplier_ids=company_member_ids("supplier") if membership["account_type"]=="supplier" else [-1]
+    buyer_marks=",".join("?" for _ in buyer_ids)
+    supplier_marks=",".join("?" for _ in supplier_ids)
     rows=db().execute(
         """SELECT 'rfq' AS scope_type,r.id AS scope_id,r.title AS subject,
-                  CASE WHEN r.buyer_id=? THEN q.supplier_id ELSE r.buyer_id END AS other_id,
-                  CASE WHEN r.buyer_id=? THEN us.company ELSE ub.company END AS other_company,
+                  CASE WHEN r.buyer_id IN ({buyer_marks}) THEN q.supplier_id ELSE r.buyer_id END AS other_id,
+                  CASE WHEN r.buyer_id IN ({buyer_marks}) THEN us.company ELSE ub.company END AS other_company,
                   (SELECT max(m.id) FROM conversation_messages m
                    WHERE m.scope_type='rfq' AND m.scope_id=r.id
                      AND m.buyer_id=r.buyer_id AND m.supplier_id=q.supplier_id) AS last_message_id
            FROM rfqs r JOIN quotes q ON q.rfq_id=r.id
            JOIN users ub ON ub.id=r.buyer_id JOIN users us ON us.id=q.supplier_id
-           WHERE r.buyer_id=? OR q.supplier_id=?
+           WHERE r.buyer_id IN ({buyer_marks}) OR q.supplier_id IN ({supplier_marks})
            UNION ALL
            SELECT 'order' AS scope_type,o.id AS scope_id,r.title AS subject,
-                  CASE WHEN o.buyer_id=? THEN o.supplier_id ELSE o.buyer_id END AS other_id,
-                  CASE WHEN o.buyer_id=? THEN us.company ELSE ub.company END AS other_company,
+                  CASE WHEN o.buyer_id IN ({buyer_marks}) THEN o.supplier_id ELSE o.buyer_id END AS other_id,
+                  CASE WHEN o.buyer_id IN ({buyer_marks}) THEN us.company ELSE ub.company END AS other_company,
                   (SELECT max(m.id) FROM conversation_messages m
                    WHERE m.scope_type='order' AND m.scope_id=o.id
                      AND m.buyer_id=o.buyer_id AND m.supplier_id=o.supplier_id) AS last_message_id
            FROM orders o JOIN rfqs r ON r.id=o.rfq_id
            JOIN users ub ON ub.id=o.buyer_id JOIN users us ON us.id=o.supplier_id
-           WHERE o.buyer_id=? OR o.supplier_id=?
-           ORDER BY last_message_id DESC,scope_type,scope_id DESC LIMIT 200""",
-        (actor["id"],actor["id"],actor["id"],actor["id"],
-         actor["id"],actor["id"],actor["id"],actor["id"])
+           WHERE o.buyer_id IN ({buyer_marks}) OR o.supplier_id IN ({supplier_marks})
+           ORDER BY last_message_id DESC,scope_type,scope_id DESC LIMIT 200""".format(
+                buyer_marks=buyer_marks,supplier_marks=supplier_marks),
+        tuple(buyer_ids)+tuple(supplier_ids)+tuple(buyer_ids)+tuple(buyer_ids)+tuple(supplier_ids)
     ).fetchall()
-    body="""<h1>Pesan transaksi</h1><p class=muted>Setiap percakapan terikat pada RFQ atau order dan hanya dapat diakses buyer serta supplier yang terkait.</p>
+    body="""<h1>Pesan transaksi</h1><p class=muted>Setiap percakapan terikat pada RFQ atau order dan hanya dapat diakses anggota aktif dari organisasi buyer dan supplier yang terkait.</p>
     {% for c in rows %}<div class=card><b>{{c.subject}}</b><p>{{c.scope_type|upper}} #{{c.scope_id}} · {{c.other_company}}</p>
     <a class=btn href="/conversation/{{c.scope_type}}/{{c.scope_id}}/{{c.other_id}}">Buka percakapan</a></div>{% else %}<div class=card><p>Belum ada percakapan. Percakapan RFQ tersedia setelah supplier mengirim quotation.</p></div>{% endfor %}"""
     return page("Pesan",body,rows=rows)
@@ -1718,6 +1730,8 @@ def conversation_detail(scope_type,scope_id,other_user_id):
 @app.route("/rfq/new",methods=["GET","POST"])
 @role_required("buyer")
 def rfq_new():
+    if not company_permission("create_rfq","buyer"):
+        abort(403)
     if request.method=="POST":
         f=request.form
         title=f.get("title","").strip()
