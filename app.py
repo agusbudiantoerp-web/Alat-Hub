@@ -731,7 +731,7 @@ def login():
             session.clear(); session["uid"]=u["id"]; session["_csrf"]=secrets.token_urlsafe(32)
             return redirect(url_for("dashboard"))
         if not attempt or (now - datetime.fromisoformat(attempt["window_started"])).total_seconds() > 900:
-            db().execute("INSERT OR REPLACE INTO login_attempts(ip,attempts,window_started,locked_until) VALUES(?,?,?,NULL)", (ip,1,now.isoformat()))
+            db().execute("INSERT INTO login_attempts(ip,attempts,window_started,locked_until) VALUES(?,?,?,NULL) ON CONFLICT(ip) DO UPDATE SET attempts=excluded.attempts,window_started=excluded.window_started,locked_until=excluded.locked_until", (ip,1,now.isoformat()))
         else:
             count = attempt["attempts"] + 1
             from datetime import timedelta
