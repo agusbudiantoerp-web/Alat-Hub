@@ -1,8 +1,7 @@
-"""Isolated database connection primitives for AlatHub.
+"""Database connection primitives and opt-in PostgreSQL compatibility for AlatHub.
 
-This module is deliberately not wired into app.py yet. The current Flask
-application remains SQLite-only until SQL portability and workflow parity
-have been implemented and accepted.
+The development Flask branch can select PostgreSQL explicitly. SQLite remains
+the default; PostgreSQL runtime acceptance and production cutover are pending.
 """
 from __future__ import annotations
 
