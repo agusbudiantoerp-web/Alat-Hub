@@ -81,7 +81,7 @@ Order dibuat otomatis setelah buyer menerima quotation. Supplier dapat mengonfir
 ## Kebijakan platform
 Halaman Tentang, FAQ, Syarat dan Ketentuan, serta Kebijakan Privasi tersedia pada aplikasi. Dokumen Syarat dan Ketentuan serta Kebijakan Privasi masih berupa rancangan awal dan wajib ditinjau penasihat hukum sebelum peluncuran publik.
 
-Supplier dapat mengirim dokumen NIB/NPWP/akta (PDF/JPG/PNG maksimal 5 MB) melalui halaman verifikasi. Dokumen privat hanya dapat diakses pemilik akun dan admin; admin dapat menyetujui atau menolak dengan alasan.
+Supplier dapat mengirim dokumen NIB/NPWP/akta (PDF/JPG/PNG maksimal 5 MB) melalui halaman pemeriksaan dokumen. Dokumen privat hanya dapat diakses pemilik akun dan admin; admin dapat menyetujui atau menolak dengan alasan. Status disetujui hanya berarti dokumen telah ditinjau secara internal oleh AlatHub, bukan verifikasi ke instansi pemerintah atau jaminan keabsahan dokumen.
 
 ## Paket supplier (administrasi manual)
 - Paket default Starter: maksimum 10 listing per supplier.

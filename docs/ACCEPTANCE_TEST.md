@@ -52,6 +52,7 @@ Pengujian penerimaan dilakukan satu putaran setelah implementasi dinyatakan leng
 - [ ] Supplier mengunggah dokumen NIB/NPWP/akta dengan tipe dan ukuran tervalidasi.
 - [ ] Dokumen perusahaan hanya dapat diunduh oleh pemilik akun atau admin.
 - [ ] Admin menyetujui/menolak dokumen dengan catatan; status dan notifikasi supplier diperbarui.
+- [ ] Halaman supplier dan admin menjelaskan bahwa persetujuan dokumen adalah review internal, bukan verifikasi eksternal atau jaminan legalitas.
 - [ ] Aksi penting tercatat pada audit_logs.
 
 ## F. Operasional
