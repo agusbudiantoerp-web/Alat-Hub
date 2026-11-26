@@ -122,3 +122,49 @@ def test_invitation_cannot_be_accepted_twice(client):
     assert first.status_code==200
     second=client.get(f"/company/invitations/{token}")
     assert second.status_code==404
+
+
+def test_company_member_sees_company_rfq_and_suspension_revokes_access(client):
+    register(client,"owner-scope@example.com","PT Shared Procurement","buyer")
+    login(client,"owner-scope@example.com")
+    invite=client.post("/company/invitations",data={
+        "_csrf":csrf(client),
+        "email":"staff-scope@example.com",
+        "role":"procurement_staff",
+    })
+    match=re.search(rb"/company/invitations/([A-Za-z0-9_-]{32,128})",invite.data)
+    assert match
+    token=match.group(1).decode("ascii")
+    client.post("/logout",data={"_csrf":csrf(client)})
+    client.post(f"/company/invitations/{token}",data={
+        "_csrf":csrf(client),
+        "phone":"+6281234567893",
+        "password":"StrongPass123!",
+    },follow_redirects=True)
+
+    with flask_app.app_context():
+        owner_id=db().execute("SELECT id FROM users WHERE email=?",("owner-scope@example.com",)).fetchone()["id"]
+        staff_id=db().execute("SELECT id FROM users WHERE email=?",("staff-scope@example.com",)).fetchone()["id"]
+        now=datetime.now(timezone.utc).isoformat()
+        db().execute(
+            """INSERT INTO rfqs(buyer_id,title,kind,deal_type,category,specification,
+               quantity,unit,location,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)""",
+            (owner_id,"RFQ COMPANY SHARED","parts","sale","Filter","OEM",
+             10,"pcs","Bekasi",now),
+        )
+        db().commit()
+        assert alathub.same_company_member(owner_id,staff_id)
+
+    assert b"RFQ COMPANY SHARED" in client.get("/dashboard").data
+    assert client.get("/rfq/new").status_code==200
+    with flask_app.app_context():
+        staff_membership=db().execute(
+            "SELECT id FROM company_memberships WHERE user_id=?",(staff_id,)
+        ).fetchone()["id"]
+        db().execute(
+            "UPDATE company_memberships SET status='suspended' WHERE id=?",
+            (staff_membership,),
+        )
+        db().commit()
+        assert not alathub.same_company_member(owner_id,staff_id)
+    assert client.get("/dashboard").status_code==403
