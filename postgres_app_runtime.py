@@ -30,6 +30,7 @@ APPLICATION_MIGRATIONS = (
     (19, "one quotation claim per supplier organization per RFQ"),
     (20, "order delivery tracking, append-only events and goods receipts"),
     (21, "warranty claims and append-only claim event history"),
+    (22, "supplier commercial invoices and buyer acknowledgement events"),
 )
 
 
@@ -128,9 +129,15 @@ def initialize_postgres_database(
         "warranty claims and append-only claim event history",
         warranty_claims_path.read_text(encoding="utf-8"),
     )
+    commercial_invoices_path=Path(__file__).resolve().parent / "migrations" / "postgres" / "0010_order_commercial_invoices.sql"
+    commercial_invoices_migration=Migration(
+        10,
+        "supplier commercial invoices and buyer acknowledgement events",
+        commercial_invoices_path.read_text(encoding="utf-8"),
+    )
     applied = apply_migrations(
         connection,
-        [migration, active_disputes_migration, quote_history_migration, company_accounts_migration, conversations_migration, site_visits_migration, company_quote_claims_migration, order_deliveries_migration, warranty_claims_migration],
+        [migration, active_disputes_migration, quote_history_migration, company_accounts_migration, conversations_migration, site_visits_migration, company_quote_claims_migration, order_deliveries_migration, warranty_claims_migration, commercial_invoices_migration],
     )
 
     timestamp = datetime.now(timezone.utc).isoformat()
