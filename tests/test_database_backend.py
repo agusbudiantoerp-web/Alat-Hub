@@ -328,6 +328,29 @@ def test_postgres_integrity_error_rolls_back_only_statement_savepoint(monkeypatc
     assert cursor.closed
 
 
+def test_postgres_statement_error_recovers_savepoint_and_preserves_error(monkeypatch):
+    monkeypatch.setitem(
+        sys.modules,
+        "psycopg",
+        types.SimpleNamespace(IntegrityError=FakeIntegrityError),
+    )
+    cursor = FakeCursor()
+    connection = FakeConnection(cursor)
+    facade = PostgresConnectionFacade(connection)
+    statement = "UPDATE sample SET value=%s"
+    cursor.fail_on = statement
+
+    with pytest.raises(FakeIntegrityError, match="simulated unique violation"):
+        facade.execute("UPDATE sample SET value=?", ("updated",))
+
+    executed = [item[1] for item in cursor.history if item[0] == "execute"]
+    savepoint = next(sql for sql in executed if sql.startswith("SAVEPOINT "))
+    assert f"ROLLBACK TO SAVEPOINT {savepoint}" in executed
+    assert f"RELEASE SAVEPOINT {savepoint}" in executed
+    assert connection.rollback_calls == 0
+    assert cursor.closed
+
+
 def test_postgres_statement_savepoints_use_unique_names():
     names = [
         PostgresConnectionFacade._statement_savepoint("UPDATE sample SET value=?")
