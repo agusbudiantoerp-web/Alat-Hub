@@ -395,18 +395,20 @@ class PostgresConnectionFacade:
             import psycopg
         except ImportError:
             raise error
-        if isinstance(error, psycopg.IntegrityError):
-            # Recover only the failed statement when it was protected by a
-            # savepoint. This preserves earlier successful work in the caller's
-            # transaction. Fall back to a full rollback only if recovery fails.
-            if cursor is not None and savepoint is not None:
-                try:
-                    cursor.execute(f"ROLLBACK TO SAVEPOINT {savepoint}")
-                    cursor.execute(f"RELEASE SAVEPOINT {savepoint}")
-                except Exception:
-                    self.connection.rollback()
-            else:
+
+        is_integrity_error = isinstance(error, psycopg.IntegrityError)
+        if cursor is not None and savepoint is not None:
+            # Recover the failed statement for both constraint and SQL errors.
+            # This keeps the surrounding transaction usable when possible.
+            try:
+                cursor.execute(f"ROLLBACK TO SAVEPOINT {savepoint}")
+                cursor.execute(f"RELEASE SAVEPOINT {savepoint}")
+            except Exception:
                 self.connection.rollback()
+        elif is_integrity_error:
+            self.connection.rollback()
+
+        if is_integrity_error:
             raise sqlite3.IntegrityError(str(error)) from error
         raise error
 
