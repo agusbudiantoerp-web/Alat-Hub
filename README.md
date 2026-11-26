@@ -132,3 +132,7 @@ AlatHub kini memperluas akses transaksi untuk anggota aktif dalam satu organisas
 Quotation supplier dibatasi satu klaim per organisasi untuk setiap RFQ; quotation lama dibackfill ke tabel klaim organisasi. Notifikasi transaksi utama dikirim kepada anggota aktif organisasi, bukan hanya akun pemilik record.
 
 **Batasan:** beberapa operasi administratif dan integrasi eksternal masih perlu acceptance/security review. Satu akun tetap hanya dapat menjadi anggota satu organisasi. Owner transfer, multi-company switching, pengiriman email undangan, dan semua kemungkinan route non-dashboard belum dianggap selesai sampai audit dan pengujian akhir.
+
+
+### Pengelolaan organisasi lanjutan
+Owner dapat mengalihkan kepemilikan organisasi kepada anggota aktif; owner lama otomatis menjadi Company Admin. Undangan aktif/kedaluwarsa/dicabut dapat dikelola, tautan undangan dapat dibuat ulang dengan token baru (token lama dicabut), dan perubahan dicatat dalam audit organisasi. 
