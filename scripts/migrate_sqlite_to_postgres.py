@@ -61,9 +61,9 @@ def postgres_append_only_guard_ddl():
         function_name = trigger_name + "_fn"
         statements.append(
             f"CREATE OR REPLACE FUNCTION {function_name}() RETURNS trigger "
-            f"LANGUAGE plpgsql AS $ BEGIN "
+            f"LANGUAGE plpgsql AS $alathub_guard$ BEGIN "
             f"RAISE EXCEPTION USING ERRCODE = '23000', MESSAGE = '{message}'; "
-            f"END; $"
+            f"END; $alathub_guard$"
         )
         statements.append(
             f"CREATE TRIGGER {trigger_name} BEFORE {event} ON {table_name} "
