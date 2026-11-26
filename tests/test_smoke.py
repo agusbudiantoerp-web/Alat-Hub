@@ -254,6 +254,19 @@ def test_supplier_matching_and_quote_decision(client):
     assert dispute.status_code==200 and b"Sengketa berhasil dicatat" in dispute.data
     with flask_app.app_context():
         dispute_id=db().execute("SELECT id FROM order_disputes WHERE order_id=?",(order2_id,)).fetchone()["id"]
+
+    # A user who is neither buyer nor supplier must not open a dispute on this order.
+    outsider=flask_app.test_client()
+    register(outsider,"Unrelated Company","outsider@example.com","buyer")
+    login(outsider,"outsider@example.com")
+    forbidden=outsider.post(f"/order/{order2_id}/dispute",data={
+        "_csrf":csrf(outsider),"category":"quality",
+        "description":"Pengguna lain mencoba membuka sengketa pada order yang bukan miliknya."
+    })
+    assert forbidden.status_code==404
+    with flask_app.app_context():
+        assert db().execute("SELECT COUNT(*) FROM order_disputes WHERE order_id=?",(order2_id,)).fetchone()[0]==1
+
     add_admin()
     admin=flask_app.test_client()
     login(admin,"admin@example.com")
