@@ -1190,6 +1190,14 @@ def admin_commission_invoices():
         if not accrual_id or due_days not in (7,14,30,45,60) or len(note)<10:
             flash("Akrual, jatuh tempo, dan catatan invoice wajib valid.")
             return redirect(url_for("admin_commission_invoices"))
+        # Lock the accrual before checking its approval state or creating
+        # its one-to-one invoice link. This serializes invoice creation against
+        # a concurrent approval/void decision and duplicate admin submissions.
+        if app.config.get("DATABASE_BACKEND")=="postgresql":
+            conn.execute("SELECT id FROM commission_accruals WHERE id=? FOR UPDATE",
+                (accrual_id,)).fetchone()
+        elif not conn.in_transaction:
+            conn.execute("BEGIN IMMEDIATE")
         accrual=conn.execute("""SELECT a.*,u.company,u.email FROM commission_accruals a
             JOIN users u ON u.id=a.supplier_id WHERE a.id=?""",(accrual_id,)).fetchone()
         if not accrual: abort(404)
