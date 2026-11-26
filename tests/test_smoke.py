@@ -1071,10 +1071,14 @@ def test_audit_media_defaults_to_dry_run_and_deletes_only_explicit_orphans(clien
     root=Path(flask_app.config["UPLOAD_FOLDER"])
     private=root/"private"/"company-documents"
     private.mkdir(parents=True,exist_ok=True)
-    listing_orphan=root/"orphan-listing.jpg"
-    document_orphan=private/"orphan-document.pdf"
+    listing_orphan=root/("a"*32+".jpg")
+    document_orphan=private/("b"*32+".pdf")
+    unrelated=root/"do-not-delete.txt"
+    private_unrelated=private/"manual-note.txt"
     listing_orphan.write_bytes(b"listing orphan")
     document_orphan.write_bytes(b"private orphan")
+    unrelated.write_text("keep unrelated file")
+    private_unrelated.write_text("keep private unrelated file")
 
     runner=flask_app.test_cli_runner()
     dry=runner.invoke(args=["audit-media"])
@@ -1088,6 +1092,7 @@ def test_audit_media_defaults_to_dry_run_and_deletes_only_explicit_orphans(clien
     assert prune.exit_code==0, prune.output
     assert "Deleted orphan files: 2" in prune.output
     assert not listing_orphan.exists() and not document_orphan.exists()
+    assert unrelated.exists() and private_unrelated.exists()
 
 
 def test_supplier_document_exactly_5_mib_is_accepted(client):
