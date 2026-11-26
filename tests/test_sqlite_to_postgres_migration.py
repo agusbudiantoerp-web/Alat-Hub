@@ -489,6 +489,11 @@ def test_importer_rejects_guard_attached_to_wrong_table_or_without_abort():
 
 
 def test_importer_rejects_guard_without_abort_even_when_name_and_table_match():
+    from scripts.migrate_sqlite_to_postgres import (
+        APPEND_ONLY_GUARDS,
+        validate_append_only_source_guards,
+    )
+
     source = sqlite3.connect(":memory:")
     source.row_factory = sqlite3.Row
     try:
@@ -505,7 +510,6 @@ def test_importer_rejects_guard_without_abort_even_when_name_and_table_match():
             f'CREATE TRIGGER "{trigger_name}" BEFORE {event} ON "{table_name}" '
             'BEGIN SELECT 1; END'
         )
-        from scripts.migrate_sqlite_to_postgres import validate_append_only_source_guards
         with pytest.raises(ValueError, match="missing SQLite RAISE"):
             validate_append_only_source_guards(source)
     finally:
