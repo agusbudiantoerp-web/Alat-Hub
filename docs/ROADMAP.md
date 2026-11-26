@@ -111,3 +111,8 @@ AlatHub belum production-ready. Jangan buka untuk transaksi riil sampai seluruh 
 - A source inspection found two literal `\\n` sequences embedded before Python assertions in `tests/test_smoke.py`; these have been replaced with actual line breaks in commit `2fafe6a02951ca4ac99b1928d81ef67e9fea9a34`.
 - The GitHub Actions run for that commit still failed before any job step started (`runner_id=0`, `steps=[]`). This is not evidence that pytest passed or failed; runner allocation/execution is currently the blocker to reproducible CI evidence.
 - The source still uses SQLite at runtime. PostgreSQL runtime support, external object storage, malware scanning, external supplier verification, production monitoring, legal review, and staging validation remain release blockers.
+
+
+## PostgreSQL runtime adapter
+
+The source-level compatibility inventory and gated implementation sequence are documented in [docs/POSTGRESQL_RUNTIME_ADAPTER.md](POSTGRESQL_RUNTIME_ADAPTER.md). This remains design/inventory work: PostgreSQL is not a supported Flask runtime yet.
