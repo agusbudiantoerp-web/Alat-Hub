@@ -38,3 +38,26 @@ The legacy `users.role` continues to control current buyer/supplier route access
 4. Company profile edits with audit and collision-safe legal identity fields.
 5. PostgreSQL migration and application parity acceptance.
 6. Tests proving one company's users cannot read or mutate another company's data.
+
+
+## RC13 — Organization-scoped workspace and permissions
+Implemented in the continuing development branch:
+- Active member IDs are resolved server-side from one active company membership; inactive/suspended users and suspended companies fail closed.
+- Buyer dashboard RFQ/quotation/order/event/revision/dispute queries are scoped to active buyer company members.
+- Supplier dashboard listings/quotation/order/event/revision/dispute queries are scoped to active supplier company members.
+- Listing edit and supplier listing quota are company scoped.
+- RFQ cancellation, quotation acceptance, order transitions, dispute creation, supplier invoice visibility, and supplier verification document access use company membership and role checks.
+- Company roles now have an explicit server-side permission map. Viewer is read-only; finance is limited to finance-related functions and reading; procurement/supplier roles receive only their defined operational actions.
+- Owner/company admin can change member roles, suspend/reactivate non-owner members, revoke unused invitations, and inspect company audit history. Company admins cannot promote/demote another company admin; owner-only safeguards remain.
+- Transaction notifications are delivered to active members of the affected company.
+- Internal conversation and site-visit threads can be accessed by active buyer/supplier organization members; message and visit submission require role permission.
+- Supplier verification documents can be viewed by authorized active supplier-company roles (owner, company admin, supplier manager, finance), not by arbitrary members.
+- Added `company_rfq_quote_claims` with a unique (company_id, rfq_id) constraint so one supplier organization cannot submit parallel quotations through multiple staff accounts. Existing quotes are backfilled; SQLite and PostgreSQL migration 19/0007 are registered.
+
+### Scope and safeguards
+- Legacy commercial rows continue to use the original owner user ID for attribution; organization membership is resolved at authorization time. Actor IDs remain attributable.
+- An invited member sees only rows owned by members of the same active organization. Equal free-text company names never grant access.
+- Suspended membership immediately removes dashboard scope and fails authorization checks.
+- Role enforcement is applied to the primary RFQ, listing, quote, order, dispute, invoice, document, messaging, and site-visit paths. Full route-by-route acceptance/security review is still required before production.
+- Owner transfer, member removal (beyond suspension), multi-company accounts, email delivery/resend automation, and advanced delegation are not implemented.
+- These changes have regression tests added but not run yet, per the build-first/testing-at-end sequence.
