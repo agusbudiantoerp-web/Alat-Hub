@@ -1,6 +1,10 @@
+import sqlite3
+import pytest
+
 from scripts.migrate_sqlite_to_postgres import (
     APPEND_ONLY_GUARDS,
     TABLE_ORDER,
+    table_content_checksum,
     convert_table_ddl,
     copy_table_in_batches,
     integer_primary_key_columns,
@@ -372,3 +376,41 @@ def test_readonly_source_does_not_create_missing_database(tmp_path):
     with pytest.raises(sqlite3.OperationalError):
         open_readonly_source(str(missing))
     assert not missing.exists()
+
+
+def test_table_content_checksum_detects_exact_row_parity():
+    source = sqlite3.connect(":memory:")
+    source.row_factory = sqlite3.Row
+    source.execute("CREATE TABLE item (id INTEGER PRIMARY KEY, label TEXT, amount REAL)")
+    source.executemany(
+        "INSERT INTO item VALUES (?, ?, ?)",
+        [(2, "two", 20.0), (1, "one", 10.0), (3, "three", 30.5)],
+    )
+
+    class ChecksumCursor:
+        def __init__(self, rows):
+            self.rows = list(rows)
+            self.position = 0
+            self.rowcount = len(self.rows)
+        def execute(self, statement, parameters=None):
+            self.position = 0
+            assert 'ORDER BY "id"' in str(statement)
+        def fetchmany(self, size):
+            batch = self.rows[self.position:self.position + size]
+            self.position += len(batch)
+            return batch
+
+    try:
+        expected = source.execute("SELECT id, label, amount FROM item ORDER BY id").fetchall()
+        target = ChecksumCursor(expected)
+        count, digest = table_content_checksum(source, target, FakeSQLModule, "item", 2)
+        assert count == 3
+        assert len(digest) == 64
+
+        corrupted = [tuple(row) for row in expected]
+        corrupted[1] = (2, "tampered", 20.0)
+        target = ChecksumCursor(corrupted)
+        with pytest.raises(RuntimeError, match="Content checksum mismatch"):
+            table_content_checksum(source, target, FakeSQLModule, "item", 2)
+    finally:
+        source.close()
