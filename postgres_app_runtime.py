@@ -29,6 +29,7 @@ APPLICATION_MIGRATIONS = (
     (18, "transaction-scoped site visit scheduling and append-only visit events"),
     (19, "one quotation claim per supplier organization per RFQ"),
     (20, "order delivery tracking, append-only events and goods receipts"),
+    (21, "warranty claims and append-only claim event history"),
 )
 
 
@@ -121,9 +122,15 @@ def initialize_postgres_database(
         "order delivery tracking, append-only events and goods receipts",
         order_deliveries_path.read_text(encoding="utf-8"),
     )
+    warranty_claims_path=Path(__file__).resolve().parent / "migrations" / "postgres" / "0009_warranty_claims.sql"
+    warranty_claims_migration=Migration(
+        9,
+        "warranty claims and append-only claim event history",
+        warranty_claims_path.read_text(encoding="utf-8"),
+    )
     applied = apply_migrations(
         connection,
-        [migration, active_disputes_migration, quote_history_migration, company_accounts_migration, conversations_migration, site_visits_migration, company_quote_claims_migration, order_deliveries_migration],
+        [migration, active_disputes_migration, quote_history_migration, company_accounts_migration, conversations_migration, site_visits_migration, company_quote_claims_migration, order_deliveries_migration, warranty_claims_migration],
     )
 
     timestamp = datetime.now(timezone.utc).isoformat()
