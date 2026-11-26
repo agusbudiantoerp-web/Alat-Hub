@@ -143,3 +143,118 @@ def test_foreign_key_table_order_rejects_child_before_parent():
             validate_foreign_key_table_order(connection, ["child", "parent"])
     finally:
         connection.close()
+
+
+def _split_sql_columns(definition):
+    parts = []
+    current = []
+    depth = 0
+    quote = None
+    index = 0
+    while index < len(definition):
+        char = definition[index]
+        if quote:
+            current.append(char)
+            if char == quote:
+                if index + 1 < len(definition) and definition[index + 1] == quote:
+                    current.append(definition[index + 1])
+                    index += 1
+                else:
+                    quote = None
+        elif char in ("'", '"'):
+            quote = char
+            current.append(char)
+        elif char == "(":
+            depth += 1
+            current.append(char)
+        elif char == ")":
+            depth -= 1
+            current.append(char)
+        elif char == "," and depth == 0:
+            parts.append("".join(current).strip())
+            current = []
+        else:
+            current.append(char)
+        index += 1
+    if current:
+        parts.append("".join(current).strip())
+
+    names = []
+    for part in parts:
+        if part.upper().startswith(("CONSTRAINT ", "PRIMARY KEY ", "UNIQUE ", "CHECK ", "FOREIGN KEY ")):
+            continue
+        match = __import__("re").match(r'"?([A-Za-z_]\\w*)"?\\s+', part)
+        if match:
+            names.append(match.group(1))
+    return names
+
+
+def test_all_application_tables_and_columns_exist_in_postgres_schema():
+    import re
+    from pathlib import Path
+
+    app_source = Path("app.py").read_text(encoding="utf-8")
+    app_match = re.search(r'SCHEMA\\s*=\\s*"""([\\s\\S]*?)"""', app_source)
+    assert app_match, "Could not extract the authoritative SQLite SCHEMA from app.py"
+    app_tables = {
+        match.group(1): match.group(2)
+        for match in re.finditer(
+            r"CREATE TABLE IF NOT EXISTS\\s+(\\w+)\\s*\\(([\\s\\S]*?)\\n\\);",
+            app_match.group(1),
+        )
+    }
+
+    postgres_source = Path("migrations/postgres/0001_initial_schema.sql").read_text(encoding="utf-8")
+    postgres_tables = {
+        match.group(1): match.group(2)
+        for match in re.finditer(
+            r"CREATE TABLE IF NOT EXISTS\\s+(\\w+)\\s*\\(([\\s\\S]*?)\\n\\);",
+            postgres_source,
+        )
+    }
+
+    assert set(app_tables) == set(postgres_tables)
+    additive_columns = {
+        "quotes": {"commercial_terms"},
+        "orders": {"accepted_snapshot"},
+    }
+    for table_name, definition in app_tables.items():
+        source_columns = set(_split_sql_columns(definition))
+        target_columns = set(_split_sql_columns(postgres_tables[table_name]))
+        expected = source_columns | additive_columns.get(table_name, set())
+        assert target_columns == expected, (
+            f"Column mismatch in {table_name}: "
+            f"missing={sorted(expected - target_columns)}, "
+            f"extra={sorted(target_columns - expected)}"
+        )
+
+
+def test_postgres_append_only_guards_match_all_sqlite_financial_triggers():
+    import re
+    from pathlib import Path
+
+    app_source = Path("app.py").read_text(encoding="utf-8")
+    app_match = re.search(r'SCHEMA\\s*=\\s*"""([\\s\\S]*?)"""', app_source)
+    assert app_match
+    sqlite_names = set(re.findall(
+        r"CREATE TRIGGER IF NOT EXISTS\\s+(\\w+)", app_match.group(1)
+    ))
+    postgres_names = {guard[0] for guard in APPEND_ONLY_GUARDS}
+    assert sqlite_names == postgres_names
+
+
+def test_postgres_indexes_match_all_explicit_application_indexes():
+    import re
+    from pathlib import Path
+
+    app_source = Path("app.py").read_text(encoding="utf-8")
+    app_match = re.search(r'SCHEMA\\s*=\\s*"""([\\s\\S]*?)"""', app_source)
+    assert app_match
+    postgres_source = Path("migrations/postgres/0001_initial_schema.sql").read_text(encoding="utf-8")
+    sqlite_indexes = set(re.findall(
+        r"CREATE INDEX IF NOT EXISTS\\s+(\\w+)", app_match.group(1)
+    ))
+    postgres_indexes = set(re.findall(
+        r"CREATE INDEX IF NOT EXISTS\\s+(\\w+)", postgres_source
+    ))
+    assert sqlite_indexes == postgres_indexes
