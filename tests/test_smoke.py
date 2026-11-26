@@ -1075,8 +1075,10 @@ def test_postgres_migration_ddl_conversion():
     from scripts.migrate_sqlite_to_postgres import APPEND_ONLY_GUARDS, postgres_append_only_guard_ddl
     assert len(APPEND_ONLY_GUARDS) == 7
     trigger_sql = "\\n".join(postgres_append_only_guard_ddl())
-    assert "LANGUAGE plpgsql AS $$ BEGIN" in trigger_sql
-    assert "END; $$" in trigger_sql
+    assert "LANGUAGE plpgsql AS $ BEGIN" in trigger_sql
+    assert "END; $" in trigger_sql
+    assert "ERRCODE = '23000'" in trigger_sql
+    assert "MESSAGE = '" in trigger_sql
     for trigger_name, table_name, event, _message in APPEND_ONLY_GUARDS:
         assert f"CREATE TRIGGER {trigger_name} BEFORE {event} ON {table_name}" in trigger_sql
         assert f"EXECUTE FUNCTION {trigger_name}_fn()" in trigger_sql
