@@ -193,3 +193,16 @@ Commits:
 - Regression test: `80da3b91e22eef5e1631657b868074eba069036a`
 
 The test is committed but not yet executed successfully. This addresses local transaction/file consistency, not multi-instance shared storage or offsite backup.
+
+## Private document path validation — 2026-11-26
+
+The company verification download endpoint now validates the stored filename against the UUID-based filename format and the allowed PDF/JPG/JPEG/PNG extensions, resolves the final filesystem path, verifies it remains inside the private company-document directory, and checks that the stored MIME type matches the file extension before serving it. This is defense in depth against corrupted or tampered database metadata becoming a path traversal/file disclosure.
+
+A regression test inserts a deliberately tampered relative path and verifies the private download endpoint returns 404 rather than serving a file outside the private document directory.
+
+Commits:
+- Application guard: `5adcc5f1dcadfd43c9f152e4335eb556416382fd`
+- Regex correction: `a593154c06df8dd1475627ca7b19f2dc75295e79`
+- Regression test: `c6718f3b728bb6a03b8b1e85a839581ddc86463f`
+
+The test is committed but not executed successfully yet. Private document files still rely on the configured persistent upload volume; a shared object-storage backend and offsite backup are not implemented.
