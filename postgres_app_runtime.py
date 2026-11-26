@@ -50,12 +50,14 @@ def initialize_postgres_database(
             "SELECT to_regclass('alathub_schema_migrations') AS ledger_relation"
         )
         ledger_row = cursor.fetchone()
-        ledger_exists = ledger_row["ledger_relation"] is not None
+        ledger_value = ledger_row["ledger_relation"] if isinstance(ledger_row, dict) else ledger_row[0]
+        ledger_exists = ledger_value is not None
         cursor.execute(
             "SELECT count(*) AS table_count FROM information_schema.tables "
             "WHERE table_schema=current_schema() AND table_type='BASE TABLE'"
         )
-        existing_tables = cursor.fetchone()["table_count"]
+        count_row = cursor.fetchone()
+        existing_tables = count_row["table_count"] if isinstance(count_row, dict) else count_row[0]
         if not ledger_exists and existing_tables:
             raise RuntimeError(
                 "Refusing to initialize a non-empty PostgreSQL schema without "
