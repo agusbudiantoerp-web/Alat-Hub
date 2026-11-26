@@ -118,3 +118,7 @@ The importer and PostgreSQL app initializer now share a schema-checksum baseline
 ## Explicit backend selection and fail-closed behavior
 
 The development Flask branch accepts `DATABASE_BACKEND=postgresql` only with a valid `DATABASE_URL` and a validated `DATABASE_SCHEMA`. Missing or invalid configuration raises an error; it never silently falls back to SQLite. SQLite remains the default. A smoke test covers this fail-closed configuration.
+
+## Engineering snapshot and remaining acceptance
+
+The PostgreSQL runtime path is now implemented on `development`, and the test workflow includes the full marketplace smoke suite under PostgreSQL in addition to SQLite and migration/importer tests. The code deliberately remains opt-in and fail-closed. Latest Actions jobs still fail before steps/logs are exposed, so no test report has run; all automated acceptance results remain pending. Remaining gates include a functioning runner, complete SQLite+PostgreSQL suite, concurrency/rollback rehearsal, PostgreSQL backup/restore drill, and review of uploaded-file storage and production configuration.
