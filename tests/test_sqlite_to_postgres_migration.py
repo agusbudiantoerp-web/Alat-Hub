@@ -4,6 +4,7 @@ from scripts.migrate_sqlite_to_postgres import (
     convert_table_ddl,
     copy_table_in_batches,
     integer_primary_key_columns,
+    open_readonly_source,
     postgres_append_only_guard_ddl,
     validate_foreign_key_table_order,
 )
@@ -348,3 +349,26 @@ def test_table_copy_rejects_invalid_batch_size_and_identifier():
             copy_table_in_batches(source, object(), FakeSQLModule, "equipment;DROP", 10)
     finally:
         source.close()
+
+
+def test_readonly_source_opens_existing_database_without_write_access(tmp_path):
+    database = tmp_path / "source.sqlite3"
+    created = sqlite3.connect(database)
+    created.execute("CREATE TABLE sample (id INTEGER PRIMARY KEY)")
+    created.commit()
+    created.close()
+
+    source = open_readonly_source(str(database))
+    try:
+        assert source.execute("SELECT COUNT(*) FROM sample").fetchone()[0] == 0
+        with pytest.raises(sqlite3.OperationalError):
+            source.execute("INSERT INTO sample DEFAULT VALUES")
+    finally:
+        source.close()
+
+
+def test_readonly_source_does_not_create_missing_database(tmp_path):
+    missing = tmp_path / "missing.sqlite3"
+    with pytest.raises(sqlite3.OperationalError):
+        open_readonly_source(str(missing))
+    assert not missing.exists()
