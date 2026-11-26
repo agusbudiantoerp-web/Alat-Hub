@@ -289,6 +289,15 @@ def test_postgres_facade_translates_insert_ignore_and_preserves_lastrowid():
     result.close()
 
 
+def test_postgres_statement_savepoints_use_unique_names():
+    names = [
+        PostgresConnectionFacade._statement_savepoint("UPDATE sample SET value=?")
+        for _ in range(3)
+    ]
+    assert len(set(names)) == 3
+    assert all(name.startswith("alathub_stmt_") for name in names)
+
+
 def test_postgres_facade_batch_insert_does_not_add_returning():
     cursor = FakeCursor()
     facade = PostgresConnectionFacade(FakeConnection(cursor))
