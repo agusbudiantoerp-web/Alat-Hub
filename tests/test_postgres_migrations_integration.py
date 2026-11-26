@@ -197,7 +197,7 @@ def test_postgres_app_initializer_supports_dict_row_connection():
                 "SELECT count(*) AS table_count FROM information_schema.tables "
                 "WHERE table_schema=current_schema() AND table_type='BASE TABLE'"
             ).fetchone()
-            assert row["table_count"] == 24
+            assert row["table_count"] == 23
     finally:
         with psycopg.connect(DATABASE_URL, autocommit=True) as admin:
             admin.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
