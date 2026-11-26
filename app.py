@@ -1077,8 +1077,20 @@ def quote_new(rfq_id):
     if not r: abort(404)
     matched = db().execute("SELECT 1 FROM listings WHERE supplier_id=? AND status='approved' AND kind=? AND deal_type=? AND lower(trim(category))=lower(trim(?)) LIMIT 1", (current_user()["id"],r["kind"],r["deal_type"],r["category"])).fetchone()
     if not matched: abort(403)
-    existing=db().execute("SELECT status FROM quotes WHERE rfq_id=? AND supplier_id=?",(rfq_id,current_user()["id"])).fetchone()
-    if existing and existing["status"]!="submitted": abort(403)
+    existing=db().execute("SELECT id,status,valid_until FROM quotes WHERE rfq_id=? AND supplier_id=?",(rfq_id,current_user()["id"])).fetchone()
+    if existing and existing["status"]!="submitted":
+        abort(403)
+    if existing and existing["valid_until"]<today_local().isoformat():
+        expired=db().execute(
+            "UPDATE quotes SET status='expired' WHERE id=? AND status='submitted' AND valid_until<?",
+            (existing["id"],today_local().isoformat())
+        )
+        if expired.rowcount!=1:
+            db().rollback()
+            abort(409,"Status quotation berubah. Muat ulang dashboard.")
+        db().commit()
+        flash("Masa berlaku quotation sudah berakhir dan tidak dapat diperpanjang melalui revisi.")
+        return redirect(url_for("dashboard"))
     if request.method=="POST":
         f=request.form
         try: price=float(f.get("price","0"))

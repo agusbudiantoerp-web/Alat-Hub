@@ -450,6 +450,19 @@ def test_expired_quote_cannot_be_accepted(client):
         conn=db()
         assert conn.execute("SELECT status FROM quotes WHERE id=?",(quote_id,)).fetchone()["status"]=="expired"
         assert conn.execute("SELECT status FROM rfqs WHERE id=?",(rfq_id,)).fetchone()["status"]=="open"
+    add_listing("supplier@example.com",category="Excavator",status="approved")
+    supplier_client=flask_app.test_client()
+    login(supplier_client,"supplier@example.com")
+    revision=supplier_client.post(f"/quote/{rfq_id}",data={
+        "_csrf":csrf(supplier_client),"price":"1200000","price_unit":"total",
+        "lead_time":"7 hari","valid_until":"2099-12-31",
+        "delivery_estimate":"Buyer pickup","warranty_terms":"Tidak ada garansi",
+        "return_terms":"Tidak berlaku","exclusions":"Tidak ada pengecualian"
+    },follow_redirects=True)
+    assert revision.status_code==200
+    with flask_app.app_context():
+        assert db().execute("SELECT status,price FROM quotes WHERE id=?",(quote_id,)).fetchone()["status"]=="expired"
+        assert db().execute("SELECT COUNT(*) FROM quotes WHERE rfq_id=?",(rfq_id,)).fetchone()[0]==1
 
 def test_public_information_pages_and_security_headers(client):
     for path in ("/about","/faq","/terms","/privacy"):
