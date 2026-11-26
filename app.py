@@ -213,6 +213,28 @@ CREATE TRIGGER IF NOT EXISTS company_audit_events_no_update
 CREATE TRIGGER IF NOT EXISTS company_audit_events_no_delete
  BEFORE DELETE ON company_audit_events
  BEGIN SELECT RAISE(ABORT, 'company audit events are append-only'); END;
+CREATE TABLE IF NOT EXISTS conversation_messages (
+ id INTEGER PRIMARY KEY,
+ scope_type TEXT NOT NULL CHECK(scope_type IN ('rfq','order')),
+ scope_id INTEGER NOT NULL,
+ buyer_id INTEGER NOT NULL REFERENCES users(id),
+ supplier_id INTEGER NOT NULL REFERENCES users(id),
+ sender_id INTEGER NOT NULL REFERENCES users(id),
+ body TEXT NOT NULL CHECK(length(body) BETWEEN 1 AND 4000),
+ created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_conversation_thread
+ ON conversation_messages(scope_type,scope_id,buyer_id,supplier_id,id);
+CREATE TABLE IF NOT EXISTS conversation_moderation_events (
+ id INTEGER PRIMARY KEY,
+ scope_type TEXT NOT NULL,
+ scope_id INTEGER NOT NULL,
+ actor_id INTEGER NOT NULL REFERENCES users(id),
+ reason_code TEXT NOT NULL,
+ created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_conversation_moderation_scope
+ ON conversation_moderation_events(scope_type,scope_id,created_at);
 CREATE TABLE IF NOT EXISTS listings (
  id INTEGER PRIMARY KEY, supplier_id INTEGER NOT NULL REFERENCES users(id),
  kind TEXT NOT NULL CHECK(kind IN ('equipment','parts')), deal_type TEXT NOT NULL DEFAULT 'sale' CHECK(deal_type IN ('sale','rent')), title TEXT NOT NULL,
@@ -815,7 +837,7 @@ BASE = """
 :root{font-family:Arial,sans-serif;color:#172033;background:#f4f6fa}body{margin:0}header{background:#10243a;color:white;padding:16px 5%;display:flex;justify-content:space-between;gap:15px;flex-wrap:wrap}a{color:#087e8b;text-decoration:none}header a{color:white;margin-right:14px}.wrap{max-width:1100px;margin:28px auto;padding:0 18px}.card{background:white;border:1px solid #e1e6ee;border-radius:12px;padding:18px;margin:12px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}input,select,textarea{box-sizing:border-box;width:100%;padding:11px;margin:6px 0 14px;border:1px solid #ccd4df;border-radius:7px}button,.btn{background:#087e8b;color:white;border:0;border-radius:7px;padding:10px 15px;cursor:pointer;display:inline-block}small,.muted{color:#657386}.pill{background:#e8f4f5;border-radius:20px;padding:4px 9px;font-size:12px}label{font-weight:600}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:10px;border-bottom:1px solid #e4e9ef}footer{padding:25px;text-align:center;color:#778}h1{font-size:30px}.flash{padding:12px;background:#fff4d6;border-radius:8px;margin:10px 0}
 header strong{font-size:22px;letter-spacing:.2px}header nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header a:hover{text-decoration:underline}.wrap{min-height:70vh}h1,h2,h3{line-height:1.25}h2{margin-top:28px}button:hover,.btn:hover{background:#066874;color:#fff}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #7ccbd2;outline-offset:2px}input:focus,select:focus,textarea:focus{border-color:#087e8b;box-shadow:0 0 0 2px #087e8b22}textarea{min-height:110px;resize:vertical}table{display:block;overflow-x:auto;white-space:nowrap}th{background:#f7f9fc}footer a{color:#087e8b}footer a:hover{text-decoration:underline}.card h3{margin-top:10px}.pill{display:inline-block}
 @media(max-width:640px){header{padding:14px 18px}header nav{width:100%;gap:10px}header nav a{margin-right:2px}.wrap{margin:18px auto;padding:0 12px}h1{font-size:26px}.card{padding:14px}button,.btn{padding:10px 12px}}
-</style></head><body><header><strong>AlatHub</strong><nav><a href="/">Beranda</a><a href="/marketplace">Marketplace</a><a href="/about">Tentang</a><a href="/faq">FAQ</a>{% if me %}<a href="/dashboard">Dashboard</a>{% if me.role == "admin" %}<a href="/admin/commission">Komisi</a><a href="/admin/commission/accruals">Akrual komisi</a><a href="/admin/commission/invoices">Invoice komisi</a><a href="/admin/billing">Billing</a><a href="/admin/disputes">Sengketa</a>{% endif %}<a href="/company">Organisasi</a><a href="/profile">Profil</a><a href="/notifications">Notifikasi ({{unread_count}})</a><form style="display:inline" method="post" action="/logout"><input type="hidden" name="_csrf" value="{{csrf}}"><button>Keluar</button></form>{% else %}<a href="/login">Masuk</a><a href="/register">Daftar</a>{% endif %}</nav></header><main class="wrap">
+</style></head><body><header><strong>AlatHub</strong><nav><a href="/">Beranda</a><a href="/marketplace">Marketplace</a><a href="/about">Tentang</a><a href="/faq">FAQ</a>{% if me %}<a href="/dashboard">Dashboard</a>{% if me.role == "admin" %}<a href="/admin/commission">Komisi</a><a href="/admin/commission/accruals">Akrual komisi</a><a href="/admin/commission/invoices">Invoice komisi</a><a href="/admin/billing">Billing</a><a href="/admin/disputes">Sengketa</a>{% endif %}<a href="/company">Organisasi</a><a href="/conversations">Pesan</a><a href="/profile">Profil</a><a href="/notifications">Notifikasi ({{unread_count}})</a><form style="display:inline" method="post" action="/logout"><input type="hidden" name="_csrf" value="{{csrf}}"><button>Keluar</button></form>{% else %}<a href="/login">Masuk</a><a href="/register">Daftar</a>{% endif %}</nav></header><main class="wrap">
 {% for m in get_flashed_messages() %}<div class="flash">{{m}}</div>{% endfor %}{{body|safe}}</main><footer>AlatHub · Marketplace B2B alat berat dan suku cadang Indonesia<br><a href="/terms">Syarat dan Ketentuan</a> · <a href="/privacy">Kebijakan Privasi</a></footer></body></html>
 """
 def page(title, body, **ctx):
@@ -1416,6 +1438,143 @@ def listing_new(listing_id):
         return redirect(url_for("dashboard"))
     body="""<div class=card><h1>{{'Edit listing' if editing else 'Tambah listing'}}</h1><form method=post enctype=multipart/form-data><input type=hidden name=_csrf value="{{csrf}}"><label>Jenis</label><select name=kind><option value=equipment {% if x and x.kind=='equipment' %}selected{% endif %}>Alat berat</option><option value=parts {% if x and x.kind=='parts' %}selected{% endif %}>Spare part</option></select><label>Jenis transaksi</label><select name=deal_type><option value=sale {% if not x or x.deal_type=='sale' %}selected{% endif %}>Jual</option><option value=rent {% if x and x.deal_type=='rent' %}selected{% endif %}>Sewa (khusus alat berat)</option></select><label>Nama produk</label><input name=title value="{{x.title if x else ''}}" required><label>Kategori</label><input name=category list=alathub-categories value="{{x.category if x else ''}}" required><datalist id=alathub-categories><option value=Excavator><option value=Bulldozer><option value="Dump Truck"><option value="Wheel Loader"><option value="Motor Grader"><option value=Crane><option value=Compactor><option value=Forklift><option value="Generator Set"><option value=Engine><option value=Hydraulic><option value=Undercarriage><option value=Filter><option value=Electrical><option value=Tyre><option value=GET><option value=Lubricants></datalist><label>Brand</label><input name=brand value="{{x.brand if x else ''}}"><label>Model / part number</label><input name=model value="{{x.model if x else ''}}"><label>Foto produk / unit (JPG, PNG, WEBP; maks. 5 MB)</label><input type=file name=image accept="image/jpeg,image/png,image/webp">{% if x and x.image_filename %}<p><img src="/media/{{x.image_filename}}" alt="Foto listing" style="max-width:220px;border-radius:8px"></p>{% endif %}<label>Deskripsi / spesifikasi</label><textarea name=description required>{{x.description if x else ''}}</textarea><label>Lokasi kota / provinsi</label><input name=location value="{{x.location if x else ''}}" required><label>Kondisi barang / unit</label><input name=condition value="{{x.condition if x else ''}}" placeholder="Baru / bekas / siap operasi"><label>Part number (wajib untuk spare part)</label><input name=part_number value="{{x.part_number if x else ''}}"><label>Stok (wajib untuk spare part; jumlah unit bulat)</label><input name=stock type=number min=0 step=1 value="{{x.stock if x and x.stock is not none else ''}}"><label>Kapasitas / spesifikasi utama alat</label><input name=capacity value="{{x.capacity if x else ''}}"><label>Tahun produksi (jika relevan)</label><input name=manufacture_year type=number min=1950 value="{{x.manufacture_year if x and x.manufacture_year else ''}}"><label>Garansi (wajib untuk spare part; tulis "Tidak ada garansi" bila tidak tersedia)</label><input name=warranty value="{{x.warranty if x else ''}}"><label>Ketersediaan</label><select name=availability><option value=available {% if not x or x.availability=='available' %}selected{% endif %}>Tersedia</option><option value=limited {% if x and x.availability=='limited' %}selected{% endif %}>Terbatas</option><option value=on_request {% if x and x.availability=='on_request' %}selected{% endif %}>By request</option></select><label>Harga (IDR, opsional)</label><input name=price type=number min=0 step=0.01 value="{{x.price if x and x.price is not none else ''}}"><label>Satuan harga</label><input name=price_unit value="{{x.price_unit if x else ''}}" placeholder="per hari / per unit / per set" required><button>{{'Simpan perubahan' if editing else 'Kirim untuk moderasi'}}</button></form></div>"""
     return page("Edit listing" if existing else "Tambah listing",body,x=existing,editing=bool(existing))
+
+def contact_sharing_reason(text_value):
+    """Return a moderation reason without retaining or logging the submitted content."""
+    import re
+    value=(text_value or "").casefold()
+    if re.search(r"(?i)[a-z0-9._%+-]+\\s*(?:@|\\[at\\]|\\(at\\))\\s*[a-z0-9.-]+\\s*(?:\\.|\\[dot\\]|\\(dot\\))\\s*[a-z]{2,}", value):
+        return "email"
+    if re.search(r"(?i)(?:https?://|www\\.|t\\.me/|wa\\.me/|bit\\.ly/|tinyurl\\.com/|instagram\\.com/|facebook\\.com/)", value):
+        return "external_link"
+    if re.search(r"(?i)(?:whats\\s*app|wa\\.me|telegram|t\\.me|instagram|facebook|linkedin)\\s*[:@/]\\s*[a-z0-9_.+-]{3,}", value):
+        return "social_handle"
+    # Require an Indonesian/international prefix or a clearly phone-like sequence;
+    # ordinary part numbers, quantities and equipment model codes remain allowed.
+    if re.search(r"(?<![A-Za-z0-9])(?:\\+62|62|0)[\\s().-]*(?:8[0-9][\\s().-]*){3,}[0-9\\s().-]{3,}(?![A-Za-z0-9])", value):
+        return "phone_number"
+    return None
+
+
+def conversation_pair(scope_type, scope_id, other_user_id, actor_id):
+    """Resolve and authorize one buyer-supplier thread; never trust IDs from the form."""
+    if scope_type == "rfq":
+        row=db().execute(
+            """SELECT r.id,r.buyer_id,q.supplier_id
+               FROM rfqs r JOIN quotes q ON q.rfq_id=r.id
+               WHERE r.id=? AND q.supplier_id=?""",
+            (scope_id,other_user_id)
+        ).fetchone()
+    elif scope_type == "order":
+        row=db().execute(
+            """SELECT id AS id,buyer_id,supplier_id FROM orders
+               WHERE id=? AND (buyer_id=? OR supplier_id=?)""",
+            (scope_id,actor_id,actor_id)
+        ).fetchone()
+        if row:
+            expected=row["supplier_id"] if actor_id==row["buyer_id"] else row["buyer_id"]
+            if int(expected)!=int(other_user_id):
+                row=None
+    else:
+        abort(404)
+    if not row:
+        abort(404)
+    buyer_id=int(row["buyer_id"]); supplier_id=int(row["supplier_id"])
+    if actor_id not in (buyer_id,supplier_id) or other_user_id not in (buyer_id,supplier_id) or actor_id==other_user_id:
+        abort(404)
+    return buyer_id,supplier_id
+
+
+def render_conversation(scope_type,scope_id,other_user_id):
+    actor=current_user()
+    buyer_id,supplier_id=conversation_pair(scope_type,scope_id,other_user_id,actor["id"])
+    rows=db().execute(
+        """SELECT m.id,m.sender_id,m.body,m.created_at,u.company AS sender_company
+           FROM conversation_messages m JOIN users u ON u.id=m.sender_id
+           WHERE m.scope_type=? AND m.scope_id=? AND m.buyer_id=? AND m.supplier_id=?
+           ORDER BY m.id ASC LIMIT 300""",
+        (scope_type,scope_id,buyer_id,supplier_id)
+    ).fetchall()
+    other=db().execute("SELECT company FROM users WHERE id=? AND active=1",(other_user_id,)).fetchone()
+    if not other: abort(404)
+    body="""<div class=card><h1>Pesan transaksi</h1>
+    <p class=muted>{{scope_label}} #{{scope_id}} · Mitra: {{other.company}}</p>
+    <p>Gunakan ruang ini untuk diskusi teknis, klarifikasi, revisi penawaran, dan koordinasi transaksi. Nomor telepon, email pribadi, akun media sosial, serta tautan kontak langsung tidak diperbolehkan. Kunjungan lokasi dan inspeksi fisik tetap dapat dijadwalkan melalui catatan transaksi.</p>
+    {% for m in rows %}<div class=card><b>{{'Anda' if m.sender_id==actor_id else m.sender_company}}</b><p style="white-space:pre-wrap">{{m.body}}</p><small>{{m.created_at}}</small></div>{% else %}<p>Belum ada pesan. Mulai diskusi melalui AlatHub.</p>{% endfor %}
+    <form method=post><input type=hidden name=_csrf value="{{csrf}}"><label>Pesan</label><textarea name=body minlength=1 maxlength=4000 required placeholder="Tuliskan kebutuhan teknis atau koordinasi transaksi..."></textarea><button>Kirim pesan</button></form>
+    <p><a href=/conversations>Kembali ke daftar pesan</a></p></div>"""
+    if request.method=="POST":
+        message=request.form.get("body","").strip()
+        if not message or len(message)>4000:
+            flash("Pesan wajib diisi dan maksimal 4.000 karakter.")
+            return redirect(request.url)
+        reason=contact_sharing_reason(message)
+        now=datetime.now(timezone.utc).isoformat()
+        if reason:
+            # Store only metadata. The blocked message body is deliberately discarded.
+            db().execute(
+                """INSERT INTO conversation_moderation_events
+                   (scope_type,scope_id,actor_id,reason_code,created_at) VALUES(?,?,?,?,?)""",
+                (scope_type,scope_id,actor["id"],reason,now)
+            )
+            audit("conversation_contact_blocked",scope_type,scope_id,reason)
+            db().commit()
+            flash("Pesan tidak dikirim karena terdeteksi informasi kontak atau tautan di luar AlatHub. Hapus informasi kontak dan kirim ulang.")
+            return redirect(request.url)
+        db().execute(
+            """INSERT INTO conversation_messages
+               (scope_type,scope_id,buyer_id,supplier_id,sender_id,body,created_at)
+               VALUES(?,?,?,?,?,?,?)""",
+            (scope_type,scope_id,buyer_id,supplier_id,actor["id"],message,now)
+        )
+        recipient=supplier_id if actor["id"]==buyer_id else buyer_id
+        notify_user(recipient,"Pesan transaksi baru",f"Ada pesan baru pada {scope_type.upper()} #{scope_id}.","/conversations")
+        audit("conversation_message_sent",scope_type,scope_id)
+        db().commit()
+        return redirect(request.url)
+    return page("Pesan transaksi",body,scope_label="RFQ" if scope_type=="rfq" else "Order",
+                scope_id=scope_id,other=other,rows=rows,actor_id=actor["id"])
+
+
+@app.route("/conversations")
+@login_required
+def conversations():
+    actor=current_user()
+    rows=db().execute(
+        """SELECT 'rfq' AS scope_type,r.id AS scope_id,r.title AS subject,
+                  CASE WHEN r.buyer_id=? THEN q.supplier_id ELSE r.buyer_id END AS other_id,
+                  CASE WHEN r.buyer_id=? THEN us.company ELSE ub.company END AS other_company,
+                  (SELECT max(m.id) FROM conversation_messages m
+                   WHERE m.scope_type='rfq' AND m.scope_id=r.id
+                     AND m.buyer_id=r.buyer_id AND m.supplier_id=q.supplier_id) AS last_message_id
+           FROM rfqs r JOIN quotes q ON q.rfq_id=r.id
+           JOIN users ub ON ub.id=r.buyer_id JOIN users us ON us.id=q.supplier_id
+           WHERE r.buyer_id=? OR q.supplier_id=?
+           UNION ALL
+           SELECT 'order' AS scope_type,o.id AS scope_id,r.title AS subject,
+                  CASE WHEN o.buyer_id=? THEN o.supplier_id ELSE o.buyer_id END AS other_id,
+                  CASE WHEN o.buyer_id=? THEN us.company ELSE ub.company END AS other_company,
+                  (SELECT max(m.id) FROM conversation_messages m
+                   WHERE m.scope_type='order' AND m.scope_id=o.id
+                     AND m.buyer_id=o.buyer_id AND m.supplier_id=o.supplier_id) AS last_message_id
+           FROM orders o JOIN rfqs r ON r.id=o.rfq_id
+           JOIN users ub ON ub.id=o.buyer_id JOIN users us ON us.id=o.supplier_id
+           WHERE o.buyer_id=? OR o.supplier_id=?
+           ORDER BY last_message_id DESC,scope_type,scope_id DESC LIMIT 200""",
+        (actor["id"],actor["id"],actor["id"],actor["id"],
+         actor["id"],actor["id"],actor["id"],actor["id"])
+    ).fetchall()
+    body="""<h1>Pesan transaksi</h1><p class=muted>Setiap percakapan terikat pada RFQ atau order dan hanya dapat diakses buyer serta supplier yang terkait.</p>
+    {% for c in rows %}<div class=card><b>{{c.subject}}</b><p>{{c.scope_type|upper}} #{{c.scope_id}} · {{c.other_company}}</p>
+    <a class=btn href="/conversation/{{c.scope_type}}/{{c.scope_id}}/{{c.other_id}}">Buka percakapan</a></div>{% else %}<div class=card><p>Belum ada percakapan. Percakapan RFQ tersedia setelah supplier mengirim quotation.</p></div>{% endfor %}"""
+    return page("Pesan",body,rows=rows)
+
+
+@app.route("/conversation/<scope_type>/<int:scope_id>/<int:other_user_id>",methods=["GET","POST"])
+@login_required
+def conversation_detail(scope_type,scope_id,other_user_id):
+    return render_conversation(scope_type,scope_id,other_user_id)
+
 
 @app.route("/rfq/new",methods=["GET","POST"])
 @role_required("buyer")
