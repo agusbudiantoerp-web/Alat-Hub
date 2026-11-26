@@ -1290,6 +1290,12 @@ def test_supplier_plan_entitlements_and_admin_assignment(client):
     with flask_app.app_context():
         assert db().execute("SELECT COUNT(*) FROM listings WHERE supplier_id=?",(sid,)).fetchone()[0]==10
     login(client,"admin@example.com")
+    missing_note=client.post(f"/admin/supplier-plan/{sid}",data={
+        "_csrf":csrf(client),"plan_code":"growth"
+    },follow_redirects=True)
+    assert missing_note.status_code==200
+    with flask_app.app_context():
+        assert db().execute("SELECT COUNT(*) FROM supplier_plan_assignments WHERE supplier_id=?",(sid,)).fetchone()[0]==0
     update=client.post(f"/admin/supplier-plan/{sid}",data={
         "_csrf":csrf(client),"plan_code":"growth","note":"Paket percobaan internal"
     },follow_redirects=True)

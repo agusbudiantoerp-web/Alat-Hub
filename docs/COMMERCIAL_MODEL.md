@@ -124,3 +124,8 @@ SQLite remains the default runtime and uploads use the configured filesystem. An
 ## Quotation disclosure controls — implementation update
 
 Supplier quotations now require explicit text for delivery/mobilization, warranty, return or equipment hand-back, and exclusions. If a term does not apply, the supplier must state that explicitly (for example, "Tidak berlaku" or "Tidak ada garansi"). The same values are stored in the quotation and copied into the accepted-order snapshot. This improves disclosure but does not replace a signed contract, legal review, or transaction-specific negotiation.
+
+
+## Supplier plan assignment behavior
+
+Supplier plan changes are manual admin entitlement changes, not paid subscription events. The admin must provide a reason of at least 10 characters. A change takes effect immediately for future listing creation. Downgrading below the current listing count does not delete, unpublish, or block management of existing listings; it only prevents creation of additional listings until the count is below the new cap. No future-dated activation, recurring billing, automatic renewal, or payment confirmation is implemented.

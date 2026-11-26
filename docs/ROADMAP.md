@@ -84,7 +84,7 @@ Status diperbarui berdasarkan source code di branch `development`. Checklist han
 - [ ] Moderation analytics and a formal account-suspension escalation policy.
 
 ## Phase 7 — Commercial model and analytics
-- [x] Manual supplier plan assignment and listing caps (Starter 10, Growth 50, Enterprise unlimited); no billing.
+- [x] Manual supplier plan assignment and listing caps (Starter 10, Growth 50, Enterprise unlimited); changes require an audit reason and apply immediately to new listing creation; existing listings are preserved; no billing.
 - [x] Internal commission policy, accepted-order snapshot, completion accrual, admin review, and draft commission invoice workflow (not live collection; see `docs/COMMERCIAL_MODEL.md`).
 - [ ] Verification service workflow and external registry checks.
 - [x] Internal supplier invoice issue workflow, manual payment ledger, full reversal history, and receivables summary (not payment-provider settlement or tax invoice).

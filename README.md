@@ -87,7 +87,7 @@ Supplier dapat mengirim dokumen NIB/NPWP/akta (PDF/JPG/PNG maksimal 5 MB) melalu
 - Paket default Starter: maksimum 10 listing per supplier.
 - Growth: maksimum 50 listing.
 - Enterprise: tanpa batas listing.
-- Admin menetapkan paket secara manual dari dashboard; perubahan tercatat di audit log dan menghasilkan notifikasi supplier.
+- Admin menetapkan paket secara manual dari dashboard dengan alasan minimal 10 karakter; perubahan tercatat di audit log dan menghasilkan notifikasi supplier. Perubahan berlaku langsung untuk batas pembuatan listing berikutnya; listing lama tidak otomatis dihapus atau dinonaktifkan saat downgrade.
 - Tidak ada billing, langganan otomatis, pembayaran, invoice, atau komisi yang dieksekusi. Paket ini hanya kontrol entitlement internal untuk pengujian dan perencanaan komersial.
 
 ## Fitur yang belum termasuk MVP
