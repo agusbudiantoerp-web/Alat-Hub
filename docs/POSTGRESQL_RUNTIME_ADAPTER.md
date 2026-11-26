@@ -197,3 +197,9 @@ The source comparison now covers all 22 SQLite application tables against all 22
 The dependency validator is also tested against the complete SQLite `SCHEMA` from `app.py`, rather than only a synthetic two-table example. This guards the actual table creation order used by the importer.
 
 The audit's current static comparison found no missing/extra tables or columns, and all seven trigger names and all 17 explicit index names match. This is a source inspection result, not an executed pytest or live PostgreSQL result.
+
+## Bounded importer memory and batch control — 2026-11-26
+
+The one-time SQLite importer now accepts `--batch-size` (default 1,000) and copies each table using SQLite `fetchmany()` plus PostgreSQL `executemany()`. It no longer materializes an entire large table in Python memory before insertion. Each table's copied row count is checked against the source count, and the existing transaction still rolls back the target as a whole if any table, index, guard, sequence, or count check fails.
+
+Regression tests verify bounded batch sizes, complete row order/content, and rejection of invalid batch sizes or table identifiers. The tests have been added but not executed in this session.
