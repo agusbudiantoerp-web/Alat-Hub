@@ -203,3 +203,11 @@ The audit's current static comparison found no missing/extra tables or columns, 
 The one-time SQLite importer now accepts `--batch-size` (default 1,000) and copies each table using SQLite `fetchmany()` plus PostgreSQL `executemany()`. It no longer materializes an entire large table in Python memory before insertion. Each table's copied row count is checked against the source count, and the existing transaction still rolls back the target as a whole if any table, index, guard, sequence, or count check fails.
 
 Regression tests verify bounded batch sizes, complete row order/content, and rejection of invalid batch sizes or table identifiers. The tests have been added but not executed in this session.
+
+## Full row-level content parity gate — 2026-11-26
+
+After importing and checking row counts, the importer now streams each table from both databases in primary-key order and computes SHA-256 over canonical row encodings. It compares both stream counts and digests before the PostgreSQL transaction can commit. This catches data changes or corruption that equal row counts alone would not detect, including altered invoice/payment/commission history.
+
+The checksum uses bounded fetch batches and deterministic ordering; text primary keys use SQLite BINARY and PostgreSQL C collation to keep ordering comparable. A regression test verifies identical data passes and a changed row fails. The source is read-only and held in a SQLite read transaction for a consistent snapshot during the import.
+
+This is a source-level implementation and test addition. The full importer and checksum gate have not yet been executed against a live PostgreSQL service.
