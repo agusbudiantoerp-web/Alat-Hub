@@ -69,3 +69,16 @@ Do not advertise AlatHub as production-ready or invite real transactions until C
 - [x] Regression test ditambahkan.
 - [ ] Belum ada konfirmasi, reschedule, pembatalan, check-in, daftar peserta, lampiran berita acara, dan laporan hasil inspeksi.
 - [ ] Belum diuji sampai fase acceptance menyeluruh.
+
+
+## RC13 — organization workspace and role permissions
+- [x] Company member scoped IDs and active membership checks.
+- [x] Buyer/supplier dashboard transaction visibility by company.
+- [x] Role permission map and server-side checks on key RFQ/listing/quote/order/dispute/invoice/document paths.
+- [x] Member role change, suspension/reactivation, invitation revocation, and organization audit view.
+- [x] Company-wide conversation and site-visit access with role-limited write actions.
+- [x] Transaction notifications to active company members.
+- [x] Unique supplier-company quote claim per RFQ, with SQLite and PostgreSQL migration.
+- [x] Regression tests added for company data visibility, suspension, role lifecycle, conversation access, and one-quote-per-company.
+- [ ] Complete route-by-route authorization review and final test run.
+- [ ] Owner transfer, multi-company switching, invitation email delivery/resend, member removal, and broader finance permissions.
