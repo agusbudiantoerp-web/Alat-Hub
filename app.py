@@ -632,6 +632,7 @@ def init_db():
         (14,"commission accrual invoice issuance links"),
         (15,"append-only quotation revision history"),
         (16,"company accounts, memberships, invitations and audit foundation"),
+        (17,"RFQ- and order-scoped buyer-supplier conversations and contact moderation"),
     ]
     for version,name in migration_rows:
         conn.execute(
