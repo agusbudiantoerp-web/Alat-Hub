@@ -84,6 +84,11 @@ def test_postgresql_runtime_supports_buyer_supplier_quote_and_order_flow(
     assert _register(
         buyer, "PG Buyer", "pg-buyer@example.test", "buyer", "+628123456701"
     ).status_code == 200
+    duplicate_supplier = _register(
+        supplier, "PG Supplier Duplicate", "pg-supplier@example.test", "supplier", "+628123456700"
+    )
+    assert duplicate_supplier.status_code == 200
+    assert b"Email sudah terdaftar" in duplicate_supplier.data
 
     with flask_app.app_context():
         supplier_row = db().execute(
