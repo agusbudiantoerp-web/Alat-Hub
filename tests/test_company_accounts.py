@@ -82,6 +82,7 @@ def test_company_invitation_creates_member_with_scoped_role(client):
     token=match.group(1).decode("ascii")
     assert client.get("/company").status_code==200
 
+    client.post("/logout",data={"_csrf":csrf(client)})
     assert client.get(f"/company/invitations/{token}").status_code==200
     accepted=client.post(f"/company/invitations/{token}",data={
         "_csrf":csrf(client),
@@ -114,6 +115,7 @@ def test_invitation_cannot_be_accepted_twice(client):
     match=re.search(rb"/company/invitations/([A-Za-z0-9_-]{32,128})",response.data)
     assert match
     token=match.group(1).decode("ascii")
+    client.post("/logout",data={"_csrf":csrf(client)})
     first=client.post(f"/company/invitations/{token}",data={
         "_csrf":csrf(client),"phone":"+6281234567892","password":"StrongPass123!"
     },follow_redirects=True)
