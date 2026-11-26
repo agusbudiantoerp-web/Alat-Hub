@@ -92,3 +92,16 @@ A first isolated module now exists at `database_backend.py`. It provides:
 A separate `tests/test_database_backend.py` covers the SQLite connection contract, commit/rollback behavior, invalid backend/location combinations, and safe close of a null connection.
 
 **This module is not imported by `app.py` and is not a complete adapter.** It does not translate qmark placeholders, `lastrowid`, `PRAGMA`, `INSERT OR REPLACE`, or schema DDL. No PostgreSQL server integration test has run yet. Keep production configuration SQLite-only.
+
+
+## SQL placeholder compatibility helper — 2026-11-26
+
+Added `qmark_to_format(sql)` to the isolated backend module. It converts SQLite qmark bind markers to psycopg format markers while preserving question marks inside single-quoted strings, double-quoted identifiers, line comments, and block comments. Regression cases cover doubled single quotes and actual newlines ending line comments.
+
+Limitations are intentional and explicit:
+- PostgreSQL JSON question-mark operators are not supported by this translator.
+- Nested block comments and PostgreSQL dollar-quoted strings are not parsed.
+- The helper does not execute queries, infer parameter counts, translate `lastrowid`, rewrite `INSERT OR IGNORE/REPLACE`, or convert SQLite DDL.
+- It is not wired into `app.py`; no existing route behavior has changed.
+
+Optional driver dependency is listed in `requirements-postgres.txt` and is not added to the default runtime requirements.
