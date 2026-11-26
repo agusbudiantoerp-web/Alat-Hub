@@ -752,9 +752,16 @@ def review_company_document(document_id,action):
     if action=="rejected" and len(note)<10:
         flash("Alasan penolakan wajib diisi minimal 10 karakter.")
         return redirect(url_for("dashboard"))
-    db().execute("""UPDATE company_verification_documents SET status=?,review_note=?,reviewed_at=?,reviewer_id=?
+    changed=db().execute("""UPDATE company_verification_documents SET status=?,review_note=?,reviewed_at=?,reviewer_id=?
         WHERE id=? AND status='pending'""",
         (action,note,datetime.now(timezone.utc).isoformat(),current_user()["id"],document_id))
+    # The status check above is only an early UX check. The conditional UPDATE is
+    # the concurrency boundary: another admin may have reviewed the same row
+    # after our SELECT. Never emit duplicate notifications/audit events or let a
+    # stale reviewer overwrite the first decision.
+    if changed.rowcount != 1:
+        db().rollback()
+        abort(409, "Dokumen sudah diproses oleh admin lain.")
     notify_user(doc["user_id"],"Hasil verifikasi perusahaan",
                 "Dokumen perusahaan disetujui." if action=="approved" else "Dokumen perusahaan ditolak. Alasan: "+note,
                 "/supplier/verification")
