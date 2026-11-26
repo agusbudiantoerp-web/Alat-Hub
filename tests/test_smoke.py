@@ -1067,6 +1067,29 @@ def test_private_company_document_rejects_tampered_storage_path(client,tmp_path)
     assert b"must not be downloadable" not in response.data
 
 
+def test_audit_media_defaults_to_dry_run_and_deletes_only_explicit_orphans(client,tmp_path):
+    root=Path(flask_app.config["UPLOAD_FOLDER"])
+    private=root/"private"/"company-documents"
+    private.mkdir(parents=True,exist_ok=True)
+    listing_orphan=root/"orphan-listing.jpg"
+    document_orphan=private/"orphan-document.pdf"
+    listing_orphan.write_bytes(b"listing orphan")
+    document_orphan.write_bytes(b"private orphan")
+
+    runner=flask_app.test_cli_runner()
+    dry=runner.invoke(args=["audit-media"])
+    assert dry.exit_code==0, dry.output
+    assert "Orphan listing files: 1" in dry.output
+    assert "Orphan private files: 1" in dry.output
+    assert "dry-run" in dry.output
+    assert listing_orphan.exists() and document_orphan.exists()
+
+    prune=runner.invoke(args=["audit-media","--delete-orphans"])
+    assert prune.exit_code==0, prune.output
+    assert "Deleted orphan files: 2" in prune.output
+    assert not listing_orphan.exists() and not document_orphan.exists()
+
+
 def test_supplier_document_exactly_5_mib_is_accepted(client):
     register(client,"Exact Limit Co","exact-limit@example.com","supplier")
     login(client,"exact-limit@example.com")
