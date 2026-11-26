@@ -96,3 +96,7 @@ A live end-to-end importer acceptance test has been added to the PostgreSQL-enab
 ## Migration operator runbook
 
 The detailed, Windows PowerShell-friendly dry-run/apply procedure is documented in [SQLITE_TO_POSTGRES_MIGRATION_RUNBOOK.md](SQLITE_TO_POSTGRES_MIGRATION_RUNBOOK.md). It explicitly limits use to disposable staging databases, explains the row-count and SHA-256 evidence, and records that uploaded files are not included in the database copy.
+
+## Adapter contract follow-up
+
+Added nested transaction/savepoint behavior and corrected placeholder lexer edge cases, with regression coverage. Added a live psycopg adapter test module to the PostgreSQL CI suite. The latest push-triggered Actions job still ends in a runner-level failure with no steps or logs available (runner_id 0); therefore it does not provide evidence of a Python test failure or a passing test run. Runtime integration remains blocked pending executable CI and route-by-route SQL compatibility.
