@@ -412,7 +412,7 @@ class PostgresConnectionFacade:
 
     @staticmethod
     def _statement_savepoint(statement: str) -> str | None:
-        if re.match(r"^\\s*(INSERT|UPDATE|DELETE|MERGE)\\b", statement, re.I):
+        if re.match(r"^\s*(INSERT|UPDATE|DELETE|MERGE)\b", statement, re.I):
             return f"alathub_stmt_{id(statement):x}"
         return None
 
@@ -436,6 +436,8 @@ class PostgresConnectionFacade:
             row = cursor.fetchone()
             if row is not None:
                 generated_id = row[pk] if isinstance(row, dict) else row[0]
+        if savepoint:
+            cursor.execute(f"RELEASE SAVEPOINT {savepoint}")
         return CompatibleCursor(cursor, generated_id)
 
     def executemany(
@@ -459,6 +461,8 @@ class PostgresConnectionFacade:
                 )
             finally:
                 cursor.close()
+        if savepoint:
+            cursor.execute(f"RELEASE SAVEPOINT {savepoint}")
         return CompatibleCursor(cursor)
 
     def commit(self) -> None:
