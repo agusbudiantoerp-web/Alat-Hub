@@ -363,7 +363,7 @@ class PostgresConnectionFacade:
             statement,
             flags=re.I,
         )
-        if not match or re.search(r"\bRETURNING\b", statement, re.I):
+        if not match or not append_returning or re.search(r"\bRETURNING\b", statement, re.I):
             return statement, None, False
         table = match.group(1).lower()
         primary_key = cls._primary_keys.get(table, "id")
