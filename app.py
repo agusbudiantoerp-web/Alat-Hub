@@ -876,13 +876,13 @@ def company_permission(action, account_type=None):
         return False
     role=membership["role"]
     permissions={
-        "owner":{"read","create_rfq","manage_rfq","accept_quote","manage_listing","submit_quote","manage_order","manage_finance","manage_dispute","invite_members"},
-        "company_admin":{"read","create_rfq","manage_rfq","accept_quote","manage_listing","submit_quote","manage_order","manage_finance","manage_dispute","invite_members"},
-        "procurement_manager":{"read","create_rfq","manage_rfq","accept_quote","manage_order","manage_dispute"},
-        "procurement_staff":{"read","create_rfq","submit_quote"},
-        "supplier_manager":{"read","manage_listing","submit_quote","manage_order","manage_dispute"},
-        "supplier_staff":{"read","submit_quote"},
-        "finance":{"read","manage_finance"},
+        "owner":{"read","send_message","propose_site_visit","create_rfq","manage_rfq","accept_quote","manage_listing","submit_quote","manage_order","manage_finance","manage_dispute","invite_members"},
+        "company_admin":{"read","send_message","propose_site_visit","create_rfq","manage_rfq","accept_quote","manage_listing","submit_quote","manage_order","manage_finance","manage_dispute","invite_members"},
+        "procurement_manager":{"read","send_message","propose_site_visit","create_rfq","manage_rfq","accept_quote","manage_order","manage_dispute"},
+        "procurement_staff":{"read","send_message","propose_site_visit","create_rfq","submit_quote"},
+        "supplier_manager":{"read","send_message","propose_site_visit","manage_listing","submit_quote","manage_order","manage_dispute"},
+        "supplier_staff":{"read","send_message","propose_site_visit","submit_quote"},
+        "finance":{"read","send_message","manage_finance"},
         "viewer":{"read"},
     }
     return action in permissions.get(role,set())
@@ -1772,6 +1772,8 @@ def render_conversation(scope_type,scope_id,other_user_id):
         action=request.form.get("action","message")
         recipient=supplier_id if actor["id"]==buyer_id else buyer_id
         if action=="site_visit":
+            if not company_permission("propose_site_visit"):
+                abort(403)
             location=request.form.get("visit_location","").strip()
             purpose=request.form.get("visit_purpose","").strip()
             raw_datetime=request.form.get("scheduled_at","").strip()
@@ -1804,6 +1806,8 @@ def render_conversation(scope_type,scope_id,other_user_id):
             return redirect(request.url)
         if action!="message":
             abort(400)
+        if not company_permission("send_message"):
+            abort(403)
         message=request.form.get("body","").strip()
         if not message or len(message)>4000:
             flash("Pesan wajib diisi dan maksimal 4.000 karakter.")
