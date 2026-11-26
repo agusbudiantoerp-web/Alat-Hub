@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import re
 import sqlite3
+from itertools import count
 from contextlib import contextmanager
 from typing import Any, Iterable, Iterator, Literal
 
@@ -59,9 +60,46 @@ def close_database(connection: Any | None) -> None:
         connection.close()
 
 
+_savepoint_counter = count(1)
+
+
 @contextmanager
 def transaction(connection: Any) -> Iterator[Any]:
-    """Commit on success and roll back on any exception."""
+    """Commit/rollback atomically, using a savepoint for nested transactions.
+
+    psycopg 3 supplies native nested transaction/savepoint handling. SQLite uses
+    explicit SAVEPOINT statements when a transaction is already active.
+    """
+    if isinstance(connection, sqlite3.Connection):
+        nested = connection.in_transaction
+        savepoint = f"alathub_sp_{next(_savepoint_counter)}"
+        if nested:
+            connection.execute(f"SAVEPOINT {savepoint}")
+        else:
+            connection.execute("BEGIN")
+        try:
+            yield connection
+        except BaseException:
+            if nested:
+                connection.execute(f"ROLLBACK TO SAVEPOINT {savepoint}")
+                connection.execute(f"RELEASE SAVEPOINT {savepoint}")
+            else:
+                connection.rollback()
+            raise
+        else:
+            if nested:
+                connection.execute(f"RELEASE SAVEPOINT {savepoint}")
+            else:
+                connection.commit()
+        return
+
+    native_transaction = getattr(connection, "transaction", None)
+    if callable(native_transaction):
+        with native_transaction():
+            yield connection
+        return
+
+    # Conservative fallback for DB-API connections without savepoint support.
     try:
         yield connection
     except BaseException:
