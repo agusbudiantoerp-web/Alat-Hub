@@ -258,3 +258,21 @@ def test_postgres_indexes_match_all_explicit_application_indexes():
         r"CREATE INDEX IF NOT EXISTS\s+(\w+)", postgres_source
     ))
     assert sqlite_indexes == postgres_indexes
+
+
+
+def test_authoritative_application_schema_respects_foreign_key_creation_order():
+    import re
+    import sqlite3
+    from pathlib import Path
+
+    app_source = Path("app.py").read_text(encoding="utf-8")
+    app_match = re.search(r'SCHEMA\\s*=\\s*"""([\\s\\S]*?)"""', app_source)
+    assert app_match
+    connection = sqlite3.connect(":memory:")
+    connection.row_factory = sqlite3.Row
+    try:
+        connection.executescript(app_match.group(1))
+        validate_foreign_key_table_order(connection, TABLE_ORDER)
+    finally:
+        connection.close()
