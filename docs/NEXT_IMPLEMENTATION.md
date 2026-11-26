@@ -16,7 +16,7 @@ Dokumen ini adalah urutan implementasi berikutnya pada branch `development`. Ite
 - Define supplier subscription entitlement behavior, effective dates, upgrade/downgrade rules, and listing-cap behavior. Billing remains out of scope until a payment provider and legal terms are selected.
 
 ## Work package 3 — Transaction clarity
-- Make equipment sale and rental quotation terms explicit: unit rate, rental period, mobilization/delivery, operator/fuel inclusions, deposit, and exclusions.
+- [x] Require explicit delivery/mobilization, warranty, return/hand-back, and exclusion terms in supplier quotations; retain the accepted commercial snapshot. Unit rate, rental period, operator/fuel, and deposit still require product-level review.
 - For spare parts, clarify part number, condition, quantity/stock, warranty/return terms, shipping, and delivery estimates.
 - Preserve quotation revision history and the accepted commercial snapshot in an order.
 - Add a buyer/supplier dispute and cancellation pathway without holding funds or promising escrow.

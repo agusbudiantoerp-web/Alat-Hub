@@ -1,7 +1,7 @@
 # Commercial Model — Commission, Supplier Plans, and Billing
 
 Date: 2026-11-25
-Status: Product and engineering specification; not implemented in runtime
+Status: Product and engineering specification; selected internal workflows implemented, live commercial collection not enabled
 
 ## 1. Commercial principles
 
@@ -119,3 +119,8 @@ These are application-level bookkeeping workflows only. Manual payment entry is 
 The current test file contains regression tests for invoice, manual payment, reversal, commission policy, and accrual workflows. The source-level presence of tests does not prove they pass: the GitHub Actions runner issue remains unresolved, and no green CI result is recorded in this review.
 
 SQLite remains the default runtime and uploads use the configured filesystem. An opt-in PostgreSQL runtime exists on `development`, but billing/commission route parity and full acceptance on PostgreSQL remain unverified. Shared production object storage is not implemented. Keep live collection and production deployment disabled until the commercial/legal basis, tax review, runtime migration, security review, backup/restore drill, and full acceptance suite are complete.
+
+
+## Quotation disclosure controls — implementation update
+
+Supplier quotations now require explicit text for delivery/mobilization, warranty, return or equipment hand-back, and exclusions. If a term does not apply, the supplier must state that explicitly (for example, "Tidak berlaku" or "Tidak ada garansi"). The same values are stored in the quotation and copied into the accepted-order snapshot. This improves disclosure but does not replace a signed contract, legal review, or transaction-specific negotiation.
