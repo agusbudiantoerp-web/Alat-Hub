@@ -1595,6 +1595,54 @@ def test_admin_billing_dashboard_reconciles_receivables_and_invoice_balances(cli
     assert b"Piutang lewat jatuh tempo" in response.data
 
 
+def test_invoice_payment_postings_cannot_overdraw_remaining_balance(client):
+    register(client,"Payment Lock Supplier","payment-lock@example.com","supplier")
+    with flask_app.app_context():
+        sid=db().execute("SELECT id FROM users WHERE email=?",
+            ("payment-lock@example.com",)).fetchone()["id"]
+    add_admin()
+    login(client,"admin@example.com")
+    client.post("/admin/billing",data={
+        "_csrf":csrf(client),"supplier_id":str(sid),"invoice_type":"supplier_plan",
+        "description":"Serialized payment balance test","subtotal_amount":"1000000","tax_amount":"0"
+    })
+    with flask_app.app_context():
+        invoice_id=db().execute("SELECT id FROM billing_invoices WHERE supplier_id=?",
+            (sid,)).fetchone()["id"]
+    issued=client.post("/admin/billing",data={
+        "_csrf":csrf(client),"action":"issue_draft","invoice_id":str(invoice_id),"due_days":"14"
+    },follow_redirects=True)
+    assert issued.status_code==200
+
+    first=client.post("/admin/billing",data={
+        "_csrf":csrf(client),"action":"record_payment","invoice_id":str(invoice_id),
+        "amount":"600000","payment_method":"bank_transfer","external_reference":"LOCK-REF-001"
+    },follow_redirects=True)
+    assert first.status_code==200
+    rejected=client.post("/admin/billing",data={
+        "_csrf":csrf(client),"action":"record_payment","invoice_id":str(invoice_id),
+        "amount":"500000","payment_method":"bank_transfer","external_reference":"LOCK-REF-002"
+    },follow_redirects=True)
+    assert rejected.status_code==200
+    assert b"melebihi sisa tagihan" in rejected.data
+
+    second=client.post("/admin/billing",data={
+        "_csrf":csrf(client),"action":"record_payment","invoice_id":str(invoice_id),
+        "amount":"400000","payment_method":"bank_transfer","external_reference":"LOCK-REF-003"
+    },follow_redirects=True)
+    assert second.status_code==200
+    with flask_app.app_context():
+        invoice=db().execute("SELECT status FROM billing_invoices WHERE id=?",
+            (invoice_id,)).fetchone()
+        payments=db().execute("SELECT COALESCE(SUM(amount),0) FROM billing_payments WHERE invoice_id=?",
+            (invoice_id,)).fetchone()[0]
+        events=db().execute("SELECT COUNT(*) FROM billing_invoice_events WHERE invoice_id=? AND source='manual_payment'",
+            (invoice_id,)).fetchone()[0]
+        assert invoice["status"]=="paid"
+        assert payments==1000000
+        assert events==2
+
+
 def test_admin_can_reverse_payment_once_and_restore_invoice_balance(client):
     register(client,"Reversal Supplier","reversal@example.com","supplier")
     with flask_app.app_context():
