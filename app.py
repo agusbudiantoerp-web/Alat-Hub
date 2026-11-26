@@ -1424,6 +1424,18 @@ def admin_billing():
         if len(reason)<10:
             flash("Alasan koreksi wajib diisi minimal 10 karakter.")
             return redirect(url_for("admin_billing"))
+        # Resolve the invoice first, then serialize every balance-changing
+        # operation on that invoice. PostgreSQL uses a row lock; SQLite starts
+        # an immediate write transaction before reading the balance.
+        payment_ref=conn.execute(
+            "SELECT invoice_id FROM billing_payments WHERE id=?",(payment_id,)
+        ).fetchone()
+        if not payment_ref: abort(404)
+        if app.config.get("DATABASE_BACKEND")=="postgresql":
+            conn.execute("SELECT id FROM billing_invoices WHERE id=? FOR UPDATE",
+                (payment_ref["invoice_id"],)).fetchone()
+        elif not conn.in_transaction:
+            conn.execute("BEGIN IMMEDIATE")
         payment=conn.execute("""SELECT p.*,i.status,i.total_amount,i.supplier_id,i.invoice_number
             FROM billing_payments p JOIN billing_invoices i ON i.id=p.invoice_id WHERE p.id=?""",
             (payment_id,)).fetchone()
@@ -1477,6 +1489,13 @@ def admin_billing():
         if amount<=0 or method not in ("bank_transfer","cash","other") or len(reference)<4 or len(reference)>120:
             flash("Nominal, metode, atau referensi pembayaran tidak valid.")
             return redirect(url_for("admin_billing"))
+        # Serialize payment postings by invoice so two distinct references
+        # cannot both spend the same outstanding balance.
+        if app.config.get("DATABASE_BACKEND")=="postgresql":
+            conn.execute("SELECT id FROM billing_invoices WHERE id=? FOR UPDATE",
+                (invoice_id,)).fetchone()
+        elif not conn.in_transaction:
+            conn.execute("BEGIN IMMEDIATE")
         invoice=conn.execute("SELECT * FROM billing_invoices WHERE id=?",(invoice_id,)).fetchone()
         if not invoice: abort(404)
         if invoice["status"] not in ("issued","partially_paid","overdue"):
