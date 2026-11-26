@@ -443,7 +443,7 @@ class PostgresConnectionFacade:
 
 
 class DatabaseSession:
-    """Backend-aware execution facade; intentionally not wired into Flask yet."""
+    """Backend-aware low-level session facade; Flask uses PostgresConnectionFacade."""
 
     def __init__(self, connection: Any, backend: Backend):
         if backend not in ("sqlite", "postgresql"):
