@@ -139,6 +139,7 @@ class FakeCursor:
     def __init__(self, row=None):
         self.statement = None
         self.parameters = None
+        self.history = []
         self._row = row
         self.closed = False
         self.batch = None
@@ -146,10 +147,12 @@ class FakeCursor:
     def execute(self, statement, parameters):
         self.statement = statement
         self.parameters = parameters
+        self.history.append(("execute", statement, parameters))
 
     def executemany(self, statement, parameter_sets):
         self.statement = statement
         self.batch = list(parameter_sets)
+        self.history.append(("executemany", statement, self.batch))
 
     def fetchone(self):
         row, self._row = self._row, None
@@ -185,9 +188,7 @@ def test_postgresql_insert_returns_explicit_primary_key(pk_column, pk_value):
         ("test",),
         id_column=pk_column,
     )
-    assert cursor.statement == (
-        f"INSERT INTO sample(value) VALUES (%s) RETURNING {pk_column}"
-    )
+    assert ("execute", f"INSERT INTO sample(value) VALUES (%s) RETURNING {pk_column}", ("test",)) in cursor.history
     assert result.lastrowid == pk_value
     result.close()
     assert cursor.closed
@@ -207,8 +208,8 @@ def test_postgresql_executemany_translates_placeholders():
         "INSERT INTO sample(value) VALUES (?)",
         [("one",), ("two",)],
     )
-    assert cursor.statement == "INSERT INTO sample(value) VALUES (%s)"
-    assert cursor.batch == [("one",), ("two",)]
+    assert ("executemany", "INSERT INTO sample(value) VALUES (%s)", [("one",), ("two",)]) in cursor.history
+    assert cursor.history[-1][1].startswith("RELEASE SAVEPOINT")
     result.close()
     assert cursor.closed
 
@@ -275,10 +276,15 @@ def test_postgres_facade_translates_insert_ignore_and_preserves_lastrowid():
         "INSERT OR IGNORE INTO schema_migrations(version,name,applied_at) VALUES(?,?,?)",
         (14, "migration", "timestamp"),
     )
-    assert cursor.statement == (
-        "INSERT INTO schema_migrations(version,name,applied_at) "
-        "VALUES(%s,%s,%s) ON CONFLICT DO NOTHING RETURNING version"
+    assert any(
+        item[0] == "execute"
+        and item[1] == (
+            "INSERT INTO schema_migrations(version,name,applied_at) "
+            "VALUES(%s,%s,%s) ON CONFLICT DO NOTHING RETURNING version"
+        )
+        for item in cursor.history
     )
+    assert cursor.history[-1][1].startswith("RELEASE SAVEPOINT")
     assert result.lastrowid == 14
     result.close()
 
@@ -290,10 +296,8 @@ def test_postgres_facade_batch_insert_does_not_add_returning():
         "INSERT OR IGNORE INTO sample(value) VALUES (?)",
         [("a",), ("b",)],
     )
-    assert cursor.statement == (
-        "INSERT INTO sample(value) VALUES (%s) ON CONFLICT DO NOTHING"
-    )
-    assert cursor.batch == [("a",), ("b",)]
+    assert ("executemany", "INSERT INTO sample(value) VALUES (%s) ON CONFLICT DO NOTHING", [("a",), ("b",)]) in cursor.history
+    assert cursor.history[-1][1].startswith("RELEASE SAVEPOINT")
     result.close()
 
 
