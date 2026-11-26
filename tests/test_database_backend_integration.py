@@ -162,4 +162,7 @@ def test_live_postgres_facade_translates_integrity_errors_to_sqlite_contract(pos
 
     with pytest.raises(sqlite3.IntegrityError):
         facade.execute("INSERT INTO facade_unique(value) VALUES (?)", ("duplicate",))
-    postgres_session.connection.rollback()
+    # The facade rolls back the failed PostgreSQL transaction before returning
+    # the SQLite-compatible exception, so the same request can render a page.
+    with facade.execute("SELECT count(*) AS n FROM facade_unique") as result:
+        assert result.fetchone()["n"] == 1
