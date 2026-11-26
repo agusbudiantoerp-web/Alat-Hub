@@ -486,3 +486,27 @@ def test_importer_rejects_guard_attached_to_wrong_table_or_without_abort():
             validate_append_only_source_guards(source)
     finally:
         source.close()
+
+
+def test_importer_rejects_guard_without_abort_even_when_name_and_table_match():
+    source = sqlite3.connect(":memory:")
+    source.row_factory = sqlite3.Row
+    try:
+        for table_name in sorted({guard[1] for guard in APPEND_ONLY_GUARDS}):
+            source.execute(f'CREATE TABLE "{table_name}" (id INTEGER)')
+        for trigger_name, table_name, event, message in APPEND_ONLY_GUARDS:
+            source.execute(
+                f'CREATE TRIGGER "{trigger_name}" BEFORE {event} ON "{table_name}" '
+                f'BEGIN SELECT RAISE(ABORT, "{message}"); END'
+            )
+        trigger_name, table_name, event, _message = APPEND_ONLY_GUARDS[0]
+        source.execute(f'DROP TRIGGER "{trigger_name}"')
+        source.execute(
+            f'CREATE TRIGGER "{trigger_name}" BEFORE {event} ON "{table_name}" '
+            'BEGIN SELECT 1; END'
+        )
+        from scripts.migrate_sqlite_to_postgres import validate_append_only_source_guards
+        with pytest.raises(ValueError, match="missing SQLite RAISE"):
+            validate_append_only_source_guards(source)
+    finally:
+        source.close()
