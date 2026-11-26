@@ -1932,9 +1932,10 @@ def admin_reports():
         if status=="actioned":
             listing=db().execute("SELECT supplier_id,title,status FROM listings WHERE id=?",(report["listing_id"],)).fetchone()
             if listing and listing["status"]=="approved":
+                moderation_reason=f"Dinonaktifkan setelah laporan #{report_id}: {note}"[:500]
                 disabled=db().execute(
                     "UPDATE listings SET status='inactive',moderation_note=? WHERE id=? AND status='approved'",
-                    (f"Dinonaktifkan setelah laporan #{report_id}",report["listing_id"])
+                    (moderation_reason,report["listing_id"])
                 )
                 if disabled.rowcount==1:
                     notify_user(listing["supplier_id"],"Listing dinonaktifkan setelah peninjauan",f"Listing {listing['title']} dinonaktifkan. Hubungi admin untuk klarifikasi.","/dashboard")

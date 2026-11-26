@@ -1376,6 +1376,8 @@ def test_listing_report_and_admin_moderation(client):
         listing=db().execute("SELECT status FROM listings WHERE id=?",(listing_id,)).fetchone()
         assert reportrow["status"]=="actioned" and reportrow["reviewed_by"] is not None
         assert listing["status"]=="inactive"
+        listing_note=db().execute("SELECT moderation_note FROM listings WHERE id=?",(listing_id,)).fetchone()["moderation_note"]
+        assert "Informasi telah diperiksa" in listing_note
     closed_again=client.post("/admin/reports",data={
         "_csrf":csrf(client),"report_id":"1","status":"dismissed",
         "admin_note":"Laporan telah ditutup dan tidak dapat diproses ulang."
