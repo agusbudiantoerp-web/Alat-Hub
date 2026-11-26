@@ -61,3 +61,5 @@ Save the complete console output and confirm:
 ## Do not cut over yet
 
 The Flask runtime is still SQLite-only. Do not change `DATABASE_PATH` to a PostgreSQL URL, deploy this database as production, merge the runtime adapter, or delete the SQLite backup until the full route compatibility, security, backup/restore, and staging acceptance gates pass.
+
+After a successful import, the target contains 23 base tables: 22 application tables plus `alathub_schema_migrations`. The importer records the initial schema checksum, and the Flask initializer verifies this baseline without rerunning the schema DDL. It then ensures the application migration-history table has versions 1–14. The end-to-end acceptance test covers this handoff.
