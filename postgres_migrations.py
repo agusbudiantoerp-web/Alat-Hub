@@ -53,6 +53,12 @@ def apply_migrations(connection, migrations: Iterable[Migration]) -> list[int]:
 
     with connection.transaction():
         with connection.cursor() as cursor:
+            # Serialize migration runners across application workers/deployments.
+            # Transaction-scoped lock is released automatically on commit/rollback.
+            cursor.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                ("alathub_schema_migrations",),
+            )
             cursor.execute(
                 f"""
                 CREATE TABLE IF NOT EXISTS {LEDGER_TABLE} (
