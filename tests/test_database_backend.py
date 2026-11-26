@@ -69,7 +69,7 @@ def test_close_database_accepts_none():
         ("SELECT * FROM users WHERE id=? AND active=?", "SELECT * FROM users WHERE id=%s AND active=%s"),
         ("SELECT '?' AS marker, ? AS value", "SELECT '?' AS marker, %s AS value"),
         ('SELECT "?" AS marker, ? AS value', 'SELECT "?" AS marker, %s AS value'),
-        ("SELECT ? -- ignore ?\\nFROM users", "SELECT %s -- ignore ?\\nFROM users"),
+        ("SELECT ? -- ignore ?\nFROM users", "SELECT %s -- ignore ?\nFROM users"),
         ("SELECT ? /* ignore ? */ + ?", "SELECT %s /* ignore ? */ + %s"),
         ("SELECT 'it''s ?' AS note, ?", "SELECT 'it''s ?' AS note, %s"),
     ],
