@@ -1,7 +1,7 @@
 # SQLite to PostgreSQL migration runbook
 
 Status: implementation and documentation prepared; **not yet accepted by a live test run**.
-This procedure is for a disposable development/staging target only. It is not production cutover authorization.
+The Flask application has an opt-in PostgreSQL runtime on `development`, but that path has not passed acceptance. This procedure is for a disposable development/staging target only; it is not production cutover authorization.
 
 ## What the importer does
 
@@ -60,6 +60,6 @@ Save the complete console output and confirm:
 
 ## Do not cut over yet
 
-The Flask runtime is still SQLite-only. Do not change `DATABASE_PATH` to a PostgreSQL URL, deploy this database as production, merge the runtime adapter, or delete the SQLite backup until the full route compatibility, security, backup/restore, and staging acceptance gates pass.
+SQLite remains the default runtime. The opt-in PostgreSQL path uses `DATABASE_BACKEND=postgresql` and a validated `DATABASE_URL`; it must fail closed if configuration is missing or invalid. Do not enable it in production, merge/cut over, or delete the SQLite backup until the full route compatibility, security, backup/restore, and staging acceptance gates pass.
 
 After a successful import, the target contains 23 base tables: 22 application tables plus `alathub_schema_migrations`. The importer records the initial schema checksum, and the Flask initializer verifies this baseline without rerunning the schema DDL. It then ensures the application migration-history table has versions 1–14. The end-to-end acceptance test covers this handoff.
