@@ -23,7 +23,7 @@ Status diperbarui berdasarkan source code di branch `development`. Checklist han
 - [ ] Email verification, password reset, MFA, dan rate limit terdistribusi.
 
 ## Phase 2 — Data model and migrations
-- [ ] Normalisasi company terpisah dari user.
+- [x] Fondasi normalisasi company terpisah dari user, company membership/invitation, dan audit organisasi (RC10); shared organization-scoped authorization remains pending.
 - [x] Internal supplier company document review; external verification remains pending.
 - [x] RFQ multi-line (maksimal 20 item) dan multi-item quotation; line items saat ini disimpan dalam payload RFQ, bukan tabel relasional terpisah.
 - [x] Quotation per supplier/RFQ, revisi, dan expiry.
@@ -32,6 +32,17 @@ Status diperbarui berdasarkan source code di branch `development`. Checklist han
 - [x] Rebuild migration untuk mendukung beberapa order attempt per RFQ.
 - [ ] Inventory balance, reservation ledger, dan event audit untuk stok; spesifikasi implementasi ada di `docs/STOCK_RESERVATION_IMPLEMENTATION_CONTRACT.md` (belum diterapkan).
 - [x] Migration framework PostgreSQL versi/checksum dan compatibility/integration test modules tersedia; [ ] eksekusi CI live, route parity, dan acceptance PostgreSQL masih menunggu bukti.
+
+## Phase 2A — Company account foundation (RC10 in progress)
+- [x] Separate company, membership, invitation, and append-only organization audit tables.
+- [x] Backfill legacy buyer/supplier accounts into isolated company records without merging by free-text company name.
+- [x] Create company owner membership on new buyer/supplier registration.
+- [x] Owner/company admin invitation creation with hashed seven-day tokens and email/account-type checks.
+- [x] Invite acceptance and organization member list.
+- [ ] Organization-scoped RFQ, quotation, order, dispute, invoice, listing, and document visibility.
+- [ ] Full membership role permission matrix, invitation revocation, member suspension/removal, and owner transfer.
+- [ ] Cross-company isolation acceptance on SQLite and PostgreSQL.
+- [ ] Email delivery and verified legal identity workflow.
 
 ## Phase 3 — Marketplace
 - [x] Listing alat berat dan spare part.
