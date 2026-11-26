@@ -236,3 +236,33 @@ def test_qmark_parser_preserves_postgresql_dollar_quoted_bodies():
     assert qmark_to_format(sql) == (
         "SELECT %s, $$ body ? $$, $fn$ BEGIN RETURN ?; END $fn$, %s"
     )
+
+
+def test_nested_sqlite_transaction_uses_savepoint_and_keeps_outer_work(tmp_path):
+    conn = connect_database("sqlite", str(tmp_path / "nested-savepoint.sqlite3"))
+    try:
+        conn.execute("CREATE TABLE sample (value TEXT NOT NULL)")
+        with transaction(conn):
+            conn.execute("INSERT INTO sample(value) VALUES ('outer-before')")
+            with pytest.raises(RuntimeError, match="inner rollback"):
+                with transaction(conn):
+                    conn.execute("INSERT INTO sample(value) VALUES ('inner')")
+                    raise RuntimeError("inner rollback")
+            conn.execute("INSERT INTO sample(value) VALUES ('outer-after')")
+        values = [row[0] for row in conn.execute("SELECT value FROM sample ORDER BY rowid")]
+        assert values == ["outer-before", "outer-after"]
+    finally:
+        conn.close()
+
+
+def test_nested_sqlite_transaction_can_commit_inner_savepoint(tmp_path):
+    conn = connect_database("sqlite", str(tmp_path / "nested-commit.sqlite3"))
+    try:
+        conn.execute("CREATE TABLE sample (value TEXT NOT NULL)")
+        with transaction(conn):
+            conn.execute("INSERT INTO sample(value) VALUES ('outer')")
+            with transaction(conn):
+                conn.execute("INSERT INTO sample(value) VALUES ('inner')")
+        assert conn.execute("SELECT COUNT(*) FROM sample").fetchone()[0] == 2
+    finally:
+        conn.close()
