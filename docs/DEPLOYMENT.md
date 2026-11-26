@@ -25,3 +25,19 @@ Jalankan run_windows.bat dari folder project. Database lokal dibuat pada instanc
 Catatan kapasitas: konfigurasi default SQLite pada persistent disk ditujukan untuk staging/pilot bertrafik rendah dengan satu instance aplikasi. Branch `development` memiliki jalur PostgreSQL opt-in melalui `DATABASE_BACKEND=postgresql`, `DATABASE_URL`, dan `DATABASE_SCHEMA`; jalur ini belum lulus acceptance penuh. Jangan aktifkan di production atau menambah beberapa instance sebelum route parity, CI, migrasi data, konkurensi, file storage bersama, backup/restore, dan rollback diuji.
 
 Konfigurasi ini belum berarti deployment sudah dilakukan. Lakukan staging dan verifikasi HTTPS, persistent storage, serta admin bootstrap sebelum menerima pengguna nyata.
+
+## Pemeriksaan integritas file upload
+
+Setelah deployment atau pemulihan backup, jalankan pemeriksaan media:
+
+```bash
+flask --app app audit-media
+```
+
+Perintah ini membandingkan referensi gambar listing dan dokumen verifikasi privat di database dengan file pada persistent upload volume. Mode default adalah dry-run: hanya melaporkan file yang hilang atau yatim dan tidak menghapus apa pun. Setelah hasil ditinjau dan backup tersedia, file yatim dapat dihapus secara eksplisit:
+
+```bash
+flask --app app audit-media --delete-orphans
+```
+
+Jalankan hanya pada satu instance/maintenance window agar hasil pemeriksaan tidak berlomba dengan upload atau penghapusan listing yang sedang berlangsung. Perintah ini tidak menggantikan backup file upload; backup database saja tidak mencakup gambar maupun dokumen.
