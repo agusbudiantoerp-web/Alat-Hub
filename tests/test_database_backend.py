@@ -1,4 +1,6 @@
 import sqlite3
+import sys
+import types
 
 import pytest
 
@@ -143,9 +145,12 @@ class FakeCursor:
         self._row = row
         self.closed = False
         self.batch = None
+        self.fail_on = None
 
     def execute(self, statement, parameters=()):
         self.statement = statement
+        if statement == self.fail_on:
+            raise FakeIntegrityError("simulated unique violation")
         self.parameters = parameters
         self.history.append(("execute", statement, parameters))
 
@@ -165,12 +170,23 @@ class FakeCursor:
         self.closed = True
 
 
+class FakeIntegrityError(Exception):
+    pass
+
+
 class FakeConnection:
     def __init__(self, cursor):
         self.cursor_instance = cursor
+        self.rollback_calls = 0
 
     def cursor(self):
         return self.cursor_instance
+
+    def rollback(self):
+        self.rollback_calls += 1
+
+    def commit(self):
+        pass
 
     def close(self):
         self.closed = True
@@ -287,6 +303,29 @@ def test_postgres_facade_translates_insert_ignore_and_preserves_lastrowid():
     assert cursor.history[-1][1].startswith("RELEASE SAVEPOINT")
     assert result.lastrowid == 14
     result.close()
+
+
+def test_postgres_integrity_error_rolls_back_only_statement_savepoint(monkeypatch):
+    monkeypatch.setitem(
+        sys.modules,
+        "psycopg",
+        types.SimpleNamespace(IntegrityError=FakeIntegrityError),
+    )
+    cursor = FakeCursor()
+    connection = FakeConnection(cursor)
+    facade = PostgresConnectionFacade(connection)
+    statement = "INSERT INTO sample(value) VALUES (%s) RETURNING id"
+    cursor.fail_on = statement
+
+    with pytest.raises(sqlite3.IntegrityError, match="simulated unique violation"):
+        facade.execute("INSERT INTO sample(value) VALUES (?)", ("duplicate",))
+
+    executed = [item[1] for item in cursor.history if item[0] == "execute"]
+    savepoint = next(sql for sql in executed if sql.startswith("SAVEPOINT "))
+    assert f"ROLLBACK TO SAVEPOINT {savepoint}" in executed
+    assert f"RELEASE SAVEPOINT {savepoint}" in executed
+    assert connection.rollback_calls == 0
+    assert cursor.closed
 
 
 def test_postgres_statement_savepoints_use_unique_names():
