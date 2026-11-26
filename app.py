@@ -2074,7 +2074,12 @@ def verify_bundle(bundle_path):
                 raise click.ClickException("Arsip memiliki nama file duplikat.")
             if "manifest.json" not in names:
                 raise click.ClickException("Manifest backup tidak ditemukan.")
+            manifest_info=archive.getinfo("manifest.json")
+            if stat.S_ISLNK((manifest_info.external_attr >> 16) & 0xffff) or manifest_info.is_dir():
+                raise click.ClickException("Manifest tidak boleh berupa symlink atau direktori.")
             manifest=json.loads(archive.read("manifest.json"))
+            if not isinstance(manifest,dict):
+                raise click.ClickException("Manifest backup tidak valid.")
             if manifest.get("format")!="alathub-backup-bundle" or manifest.get("version")!=1:
                 raise click.ClickException("Format atau versi backup tidak didukung.")
             records=manifest.get("files")
@@ -2086,7 +2091,9 @@ def verify_bundle(bundle_path):
                 if not isinstance(record,dict):
                     raise click.ClickException("Entri manifest tidak valid.")
                 name=record.get("path","")
-                parts=name.split("/") if isinstance(name,str) else []
+                if not isinstance(name,str):
+                    raise click.ClickException("Path file dalam manifest harus berupa teks.")
+                parts=name.split("/")
                 if (not name or name.startswith("/") or "\\" in name or
                     any(part in ("",".","..") for part in parts) or
                     (parts and parts[0].endswith(":")) or
@@ -2196,9 +2203,10 @@ def restore_bundle(bundle_path,confirm):
         with zipfile.ZipFile(bundle_path,"r") as archive,archive.open("database/alathub.sqlite3") as source,open(restored_db_path,"wb") as target:
             shutil.copyfileobj(source,target)
         source_conn=sqlite3.connect("file:"+restored_db_path+"?mode=ro",uri=True)
+        # Mark before backup: SQLite may fail after partially writing the destination.
+        database_changed=True
         source_conn.backup(active_conn)
         active_conn.commit()
-        database_changed=True
         if active_conn.execute("PRAGMA integrity_check").fetchone()[0]!="ok":
             raise click.ClickException("Database hasil restore gagal integrity_check.")
         if active_conn.execute("PRAGMA foreign_key_check").fetchone():
