@@ -180,3 +180,6 @@ Pengajuan jadwal inspeksi/kunjungan kini tersedia pada thread RFQ/order dan dica
 
 ### RC13 — Workspace organisasi dan RBAC
 Dashboard dan operasi utama kini menggunakan keanggotaan organisasi aktif, bukan hanya ID pemilik akun. Role permission diterapkan di server; owner/admin dapat mengelola role, menangguhkan anggota, mencabut undangan, dan melihat audit organisasi. Supplier company dibatasi satu quotation per RFQ. Ini masih tahap fondasi yang harus melewati audit route dan acceptance test sebelum produksi.
+
+
+Owner transfer and invitation token rotation have also been implemented with audit events. Multi-company switching, automated email delivery, and permanent member removal remain future work.
