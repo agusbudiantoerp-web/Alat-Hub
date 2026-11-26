@@ -949,6 +949,7 @@ def test_sqlite_backup_and_confirmed_restore_roundtrip(client,tmp_path):
     snapshot=list(tmp_path.glob("test.sqlite3.pre-restore-*.sqlite3"))
     assert snapshot
 
+@pytest.mark.skipif(os.environ.get("ALATHUB_RUN_POSTGRES_APP_TESTS") == "1", reason="SQLite-only backup/restore test")
 def test_restore_rejects_backup_with_foreign_key_violations_before_touching_active_db(client,tmp_path):
     register(client,"FK Backup Supplier","fk-backup@example.com","supplier")
     valid_backup=tmp_path/"valid.sqlite3"
@@ -982,6 +983,7 @@ def test_restore_rejects_backup_with_foreign_key_violations_before_touching_acti
     assert not list(tmp_path.glob("test.sqlite3.pre-restore-*.sqlite3"))
 
 
+@pytest.mark.skipif(os.environ.get("ALATHUB_RUN_POSTGRES_APP_TESTS") == "1", reason="SQLite-only backup/restore test")
 def test_backup_bundle_contains_database_uploads_and_verifies(client,tmp_path):
     register(client,"Bundle Supplier","bundle@example.com","supplier")
     upload_root=Path(flask_app.config["UPLOAD_FOLDER"])
@@ -1004,6 +1006,7 @@ def test_backup_bundle_contains_database_uploads_and_verifies(client,tmp_path):
     assert verified.exit_code==0,verified.output
     assert "Backup bundle VALID" in verified.output
 
+@pytest.mark.skipif(os.environ.get("ALATHUB_RUN_POSTGRES_APP_TESTS") == "1", reason="SQLite-only backup/restore test")
 def test_backup_bundle_rejects_destination_inside_upload_root(client,tmp_path):
     upload_root=Path(flask_app.config["UPLOAD_FOLDER"])
     upload_root.mkdir(parents=True,exist_ok=True)
@@ -1016,6 +1019,7 @@ def test_backup_bundle_rejects_destination_inside_upload_root(client,tmp_path):
     assert not destination.exists()
 
 
+@pytest.mark.skipif(os.environ.get("ALATHUB_RUN_POSTGRES_APP_TESTS") == "1", reason="SQLite-only backup/restore test")
 def test_verify_bundle_rejects_tampered_upload(client,tmp_path):
     register(client,"Tamper Supplier","tamper@example.com","supplier")
     upload_root=Path(flask_app.config["UPLOAD_FOLDER"])
@@ -2080,6 +2084,7 @@ def test_postgres_append_only_guard_ddl_uses_valid_dollar_quoting():
     assert all(statement.endswith("END; $alathub_guard$") for statement in function_ddl)
 
 
+@pytest.mark.skipif(os.environ.get("ALATHUB_RUN_POSTGRES_APP_TESTS") == "1", reason="SQLite-only backup/restore test")
 def test_restore_bundle_replaces_database_and_uploads_with_rollback_snapshots(client,tmp_path):
     register(client,"Before Restore","before-restore@example.com","supplier")
     upload_root=Path(flask_app.config["UPLOAD_FOLDER"])
@@ -2107,6 +2112,7 @@ def test_restore_bundle_replaces_database_and_uploads_with_rollback_snapshots(cl
     assert list(tmp_path.glob("uploads.pre-restore-bundle-*"))
 
 
+@pytest.mark.skipif(os.environ.get("ALATHUB_RUN_POSTGRES_APP_TESTS") == "1", reason="SQLite-only backup/restore test")
 def test_restore_bundle_rejects_tampered_archive_without_changing_live_data(client,tmp_path):
     register(client,"Keep Live Data","keep-live@example.com","supplier")
     upload_root=Path(flask_app.config["UPLOAD_FOLDER"])
