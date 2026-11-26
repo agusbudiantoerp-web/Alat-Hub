@@ -814,6 +814,63 @@ def company_membership_for_user(user_id=None):
     ).fetchone()
 
 
+def company_member_ids(account_type=None, user_id=None):
+    """Active user IDs in the current user's active organization and account type."""
+    membership=company_membership_for_user(user_id)
+    if not membership:
+        return [int(user_id or current_user()["id"])]
+    if account_type and membership["account_type"]!=account_type:
+        return [int(user_id or current_user()["id"])]
+    rows=db().execute(
+        """SELECT m.user_id FROM company_memberships m
+           JOIN users u ON u.id=m.user_id
+           WHERE m.company_id=? AND m.status='active' AND u.active=1
+             AND u.role=? ORDER BY m.user_id""",
+        (membership["company_id"],membership["account_type"])
+    ).fetchall()
+    ids=[int(row["user_id"]) for row in rows]
+    return ids or [int(user_id or current_user()["id"])]
+
+
+def same_company_member(owner_user_id, actor_user_id=None):
+    """Check that actor and legacy record owner share one active organization."""
+    actor_id=int(actor_user_id or current_user()["id"])
+    if int(owner_user_id)==actor_id:
+        return True
+    row=db().execute(
+        """SELECT 1 FROM company_memberships owner_m
+           JOIN company_memberships actor_m ON actor_m.company_id=owner_m.company_id
+           JOIN companies c ON c.id=owner_m.company_id
+           WHERE owner_m.user_id=? AND actor_m.user_id=?
+             AND owner_m.status='active' AND actor_m.status='active'
+             AND c.status='active' LIMIT 1""",
+        (owner_user_id,actor_id)
+    ).fetchone()
+    return bool(row)
+
+
+def company_permission(action, account_type=None):
+    """Explicit role permission check; fail closed for unknown roles/actions."""
+    membership=company_membership_for_user()
+    actor=current_user()
+    if not membership or not actor:
+        return False
+    if account_type and membership["account_type"]!=account_type:
+        return False
+    role=membership["role"]
+    permissions={
+        "owner":{"read","create_rfq","manage_rfq","accept_quote","manage_listing","submit_quote","manage_order","manage_finance","manage_dispute","invite_members"},
+        "company_admin":{"read","create_rfq","manage_rfq","accept_quote","manage_listing","submit_quote","manage_order","manage_finance","manage_dispute","invite_members"},
+        "procurement_manager":{"read","create_rfq","manage_rfq","accept_quote","manage_order","manage_dispute"},
+        "procurement_staff":{"read","create_rfq","submit_quote"},
+        "supplier_manager":{"read","manage_listing","submit_quote","manage_order","manage_dispute"},
+        "supplier_staff":{"read","submit_quote"},
+        "finance":{"read","manage_finance"},
+        "viewer":{"read"},
+    }
+    return action in permissions.get(role,set())
+
+
 def create_company_for_user(user_id,email,account_type,legal_name):
     legal_name=(legal_name or "").strip()
     normalized=" ".join(legal_name.casefold().split())
