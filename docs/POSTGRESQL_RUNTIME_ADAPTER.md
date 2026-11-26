@@ -280,3 +280,17 @@ The existing 62-test marketplace smoke suite can now be run in a separate Postgr
 ## Import baseline and Flask initialization handoff
 
 On successful import, the importer now writes the reviewed initial-schema checksum into `alathub_schema_migrations` within the same PostgreSQL transaction as the imported schema/data and verification. When Flask starts on that imported schema, its migration initializer validates the checksum, does not replay the initial DDL, and idempotently seeds the legacy application migration history. The live importer acceptance test verifies this handoff before checking the next generated identity value.
+
+## Opt-in PostgreSQL runtime configuration (development/staging only)
+
+The Flask backend is selected explicitly; it never infers PostgreSQL from a path string:
+
+```text
+DATABASE_BACKEND=postgresql
+DATABASE_URL=postgresql://<user>:<password>@<host>:5432/<database>
+DATABASE_SCHEMA=alathub_staging
+```
+
+Use a dedicated, initially empty schema for a fresh setup, or a schema fully imported by the verified SQLite importer and containing its `alathub_schema_migrations` checksum baseline. The initializer refuses a non-empty untracked schema and validates the baseline before seeding application migration history.
+
+SQLite remains the default when `DATABASE_BACKEND` is unset. Never commit credentials. Install the optional driver with `pip install -r requirements-postgres.txt`. This is for gated CI/staging only, not a production cutover recommendation.
