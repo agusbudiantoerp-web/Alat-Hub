@@ -152,3 +152,18 @@ The change is committed on `development` as:
 - Regression test: `12b8f3250b691556bb357291d140994b3240fa8f`
 
 The regression test is stored but has not been executed successfully because GitHub Actions has not provisioned a runner. This change does not close the broader private-file persistence/object-storage, backup/restore, or production security gates.
+
+## Invoice balance serialization — 2026-11-26
+
+Manual payment posting and full payment reversal now serialize balance-changing work at the invoice level:
+- PostgreSQL: acquire `SELECT ... FOR UPDATE` on the invoice row before reading the balance or writing a payment/reversal.
+- SQLite: begin an immediate write transaction before reading the balance when no transaction is already active.
+- Reversal resolves the payment's invoice, locks that invoice, then reloads the payment/invoice data before checking and recording the reversal.
+
+This closes the race where two different payment references could each validate against the same outstanding amount and collectively overpay an invoice. A regression test covers partial payment, rejection of an overpayment, acceptance of the exact remaining balance, and the resulting ledger event count.
+
+Commits on `development`:
+- Application: `8f3edc523ca0edffd68508d7a79aaddc168af58d`
+- Regression test: `c8caa96fefee1ec95ee804c0dbd38a4cd43fb5bc`
+
+The test is committed but has not been executed successfully. CI runner provisioning remains an unresolved release blocker; PostgreSQL concurrency acceptance still requires a live PostgreSQL test environment. This guard does not replace payment-gateway reconciliation or bank-statement reconciliation.
