@@ -41,3 +41,22 @@ flask --app app audit-media --delete-orphans
 ```
 
 Jalankan hanya pada satu instance/maintenance window agar hasil pemeriksaan tidak berlomba dengan upload atau penghapusan listing yang sedang berlangsung. Perintah ini tidak menggantikan backup file upload; backup database saja tidak mencakup gambar maupun dokumen.
+
+
+## Backup bundle database + upload
+
+Untuk membuat satu arsip yang mencakup database SQLite dan file upload:
+
+\`\`\`bash
+flask --app app backup-bundle
+\`\`\`
+
+Arsip berisi snapshot database konsisten, semua file reguler dalam direktori upload (termasuk dokumen privat), serta manifest SHA-256. Symlink tidak diikuti. Simpan arsip di lokasi eksternal terenkripsi dan batasi akses karena arsip memuat dokumen sensitif.
+
+Verifikasi arsip sebelum dipindahkan atau dipakai untuk pemulihan:
+
+\`\`\`bash
+flask --app app verify-bundle <file-arsip.zip>
+\`\`\`
+
+Verifikasi memeriksa daftar anggota arsip, path traversal, checksum setiap file, integritas SQLite, foreign key, dan tabel inti. Fitur ini belum melakukan restore otomatis bundle. Untuk pemulihan, verifikasi arsip terlebih dahulu, ekstrak database dan folder upload dalam maintenance window, buat snapshot kondisi aktif, lalu ikuti prosedur restore database dan jalankan \`audit-media\`. Jangan menimpa data aktif sebelum arsip diverifikasi dan backup kondisi terkini tersedia.

@@ -1,4 +1,4 @@
-import os, sqlite3, secrets, math, uuid, json
+import os, sqlite3, secrets, math, uuid, json, hashlib, zipfile, tempfile, shutil
 from pathlib import Path
 import click
 from datetime import datetime, date, timezone, timedelta
@@ -1978,6 +1978,140 @@ def backup_db(output_path):
         if target: target.close()
         if os.path.exists(output_path): os.remove(output_path)
         raise
+
+def _sha256_stream(stream):
+    digest=hashlib.sha256()
+    size=0
+    while True:
+        chunk=stream.read(1024*1024)
+        if not chunk: break
+        digest.update(chunk)
+        size+=len(chunk)
+    return digest.hexdigest(),size
+
+@app.cli.command("backup-bundle")
+@click.option("--output", "output_path", type=click.Path(dir_okay=False), default=None,
+              help="Lokasi arsip backup database dan file upload.")
+def backup_bundle(output_path):
+    """Create a verified ZIP backup containing SQLite and all regular upload files."""
+    if app.config.get("DATABASE_BACKEND","sqlite")!="sqlite":
+        raise click.ClickException("Backup bundle otomatis saat ini hanya mendukung SQLite.")
+    init_db()
+    source_path=app.config["DATABASE"]
+    if source_path==":memory:":
+        raise click.ClickException("Backup bundle tidak mendukung database in-memory.")
+    if not output_path:
+        folder=os.path.join(os.path.dirname(os.path.abspath(source_path)),"backups")
+        os.makedirs(folder,exist_ok=True)
+        output_path=os.path.join(folder,"alathub-bundle-"+datetime.now(APP_TZ).strftime("%Y%m%d-%H%M%S")+".zip")
+    output_path=os.path.abspath(output_path)
+    if os.path.exists(output_path) or output_path==os.path.abspath(source_path):
+        raise click.ClickException("File tujuan sudah ada atau menunjuk ke database aktif.")
+    upload_root=os.path.realpath(app.config["UPLOAD_FOLDER"])
+    os.makedirs(upload_root,exist_ok=True)
+    os.makedirs(os.path.dirname(output_path),exist_ok=True)
+    temporary_output=output_path+".tmp"
+    if os.path.exists(temporary_output):
+        raise click.ClickException("File sementara backup sudah ada; periksa sebelum menghapusnya.")
+    try:
+        with tempfile.TemporaryDirectory(prefix="alathub-backup-") as work:
+            database_copy=os.path.join(work,"alathub.sqlite3")
+            target=sqlite3.connect(database_copy)
+            try:
+                db().backup(target)
+                if target.execute("PRAGMA integrity_check").fetchone()[0]!="ok":
+                    raise click.ClickException("Snapshot database gagal integrity_check.")
+                fk=target.execute("PRAGMA foreign_key_check").fetchone()
+                if fk:
+                    raise click.ClickException("Snapshot database memiliki foreign key rusak pada tabel "+str(fk[0])+".")
+            finally:
+                target.close()
+            entries=[]
+            with zipfile.ZipFile(temporary_output,"w",compression=zipfile.ZIP_DEFLATED,compresslevel=6) as archive:
+                archive.write(database_copy,"database/alathub.sqlite3")
+                digest,size=_sha256_stream(open(database_copy,"rb"))
+                entries.append({"path":"database/alathub.sqlite3","sha256":digest,"size":size})
+                for current,dirs,files in os.walk(upload_root,followlinks=False):
+                    dirs[:]=[name for name in dirs if not os.path.islink(os.path.join(current,name))]
+                    for filename in sorted(files):
+                        full=os.path.join(current,filename)
+                        if os.path.islink(full) or not os.path.isfile(full):
+                            continue
+                        relative=os.path.relpath(full,upload_root).replace(os.sep,"/")
+                        archive_name="uploads/"+relative
+                        archive.write(full,archive_name)
+                        with open(full,"rb") as stream:
+                            digest,size=_sha256_stream(stream)
+                        entries.append({"path":archive_name,"sha256":digest,"size":size})
+                manifest={"format":"alathub-backup-bundle","version":1,
+                          "created_at":datetime.now(timezone.utc).isoformat(),
+                          "database_backend":"sqlite","files":entries}
+                archive.writestr("manifest.json",json.dumps(manifest,ensure_ascii=False,indent=2))
+        os.replace(temporary_output,output_path)
+        click.echo("Backup bundle berhasil dibuat: "+output_path)
+        click.echo("Jumlah file termasuk database: "+str(len(entries)))
+    except Exception:
+        if os.path.exists(temporary_output):
+            os.remove(temporary_output)
+        raise
+
+@app.cli.command("verify-bundle")
+@click.argument("bundle_path",type=click.Path(exists=True,dir_okay=False))
+def verify_bundle(bundle_path):
+    """Verify archive paths, SHA-256 hashes, and embedded SQLite integrity."""
+    bundle_path=os.path.abspath(bundle_path)
+    try:
+        with zipfile.ZipFile(bundle_path,"r") as archive:
+            names=archive.namelist()
+            if len(names)!=len(set(names)):
+                raise click.ClickException("Arsip memiliki nama file duplikat.")
+            if "manifest.json" not in names:
+                raise click.ClickException("Manifest backup tidak ditemukan.")
+            manifest=json.loads(archive.read("manifest.json"))
+            if manifest.get("format")!="alathub-backup-bundle" or manifest.get("version")!=1:
+                raise click.ClickException("Format atau versi backup tidak didukung.")
+            records=manifest.get("files")
+            if not isinstance(records,list) or not records:
+                raise click.ClickException("Daftar file manifest kosong atau tidak valid.")
+            expected={"manifest.json"}
+            database_member="database/alathub.sqlite3"
+            for record in records:
+                name=record.get("path","")
+                parts=Path(name).parts
+                if (not name or name.startswith("/") or "\\" in name or
+                    any(part in ("",".","..") for part in parts) or name not in names):
+                    raise click.ClickException("Path file dalam manifest tidak aman atau tidak ditemukan.")
+                expected.add(name)
+                with archive.open(name) as stream:
+                    digest,size=_sha256_stream(stream)
+                if digest!=record.get("sha256") or size!=record.get("size"):
+                    raise click.ClickException("Checksum/ukuran tidak cocok: "+name)
+            if set(names)!=expected:
+                raise click.ClickException("Arsip memiliki file tambahan yang tidak tercantum di manifest.")
+            if database_member not in expected:
+                raise click.ClickException("Database dalam backup tidak ditemukan.")
+            with tempfile.TemporaryDirectory(prefix="alathub-verify-") as work:
+                db_path=os.path.join(work,"verify.sqlite3")
+                with archive.open(database_member) as source,open(db_path,"wb") as target:
+                    shutil.copyfileobj(source,target)
+                check=sqlite3.connect("file:"+db_path+"?mode=ro",uri=True)
+                try:
+                    if check.execute("PRAGMA integrity_check").fetchone()[0]!="ok":
+                        raise click.ClickException("Database di dalam bundle gagal integrity_check.")
+                    fk=check.execute("PRAGMA foreign_key_check").fetchone()
+                    if fk:
+                        raise click.ClickException("Database di dalam bundle memiliki foreign key rusak.")
+                    required={"users","listings","rfqs","quotes","orders","notifications"}
+                    tables={row[0] for row in check.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                    if not required.issubset(tables):
+                        raise click.ClickException("Database bundle bukan database AlatHub lengkap.")
+                finally:
+                    check.close()
+        click.echo("Backup bundle VALID.")
+        click.echo("File terverifikasi: "+str(len(records)))
+        click.echo("Checksum SHA-256 dan integritas database: OK")
+    except (zipfile.BadZipFile,json.JSONDecodeError,OSError,KeyError,TypeError,ValueError) as exc:
+        raise click.ClickException("Backup bundle tidak valid atau rusak: "+str(exc))
 
 @app.cli.command("restore-db")
 @click.argument("source_path", type=click.Path(exists=True, dir_okay=False))

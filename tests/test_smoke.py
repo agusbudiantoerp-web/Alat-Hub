@@ -7,6 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import pytest
 import json
 import sqlite3
+import zipfile
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
 from PIL import Image
@@ -980,6 +981,48 @@ def test_restore_rejects_backup_with_foreign_key_violations_before_touching_acti
         ).fetchone()[0]==1
     assert not list(tmp_path.glob("test.sqlite3.pre-restore-*.sqlite3"))
 
+
+def test_backup_bundle_contains_database_uploads_and_verifies(client,tmp_path):
+    register(client,"Bundle Supplier","bundle@example.com","supplier")
+    upload_root=Path(flask_app.config["UPLOAD_FOLDER"])
+    (upload_root/"private"/"company-documents").mkdir(parents=True,exist_ok=True)
+    (upload_root/"listing-test.jpg").write_bytes(b"image-payload")
+    (upload_root/"private"/"company-documents"/"document-test.pdf").write_bytes(b"%PDF-test")
+    output=tmp_path/"alathub-bundle.zip"
+    runner=flask_app.test_cli_runner()
+    created=runner.invoke(args=["backup-bundle","--output",str(output)])
+    assert created.exit_code==0,created.output
+    assert output.exists()
+    with zipfile.ZipFile(output) as archive:
+        names=set(archive.namelist())
+        assert "database/alathub.sqlite3" in names
+        assert "uploads/listing-test.jpg" in names
+        assert "uploads/private/company-documents/document-test.pdf" in names
+        manifest=json.loads(archive.read("manifest.json"))
+        assert len(manifest["files"])==3
+    verified=runner.invoke(args=["verify-bundle",str(output)])
+    assert verified.exit_code==0,verified.output
+    assert "Backup bundle VALID" in verified.output
+
+def test_verify_bundle_rejects_tampered_upload(client,tmp_path):
+    register(client,"Tamper Supplier","tamper@example.com","supplier")
+    upload_root=Path(flask_app.config["UPLOAD_FOLDER"])
+    upload_root.mkdir(parents=True,exist_ok=True)
+    (upload_root/"proof.png").write_bytes(b"original")
+    output=tmp_path/"tamper-bundle.zip"
+    runner=flask_app.test_cli_runner()
+    created=runner.invoke(args=["backup-bundle","--output",str(output)])
+    assert created.exit_code==0,created.output
+    tampered=tmp_path/"tampered.zip"
+    with zipfile.ZipFile(output) as source,zipfile.ZipFile(tampered,"w",zipfile.ZIP_DEFLATED) as target:
+        for name in source.namelist():
+            payload=source.read(name)
+            if name=="uploads/proof.png":
+                payload=b"changed"
+            target.writestr(name,payload)
+    rejected=runner.invoke(args=["verify-bundle",str(tampered)])
+    assert rejected.exit_code!=0
+    assert "Checksum/ukuran tidak cocok" in rejected.output
 
 def test_schema_migration_history_is_recorded_and_idempotent(client):
     with flask_app.app_context():
