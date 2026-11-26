@@ -187,3 +187,7 @@ Owner transfer and invitation token rotation have also been implemented with aud
 
 ### RC14 — Delivery tracking dan goods receipt
 Workflow pengiriman supplier dan penerimaan buyer telah ditambahkan ke halaman order. Event pengiriman dicatat secara append-only; order tidak dapat diselesaikan sebelum penerimaan buyer dicatat untuk seluruh pengiriman aktif. Integrasi ekspedisi, BAST/attachment, dan rekonsiliasi kuantitas per item masih menjadi pekerjaan lanjutan.
+
+
+### RC15 — Warranty claims
+Buyer dapat membuka klaim garansi pada order yang telah selesai jika quotation yang diterima mencatat garansi. Supplier dapat meninjau, menyetujui, menolak, dan menandai klaim selesai. Akses dan audit event dibatasi per organisasi. Bukti foto/video, SLA, retur/RMA, dan mediasi admin masih menjadi pekerjaan berikutnya.
