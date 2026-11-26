@@ -832,6 +832,23 @@ def company_member_ids(account_type=None, user_id=None):
     return ids
 
 
+def notify_company_members(owner_user_id,title,message,link="/dashboard",exclude_user_id=None):
+    """Notify every active member of the organization that owns a legacy record."""
+    rows=db().execute(
+        """SELECT m.user_id FROM company_memberships m
+           JOIN company_memberships owner_m ON owner_m.company_id=m.company_id
+           JOIN companies c ON c.id=m.company_id
+           JOIN users u ON u.id=m.user_id AND u.active=1
+           WHERE owner_m.user_id=? AND owner_m.status='active'
+             AND m.status='active' AND c.status='active'
+           ORDER BY m.user_id""",
+        (owner_user_id,)
+    ).fetchall()
+    for row in rows:
+        if exclude_user_id is None or int(row["user_id"])!=int(exclude_user_id):
+            notify_user(row["user_id"],title,message,link)
+
+
 def same_company_member(owner_user_id, actor_user_id=None):
     """Check that actor and legacy record owner share one active organization."""
     actor_id=int(actor_user_id or current_user()["id"])
@@ -1780,7 +1797,7 @@ def render_conversation(scope_type,scope_id,other_user_id):
                    VALUES(?,?,'visit_proposed',?,?)""",
                 (cur.lastrowid,actor["id"],"Jadwal inspeksi/kunjungan diajukan",now)
             )
-            notify_user(recipient,"Usulan kunjungan lokasi",f"Ada usulan kunjungan untuk {scope_type.upper()} #{scope_id}. Buka menu Pesan untuk melihat jadwal.","/conversations")
+            notify_company_members(recipient,"Usulan kunjungan lokasi",f"Ada usulan kunjungan untuk {scope_type.upper()} #{scope_id}. Buka menu Pesan untuk melihat jadwal.","/conversations")
             audit("site_visit_proposed",scope_type,scope_id)
             db().commit()
             flash("Usulan kunjungan lokasi berhasil dicatat dan dikirim ke mitra transaksi.")
@@ -1808,7 +1825,7 @@ def render_conversation(scope_type,scope_id,other_user_id):
                VALUES(?,?,?,?,?,?,?)""",
             (scope_type,scope_id,buyer_id,supplier_id,actor["id"],message,now)
         )
-        notify_user(recipient,"Pesan transaksi baru",f"Ada pesan baru pada {scope_type.upper()} #{scope_id}.","/conversations")
+        notify_company_members(recipient,"Pesan transaksi baru",f"Ada pesan baru pada {scope_type.upper()} #{scope_id}.","/conversations")
         audit("conversation_message_sent",scope_type,scope_id)
         db().commit()
         return redirect(request.url)
@@ -1900,7 +1917,7 @@ def rfq_new():
             WHERE l.status='approved' AND u.active=1 AND l.kind=? AND l.deal_type=?
             AND lower(trim(l.category))=lower(trim(?))""",(f["kind"],deal_type,category)).fetchall()
         for supplier in suppliers:
-            notify_user(supplier["supplier_id"],"RFQ baru tersedia",f"{title} sesuai dengan kategori listing Anda.","/dashboard")
+            notify_company_members(supplier["supplier_id"],"RFQ baru tersedia",f"{title} sesuai dengan kategori listing perusahaan Anda.","/dashboard")
         db().commit(); flash("RFQ berhasil diterbitkan."); return redirect(url_for("dashboard"))
     return page("Buat RFQ", """<div class=card><h1>Buat permintaan penawaran</h1><form method=post><input type=hidden name=_csrf value="{{csrf}}"><label>Judul kebutuhan</label><input name=title required><label>Jenis</label><select name=kind><option value=equipment>Alat berat</option><option value=parts>Spare part</option></select><label>Jenis transaksi</label><select name=deal_type><option value=sale>Jual</option><option value=rent>Sewa (khusus alat berat)</option></select><label>Kategori</label><input name=category list=alathub-categories required><datalist id=alathub-categories><option value=Excavator><option value=Bulldozer><option value="Dump Truck"><option value="Wheel Loader"><option value="Motor Grader"><option value=Crane><option value=Compactor><option value=Forklift><option value="Generator Set"><option value=Engine><option value=Hydraulic><option value=Undercarriage><option value=Filter><option value=Electrical><option value=Tyre><option value=GET><option value=Lubricants></datalist><label>Daftar item (opsional; satu item per baris)</label><textarea name=items rows=6 placeholder="Filter oli | OEM CAT 320D | 10 | pcs | 1R-1808&#10;Filter solar | OEM CAT 320D | 10 | pcs | 1R-0750"></textarea><p class=muted>Format: Nama item | Spesifikasi | Jumlah | Satuan | Part number (opsional). Maksimal 20 item. Semua item dalam satu RFQ memakai kategori dan jenis transaksi yang sama. Jika daftar item diisi, kolom tunggal di bawah tidak digunakan.</p><label>Spesifikasi tunggal (jika tanpa daftar item)</label><textarea name=specification></textarea><label>Jumlah tunggal</label><input name=quantity type=number min=0.01 step=0.01><label>Satuan tunggal</label><input name=unit placeholder="unit / pcs / set"><label>Lokasi proyek</label><input name=location required><label>Dibutuhkan tanggal (WIB)</label><input name=needed_by type=date><button>Terbitkan RFQ</button></form></div>""")
 
@@ -2076,7 +2093,7 @@ def quote_new(rfq_id):
                 db().rollback()
                 abort(409,"Quotation untuk RFQ ini sudah dibuat oleh sesi lain. Muat ulang dashboard.")
             audit("quote_submitted","quote",cur.lastrowid)
-        notify_user(r["buyer_id"],"Penawaran baru diterima",f"{current_user()['company']} mengirim atau memperbarui penawaran untuk {r['title']}.","/dashboard")
+        notify_company_members(r["buyer_id"],"Penawaran baru diterima",f"{current_user()['company']} mengirim atau memperbarui penawaran untuk {r['title']}.","/dashboard")
         db().commit(); flash("Penawaran berhasil disimpan."); return redirect(url_for("dashboard"))
     return page("Kirim penawaran", """<div class=card><h1>{{r.title}}</h1><p>{{r.category}} · {{r.quantity}} {{r.unit}} · {{r.location}} · {{'Sewa' if r.deal_type=='rent' else 'Jual'}}</p>{% for item in rfq_items %}<p><b>{{item.name}}</b> · {{item.quantity}} {{item.unit}}<br><small>{{item.specification}}</small></p>{% endfor %}<p>Dibutuhkan: {{r.needed_by or 'Tanggal belum ditentukan'}}</p><form method=post><input type=hidden name=_csrf value="{{csrf}}">{% if rfq_items|length>1 %}<h3>Harga per item</h3><ol>{% for item in rfq_items %}<li><b>{{item.name}}</b> — {{item.quantity}} {{item.unit}}<br><small>{{item.specification}}</small></li>{% endfor %}</ol><label>Harga satuan per item (IDR; satu angka per baris sesuai urutan)</label><textarea name=line_item_prices rows={{rfq_items|length}} required placeholder="250000&#10;175000"></textarea><p class=muted>Subtotal dasar dihitung otomatis dari harga satuan × jumlah.</p><label>Stok tersedia per item (satu jumlah per baris)</label><textarea name=line_item_stock rows={{rfq_items|length}} required placeholder="10&#10;4"></textarea><p class=muted>Stok adalah deklarasi supplier, bukan reservasi otomatis.</p>{% else %}<h3>Item RFQ</h3><p>{{rfq_items[0].name}} — {{rfq_items[0].quantity}} {{rfq_items[0].unit}} · {{rfq_items[0].specification}}</p><label>Harga satuan item (IDR; opsional)</label><textarea name=line_item_prices rows=2 placeholder="250000"></textarea>{% endif %}<label>Nilai dasar penawaran (IDR; digunakan jika harga satuan item tidak diisi)</label><input name=price type=number min=1 step=0.01 {% if rfq_items|length==1 %}required{% endif %}><label>Satuan / basis harga</label><input name=price_unit placeholder="total RFQ / per unit / per hari / per bulan" required><label>Lead time / durasi pemenuhan</label><input name=lead_time required><label>Berlaku sampai (WIB)</label><input name=valid_until type=date min="{{today}}" required><h3>Rincian harga (IDR)</h3><p class=muted>Nilai total dihitung otomatis di server: nilai dasar + mobilisasi + pengiriman + pajak - diskon. Deposit dicatat terpisah dan tidak ditambahkan ke total.</p><label>Biaya mobilisasi (IDR)</label><input name=mobilization_cost type=number min=0 step=0.01 value=0><label>Biaya pengiriman / freight (IDR)</label><input name=shipping_cost type=number min=0 step=0.01 value=0><label>Pajak / pungutan (IDR; isi sesuai perlakuan transaksi)</label><input name=tax_amount type=number min=0 step=0.01 value=0><label>Diskon (IDR)</label><input name=discount_amount type=number min=0 step=0.01 value=0><label>Deposit / uang jaminan (IDR; terpisah dari total)</label><input name=deposit_amount type=number min=0 step=0.01 value=0><h3>Ketersediaan dan spesifikasi</h3><label>Status ketersediaan</label><select name=stock_status><option value=confirm>Konfirmasi ke pemasok</option><option value=ready>Siap / tersedia</option><option value=limited>Stok terbatas</option><option value=indent>Indent / pemesanan</option><option value=not_applicable>Tidak berlaku (jasa/sewa)</option></select><label>Jumlah stok tersedia (unit; spare part yang tersedia wajib diisi)</label><input name=available_quantity type=number min=0 step=0.01 value=0><label>Part number (jika spare part)</label><input name=part_number maxlength=100><label>Kondisi barang / unit</label><input name=item_condition maxlength=100 placeholder="Baru / OEM / aftermarket / refurbished / bekas"><label>Operator termasuk?</label><select name=operator_included><option value=no>Tidak</option><option value=yes>Ya</option></select><label>BBM termasuk?</label><select name=fuel_included><option value=no>Tidak</option><option value=yes>Ya</option></select><label>Estimasi pengiriman / mobilisasi (wajib; tulis "Tidak berlaku" jika tidak relevan)</label><input name=delivery_estimate maxlength=200 required placeholder="Estimasi 3 hari / buyer pickup / tidak berlaku"><label>Garansi (wajib; jelaskan atau tulis tidak ada)</label><textarea name=warranty_terms maxlength=500 required placeholder="Garansi 30 hari untuk komponen tertentu / tidak ada garansi"></textarea><label>Ketentuan retur / pengembalian (wajib; jelaskan atau tulis tidak berlaku)</label><textarea name=return_terms maxlength=500 required placeholder="Retur 7 hari untuk barang belum dipasang / tidak berlaku"></textarea><label>Pengecualian / biaya yang tidak termasuk (wajib; tulis tidak ada jika tidak ada)</label><textarea name=exclusions maxlength=1000 required placeholder="Pajak dan biaya tol tidak termasuk / tidak ada pengecualian"></textarea><label>Catatan tambahan</label><textarea name=notes></textarea><button>Kirim penawaran</button></form></div>""",r=r,rfq_items=rfq_items_for_row(r),today=today_local().isoformat())
 
@@ -2139,7 +2156,7 @@ def quote_decision(quote_id,decision):
         if rejected.rowcount!=1:
             db().rollback()
             abort(409,"Status quotation berubah. Muat ulang dashboard.")
-    notify_user(q["supplier_id"],"Keputusan quotation",f"Buyer {decision} penawaran Anda untuk RFQ #{q['rfq_id']}.","/dashboard")
+    notify_company_members(q["supplier_id"],"Keputusan quotation",f"Buyer {decision} penawaran perusahaan Anda untuk RFQ #{q['rfq_id']}.","/dashboard")
     audit("quote_"+decision,"quote",quote_id); db().commit(); flash("Keputusan penawaran disimpan."); return redirect(url_for("dashboard"))
 
 @app.post("/order/<int:order_id>/dispute")
@@ -2163,7 +2180,7 @@ def open_order_dispute(order_id):
     now=datetime.now(timezone.utc).isoformat()
     cur=db().execute("INSERT INTO order_disputes(order_id,opened_by,category,description,created_at,updated_at) VALUES(?,?,?,?,?,?)",(order_id,actor["id"],category,description,now,now))
     other=order["supplier_id"] if same_company_member(order["buyer_id"],actor["id"]) else order["buyer_id"]
-    notify_user(other,"Sengketa order dibuka",f"Sengketa #{cur.lastrowid} pada order #{order_id}.","/dashboard")
+    notify_company_members(other,"Sengketa order dibuka",f"Sengketa #{cur.lastrowid} pada order #{order_id}.","/dashboard")
     admins=db().execute("SELECT id FROM users WHERE role='admin' AND active=1").fetchall()
     for admin in admins: notify_user(admin["id"],"Sengketa order baru",f"Sengketa #{cur.lastrowid} pada order #{order_id}.","/admin/disputes")
     audit("order_dispute_opened","order_dispute",cur.lastrowid,category)
@@ -2413,7 +2430,7 @@ def order_transition(order_id,action):
                  (order_id,actor["id"],old,new,transition_note or "Perubahan status oleh pengguna",now))
     counterpart=order["buyer_id"] if actor["role"]=="supplier" else order["supplier_id"]
     labels={"confirmed":"Order dikonfirmasi pemasok","declined":"Pemasok menolak order; RFQ dibuka kembali","in_progress":"Pekerjaan dimulai","completed":"Pekerjaan ditandai selesai","cancelled":"Order dibatalkan buyer"}
-    notify_user(counterpart,labels.get(new,"Status order berubah"),f"Order #{order_id}: {old} → {new}.","/dashboard")
+    notify_company_members(counterpart,labels.get(new,"Status order berubah"),f"Order #{order_id}: {old} → {new}.","/dashboard")
     audit("order_"+new,"order",order_id)
     db().commit()
     flash("Status order diperbarui.")
