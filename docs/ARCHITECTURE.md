@@ -6,7 +6,7 @@
 - Separate HTTP routes, business rules, persistence, and templates so authorization and workflow rules are testable.
 - Treat the database as the source of truth for RFQ, quotation, verification, and order states.
 - Enforce authorization on the server for every operation; hiding a button is not access control.
-- Use SQLite for local development and PostgreSQL for production, with the same migration history.
+- SQLite remains the default local backend. An opt-in PostgreSQL runtime exists on `development`; production use is blocked until route parity, CI, concurrency, backup/restore, and staging acceptance pass.
 - Do not store payment credentials or hold buyer funds in the initial marketplace release.
 
 ## 2. Suggested application layers
@@ -117,9 +117,9 @@ Do not overload one field for both lead time and quotation validity. Do not assu
 ## 8. Deployment boundary
 
 - Web process: Flask application served by a production WSGI server.
-- Database: managed PostgreSQL.
+- Database: SQLite is the default and suitable only for the current single-instance development/staging footprint. The opt-in PostgreSQL path on `development` is not production-approved until all release gates pass.
 - Static assets: application static directory or a suitable asset host.
-- User-uploaded documents/images: private object storage or a controlled upload service; do not rely on ephemeral application filesystem.
+- User-uploaded documents/images: current implementation uses the configured application filesystem (persistent disk required). Shared private object storage, malware scanning, retention/deletion controls, and multi-instance access are not yet implemented.
 - Configuration: environment variables and managed secrets.
 - Operations: database backups, restore drills, health checks, structured logs, and rollback instructions.
 
