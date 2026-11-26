@@ -43,11 +43,11 @@ Migrasi memakai satu transaksi PostgreSQL; kegagalan sebelum commit akan membata
 - Tidak memigrasikan file upload.
 - Mengharuskan semua tabel yang dikenal tersedia pada sumber.
 - Menolak target schema yang sudah berisi tabel.
-- Menyalin struktur tabel dan indeks biasa dari schema SQLite saat ini; tidak mengubah aplikasi Flask menjadi PostgreSQL-native.
+- Menyalin struktur tabel dan indeks biasa, serta membuat ulang tujuh guard append-only yang dikenal untuk billing events, payment reversals, commission accruals, dan link invoice komisi. Trigger SQLite lain yang mungkin ditambahkan kemudian tidak otomatis disalin; tinjau setiap trigger baru dan port secara eksplisit. Utilitas ini tidak mengubah aplikasi Flask menjadi PostgreSQL-native.
 - Perubahan schema di masa depan harus diselaraskan dengan daftar tabel dan diuji sebelum dipakai untuk migrasi produksi.
 
 ## Cakupan migrasi yang diperbarui — 2026-11-26
 
 Utilitas migrasi saat ini menggunakan allowlist eksplisit 22 tabel yang diselaraskan dengan `app.SCHEMA`, termasuk billing invoice/events, manual payments, reversals, commission policies, order commission snapshots, commission accruals, dan link draft invoice. Utilitas menolak sumber dengan tabel yang hilang maupun tabel tambahan yang belum ditinjau; perbarui allowlist dan urutan dependensi sebelum migrasi ketika schema berubah.
 
-Penting: utilitas ini menyalin tabel, data, dan indeks biasa. Ia tidak menyalin trigger SQLite, view, atau perilaku runtime. Constraint/check/FK yang ada pada CREATE TABLE dipertahankan sejauh konversi DDL mendukungnya; konversi otomatis bukan bukti kompatibilitas penuh. PostgreSQL runtime adapter, versioned migrations, parity tests, concurrency tests, dan rehearsal tetap wajib sebelum cutover. Jangan menjalankan migrasi produksi berdasarkan keberhasilan dry-run saja.
+Penting: utilitas ini menyalin tabel, data, dan indeks biasa, serta membuat ulang tujuh guard append-only yang saat ini dikenal. Ia tidak menyalin trigger SQLite secara generik, view, atau perilaku runtime. Constraint/check/FK yang ada pada CREATE TABLE dipertahankan sejauh konversi DDL mendukungnya; konversi otomatis bukan bukti kompatibilitas penuh. PostgreSQL runtime adapter, versioned migrations, parity tests, concurrency tests, dan rehearsal tetap wajib sebelum cutover. Jangan menjalankan migrasi produksi berdasarkan keberhasilan dry-run saja.
