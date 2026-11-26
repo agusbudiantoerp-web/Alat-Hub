@@ -59,7 +59,8 @@ app.config.update(
     DATABASE_SCHEMA=os.environ.get("DATABASE_SCHEMA", "public").strip(),
     UPLOAD_FOLDER=os.environ.get("UPLOAD_FOLDER", os.path.join(os.path.dirname(__file__),"instance","uploads")),
     PUBLIC_BASE_URL=os.environ.get("PUBLIC_BASE_URL","").rstrip("/"),
-    MAX_CONTENT_LENGTH=5*1024*1024,
+    # Allow multipart framing overhead; each upload route enforces its own 5 MiB file limit.
+    MAX_CONTENT_LENGTH=6*1024*1024,
     SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=(os.environ.get("COOKIE_SECURE", "0") == "1" or _is_production),
 )
