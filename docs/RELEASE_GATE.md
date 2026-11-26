@@ -114,3 +114,7 @@ The development branch now contains an opt-in PostgreSQL path in Flask and a Pos
 Acceptance remains pending. Latest GitHub Actions run `45753940074` completed as failure, but the job metadata contains no steps or logs (runner provisioning failure); this is not a passing test report and does not identify a Python assertion failure. Do not enable PostgreSQL in production or cut over until the CI runner executes the entire suite and operational backup/restore and concurrency tests pass.
 
 The importer and PostgreSQL app initializer now share a schema-checksum baseline protocol: import writes the migration ledger row transactionally; Flask verifies it and idempotently seeds legacy migration versions 1–14. The live importer test includes this startup handoff, not only raw data verification.
+
+## Explicit backend selection and fail-closed behavior
+
+The development Flask branch accepts `DATABASE_BACKEND=postgresql` only with a valid `DATABASE_URL` and a validated `DATABASE_SCHEMA`. Missing or invalid configuration raises an error; it never silently falls back to SQLite. SQLite remains the default. A smoke test covers this fail-closed configuration.
