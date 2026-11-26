@@ -1179,7 +1179,7 @@ def company_home():
       <p class=muted>Persetujuan dokumen adalah pemeriksaan internal AlatHub, bukan verifikasi pemerintah.</p>
       </div>
       <div class=card><h2>Anggota perusahaan</h2><table><tr><th>Email</th><th>Peran</th><th>Status</th><th>Bergabung</th><th>Aksi</th></tr>
-      {% for m in members %}<tr><td>{{m.email}}</td><td>{{m.role}}</td><td>{{m.status}}</td><td>{{m.joined_at[:10]}}</td><td>{% if can_manage and m.role!='owner' and m.email!=me.email %}<form method=post action="/company/members/{{m.user_id}}/status"><input type=hidden name=_csrf value="{{csrf}}"><button name=status value="{{'suspended' if m.status=='active' else 'active'}}">{{'Nonaktifkan' if m.status=='active' else 'Aktifkan'}}</button></form>{% else %}—{% endif %}</td></tr>{% else %}<tr><td colspan=5>Belum ada anggota.</td></tr>{% endfor %}</table></div>
+      {% for m in members %}<tr><td>{{m.email}}</td><td>{{m.role}}</td><td>{{m.status}}</td><td>{{m.joined_at[:10]}}</td><td>{% if can_manage and m.role!='owner' and m.email!=me.email %}<form method=post action="/company/members/{{m.user_id}}/role"><input type=hidden name=_csrf value="{{csrf}}"><select name=role>{% if company.account_type=='buyer' %}<option value=company_admin>Company Admin</option><option value=procurement_manager>Procurement Manager</option><option value=procurement_staff>Procurement Staff</option><option value=finance>Finance</option><option value=viewer>Viewer</option>{% else %}<option value=company_admin>Company Admin</option><option value=supplier_manager>Supplier Manager</option><option value=supplier_staff>Supplier Staff</option><option value=finance>Finance</option><option value=viewer>Viewer</option>{% endif %}</select><button>Ubah peran</button></form><form method=post action="/company/members/{{m.user_id}}/status"><input type=hidden name=_csrf value="{{csrf}}"><button name=status value="{{'suspended' if m.status=='active' else 'active'}}">{{'Nonaktifkan' if m.status=='active' else 'Aktifkan'}}</button></form>{% else %}—{% endif %}</td></tr>{% else %}<tr><td colspan=5>Belum ada anggota.</td></tr>{% endfor %}</table></div>
       {% if can_manage %}<div class=card><h2>Undang anggota</h2>
       <form method=post action=/company/invitations><input type=hidden name=_csrf value="{{csrf}}">
       <label>Email anggota</label><input type=email name=email required>
@@ -1245,6 +1245,55 @@ def company_create_invitation():
 
 
 
+
+
+
+@app.post("/company/members/<int:member_user_id>/role")
+@login_required
+def company_member_role(member_user_id):
+    actor=current_user()
+    membership=company_membership_for_user()
+    if not membership or membership["role"] not in ("owner","company_admin"):
+        abort(403)
+    target=db().execute(
+        """SELECT m.*,u.email FROM company_memberships m
+           JOIN users u ON u.id=m.user_id
+           WHERE m.company_id=? AND m.user_id=?""",
+        (membership["company_id"],member_user_id)
+    ).fetchone()
+    if not target or target["role"]=="owner" or member_user_id==actor["id"]:
+        abort(404)
+    if target["role"]=="company_admin" and membership["role"]!="owner":
+        abort(403)
+    new_role=request.form.get("role","")
+    allowed=({"company_admin","procurement_manager","procurement_staff","finance","viewer"}
+             if membership["account_type"]=="buyer" else
+             {"company_admin","supplier_manager","supplier_staff","finance","viewer"})
+    if new_role not in allowed:
+        abort(400)
+    if new_role=="company_admin" and membership["role"]!="owner":
+        abort(403)
+    if target["role"]=="company_admin" and membership["role"]!="owner":
+        abort(403)
+    now=datetime.now(timezone.utc).isoformat()
+    changed=db().execute(
+        "UPDATE company_memberships SET role=? WHERE id=? AND role<>?",
+        (new_role,target["id"],new_role)
+    )
+    if changed.rowcount!=1:
+        db().rollback()
+        abort(409)
+    db().execute(
+        """INSERT INTO company_audit_events
+           (company_id,actor_user_id,target_user_id,event_type,detail,created_at)
+           VALUES(?,?,?,?,?,?)""",
+        (membership["company_id"],actor["id"],member_user_id,
+         "member_role_changed",target["role"]+" -> "+new_role,now)
+    )
+    audit("company_member_role_changed","company",membership["company_id"],target["email"]+" | "+new_role)
+    db().commit()
+    flash("Hak akses anggota perusahaan diperbarui.")
+    return redirect(url_for("company_home"))
 
 @app.post("/company/members/<int:member_user_id>/status")
 @login_required
