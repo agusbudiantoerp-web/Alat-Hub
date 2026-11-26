@@ -91,7 +91,8 @@ Status diperbarui berdasarkan source code di branch `development`. Checklist han
 ## Phase 8 — Production readiness
 - [x] Render deployment configuration and persistent disk declaration.
 - [x] Production environment variables and secret generation declaration.
-- [ ] PostgreSQL runtime adapter, schema migrations, parity tests, and rehearsal. The one-time data migration utility is not runtime compatibility.
+- [x] Opt-in PostgreSQL runtime adapter and versioned schema migrations are present on `development` (SQLite remains default).
+- [ ] Complete SQLite/PostgreSQL route parity, CI execution, migration rehearsal, concurrency tests, and production cutover approval.
 - [x] SQLite online backup command, guarded restore, integrity checks, and pre-restore snapshot.
 - [ ] Scheduled off-site backup, retention policy, encryption/key management, and restore drills.
 - [ ] Structured logging, monitoring, and alerting.
@@ -110,12 +111,13 @@ AlatHub belum production-ready. Jangan buka untuk transaksi riil sampai seluruh 
 
 - A source inspection found two literal `\\n` sequences embedded before Python assertions in `tests/test_smoke.py`; these have been replaced with actual line breaks in commit `2fafe6a02951ca4ac99b1928d81ef67e9fea9a34`.
 - The GitHub Actions run for that commit still failed before any job step started (`runner_id=0`, `steps=[]`). This is not evidence that pytest passed or failed; runner allocation/execution is currently the blocker to reproducible CI evidence.
-- The source still uses SQLite at runtime. PostgreSQL runtime support, external object storage, malware scanning, external supplier verification, production monitoring, legal review, and staging validation remain release blockers.
+- SQLite remains the default runtime; an opt-in PostgreSQL runtime and importer are now present on `development`, but full acceptance and production cutover remain blocked.
+- External object storage, malware scanning, external supplier verification, production monitoring, legal review, and staging validation remain release blockers.
 
 
 ## PostgreSQL runtime adapter
 
-The source-level compatibility inventory and gated implementation sequence are documented in [docs/POSTGRESQL_RUNTIME_ADAPTER.md](POSTGRESQL_RUNTIME_ADAPTER.md). This remains design/inventory work: PostgreSQL is not a supported Flask runtime yet.
+The source-level compatibility inventory and gated implementation sequence are documented in [docs/POSTGRESQL_RUNTIME_ADAPTER.md](POSTGRESQL_RUNTIME_ADAPTER.md). The inventory now describes an opt-in Flask PostgreSQL runtime on `development`. This is not production approval; all acceptance gates below remain mandatory.
 
 
 - [x] Isolated database connection primitive and SQLite transaction contract tests added; PostgreSQL server integration and Flask runtime wiring remain pending.
@@ -127,12 +129,8 @@ The source-level compatibility inventory and gated implementation sequence are d
 - [x] Isolated query result facade and generated ID contract added, with SQLite tests and PostgreSQL SQL-generation fake-cursor coverage; live PostgreSQL integration remains pending.
 
 
-- [x] Versioned PostgreSQL migration ledger runner added with checksums, idempotency, and immutable-version checks.
-- [x] Live PostgreSQL integration tests and PostgreSQL 16 CI service configured; execution result still needs confirmation from GitHub Actions.
-- [ ] Define and review the initial business schema migration set before any runtime cutover.
-
-
-- [x] Initial PostgreSQL schema SQL added: 22 tables, 17 distinct indexes, and 7 append-only protections.
-- [x] PostgreSQL integration test now applies the full initial schema in an isolated temporary schema.
-- [ ] Confirm successful GitHub Actions run; recent jobs fail before a runner/job log is available.
-- [ ] Complete route-level SQL portability and runtime adapter integration before any PostgreSQL cutover.
+- [x] Versioned PostgreSQL migration ledger and initial business schema are implemented.
+- [x] PostgreSQL integration tests, including schema creation and importer handoff, are configured in CI.
+- [x] Opt-in Flask runtime wiring and fail-closed backend selection are implemented on `development`.
+- [ ] Confirm successful CI execution; latest inspected jobs fail before runner steps and provide no pytest evidence.
+- [ ] Complete full route-level SQL parity, concurrency, backup/restore, and staging acceptance before any PostgreSQL production cutover.
