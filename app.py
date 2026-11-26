@@ -930,8 +930,8 @@ def listing_new(listing_id):
             if not stock.is_integer():
                 flash("Stok spare part harus berupa jumlah unit bulat.")
                 return redirect(url_for("listing_new",listing_id=listing_id))
-            if stock==0 and availability=="available":
-                flash("Stok nol tidak dapat ditandai tersedia; pilih terbatas atau by request.")
+            if stock==0 and availability!="on_request":
+                flash("Stok nol hanya dapat ditandai by request.")
                 return redirect(url_for("listing_new",listing_id=listing_id))
         if year is not None and not (1950 <= year <= today_local().year + 1):
             flash("Tahun produksi tidak valid."); return redirect(url_for("listing_new",listing_id=listing_id))

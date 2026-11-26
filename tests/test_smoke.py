@@ -2289,6 +2289,9 @@ def test_spare_part_listing_requires_part_number_condition_stock_and_warranty(cl
                 "stock":"0","warranty":"Tidak ada garansi"}
     contradictory=client.post("/listing/new",data=zero_stock,follow_redirects=True)
     assert contradictory.status_code==200
+    zero_limited={**zero_stock,"_csrf":csrf(client),"availability":"limited"}
+    limited=client.post("/listing/new",data=zero_limited,follow_redirects=True)
+    assert limited.status_code==200
     with flask_app.app_context():
         assert db().execute(
             "SELECT COUNT(*) FROM listings WHERE supplier_id=(SELECT id FROM users WHERE email='parts-validation@example.com')"
