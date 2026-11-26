@@ -181,3 +181,15 @@ Commits:
 - Regression test: `a494efbf73e2928044a4e2409bacd4c90b9111f7`
 
 The regression test is committed but has not been executed successfully. This is not evidence of a live concurrent multi-admin test; PostgreSQL concurrency acceptance still requires a working CI runner and PostgreSQL test service.
+
+## Listing image rollback cleanup — 2026-11-26
+
+Listing images are written before the listing database transaction. The listing create/edit route now wraps the metadata write, audit entry, admin notifications, and commit in one guarded block. If any part fails, it rolls back the database transaction and removes the newly uploaded image, preventing orphaned files. The existing replaced image is removed only after the new metadata transaction commits.
+
+Regression test: `test_listing_image_is_removed_when_database_transaction_fails` simulates an audit persistence failure after the image has been saved and verifies both that the file is removed and that no listing row remains.
+
+Commits:
+- Application: `c0f0a950c00a1894d7963ca253ac0ba41efe56bb`
+- Regression test: `80da3b91e22eef5e1631657b868074eba069036a`
+
+The test is committed but not yet executed successfully. This addresses local transaction/file consistency, not multi-instance shared storage or offsite backup.
