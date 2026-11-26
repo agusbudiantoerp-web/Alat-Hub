@@ -72,21 +72,25 @@ def transaction(connection: Any) -> Iterator[Any]:
 
 
 def qmark_to_format(sql: str) -> str:
-    """Translate SQLite-style ? bind markers to psycopg %s markers.
+    """Translate SQLite qmark bind markers to psycopg %s markers.
 
-    Question marks inside quoted strings, quoted identifiers, and comments are
-    preserved. PostgreSQL JSON '?' operators and nested block comments are not
-    supported by this compatibility helper.
+    Quoted strings/identifiers, line and nested block comments, and PostgreSQL
+    dollar-quoted strings are preserved. PostgreSQL JSON '?' operators remain
+    unsupported by this compatibility helper and must use native SQL separately.
     """
     if not isinstance(sql, str):
         raise TypeError("SQL statement must be a string.")
 
-    out = []
+    out: list[str] = []
     i = 0
     state = "normal"
+    block_depth = 0
+    dollar_delimiter = ""
+
     while i < len(sql):
         ch = sql[i]
         nxt = sql[i + 1] if i + 1 < len(sql) else ""
+
         if state == "single":
             out.append(ch)
             if ch == "'" and nxt == "'":
@@ -97,6 +101,7 @@ def qmark_to_format(sql: str) -> str:
                 state = "normal"
             i += 1
             continue
+
         if state == "double":
             out.append(ch)
             if ch == '"' and nxt == '"':
@@ -107,22 +112,40 @@ def qmark_to_format(sql: str) -> str:
                 state = "normal"
             i += 1
             continue
+
+        if state == "dollar":
+            if sql.startswith(dollar_delimiter, i):
+                out.append(dollar_delimiter)
+                i += len(dollar_delimiter)
+                state = "normal"
+            else:
+                out.append(ch)
+                i += 1
+            continue
+
         if state == "line_comment":
             out.append(ch)
-            if ch == "\n":
+            if ch == "\\n":
                 state = "normal"
             i += 1
             continue
+
         if state == "block_comment":
-            out.append(ch)
-            if ch == "*" and nxt == "/":
+            if ch == "/" and nxt == "*":
                 out.extend((ch, nxt))
+                block_depth += 1
                 i += 2
-                state = "normal"
-                continue
-            i += 1
-            out.append(ch)
+            elif ch == "*" and nxt == "/":
+                out.extend((ch, nxt))
+                block_depth -= 1
+                i += 2
+                if block_depth == 0:
+                    state = "normal"
+            else:
+                out.append(ch)
+                i += 1
             continue
+
         if ch == "'":
             state = "single"
             out.append(ch)
@@ -139,12 +162,24 @@ def qmark_to_format(sql: str) -> str:
             out.extend((ch, nxt))
             i += 2
             state = "block_comment"
+            block_depth = 1
+        elif ch == "$":
+            match = re.match(r"\\$[A-Za-z_][A-Za-z0-9_]*\\$|\\$\\$", sql[i:])
+            if match:
+                dollar_delimiter = match.group(0)
+                out.append(dollar_delimiter)
+                i += len(dollar_delimiter)
+                state = "dollar"
+            else:
+                out.append(ch)
+                i += 1
         elif ch == "?":
             out.append("%s")
             i += 1
         else:
             out.append(ch)
             i += 1
+
     return "".join(out)
 
 
