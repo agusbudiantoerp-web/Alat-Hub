@@ -136,3 +136,7 @@ Quotation supplier dibatasi satu klaim per organisasi untuk setiap RFQ; quotatio
 
 ### Pengelolaan organisasi lanjutan
 Owner dapat mengalihkan kepemilikan organisasi kepada anggota aktif; owner lama otomatis menjadi Company Admin. Undangan aktif/kedaluwarsa/dicabut dapat dikelola, tautan undangan dapat dibuat ulang dengan token baru (token lama dicabut), dan perubahan dicatat dalam audit organisasi. 
+
+
+## Pengiriman dan goods receipt — RC14
+Supplier dapat mencatat ekspedisi/armada, nomor referensi, estimasi tiba, keberangkatan, dan status tiba. Buyer yang berwenang mencatat goods receipt sebagai diterima, diterima sebagian, atau ditolak beserta catatan pemeriksaan. Riwayat pengiriman bersifat append-only. Penyelesaian order oleh supplier kini mensyaratkan seluruh pengiriman aktif memiliki penerimaan buyer yang tercatat; pengiriman yang ditolak ditutup sebagai cancelled sehingga supplier dapat mengirim pengganti.
