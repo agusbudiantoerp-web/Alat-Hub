@@ -31,12 +31,13 @@ Pengujian penerimaan dilakukan satu putaran setelah implementasi dinyatakan leng
 ## C. RFQ dan quotation
 - [ ] Buyer membuat RFQ untuk alat berat dan spare part.
 - [ ] RFQ hanya ditampilkan kepada supplier yang memiliki listing approved dengan jenis yang sesuai.
-- [ ] Supplier mengirim satu quotation per RFQ.
+- [ ] Supplier mengirim satu quotation per RFQ; submit/revisi bersamaan tidak boleh membuat duplikat atau mengubah quotation setelah buyer memutuskan.
 - [ ] Harga, satuan, lead time, dan tanggal berlaku tampil sebagai field berbeda.
 - [ ] Supplier wajib menjelaskan pengiriman/mobilisasi, garansi, retur/pengembalian, dan pengecualian; opsi 'tidak berlaku' harus dinyatakan secara eksplisit.
 - [ ] Buyer menerima atau menolak quotation.
 - [ ] Saat quotation diterima, RFQ berubah menjadi awarded dan quotation lain ditolak.
 - [ ] Quotation kedaluwarsa tidak dapat diterima.
+- [ ] Snapshot order dan komisi harus memakai nilai quotation yang benar-benar terkunci saat acceptance; supplier tidak dapat merevisi setelah diterima.
 - [ ] Quotation yang diterima otomatis membuat order.
 - [ ] Nomor kontak pemasok baru terlihat oleh buyer setelah quotation diterima.
 

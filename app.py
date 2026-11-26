@@ -1114,11 +1114,20 @@ def quote_new(rfq_id):
         if existing and existing["status"] != "submitted":
             flash("Penawaran yang sudah diputuskan buyer tidak dapat direvisi."); return redirect(url_for("dashboard"))
         if existing:
-            db().execute("UPDATE quotes SET price=?,price_unit=?,lead_time=?,valid_until=?,notes=?,commercial_terms=?,updated_at=? WHERE id=?",(price,f["price_unit"],f["lead_time"],valid,f.get("notes",""),commercial_terms,now,existing["id"]))
+            changed=db().execute("""UPDATE quotes SET price=?,price_unit=?,lead_time=?,valid_until=?,notes=?,commercial_terms=?,updated_at=?
+                WHERE id=? AND status='submitted'""",
+                (price,f["price_unit"],f["lead_time"],valid,f.get("notes",""),commercial_terms,now,existing["id"]))
+            if changed.rowcount!=1:
+                db().rollback()
+                abort(409,"Quotation sudah diputuskan buyer dan tidak dapat direvisi.")
             audit("quote_revised","quote",existing["id"])
         else:
             cur=db().execute("""INSERT INTO quotes(rfq_id,supplier_id,price,price_unit,lead_time,valid_until,notes,commercial_terms,created_at,updated_at)
-             VALUES(?,?,?,?,?,?,?,?,?,?)""",(rfq_id,current_user()["id"],price,f["price_unit"],f["lead_time"],valid,f.get("notes",""),commercial_terms,now,now))
+             VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(rfq_id,supplier_id) DO NOTHING""",
+             (rfq_id,current_user()["id"],price,f["price_unit"],f["lead_time"],valid,f.get("notes",""),commercial_terms,now,now))
+            if cur.rowcount!=1:
+                db().rollback()
+                abort(409,"Quotation untuk RFQ ini sudah dibuat oleh sesi lain. Muat ulang dashboard.")
             audit("quote_submitted","quote",cur.lastrowid)
         notify_user(r["buyer_id"],"Penawaran baru diterima",f"{current_user()['company']} mengirim atau memperbarui penawaran untuk {r['title']}.","/dashboard")
         db().commit(); flash("Penawaran berhasil disimpan."); return redirect(url_for("dashboard"))
@@ -1131,13 +1140,20 @@ def quote_decision(quote_id,decision):
     q=db().execute("SELECT q.*,r.buyer_id,r.status AS rfq_status FROM quotes q JOIN rfqs r ON r.id=q.rfq_id WHERE q.id=?",(quote_id,)).fetchone()
     if not q or q["buyer_id"]!=current_user()["id"] or q["status"]!="submitted" or q["rfq_status"]!="open": abort(403)
     if decision == "accepted" and q["valid_until"] < today_local().isoformat():
-        db().execute("UPDATE quotes SET status='expired' WHERE id=?", (quote_id,))
+        expired=db().execute(
+            "UPDATE quotes SET status='expired' WHERE id=? AND status='submitted' AND valid_until<?",
+            (quote_id,today_local().isoformat())
+        )
+        if expired.rowcount!=1:
+            db().rollback()
+            abort(409,"Status quotation berubah. Muat ulang dashboard.")
         db().commit()
         flash("Masa berlaku penawaran sudah berakhir dan tidak dapat diterima.")
         return redirect(url_for("dashboard"))
     if decision=="accepted":
-        # Claim the RFQ atomically. Only one concurrent quotation acceptance
-        # can transition an open RFQ to awarded and create its order.
+        # Claim the RFQ and quotation atomically. The accepted row is re-read
+        # after its conditional status update so the immutable order snapshot
+        # cannot use stale values from a concurrent supplier revision.
         claimed=db().execute("UPDATE rfqs SET status='awarded' WHERE id=? AND status='open'",(q["rfq_id"],))
         if claimed.rowcount!=1:
             db().rollback()
@@ -1146,8 +1162,16 @@ def quote_decision(quote_id,decision):
         if accepted.rowcount!=1:
             db().rollback()
             abort(409)
+        accepted_quote=db().execute(
+            "SELECT price,currency,price_unit,lead_time,valid_until,notes,commercial_terms "
+            "FROM quotes WHERE id=? AND status='accepted'",
+            (quote_id,)
+        ).fetchone()
+        if not accepted_quote:
+            db().rollback()
+            abort(409,"Quotation tidak dapat dikunci untuk penerimaan.")
         now=datetime.now(timezone.utc).isoformat()
-        snapshot={"quote_id":quote_id,"price":q["price"],"price_unit":q["price_unit"],"lead_time":q["lead_time"],"valid_until":q["valid_until"],"notes":q["notes"],"commercial_terms":json.loads(q["commercial_terms"] or "{}"),"accepted_at":now}
+        snapshot={"quote_id":quote_id,"price":accepted_quote["price"],"price_unit":accepted_quote["price_unit"],"lead_time":accepted_quote["lead_time"],"valid_until":accepted_quote["valid_until"],"notes":accepted_quote["notes"],"commercial_terms":json.loads(accepted_quote["commercial_terms"] or "{}"),"accepted_at":now}
         cur=db().execute("INSERT INTO orders(rfq_id,quote_id,buyer_id,supplier_id,status,accepted_snapshot,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
                          (q["rfq_id"],quote_id,q["buyer_id"],q["supplier_id"],"awaiting_supplier_confirmation",json.dumps(snapshot,ensure_ascii=False),now,now))
         order_id=cur.lastrowid
@@ -1157,12 +1181,15 @@ def quote_decision(quote_id,decision):
         db().execute("""INSERT INTO order_commission_snapshots
             (order_id,policy_id,rate_bps,currency,quoted_price,price_unit,captured_at)
             VALUES(?,?,?,?,?,?,?)""",
-            (order_id,policy_id,rate_bps,q["currency"],q["price"],q["price_unit"],now))
+            (order_id,policy_id,rate_bps,accepted_quote["currency"],accepted_quote["price"],accepted_quote["price_unit"],now))
         db().execute("INSERT INTO order_events(order_id,actor_id,from_status,to_status,note,created_at) VALUES(?,?,?,?,?,?)",
                      (order_id,current_user()["id"],None,"awaiting_supplier_confirmation",f"Order dibuat dari quotation #{quote_id}",now))
         audit("order_created","order",order_id)
     else:
-        db().execute("UPDATE quotes SET status='rejected' WHERE id=? AND status='submitted'",(quote_id,))
+        rejected=db().execute("UPDATE quotes SET status='rejected' WHERE id=? AND status='submitted'",(quote_id,))
+        if rejected.rowcount!=1:
+            db().rollback()
+            abort(409,"Status quotation berubah. Muat ulang dashboard.")
     notify_user(q["supplier_id"],"Keputusan quotation",f"Buyer {decision} penawaran Anda untuk RFQ #{q['rfq_id']}.","/dashboard")
     audit("quote_"+decision,"quote",quote_id); db().commit(); flash("Keputusan penawaran disimpan."); return redirect(url_for("dashboard"))
 

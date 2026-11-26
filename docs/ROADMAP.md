@@ -50,7 +50,7 @@ Status diperbarui berdasarkan source code di branch `development`. Checklist han
 - [x] Buyer can cancel an open RFQ it owns.
 - [ ] RFQ multi-line items and attachment upload.
 - [x] Supplier matching by approved listing kind, transaction type, and category.
-- [x] One quotation per supplier/RFQ with controlled revision.
+- [x] One quotation per supplier/RFQ with controlled revision and conditional updates against concurrent acceptance/revision.
 - [x] Explicit IDR price, price unit, lead time, and expiry date.
 - [x] Mandatory explicit delivery/mobilization, warranty, return, and exclusion terms in each supplier quotation.
 - [ ] Tax, delivery/mobilization components, and quotation line items.

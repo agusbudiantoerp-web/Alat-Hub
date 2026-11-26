@@ -44,3 +44,8 @@ HTTP access events are emitted as JSON to standard output with a server-generate
 ## Listing and report moderation concurrency
 
 Listing approval, rejection, and deactivation now validate the allowed prior status and use a conditional update against that exact status. Rejection and deactivation require a reason; the reason is retained in the listing moderation note, audit log, and supplier notification. Listing-report decisions also use a conditional status update so a stale admin screen cannot overwrite a newer decision or emit duplicate decision events. A report action only deactivates a listing that is still approved.
+
+
+## Quotation revision and acceptance concurrency
+
+Supplier revisions now update only quotations still in `submitted` state, and concurrent first submissions use the unique RFQ/supplier key as an idempotency boundary. Buyer acceptance/rejection/expiry uses conditional status updates. After acceptance, the order and commission snapshot are built from the accepted quotation row re-read after the status claim, preventing an earlier stale read from becoming the commercial snapshot. A rejected, expired, or accepted quotation cannot be overwritten by a later supplier revision.

@@ -180,6 +180,21 @@ def test_supplier_matching_and_quote_decision(client):
     },follow_redirects=True)
     assert alt_quote.status_code == 200
 
+    # A supplier cannot revise a quotation after the buyer has accepted it.
+    with flask_app.app_context():
+        quote_before=db().execute("SELECT price,commercial_terms FROM quotes WHERE id=1").fetchone()
+    locked_revision=client.post(f"/quote/{rfq_id}",data={
+        "_csrf":csrf(client),"price":"9999999","price_unit":"total",
+        "lead_time":"30 hari","valid_until":"2099-12-31",
+        "delivery_estimate":"Buyer pickup","warranty_terms":"Tidak ada garansi",
+        "return_terms":"Tidak berlaku","exclusions":"Tidak ada pengecualian"
+    })
+    assert locked_revision.status_code==403
+    with flask_app.app_context():
+        quote_after=db().execute("SELECT price,commercial_terms FROM quotes WHERE id=1").fetchone()
+        assert quote_after["price"]==quote_before["price"]
+        assert quote_after["commercial_terms"]==quote_before["commercial_terms"]
+
     # Contact details remain private before selection.
     before_acceptance=buyer.get("/dashboard")
     assert b"+6281234567890" not in before_acceptance.data
