@@ -19,22 +19,23 @@ def today_local():
 RFQ_ITEMS_PREFIX = "ALATHUB_RFQ_ITEMS_V1:"
 
 def parse_rfq_items(raw, kind):
-    """Parse one RFQ item per line: name | specification | quantity | unit."""
+    """Parse RFQ lines; optional fifth field is a requested part number."""
     items=[]
     for line_number,line in enumerate((raw or "").splitlines(),1):
         if not line.strip(): continue
         if len(items)>=20: raise ValueError("Maksimal 20 item dalam satu RFQ.")
         parts=[part.strip() for part in line.split("|")]
-        if len(parts)!=4: raise ValueError(f"Baris item {line_number} harus berformat Nama | Spesifikasi | Jumlah | Satuan.")
-        name,specification,quantity_text,unit=parts
+        if len(parts) not in (4,5): raise ValueError(f"Baris item {line_number}: Nama | Spesifikasi | Jumlah | Satuan | Part number (opsional).")
+        name,specification,quantity_text,unit=parts[:4]
+        part_number=parts[4] if len(parts)==5 else ""
         try: quantity=float(quantity_text)
         except (TypeError,ValueError): quantity=0
         if (not name or len(name)>120 or len(specification)>500 or not unit or len(unit)>30
-                or not math.isfinite(quantity) or quantity<=0 or quantity>1e9):
+                or len(part_number)>100 or not math.isfinite(quantity) or quantity<=0 or quantity>1e9):
             raise ValueError(f"Data item pada baris {line_number} tidak valid.")
         if kind=="parts" and quantity!=int(quantity):
             raise ValueError(f"Jumlah spare part pada baris {line_number} harus bilangan bulat.")
-        items.append({"name":name,"specification":specification,"quantity":quantity,"unit":unit})
+        items.append({"name":name,"specification":specification,"quantity":quantity,"unit":unit,"part_number":part_number})
     if not items: raise ValueError("Tambahkan minimal satu item RFQ.")
     return items
 
@@ -1132,7 +1133,7 @@ def rfq_new():
         for supplier in suppliers:
             notify_user(supplier["supplier_id"],"RFQ baru tersedia",f"{title} sesuai dengan kategori listing Anda.","/dashboard")
         db().commit(); flash("RFQ berhasil diterbitkan."); return redirect(url_for("dashboard"))
-    return page("Buat RFQ", """<div class=card><h1>Buat permintaan penawaran</h1><form method=post><input type=hidden name=_csrf value="{{csrf}}"><label>Judul kebutuhan</label><input name=title required><label>Jenis</label><select name=kind><option value=equipment>Alat berat</option><option value=parts>Spare part</option></select><label>Jenis transaksi</label><select name=deal_type><option value=sale>Jual</option><option value=rent>Sewa (khusus alat berat)</option></select><label>Kategori</label><input name=category list=alathub-categories required><datalist id=alathub-categories><option value=Excavator><option value=Bulldozer><option value="Dump Truck"><option value="Wheel Loader"><option value="Motor Grader"><option value=Crane><option value=Compactor><option value=Forklift><option value="Generator Set"><option value=Engine><option value=Hydraulic><option value=Undercarriage><option value=Filter><option value=Electrical><option value=Tyre><option value=GET><option value=Lubricants></datalist><label>Daftar item (opsional; satu item per baris)</label><textarea name=items rows=6 placeholder="Filter oli 1R-1808 | OEM CAT 320D | 10 | pcs&#10;Filter solar 1R-0750 | OEM CAT 320D | 10 | pcs"></textarea><p class=muted>Format: Nama item | Spesifikasi | Jumlah | Satuan. Maksimal 20 item. Semua item dalam satu RFQ memakai kategori dan jenis transaksi yang sama. Jika daftar item diisi, kolom tunggal di bawah tidak digunakan.</p><label>Spesifikasi tunggal (jika tanpa daftar item)</label><textarea name=specification></textarea><label>Jumlah tunggal</label><input name=quantity type=number min=0.01 step=0.01><label>Satuan tunggal</label><input name=unit placeholder="unit / pcs / set"><label>Lokasi proyek</label><input name=location required><label>Dibutuhkan tanggal (WIB)</label><input name=needed_by type=date><button>Terbitkan RFQ</button></form></div>""")
+    return page("Buat RFQ", """<div class=card><h1>Buat permintaan penawaran</h1><form method=post><input type=hidden name=_csrf value="{{csrf}}"><label>Judul kebutuhan</label><input name=title required><label>Jenis</label><select name=kind><option value=equipment>Alat berat</option><option value=parts>Spare part</option></select><label>Jenis transaksi</label><select name=deal_type><option value=sale>Jual</option><option value=rent>Sewa (khusus alat berat)</option></select><label>Kategori</label><input name=category list=alathub-categories required><datalist id=alathub-categories><option value=Excavator><option value=Bulldozer><option value="Dump Truck"><option value="Wheel Loader"><option value="Motor Grader"><option value=Crane><option value=Compactor><option value=Forklift><option value="Generator Set"><option value=Engine><option value=Hydraulic><option value=Undercarriage><option value=Filter><option value=Electrical><option value=Tyre><option value=GET><option value=Lubricants></datalist><label>Daftar item (opsional; satu item per baris)</label><textarea name=items rows=6 placeholder="Filter oli | OEM CAT 320D | 10 | pcs | 1R-1808&#10;Filter solar | OEM CAT 320D | 10 | pcs | 1R-0750"></textarea><p class=muted>Format: Nama item | Spesifikasi | Jumlah | Satuan | Part number (opsional). Maksimal 20 item. Semua item dalam satu RFQ memakai kategori dan jenis transaksi yang sama. Jika daftar item diisi, kolom tunggal di bawah tidak digunakan.</p><label>Spesifikasi tunggal (jika tanpa daftar item)</label><textarea name=specification></textarea><label>Jumlah tunggal</label><input name=quantity type=number min=0.01 step=0.01><label>Satuan tunggal</label><input name=unit placeholder="unit / pcs / set"><label>Lokasi proyek</label><input name=location required><label>Dibutuhkan tanggal (WIB)</label><input name=needed_by type=date><button>Terbitkan RFQ</button></form></div>""")
 
 @app.post("/rfq/<int:rfq_id>/cancel")
 @role_required("buyer")

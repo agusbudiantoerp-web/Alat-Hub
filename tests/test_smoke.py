@@ -2528,6 +2528,10 @@ def test_multi_item_rfq_and_per_item_quotation(client):
         assert len(terms["line_items"])==2
         assert terms["line_items"][0]["line_total"]==2500000
         assert terms["line_items"][1]["line_total"]==875000
+        assert terms["line_items"][0]["available_quantity"]==8
+        assert terms["line_items"][0]["stock_shortfall"]==2
+        assert terms["line_items"][1]["available_quantity"]==3
+        assert terms["line_items"][1]["stock_shortfall"]==0
         quote_id=quote["id"]
     accepted=buyer.post(f"/quote/{quote_id}/decision/accepted",data={"_csrf":csrf(buyer)})
     assert accepted.status_code==302
