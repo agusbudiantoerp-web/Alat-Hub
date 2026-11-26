@@ -20,7 +20,7 @@ def test_full_sqlite_importer_migrates_and_verifies_a_real_database(tmp_path, mo
     from scripts import migrate_sqlite_to_postgres
 
     app_source = Path("app.py").read_text(encoding="utf-8")
-    schema_match = re.search(r'SCHEMA\\s*=\\s*"""([\\s\\S]*?)"""', app_source)
+    schema_match = re.search(r'SCHEMA\s*=\s*"""([\s\S]*?)"""', app_source)
     assert schema_match, "Authoritative SQLite schema was not found in app.py"
 
     source_path = tmp_path / "alathub-source.sqlite3"
