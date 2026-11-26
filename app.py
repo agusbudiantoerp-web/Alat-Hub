@@ -247,6 +247,7 @@ CREATE TRIGGER IF NOT EXISTS site_visit_events_no_delete
 CREATE TABLE IF NOT EXISTS order_commercial_invoices (
  id INTEGER PRIMARY KEY,
  order_id INTEGER NOT NULL REFERENCES orders(id),
+ company_id INTEGER NOT NULL REFERENCES companies(id),
  buyer_id INTEGER NOT NULL REFERENCES users(id),
  supplier_id INTEGER NOT NULL REFERENCES users(id),
  issued_by INTEGER NOT NULL REFERENCES users(id),
@@ -260,7 +261,7 @@ CREATE TABLE IF NOT EXISTS order_commercial_invoices (
  buyer_note TEXT NOT NULL DEFAULT '',
  created_at TEXT NOT NULL,
  updated_at TEXT NOT NULL,
- UNIQUE(supplier_id,invoice_number)
+ UNIQUE(company_id,invoice_number)
 );
 CREATE INDEX IF NOT EXISTS idx_order_commercial_invoices_order ON order_commercial_invoices(order_id,status,created_at);
 CREATE TABLE IF NOT EXISTS order_commercial_invoice_events (
