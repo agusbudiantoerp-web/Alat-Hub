@@ -57,6 +57,11 @@ def test_full_sqlite_importer_migrates_and_verifies_a_real_database(tmp_path, mo
 
     try:
         migrate_sqlite_to_postgres.main()
+        # psycopg connection context closes its connection on exit; reopen the
+        # disposable schema for post-import assertions.
+        target = real_connect(DATABASE_URL)
+        target.execute(f'SET search_path TO "{schema_name}"')
+        target.commit()
         assert target.execute(
             "SELECT email FROM users WHERE id=41"
         ).fetchone() == ("migration-probe@example.test",)
