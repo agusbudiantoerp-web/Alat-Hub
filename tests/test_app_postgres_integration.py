@@ -74,6 +74,9 @@ def test_postgresql_runtime_supports_buyer_supplier_quote_and_order_flow(
     postgres_marketplace_clients,
 ):
     supplier, buyer = postgres_marketplace_clients
+    health = supplier.get("/health")
+    assert health.status_code == 200
+    assert health.get_json()["database"] == "postgresql"
     assert _register(
         supplier, "PG Supplier", "pg-supplier@example.test", "supplier", "+628123456700"
     ).status_code == 200
@@ -158,6 +161,10 @@ def test_postgresql_runtime_supports_buyer_supplier_quote_and_order_flow(
             (quote_id,),
         ).fetchone()
         assert order["status"] == "awaiting_supplier_confirmation"
+        app_versions = db().execute(
+            "SELECT COUNT(*) FROM schema_migrations"
+        ).fetchone()[0]
+        assert app_versions == 14
         assert db().execute(
             "SELECT COUNT(*) FROM order_events WHERE order_id=(SELECT id FROM orders WHERE quote_id=?)",
             (quote_id,),
