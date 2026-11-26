@@ -664,6 +664,7 @@ def init_db():
         (15,"append-only quotation revision history"),
         (16,"company accounts, memberships, invitations and audit foundation"),
         (17,"RFQ- and order-scoped buyer-supplier conversations and contact moderation"),
+        (18,"transaction-scoped site visit scheduling and append-only visit events"),
     ]
     for version,name in migration_rows:
         conn.execute(
