@@ -390,6 +390,10 @@ class PostgresConnectionFacade:
         except ImportError:
             raise error
         if isinstance(error, psycopg.IntegrityError):
+            # psycopg marks the active transaction failed after a constraint
+            # error. Roll it back before translating so Flask can safely render
+            # the caught validation/duplicate error response.
+            self.connection.rollback()
             raise sqlite3.IntegrityError(str(error)) from error
         raise error
 
