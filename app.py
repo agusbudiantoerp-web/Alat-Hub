@@ -213,6 +213,37 @@ CREATE TRIGGER IF NOT EXISTS company_audit_events_no_update
 CREATE TRIGGER IF NOT EXISTS company_audit_events_no_delete
  BEFORE DELETE ON company_audit_events
  BEGIN SELECT RAISE(ABORT, 'company audit events are append-only'); END;
+CREATE TABLE IF NOT EXISTS site_visits (
+ id INTEGER PRIMARY KEY,
+ scope_type TEXT NOT NULL CHECK(scope_type IN ('rfq','order')),
+ scope_id INTEGER NOT NULL,
+ buyer_id INTEGER NOT NULL REFERENCES users(id),
+ supplier_id INTEGER NOT NULL REFERENCES users(id),
+ proposed_by INTEGER NOT NULL REFERENCES users(id),
+ location TEXT NOT NULL,
+ scheduled_at TEXT NOT NULL,
+ purpose TEXT NOT NULL,
+ status TEXT NOT NULL DEFAULT 'scheduled' CHECK(status IN ('scheduled','completed','cancelled')),
+ created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_site_visits_thread
+ ON site_visits(scope_type,scope_id,buyer_id,supplier_id,scheduled_at);
+CREATE TABLE IF NOT EXISTS site_visit_events (
+ id INTEGER PRIMARY KEY,
+ visit_id INTEGER NOT NULL REFERENCES site_visits(id),
+ actor_id INTEGER REFERENCES users(id),
+ event_type TEXT NOT NULL,
+ note TEXT NOT NULL DEFAULT '',
+ created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_site_visit_events_visit ON site_visit_events(visit_id,created_at);
+CREATE TRIGGER IF NOT EXISTS site_visit_events_no_update
+ BEFORE UPDATE ON site_visit_events
+ BEGIN SELECT RAISE(ABORT, 'site visit events are append-only'); END;
+CREATE TRIGGER IF NOT EXISTS site_visit_events_no_delete
+ BEFORE DELETE ON site_visit_events
+ BEGIN SELECT RAISE(ABORT, 'site visit events are append-only'); END;
 CREATE TABLE IF NOT EXISTS conversation_messages (
  id INTEGER PRIMARY KEY,
  scope_type TEXT NOT NULL CHECK(scope_type IN ('rfq','order')),
@@ -1493,23 +1524,73 @@ def render_conversation(scope_type,scope_id,other_user_id):
            ORDER BY m.id ASC LIMIT 300""",
         (scope_type,scope_id,buyer_id,supplier_id)
     ).fetchall()
+    visits=db().execute(
+        """SELECT v.*,u.company AS proposer_company FROM site_visits v
+           JOIN users u ON u.id=v.proposed_by
+           WHERE v.scope_type=? AND v.scope_id=? AND v.buyer_id=? AND v.supplier_id=?
+           ORDER BY v.scheduled_at DESC LIMIT 50""",
+        (scope_type,scope_id,buyer_id,supplier_id)
+    ).fetchall()
     other=db().execute("SELECT company FROM users WHERE id=? AND active=1",(other_user_id,)).fetchone()
     if not other: abort(404)
     body="""<div class=card><h1>Pesan transaksi</h1>
     <p class=muted>{{scope_label}} #{{scope_id}} · Mitra: {{other.company}}</p>
-    <p>Gunakan ruang ini untuk diskusi teknis, klarifikasi, revisi penawaran, dan koordinasi transaksi. Nomor telepon, email pribadi, akun media sosial, serta tautan kontak langsung tidak diperbolehkan. Kunjungan lokasi dan inspeksi fisik tetap dapat dijadwalkan melalui catatan transaksi.</p>
+    <p>Gunakan ruang ini untuk diskusi teknis, klarifikasi, revisi penawaran, dan koordinasi transaksi. Nomor telepon, email pribadi, akun media sosial, serta tautan kontak langsung tidak diperbolehkan. Kunjungan lokasi dan inspeksi fisik diperbolehkan; jadwal dan tindak lanjut dicatat di AlatHub.</p>
+    <h2>Jadwal inspeksi / kunjungan lokasi</h2>
+    {% for v in visits %}<div class=card><b>{{v.status|upper}}</b><p>{{v.scheduled_at}} · {{v.location}}</p><p>{{v.purpose}}</p><small>Diajukan oleh {{v.proposer_company}}</small></div>{% else %}<p>Belum ada jadwal kunjungan.</p>{% endfor %}
+    <form method=post><input type=hidden name=_csrf value="{{csrf}}"><input type=hidden name=action value=site_visit>
+    <label>Lokasi kunjungan / titik temu</label><input name=visit_location minlength=5 maxlength=250 required placeholder="Nama site, gate, workshop, atau alamat lokasi">
+    <label>Tanggal dan waktu (WIB)</label><input type=datetime-local name=scheduled_at required>
+    <label>Tujuan / agenda</label><textarea name=visit_purpose minlength=20 maxlength=500 required placeholder="Inspeksi unit, pemeriksaan part, demo teknis, atau klarifikasi pekerjaan"></textarea>
+    <button>Ajukan jadwal kunjungan</button></form>
+    <h2>Riwayat pesan</h2>
     {% for m in rows %}<div class=card><b>{{'Anda' if m.sender_id==actor_id else m.sender_company}}</b><p style="white-space:pre-wrap">{{m.body}}</p><small>{{m.created_at}}</small></div>{% else %}<p>Belum ada pesan. Mulai diskusi melalui AlatHub.</p>{% endfor %}
-    <form method=post><input type=hidden name=_csrf value="{{csrf}}"><label>Pesan</label><textarea name=body minlength=1 maxlength=4000 required placeholder="Tuliskan kebutuhan teknis atau koordinasi transaksi..."></textarea><button>Kirim pesan</button></form>
+    <form method=post><input type=hidden name=_csrf value="{{csrf}}"><input type=hidden name=action value=message>
+    <label>Pesan</label><textarea name=body minlength=1 maxlength=4000 required placeholder="Tuliskan kebutuhan teknis atau koordinasi transaksi..."></textarea><button>Kirim pesan</button></form>
     <p><a href=/conversations>Kembali ke daftar pesan</a></p></div>"""
     if request.method=="POST":
+        now=datetime.now(timezone.utc).isoformat()
+        action=request.form.get("action","message")
+        recipient=supplier_id if actor["id"]==buyer_id else buyer_id
+        if action=="site_visit":
+            location=request.form.get("visit_location","").strip()
+            purpose=request.form.get("visit_purpose","").strip()
+            raw_datetime=request.form.get("scheduled_at","").strip()
+            try:
+                scheduled=datetime.fromisoformat(raw_datetime)
+                if scheduled.tzinfo is None:
+                    scheduled=scheduled.replace(tzinfo=APP_TZ)
+                scheduled=scheduled.astimezone(APP_TZ)
+            except (TypeError,ValueError):
+                scheduled=None
+            if not scheduled or scheduled<=datetime.now(APP_TZ) or not 5<=len(location)<=250 or not 20<=len(purpose)<=500:
+                flash("Lokasi, agenda minimal 20 karakter, dan jadwal kunjungan mendatang wajib diisi dengan benar.")
+                return redirect(request.url)
+            cur=db().execute(
+                """INSERT INTO site_visits
+                   (scope_type,scope_id,buyer_id,supplier_id,proposed_by,location,scheduled_at,purpose,status,created_at,updated_at)
+                   VALUES(?,?,?,?,?,?,?,?,'scheduled',?,?)""",
+                (scope_type,scope_id,buyer_id,supplier_id,actor["id"],location,
+                 scheduled.astimezone(timezone.utc).isoformat(),purpose,now,now)
+            )
+            db().execute(
+                """INSERT INTO site_visit_events(visit_id,actor_id,event_type,note,created_at)
+                   VALUES(?,?,'visit_proposed',?,?)""",
+                (cur.lastrowid,actor["id"],"Jadwal inspeksi/kunjungan diajukan",now)
+            )
+            notify_user(recipient,"Usulan kunjungan lokasi",f"Ada usulan kunjungan untuk {scope_type.upper()} #{scope_id}. Buka menu Pesan untuk melihat jadwal.","/conversations")
+            audit("site_visit_proposed",scope_type,scope_id)
+            db().commit()
+            flash("Usulan kunjungan lokasi berhasil dicatat dan dikirim ke mitra transaksi.")
+            return redirect(request.url)
+        if action!="message":
+            abort(400)
         message=request.form.get("body","").strip()
         if not message or len(message)>4000:
             flash("Pesan wajib diisi dan maksimal 4.000 karakter.")
             return redirect(request.url)
         reason=contact_sharing_reason(message)
-        now=datetime.now(timezone.utc).isoformat()
         if reason:
-            # Store only metadata. The blocked message body is deliberately discarded.
             db().execute(
                 """INSERT INTO conversation_moderation_events
                    (scope_type,scope_id,actor_id,reason_code,created_at) VALUES(?,?,?,?,?)""",
@@ -1525,14 +1606,12 @@ def render_conversation(scope_type,scope_id,other_user_id):
                VALUES(?,?,?,?,?,?,?)""",
             (scope_type,scope_id,buyer_id,supplier_id,actor["id"],message,now)
         )
-        recipient=supplier_id if actor["id"]==buyer_id else buyer_id
         notify_user(recipient,"Pesan transaksi baru",f"Ada pesan baru pada {scope_type.upper()} #{scope_id}.","/conversations")
         audit("conversation_message_sent",scope_type,scope_id)
         db().commit()
         return redirect(request.url)
     return page("Pesan transaksi",body,scope_label="RFQ" if scope_type=="rfq" else "Order",
-                scope_id=scope_id,other=other,rows=rows,actor_id=actor["id"])
-
+                scope_id=scope_id,other=other,rows=rows,visits=visits,actor_id=actor["id"])
 
 @app.route("/conversations")
 @login_required
