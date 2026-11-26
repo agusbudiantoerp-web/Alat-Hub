@@ -172,3 +172,7 @@ Pre-acceptance revisions archive the prior quote values before the current quote
 
 ### RC11 — Percakapan transaksi internal
 Fondasi thread RFQ/order dan moderasi kontak awal telah ditambahkan pada branch `codex/company-accounts-foundation`. Lihat [ANTI_DISINTERMEDIATION_POLICY.md](ANTI_DISINTERMEDIATION_POLICY.md) untuk batasan yang belum terselesaikan. Ini belum menjadi fitur anti-bypass yang lengkap dan belum melewati acceptance test.
+
+
+### RC12 — Koordinasi inspeksi lokasi
+Pengajuan jadwal inspeksi/kunjungan kini tersedia pada thread RFQ/order dan dicatat dengan event log. Ini menjaga transparansi pertemuan fisik tanpa melarangnya. Workflow konfirmasi, reschedule, check-in, peserta, dan laporan hasil inspeksi masih menjadi pekerjaan lanjutan.
