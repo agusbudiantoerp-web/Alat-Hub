@@ -176,6 +176,28 @@ def test_postgres_app_initializer_is_idempotent_and_baselines_legacy_migrations(
     assert table_count == 23
 
 
+def test_postgres_app_initializer_applies_dispute_migration_to_existing_baseline(postgres_connection):
+    """A database with the immutable v1 baseline receives v2 without editing v1."""
+    sql = Path("migrations/postgres/0001_initial_schema.sql").read_text(encoding="utf-8")
+    assert apply_migrations(
+        postgres_connection, [Migration(1, "AlatHub initial schema", sql)]
+    ) == [1]
+
+    # Simulate an existing database created before the active-dispute index existed.
+    postgres_connection.execute(
+        "DROP INDEX uq_order_disputes_one_active_per_order"
+    )
+    postgres_connection.commit()
+
+    assert initialize_postgres_database(postgres_connection) == [2]
+    assert initialize_postgres_database(postgres_connection) == []
+    index = postgres_connection.execute(
+        "SELECT indexname FROM pg_indexes WHERE schemaname=current_schema() "
+        "AND indexname='uq_order_disputes_one_active_per_order'"
+    ).fetchone()
+    assert index is not None
+
+
 def test_postgres_app_initializer_refuses_untracked_nonempty_schema(postgres_connection):
     postgres_connection.execute(
         "CREATE TABLE unrelated_application_data (id BIGINT PRIMARY KEY)"
