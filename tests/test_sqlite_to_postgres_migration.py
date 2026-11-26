@@ -426,17 +426,16 @@ def test_importer_rejects_source_missing_append_only_guard(tmp_path):
     )
 
     source = sqlite3.connect(":memory:")
+    source.row_factory = sqlite3.Row
     try:
-        # A structurally valid SQLite trigger set must match the reviewed allowlist.
         for table_name in sorted({guard[1] for guard in APPEND_ONLY_GUARDS}):
             source.execute(f'CREATE TABLE "{table_name}" (id INTEGER)')
-        for trigger_name, table_name, event, _message in APPEND_ONLY_GUARDS:
+        for trigger_name, table_name, event, message in APPEND_ONLY_GUARDS:
             source.execute(
                 f'CREATE TRIGGER "{trigger_name}" BEFORE {event} ON "{table_name}" '
-                f'BEGIN SELECT RAISE(ABORT, "append-only"); END'
+                f'BEGIN SELECT RAISE(ABORT, "{message}"); END'
             )
         validate_append_only_source_guards(source)
-
         source.execute("DROP TRIGGER " + APPEND_ONLY_GUARDS[0][0])
         with pytest.raises(ValueError, match="missing:"):
             validate_append_only_source_guards(source)
@@ -448,6 +447,7 @@ def test_importer_rejects_unreviewed_source_trigger():
     from scripts.migrate_sqlite_to_postgres import validate_append_only_source_guards
 
     source = sqlite3.connect(":memory:")
+    source.row_factory = sqlite3.Row
     try:
         source.execute("CREATE TABLE sample (id INTEGER)")
         source.execute(
@@ -455,6 +455,34 @@ def test_importer_rejects_unreviewed_source_trigger():
             "BEGIN SELECT RAISE(ABORT, 'unexpected'); END"
         )
         with pytest.raises(ValueError, match="unexpected: unexpected_guard"):
+            validate_append_only_source_guards(source)
+    finally:
+        source.close()
+
+
+def test_importer_rejects_guard_attached_to_wrong_table_or_without_abort():
+    from scripts.migrate_sqlite_to_postgres import (
+        APPEND_ONLY_GUARDS,
+        validate_append_only_source_guards,
+    )
+
+    source = sqlite3.connect(":memory:")
+    source.row_factory = sqlite3.Row
+    try:
+        tables = {guard[1] for guard in APPEND_ONLY_GUARDS} | {"wrong_table"}
+        for table_name in sorted(tables):
+            source.execute(f'CREATE TABLE "{table_name}" (id INTEGER)')
+        for trigger_name, table_name, event, message in APPEND_ONLY_GUARDS:
+            source.execute(
+                f'CREATE TRIGGER "{trigger_name}" BEFORE {event} ON "{table_name}" '
+                f'BEGIN SELECT RAISE(ABORT, "{message}"); END'
+            )
+        trigger_name, _table_name, _event, _message = APPEND_ONLY_GUARDS[0]
+        source.execute(f'DROP TRIGGER "{trigger_name}"')
+        source.execute(
+            f'CREATE TRIGGER "{trigger_name}" BEFORE UPDATE ON wrong_table BEGIN SELECT 1; END'
+        )
+        with pytest.raises(ValueError, match="invalid:"):
             validate_append_only_source_guards(source)
     finally:
         source.close()
