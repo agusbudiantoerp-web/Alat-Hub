@@ -729,7 +729,7 @@ def company_document_download(document_id):
     # Stored names are generated UUIDs, never user paths. Validate the
     # database value as well as the resolved path before serving sensitive files.
     stored=doc["stored_filename"] or ""
-    if not re.fullmatch(r"[0-9a-f]{32}\\.(?:pdf|jpg|jpeg|png)",stored):
+    if not re.fullmatch(r"[0-9a-f]{32}[.](?:pdf|jpg|jpeg|png)",stored):
         abort(404)
     folder=os.path.realpath(os.path.join(app.config["UPLOAD_FOLDER"],"private","company-documents"))
     path=os.path.realpath(os.path.join(folder,stored))
