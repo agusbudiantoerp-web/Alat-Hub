@@ -281,3 +281,36 @@ def test_supplier_company_can_hold_only_one_quote_claim_per_rfq(client):
                 (company_id,rfq_id,quote_two,staff_id,now),
             )
         db().rollback()
+
+def test_owner_transfer_is_audited_and_preserves_one_owner(client):
+    register(client,"owner-transfer@example.com","PT Owner Transfer","buyer")
+    login(client,"owner-transfer@example.com")
+    invitation=client.post("/company/invitations",data={
+        "_csrf":csrf(client),"email":"new-owner@example.com","role":"procurement_manager",
+    })
+    token=re.search(rb"/company/invitations/([A-Za-z0-9_-]{32,128})",invitation.data).group(1).decode("ascii")
+    client.post("/logout",data={"_csrf":csrf(client)})
+    client.post(f"/company/invitations/{token}",data={
+        "_csrf":csrf(client),"phone":"+6281234567897","password":"StrongPass123!",
+    },follow_redirects=True)
+    client.post("/logout",data={"_csrf":csrf(client)})
+    login(client,"owner-transfer@example.com")
+    with flask_app.app_context():
+        new_owner_id=db().execute("SELECT id FROM users WHERE email=?",("new-owner@example.com",)).fetchone()["id"]
+    response=client.post("/company/transfer-owner",data={
+        "_csrf":csrf(client),"target_user_id":str(new_owner_id),"confirmation":"TRANSFER",
+    },follow_redirects=True)
+    assert response.status_code==200
+    with flask_app.app_context():
+        roles=db().execute(
+            """SELECT u.email,m.role FROM company_memberships m
+               JOIN users u ON u.id=m.user_id
+               WHERE u.email IN (?,?) ORDER BY u.email""",
+            ("owner-transfer@example.com","new-owner@example.com"),
+        ).fetchall()
+        assert {row["email"]:row["role"] for row in roles}=={
+            "owner-transfer@example.com":"company_admin","new-owner@example.com":"owner",
+        }
+        assert db().execute(
+            "SELECT COUNT(*) FROM company_audit_events WHERE event_type='company_owner_transferred'"
+        ).fetchone()[0]==1
