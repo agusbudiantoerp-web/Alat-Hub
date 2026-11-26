@@ -5,6 +5,8 @@ application PostgreSQL-compatible; runtime support is a separate engineering pha
 """
 from __future__ import annotations
 import argparse
+import hashlib
+import json
 import re
 import sqlite3
 from pathlib import Path
@@ -158,6 +160,75 @@ def copy_table_in_batches(source, target_cursor, sql_module, table_name, batch_s
     return copied
 
 
+def table_content_checksum(source, target_cursor, sql_module, table_name, batch_size=1000):
+    """Compare canonical row streams, ordered by each table's primary key."""
+    info = source.execute(f'PRAGMA table_info("{table_name}")').fetchall()
+    primary_keys = sorted(
+        [row for row in info if int(row["pk"]) > 0],
+        key=lambda row: int(row["pk"]),
+    )
+    if not primary_keys:
+        raise ValueError(f"Cannot checksum {table_name}: no primary key is declared")
+
+    source_order = ", ".join(
+        f'"{row["name"].replace(chr(34), chr(34)*2)}" COLLATE BINARY'
+        if str(row["type"]).strip().upper() in ("TEXT", "CHAR", "VARCHAR")
+        else f'"{row["name"].replace(chr(34), chr(34)*2)}"'
+        for row in primary_keys
+    )
+    target_order = sql_module.SQL(",").join(
+        sql_module.SQL("{} COLLATE \"C\"").format(sql_module.Identifier(row["name"]))
+        if str(row["type"]).strip().upper() in ("TEXT", "CHAR", "VARCHAR")
+        else sql_module.Identifier(row["name"])
+        for row in primary_keys
+    )
+
+    source_cursor = source.execute(
+        f'SELECT * FROM "{table_name}" ORDER BY {source_order}'
+    )
+    target_cursor.execute(
+        sql_module.SQL("SELECT * FROM {} ORDER BY {}").format(
+            sql_module.Identifier(table_name), target_order
+        )
+    )
+    source_hash = hashlib.sha256()
+    target_hash = hashlib.sha256()
+    source_count = target_count = 0
+
+    def update_digest(digest, rows):
+        for row in rows:
+            payload = json.dumps(
+                tuple(row), ensure_ascii=False, separators=(",", ":"),
+                allow_nan=False, default=str,
+            ).encode("utf-8")
+            digest.update(len(payload).to_bytes(8, "big"))
+            digest.update(payload)
+
+    try:
+        while True:
+            rows = source_cursor.fetchmany(batch_size)
+            if not rows:
+                break
+            update_digest(source_hash, rows)
+            source_count += len(rows)
+        while True:
+            rows = target_cursor.fetchmany(batch_size)
+            if not rows:
+                break
+            update_digest(target_hash, rows)
+            target_count += len(rows)
+    finally:
+        source_cursor.close()
+
+    if source_count != target_count or source_hash.digest() != target_hash.digest():
+        raise RuntimeError(
+            f"Content checksum mismatch for {table_name}: "
+            f"source_rows={source_count}, target_rows={target_count}, "
+            f"source_sha256={source_hash.hexdigest()}, target_sha256={target_hash.hexdigest()}"
+        )
+    return source_count, source_hash.hexdigest()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", required=True, help="Path to source SQLite database")
@@ -233,6 +304,12 @@ def main():
                 actual = cur.execute(sql.SQL("SELECT count(*) FROM {}").format(sql.Identifier(name))).fetchone()[0]
                 if actual != expected:
                     raise RuntimeError(f"Row-count mismatch for {name}: {expected} != {actual}")
+                checked_rows, checksum = table_content_checksum(
+                    source, cur, sql, name, batch_size=args.batch_size
+                )
+                if checked_rows != expected:
+                    raise RuntimeError(f"Checksum row-count mismatch for {name}: {expected} != {checked_rows}")
+                print(f"  verified {name}: rows={checked_rows}, sha256={checksum}")
     source.close()
     print("Migration committed. Row counts match. Test the PostgreSQL-compatible application before cutover.")
 
