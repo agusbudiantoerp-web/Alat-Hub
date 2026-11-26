@@ -172,3 +172,14 @@ Both are now included in the PostgreSQL initial schema with the same non-null JS
 The SQLite-to-PostgreSQL importer previously advanced identity sequences only for tables with a primary-key column literally named `id`. It now detects integer primary-key columns from SQLite table metadata and synchronizes each corresponding PostgreSQL identity sequence, including `schema_migrations.version`, `supplier_plan_assignments.supplier_id`, `commission_accrual_invoices.accrual_id`, and `order_commission_snapshots.order_id`. Text primary keys such as `login_attempts.ip` are excluded.
 
 These are source changes and regression tests. They have not yet been executed against a local or CI PostgreSQL service in this session. The Flask runtime remains SQLite-only, and production migration is still not authorized.
+
+## Shared primary/foreign key identity correction — 2026-11-26
+
+Review of the SQLite schema showed three tables whose primary key is also a foreign key to a parent row:
+- `supplier_plan_assignments.supplier_id` references `users.id`
+- `commission_accrual_invoices.accrual_id` references `commission_accruals.id`
+- `order_commission_snapshots.order_id` references `orders.id`
+
+These keys must be supplied from the parent record, not generated independently. The PostgreSQL initial schema now keeps them as BIGINT primary keys with their foreign-key references and no identity generator. The SQLite DDL converter applies the same rule. Identity synchronization now asks PostgreSQL whether a sequence exists and skips ordinary shared keys that have no identity sequence.
+
+Regression tests cover both shared primary/foreign keys and ordinary integer identity primary keys. These changes are not yet runtime-integrated or verified by an executed CI run.
