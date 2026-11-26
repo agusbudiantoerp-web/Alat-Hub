@@ -2489,8 +2489,10 @@ def test_prune_backups_is_dry_run_by_default_and_keeps_latest(client,tmp_path):
     latest=next(backup_dir.glob("alathub-bundle-*.zip"))
     old_one=backup_dir/"alathub-bundle-20200101-000001.zip"
     old_two=backup_dir/"alathub-bundle-20200102-000002.zip"
+    unrelated=backup_dir/"customer-export.zip"
     old_one.write_bytes(latest.read_bytes())
     old_two.write_bytes(latest.read_bytes())
+    unrelated.write_bytes(b"not an AlatHub backup")
     os.utime(old_one,(1,1))
     os.utime(old_two,(2,2))
 
@@ -2504,3 +2506,4 @@ def test_prune_backups_is_dry_run_by_default_and_keeps_latest(client,tmp_path):
     assert applied.exit_code==0,applied.output
     assert not old_one.exists() and not old_two.exists()
     assert latest.exists()
+    assert unrelated.exists()
