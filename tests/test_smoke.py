@@ -914,7 +914,9 @@ def test_in_app_notifications_are_user_scoped_and_mark_read(client):
     token=csrf(client)
     client.post("/quote/1",data={
         "_csrf":token,"price":"1000000","price_unit":"total",
-        "lead_time":"5 hari","valid_until":"2099-12-31","notes":"Ready"
+        "lead_time":"5 hari","valid_until":"2099-12-31","notes":"Ready",
+        "delivery_estimate":"Buyer pickup","warranty_terms":"Tidak ada garansi",
+        "return_terms":"Tidak berlaku","exclusions":"Tidak ada pengecualian"
     },follow_redirects=True)
     buyer_inbox=buyer.get("/notifications")
     assert b"Penawaran baru diterima" in buyer_inbox.data
@@ -1932,7 +1934,9 @@ def test_commission_policy_is_admin_only_and_snapshotted_on_order_acceptance(cli
     with flask_app.app_context():
         rfq_id=db().execute("SELECT id FROM rfqs WHERE title='Commission RFQ'").fetchone()["id"]
     client.post(f"/quote/{rfq_id}",data={"_csrf":csrf(client),"price":"100000000",
-        "price_unit":"total","lead_time":"14 hari","valid_until":"2099-12-31","notes":"Harga final"})
+        "price_unit":"total","lead_time":"14 hari","valid_until":"2099-12-31","notes":"Harga final",
+        "delivery_estimate":"Buyer pickup","warranty_terms":"Tidak ada garansi",
+        "return_terms":"Tidak berlaku","exclusions":"Tidak ada pengecualian"})
     assert client.get("/admin/commission").status_code==403
     add_admin()
     admin=flask_app.test_client()
@@ -1978,7 +1982,9 @@ def test_completed_order_creates_commission_accrual_for_admin_review(client):
         rfq_id=db().execute("SELECT id FROM rfqs WHERE title='Accrual RFQ'").fetchone()["id"]
         supplier_id=db().execute("SELECT id FROM users WHERE email='accrual-supplier@example.com'").fetchone()["id"]
     client.post(f"/quote/{rfq_id}",data={"_csrf":csrf(client),"price":"100000000","price_unit":"total",
-        "lead_time":"14 hari","valid_until":"2099-12-31","notes":"Harga final"})
+        "lead_time":"14 hari","valid_until":"2099-12-31","notes":"Harga final",
+        "delivery_estimate":"Buyer pickup","warranty_terms":"Tidak ada garansi",
+        "return_terms":"Tidak berlaku","exclusions":"Tidak ada pengecualian"})
     add_admin()
     admin=flask_app.test_client()
     login(admin,"admin@example.com")
