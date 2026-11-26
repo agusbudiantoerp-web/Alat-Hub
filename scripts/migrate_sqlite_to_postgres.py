@@ -148,9 +148,9 @@ def validate_append_only_source_guards(source):
         if row["tbl_name"] != table_name:
             invalid.append(f"{trigger_name}: attached to {row['tbl_name']}, expected {table_name}")
             continue
-        if not re.search(r"\\bBEFORE\\s+" + re.escape(event) + r"\\b", definition):
+        if not re.search(r"\bBEFORE\s+" + re.escape(event) + r"\b", definition):
             invalid.append(f"{trigger_name}: expected BEFORE {event}")
-        if not re.search(r"RAISE\\s*\\(\\s*ABORT\\b", definition):
+        if not re.search(r"RAISE\s*\(\s*ABORT\b", definition):
             invalid.append(f"{trigger_name}: missing SQLite RAISE(ABORT) enforcement")
         if message.lower() not in (row["sql"] or "").lower():
             invalid.append(f"{trigger_name}: expected enforcement message is missing")
