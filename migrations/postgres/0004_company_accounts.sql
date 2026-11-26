@@ -7,10 +7,9 @@ CREATE TABLE IF NOT EXISTS companies (
     status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','suspended')),
     verification_status TEXT NOT NULL DEFAULT 'pending'
         CHECK (verification_status IN ('pending','under_review','verified','rejected','suspended')),
-    created_by BIGINT REFERENCES users(id),
+    created_by BIGINT UNIQUE REFERENCES users(id),
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
-    UNIQUE (normalized_name, account_type)
 );
 CREATE INDEX IF NOT EXISTS idx_companies_status_type ON companies(status,account_type);
 
@@ -73,30 +72,23 @@ CREATE TRIGGER company_audit_events_no_update
     BEFORE UPDATE OR DELETE ON company_audit_events
     FOR EACH ROW EXECUTE FUNCTION alathub_reject_company_audit_mutation();
 
--- Backfill legacy buyer/supplier accounts without changing user IDs or credentials.
-WITH legacy_companies AS (
-    SELECT
-        lower(regexp_replace(trim(company), '\\s+', ' ', 'g')) AS normalized_name,
-        min(trim(company)) AS legal_name,
-        role AS account_type,
-        min(id) AS created_by,
-        min(created_at) AS created_at
-    FROM users
-    WHERE role IN ('buyer','supplier') AND trim(company) <> ''
-    GROUP BY lower(regexp_replace(trim(company), '\\s+', ' ', 'g')), role
-)
+-- Backfill each legacy account into its own organization boundary.
+-- Matching free-text company names is not proof of common ownership and must not
+-- merge accounts or expose one buyer/supplier's commercial data to another.
 INSERT INTO companies
     (legal_name,normalized_name,account_type,status,verification_status,created_by,created_at,updated_at)
-SELECT legal_name,normalized_name,account_type,'active','pending',created_by,created_at,created_at
-FROM legacy_companies
-ON CONFLICT (normalized_name,account_type) DO NOTHING;
+SELECT trim(u.company),
+       lower(regexp_replace(trim(u.company), '\\s+', ' ', 'g')),
+       u.role,'active','pending',u.id,u.created_at,u.created_at
+FROM users u
+WHERE u.role IN ('buyer','supplier')
+  AND trim(u.company) <> ''
+  AND NOT EXISTS (SELECT 1 FROM companies c WHERE c.created_by=u.id);
 
 INSERT INTO company_memberships
     (company_id,user_id,role,status,joined_at,created_at)
 SELECT c.id,u.id,'owner','active',u.created_at,u.created_at
 FROM users u
-JOIN companies c
-  ON c.normalized_name=lower(regexp_replace(trim(u.company), '\\s+', ' ', 'g'))
- AND c.account_type=u.role
-WHERE u.role IN ('buyer','supplier') AND trim(u.company) <> ''
-ON CONFLICT (user_id) DO NOTHING;
+JOIN companies c ON c.created_by=u.id
+WHERE u.role IN ('buyer','supplier')
+  AND NOT EXISTS (SELECT 1 FROM company_memberships m WHERE m.user_id=u.id);
