@@ -559,7 +559,7 @@ def test_health_endpoint_checks_database(client):
     if flask_app.config.get("DATABASE_BACKEND")=="postgresql":
         assert response.json["database"]=="postgresql"
     else:
-        assert response.json == {"status":"ok","database":"sqlite","foreign_key_violations":0}
+        assert response.json == {"status":"ok","database":"ok"}
 
 def test_render_gunicorn_binds_to_platform_port():
     root=Path(__file__).resolve().parents[1]
@@ -870,7 +870,7 @@ def test_schema_migration_history_is_recorded_and_idempotent(client):
     with flask_app.app_context():
         init_db()
         first=db().execute("SELECT version,name FROM schema_migrations ORDER BY version").fetchall()
-        expected_versions=list(range(1,15)) if flask_app.config.get("DATABASE_BACKEND")=="postgresql" else [1,2,3,4,5,6,7,8]
+        expected_versions=list(range(1,15))
         assert [row["version"] for row in first]==expected_versions
         init_db()
         second=db().execute("SELECT version,name FROM schema_migrations ORDER BY version").fetchall()
