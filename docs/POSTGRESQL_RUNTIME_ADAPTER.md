@@ -300,3 +300,8 @@ SQLite remains the default when `DATABASE_BACKEND` is unset. Never commit creden
 The development branch now contains the opt-in Flask PostgreSQL connection path, guarded fresh/imported-schema initialization, SQLite-shaped cursor/row/insert compatibility, qmark and case-insensitive LIKE translation, integrity-error rollback/translation, and portable login-attempt upsert. The test package includes the existing 63-test app smoke suite in PostgreSQL mode, a dedicated marketplace workflow test, live adapter tests, financial append-only guard tests, and the full importer-to-Flask-baseline handoff test.
 
 This is an implementation snapshot, not a completion certificate. The application remains SQLite by default; PostgreSQL acceptance, concurrency, and backup/restore rehearsal are still pending. Do not switch production settings or merge to `main` based on source inspection alone.
+
+
+## Flask runtime integration status
+
+The development branch now wires the opt-in PostgreSQL backend into Flask through `PostgresConnectionFacade`. SQLite remains the default. This is implementation status only; PostgreSQL production acceptance remains blocked on executable CI, full route-level compatibility tests, concurrency and rollback rehearsal, backup/restore verification, and durable private upload storage.
