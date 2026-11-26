@@ -944,6 +944,22 @@ def test_supplier_company_document_private_upload_and_admin_review(client):
     approved_upload=client.get(f"/company-document/{document_id}")
     assert approved_upload.status_code==200
 
+def test_supplier_document_exactly_5_mib_is_accepted(client):
+    register(client,"Exact Limit Co","exact-limit@example.com","supplier")
+    login(client,"exact-limit@example.com")
+    payload=b"%PDF-"+(b"x"*(5*1024*1024-5))
+    response=client.post("/supplier/verification",data={
+        "_csrf":csrf(client),"document_type":"nib",
+        "document":(BytesIO(payload),"exact-limit.pdf")
+    },content_type="multipart/form-data",follow_redirects=True)
+    assert response.status_code==200
+    assert b"menunggu pemeriksaan admin" in response.data
+    with flask_app.app_context():
+        row=db().execute("SELECT stored_filename FROM company_verification_documents WHERE user_id=(SELECT id FROM users WHERE email='exact-limit@example.com')").fetchone()
+        assert row is not None
+        saved=Path(flask_app.config["UPLOAD_FOLDER"])/"private"/"company-documents"/row["stored_filename"]
+        assert saved.stat().st_size==5*1024*1024
+
 def test_supplier_document_file_limit_excludes_multipart_overhead(client):
     register(client,"Large Upload Co","large-upload@example.com","supplier")
     login(client,"large-upload@example.com")
