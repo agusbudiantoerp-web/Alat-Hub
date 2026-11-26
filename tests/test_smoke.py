@@ -266,6 +266,14 @@ def test_supplier_matching_and_quote_decision(client):
     with flask_app.app_context():
         d=db().execute("SELECT status,resolved_by FROM order_disputes WHERE id=?",(dispute_id,)).fetchone()
         assert d["status"]=="resolved" and d["resolved_by"] is not None
+    # A stale or competing admin decision cannot overwrite a final resolution.
+    stale=admin.post("/admin/disputes",data={
+        "_csrf":csrf(admin),"dispute_id":str(dispute_id),"status":"rejected",
+        "resolution":"A competing decision must not overwrite the final resolution."
+    })
+    assert stale.status_code==409
+    with flask_app.app_context():
+        assert db().execute("SELECT status FROM order_disputes WHERE id=?",(dispute_id,)).fetchone()["status"]=="resolved"
 
 def test_admin_rejection_requires_reason_and_notifies_supplier(client):
     register(client,"Supplier Co","supplier@example.com","supplier")
