@@ -234,7 +234,7 @@ class DatabaseSession:
 
         if id_column is None:
             raise ValueError("PostgreSQL execute_insert requires an explicit id_column")
-        if re.search(r"\\breturning\\b", sql, flags=re.IGNORECASE):
+        if re.search(r"\breturning\b", sql, flags=re.IGNORECASE):
             raise ValueError("execute_insert adds RETURNING; do not supply it in SQL")
         cursor = self.connection.cursor()
         statement = qmark_to_format(sql.rstrip().rstrip(";")) + f" RETURNING {id_column}"
