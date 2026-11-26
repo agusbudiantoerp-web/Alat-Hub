@@ -969,7 +969,10 @@ def rfq_cancel(rfq_id):
     rfq=db().execute("SELECT * FROM rfqs WHERE id=?",(rfq_id,)).fetchone()
     if not rfq or rfq["buyer_id"]!=current_user()["id"] or rfq["status"]!="open":
         abort(403)
-    db().execute("UPDATE rfqs SET status='cancelled' WHERE id=?",(rfq_id,))
+    changed=db().execute("UPDATE rfqs SET status='cancelled' WHERE id=? AND buyer_id=? AND status='open'",(rfq_id,current_user()["id"]))
+    if changed.rowcount!=1:
+        db().rollback()
+        abort(409)
     db().execute("UPDATE quotes SET status='rejected' WHERE rfq_id=? AND status='submitted'",(rfq_id,))
     audit("rfq_cancelled","rfq",rfq_id)
     suppliers=db().execute("SELECT DISTINCT supplier_id FROM quotes WHERE rfq_id=?",(rfq_id,)).fetchall()
