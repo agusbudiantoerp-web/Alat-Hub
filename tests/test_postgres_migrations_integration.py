@@ -168,3 +168,12 @@ def test_postgres_app_initializer_is_idempotent_and_baselines_legacy_migrations(
         "WHERE table_schema=current_schema() AND table_type='BASE TABLE'"
     ).fetchone()[0]
     assert table_count == 23
+
+
+def test_postgres_app_initializer_refuses_untracked_nonempty_schema(postgres_connection):
+    postgres_connection.execute(
+        "CREATE TABLE unrelated_application_data (id BIGINT PRIMARY KEY)"
+    )
+    postgres_connection.commit()
+    with pytest.raises(RuntimeError, match="non-empty PostgreSQL schema"):
+        initialize_postgres_database(postgres_connection)
