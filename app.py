@@ -244,6 +244,42 @@ CREATE TRIGGER IF NOT EXISTS site_visit_events_no_update
 CREATE TRIGGER IF NOT EXISTS site_visit_events_no_delete
  BEFORE DELETE ON site_visit_events
  BEGIN SELECT RAISE(ABORT, 'site visit events are append-only'); END;
+CREATE TABLE IF NOT EXISTS order_commercial_invoices (
+ id INTEGER PRIMARY KEY,
+ order_id INTEGER NOT NULL REFERENCES orders(id),
+ buyer_id INTEGER NOT NULL REFERENCES users(id),
+ supplier_id INTEGER NOT NULL REFERENCES users(id),
+ issued_by INTEGER NOT NULL REFERENCES users(id),
+ invoice_number TEXT NOT NULL,
+ currency TEXT NOT NULL DEFAULT 'IDR' CHECK(currency='IDR'),
+ subtotal_amount REAL NOT NULL CHECK(subtotal_amount>0),
+ tax_amount REAL NOT NULL DEFAULT 0 CHECK(tax_amount>=0),
+ total_amount REAL NOT NULL CHECK(total_amount>0),
+ due_at TEXT NOT NULL,
+ status TEXT NOT NULL DEFAULT 'issued' CHECK(status IN ('issued','acknowledged','disputed','void')),
+ buyer_note TEXT NOT NULL DEFAULT '',
+ created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL,
+ UNIQUE(supplier_id,invoice_number)
+);
+CREATE INDEX IF NOT EXISTS idx_order_commercial_invoices_order ON order_commercial_invoices(order_id,status,created_at);
+CREATE TABLE IF NOT EXISTS order_commercial_invoice_events (
+ id INTEGER PRIMARY KEY,
+ invoice_id INTEGER NOT NULL REFERENCES order_commercial_invoices(id),
+ actor_id INTEGER NOT NULL REFERENCES users(id),
+ event_type TEXT NOT NULL,
+ from_status TEXT,
+ to_status TEXT,
+ note TEXT NOT NULL DEFAULT '',
+ created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_order_commercial_invoice_events_invoice ON order_commercial_invoice_events(invoice_id,created_at);
+CREATE TRIGGER IF NOT EXISTS order_commercial_invoice_events_no_update
+ BEFORE UPDATE ON order_commercial_invoice_events
+ BEGIN SELECT RAISE(ABORT, 'commercial invoice events are append-only'); END;
+CREATE TRIGGER IF NOT EXISTS order_commercial_invoice_events_no_delete
+ BEFORE DELETE ON order_commercial_invoice_events
+ BEGIN SELECT RAISE(ABORT, 'commercial invoice events are append-only'); END;
 CREATE TABLE IF NOT EXISTS warranty_claims (
  id INTEGER PRIMARY KEY,
  order_id INTEGER NOT NULL REFERENCES orders(id),
@@ -761,6 +797,7 @@ def init_db():
         (19,"one quotation claim per supplier organization per RFQ"),
         (20,"order delivery tracking, append-only events and goods receipts"),
         (21,"warranty claims and append-only claim event history"),
+        (22,"supplier commercial invoices and buyer acknowledgement events"),
     ]
     for version,name in migration_rows:
         conn.execute(
