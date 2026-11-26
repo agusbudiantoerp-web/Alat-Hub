@@ -122,3 +122,9 @@ The development Flask branch accepts `DATABASE_BACKEND=postgresql` only with a v
 ## Engineering snapshot and remaining acceptance
 
 The PostgreSQL runtime path is now implemented on `development`, and the test workflow includes the full marketplace smoke suite under PostgreSQL in addition to SQLite and migration/importer tests. The code deliberately remains opt-in and fail-closed. Latest Actions jobs still fail before steps/logs are exposed, so no test report has run; all automated acceptance results remain pending. Remaining gates include a functioning runner, complete SQLite+PostgreSQL suite, concurrency/rollback rehearsal, PostgreSQL backup/restore drill, and review of uploaded-file storage and production configuration.
+
+## Latest CI execution evidence — 2026-11-26 12:19 WIB
+
+The latest inspected development-branch workflow is run **493** (head `56066dcd25450a0bdae45e6a335cedea9327b158`). GitHub reports the job completed with failure, but the job record has `runner_id=0`, an empty `steps` array, and no runner name. The preceding run records show the same pre-step failure pattern.
+
+This is runner/provisioning evidence, not a pytest failure report. No source-level pass/fail conclusions can be drawn from these runs. Retry/acceptance is blocked until GitHub provisions a runner and executes the workflow steps; do not label the suite green or diagnose application defects from these empty job records.
