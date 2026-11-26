@@ -7,6 +7,7 @@ have been implemented and accepted.
 from __future__ import annotations
 
 import os
+import re
 import sqlite3
 from contextlib import contextmanager
 from typing import Iterator, Literal, Any
@@ -213,7 +214,7 @@ class DatabaseSession:
         existing RETURNING clause. The identifier is validated before being
         interpolated because SQL identifiers cannot be bind parameters.
         """
-        if not id_column or not id_column.replace("_", "").isalnum():
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", id_column):
             raise ValueError("id_column must be a simple SQL identifier")
 
         if self.backend == "sqlite":
