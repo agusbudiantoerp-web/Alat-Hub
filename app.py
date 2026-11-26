@@ -244,6 +244,50 @@ CREATE TRIGGER IF NOT EXISTS site_visit_events_no_update
 CREATE TRIGGER IF NOT EXISTS site_visit_events_no_delete
  BEFORE DELETE ON site_visit_events
  BEGIN SELECT RAISE(ABORT, 'site visit events are append-only'); END;
+CREATE TABLE IF NOT EXISTS order_deliveries (
+ id INTEGER PRIMARY KEY,
+ order_id INTEGER NOT NULL REFERENCES orders(id),
+ buyer_id INTEGER NOT NULL REFERENCES users(id),
+ supplier_id INTEGER NOT NULL REFERENCES users(id),
+ created_by INTEGER NOT NULL REFERENCES users(id),
+ carrier TEXT NOT NULL,
+ tracking_reference TEXT DEFAULT '',
+ estimated_arrival TEXT,
+ status TEXT NOT NULL DEFAULT 'prepared' CHECK(status IN ('prepared','in_transit','delivered','received','cancelled')),
+ created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_order_deliveries_order ON order_deliveries(order_id,status,created_at);
+CREATE TABLE IF NOT EXISTS order_delivery_events (
+ id INTEGER PRIMARY KEY,
+ delivery_id INTEGER NOT NULL REFERENCES order_deliveries(id),
+ actor_id INTEGER NOT NULL REFERENCES users(id),
+ event_type TEXT NOT NULL,
+ from_status TEXT,
+ to_status TEXT,
+ note TEXT NOT NULL DEFAULT '',
+ created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_order_delivery_events_delivery ON order_delivery_events(delivery_id,created_at);
+CREATE TRIGGER IF NOT EXISTS order_delivery_events_no_update
+ BEFORE UPDATE ON order_delivery_events
+ BEGIN SELECT RAISE(ABORT, 'delivery events are append-only'); END;
+CREATE TRIGGER IF NOT EXISTS order_delivery_events_no_delete
+ BEFORE DELETE ON order_delivery_events
+ BEGIN SELECT RAISE(ABORT, 'delivery events are append-only'); END;
+CREATE TABLE IF NOT EXISTS goods_receipts (
+ id INTEGER PRIMARY KEY,
+ delivery_id INTEGER NOT NULL UNIQUE REFERENCES order_deliveries(id),
+ order_id INTEGER NOT NULL REFERENCES orders(id),
+ buyer_id INTEGER NOT NULL REFERENCES users(id),
+ supplier_id INTEGER NOT NULL REFERENCES users(id),
+ received_by INTEGER NOT NULL REFERENCES users(id),
+ receipt_status TEXT NOT NULL CHECK(receipt_status IN ('accepted','partial','rejected')),
+ received_at TEXT NOT NULL,
+ notes TEXT NOT NULL,
+ created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_goods_receipts_order ON goods_receipts(order_id,receipt_status,received_at);
 CREATE TABLE IF NOT EXISTS conversation_messages (
  id INTEGER PRIMARY KEY,
  scope_type TEXT NOT NULL CHECK(scope_type IN ('rfq','order')),
@@ -683,6 +727,7 @@ def init_db():
         (17,"RFQ- and order-scoped buyer-supplier conversations and contact moderation"),
         (18,"transaction-scoped site visit scheduling and append-only visit events"),
         (19,"one quotation claim per supplier organization per RFQ"),
+        (20,"order delivery tracking, append-only events and goods receipts"),
     ]
     for version,name in migration_rows:
         conn.execute(
