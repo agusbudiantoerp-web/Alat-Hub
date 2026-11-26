@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """One-time, transactional SQLite -> PostgreSQL data migration for AlatHub.
-This utility migrates the current SQLite schema/data. It does NOT make the Flask
-application PostgreSQL-compatible; runtime support is a separate engineering phase.
+This utility migrates the current SQLite schema/data. The Flask application has
+an opt-in PostgreSQL runtime path through PostgresConnectionFacade. A successful
+data migration alone is not production acceptance: runtime, backup/restore, and
+persistent private file storage gates must also pass.
 """
 from __future__ import annotations
 import argparse
