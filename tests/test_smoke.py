@@ -807,13 +807,18 @@ def test_listing_image_upload_validation_and_visibility(client,tmp_path):
         assert filename.endswith(".png")
         assert (tmp_path/"uploads"/filename).exists()
     # The supplier owner can preview a pending listing image; public visitors cannot.
-    assert client.get(f"/media/{filename}").status_code == 200
+    pending_preview=client.get(f"/media/{filename}")
+    assert pending_preview.status_code == 200
+    assert "private" in pending_preview.headers.get("Cache-Control","")
+    assert "no-store" in pending_preview.headers.get("Cache-Control","")
     public=flask_app.test_client()
     assert public.get(f"/media/{filename}").status_code == 404
     with flask_app.app_context():
         db().execute("UPDATE listings SET status='approved' WHERE id=?",(listing_id,))
         db().commit()
-    assert public.get(f"/media/{filename}").status_code == 200
+    approved_public=public.get(f"/media/{filename}")
+    assert approved_public.status_code == 200
+    assert "max-age=86400" in approved_public.headers.get("Cache-Control","")
     assert f"/media/{filename}".encode() in public.get("/marketplace").data
 
     replacement_buffer=BytesIO()
