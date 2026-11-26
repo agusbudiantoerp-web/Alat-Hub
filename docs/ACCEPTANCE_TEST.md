@@ -57,7 +57,7 @@ Pengujian penerimaan dilakukan satu putaran setelah implementasi dinyatakan leng
 - [ ] Backup database berhasil dibuat; restore hanya berjalan dengan konfirmasi, memulihkan data, dan menyimpan snapshot sebelum restore.
 - [ ] SECRET_KEY production wajib diset melalui environment.
 - [ ] Demo seed tidak dijalankan di production.
-- [ ] GitHub Actions menjalankan pytest.
+- [ ] GitHub Actions menjalankan pytest dan menghasilkan laporan JUnit untuk suite SQLite serta PostgreSQL opt-in.
 - [ ] robots.txt dan sitemap.xml dapat diakses; sitemap hanya memuat halaman publik dan listing approved.
 - [ ] Deploy staging dan smoke test URL publik sebelum peluncuran.
 
@@ -66,5 +66,5 @@ Catatan: escrow, pembayaran, chat real-time, verifikasi perusahaan eksternal, no
 ## I. Paket supplier dan entitlement
 - [ ] Admin dapat menetapkan Starter/Growth/Enterprise, perubahan tercatat di audit log dan notifikasi.
 - [ ] Starter membatasi pembuatan listing pada 10; Growth 50; Enterprise tidak dibatasi.
-- [ ] Supplier yang sudah melebihi cap setelah downgrade tetap dapat mengelola listing lama tetapi tidak membuat listing baru sampai jumlahnya di bawah cap.
+- [x] Regression test ditambahkan untuk supplier yang melebihi cap setelah downgrade: listing lama tetap dapat dikelola, sedangkan listing baru diblokir. (Eksekusi CI masih menunggu runner.)
 - [ ] Tidak ada billing/pembayaran otomatis; status paket harus dijelaskan sebagai penetapan admin manual.
