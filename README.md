@@ -69,6 +69,7 @@ Setelah environment aktif, jalankan `flask --app app create-admin` dan ikuti pro
 ## Dokumentasi
 - `docs/ARCHITECTURE.md` — arsitektur dan batasan.
 - `docs/COMPANY_ACCOUNTS_RC10.md` — status company account, undangan tim, dan batasan akses organisasi.
+- `docs/ANTI_DISINTERMEDIATION_POLICY.md` — persyaratan wajib untuk meminimalkan transaksi buyer-supplier di luar AlatHub.
 - `docs/BASELINE_REVIEW.md` — review baseline awal.
 - `docs/ROADMAP.md` — roadmap pengembangan.
 - `docs/DEPLOYMENT.md` — panduan deployment.
