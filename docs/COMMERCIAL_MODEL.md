@@ -77,13 +77,13 @@ No live commission charging until:
 
 ## 8. Current status
 
-The current application only supports manual supplier plan assignment and listing caps. It does not implement commission calculation, billing, invoices, payment processing, or automatic subscription collection. This document is a specification, not evidence of a live commercial feature.
+The current application supports manual supplier plan assignment and listing caps. The development runtime also contains internal invoice, manual-payment-ledger, payment-reversal, commission-policy, accrual-review, and commission-draft workflows as summarized in the runtime implementation section below. It does not implement payment-provider collection, bank settlement, automatic subscription collection, tax-compliant invoicing, or reconciled financial reporting. This document is a specification and status record, not evidence of a live commercial service.
 
 ## Implementation note — invoice data foundation
 
 The runtime schema now includes `billing_invoices` and `billing_invoice_events` (migration version 9). Invoice rows carry an IDR amount breakdown, immutable JSON snapshot field, order/supplier/buyer references, invoice type, status, due/issue timestamps, and an external payment reference. Billing event rows record status transitions and source metadata. SQLite triggers reject update/delete operations on billing event history.
 
-This is a data foundation only. There is no invoice creation UI/API, commission calculation, tax calculation, payment collection, payment-provider webhook, supplier subscription billing, or finance reconciliation workflow yet. No invoice can be treated as issued or paid merely because the schema exists.
+This schema is the foundation for the internal invoice workflows described below. The runtime includes draft invoice creation and issuance, manual payment ledger entries, and reversal records. It still has no tax calculation or tax-compliant invoice issuance, payment-provider collection, signed webhook, supplier subscription billing automation, or bank/finance reconciliation. A manually recorded payment is not proof that funds were received.
 
 ## Draft invoice workflow — implementation status
 
@@ -93,9 +93,9 @@ Suppliers can view only their own invoice rows at `/billing/invoices`. The suppl
 
 Important limitations remain:
 - Draft invoices are not issued invoices and do not create a payable obligation.
-- There is no invoice numbering policy approved for tax/legal use; current identifiers are explicitly prefixed `DRAFT-`.
-- There is no invoice edit/approval/issue/void workflow.
-- There is no tax computation, tax invoice issuance, commission calculation, payment gateway, webhook, or reconciliation.
+- There is no invoice numbering policy approved for tax/legal use; draft identifiers are explicitly prefixed `DRAFT-`.
+- Draft cancellation is supported; controlled credit-note/reversal handling for issued invoices is not.
+- There is no tax computation, tax invoice issuance, payment gateway, signed webhook, or reconciliation.
 - The current implementation is SQLite-only.
 
 ## Draft cancellation control
