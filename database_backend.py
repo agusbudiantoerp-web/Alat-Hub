@@ -217,6 +217,15 @@ def qmark_to_format(sql: str) -> str:
             else:
                 out.append(ch)
                 i += 1
+        elif (
+            sql[i:i + 4].upper() == "LIKE"
+            and (i == 0 or not (sql[i - 1].isalnum() or sql[i - 1] == "_"))
+            and (i + 4 == len(sql) or not (sql[i + 4].isalnum() or sql[i + 4] == "_"))
+        ):
+            # SQLite's default LIKE is case-insensitive for ASCII; use ILIKE
+            # in PostgreSQL to preserve marketplace search behavior.
+            out.append("ILIKE")
+            i += 4
         elif ch == "?":
             out.append("%s")
             i += 1
