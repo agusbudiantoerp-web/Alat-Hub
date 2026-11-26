@@ -122,3 +122,6 @@ The source-level compatibility inventory and gated implementation sequence are d
 
 
 - [x] Isolated qmark-to-psycopg placeholder translator with quote/comment regression cases; PostgreSQL JSON operators and runtime integration remain unsupported.
+
+
+- [x] Isolated query result facade and generated ID contract added, with SQLite tests and PostgreSQL SQL-generation fake-cursor coverage; live PostgreSQL integration remains pending.
