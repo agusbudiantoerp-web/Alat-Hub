@@ -251,3 +251,7 @@ Added an opt-in `PostgresConnectionFacade` and `CompatibleCursor` to bridge comm
 - cursor fetch/close/context-manager behavior and `lastrowid` compatibility.
 
 Contract tests cover the translation and generated-ID cases. This facade remains opt-in and has not been wired into Flask. SQLite schema startup, PRAGMA maintenance, backups, all route SQL, and conflict semantics still need a deliberate PostgreSQL branch and end-to-end parity coverage. Do not enable it by setting an environment variable.
+
+## Live facade parity additions
+
+The PostgreSQL integration suite now also exercises the SQLite-shaped facade against the PostgreSQL service: `INSERT OR IGNORE` and conflict/no-row behavior, generated `lastrowid`, batch inserts without a RETURNING clause, qmark SELECTs, mapping and positional row access, and nested savepoint rollback that preserves the outer transaction.
