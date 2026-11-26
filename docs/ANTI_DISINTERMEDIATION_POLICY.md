@@ -86,3 +86,14 @@ Belum selesai: real-time transport, lampiran dan pemeriksaan malware, deteksi ob
 - Jadwal disimpan dalam catatan transaksi; mitra menerima notifikasi in-app.
 - Kunjungan lokasi, inspeksi unit, demo, dan koordinasi keselamatan tetap diperbolehkan. Fitur ini mendokumentasikan koordinasi, bukan melarang pertemuan langsung.
 - Belum ada workflow persetujuan/penjadwalan ulang, check-in, daftar peserta, unggah berita acara, dan pencatatan hasil inspeksi.
+
+
+## RC13 — Retensi transaksi untuk tim perusahaan
+- Percakapan RFQ/order dan catatan kunjungan dapat diakses anggota aktif organisasi buyer/supplier yang menjadi pihak transaksi.
+- Aksi kirim pesan dan pengajuan kunjungan dibatasi berdasarkan role; viewer tetap read-only.
+- Notifikasi transaksi utama dikirim kepada seluruh anggota aktif organisasi yang terkait.
+- Satu supplier organization hanya dapat memiliki satu klaim quotation untuk satu RFQ, sehingga tim supplier tidak membuat penawaran paralel melalui akun anggota yang berbeda.
+- Dashboard dan riwayat transaksi utama menggunakan cakupan anggota aktif organisasi; status anggota suspended segera menghilangkan akses.
+- Dokumen verifikasi perusahaan dibatasi pada role supplier yang berwenang.
+
+Batasan: mekanisme ini mengurangi fragmentasi dan mendorong tim tetap bekerja di platform, tetapi tidak dapat menjamin buyer/supplier tidak pernah berkomunikasi atau bertransaksi di luar AlatHub. Pemantauan, moderasi, audit, layanan transaksi, dan manfaat komersial tetap harus menjadi lapisan retensi.
