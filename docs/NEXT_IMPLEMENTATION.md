@@ -17,7 +17,8 @@ Dokumen ini adalah urutan implementasi berikutnya pada branch `development`. Ite
 
 ## Work package 3 — Transaction clarity
 - [x] Require explicit delivery/mobilization, warranty, return/hand-back, and exclusion terms in supplier quotations; retain the accepted commercial snapshot. Unit rate, rental period, operator/fuel, and deposit still require product-level review.
-- For spare parts, clarify part number, condition, quantity/stock, warranty/return terms, shipping, and delivery estimates.
+- [x] For spare parts, quotation captures part number, condition, available quantity/status, warranty/return terms, shipping, and delivery estimate.
+- [x] Quotation price breakdown captures base amount, mobilization, freight, tax, discount, deposit (separate), and calculated total; breakdown is retained in revision history and accepted-order snapshot.
 - [x] Accepted commercial snapshot is retained and supplier revisions are blocked after buyer acceptance.
 - [x] Preserve every pre-acceptance quotation revision as a separately retrievable immutable revision record; revisions are shown to the relevant buyer, supplier, and admin, and history rows are append-only.
 - [x] Buyer/supplier dispute and cancellation pathways exist without holding funds or promising escrow.

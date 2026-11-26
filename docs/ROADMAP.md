@@ -54,7 +54,8 @@ Status diperbarui berdasarkan source code di branch `development`. Checklist han
 - [x] Immutable, separately retrievable history for every pre-acceptance quotation revision; dashboard access is scoped to buyer, supplier, and admin, with append-only database protection.
 - [x] Explicit IDR price, price unit, lead time, and expiry date.
 - [x] Mandatory explicit delivery/mobilization, warranty, return, and exclusion terms in each supplier quotation.
-- [ ] Tax, delivery/mobilization components, and quotation line items.
+- [x] Quotation commercial breakdown for base amount, mobilization, freight, tax, discount, deposit (separate), and server-calculated total; spare-part availability, quantity, part number, and condition are captured.
+- [ ] Tax treatment validation against applicable Indonesian tax rules and multi-line RFQ/quotation items.
 - [x] Buyer can compare submitted quotations in dashboard.
 - [x] Buyer can accept or reject quotations.
 - [x] Expired quotations cannot be accepted.

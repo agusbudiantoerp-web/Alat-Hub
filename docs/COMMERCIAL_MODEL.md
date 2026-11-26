@@ -134,3 +134,12 @@ Supplier plan changes are manual admin entitlement changes, not paid subscriptio
 ## Outstanding quotation history limitation
 
 Supplier revisions are allowed only while a quotation is still submitted, and acceptance uses the accepted row to create the immutable order snapshot. The current runtime does not retain each earlier submitted revision as a separate immutable record; revisions overwrite the current quote row. An append-only quotation revision archive and buyer-visible revision comparison remain future work.
+
+
+## Structured quotation commercial breakdown — development update (2026-11-26)
+
+Supplier quotations now capture a base amount plus mobilization, freight/shipping, tax amount, and discount. The server calculates the final quotation amount as base + mobilization + freight + tax - discount, rejects negative/non-finite amounts, unreasonable values, zero/negative totals, and discounts exceeding the pre-discount amount. Deposit is recorded separately and is not added to the payable quotation total. Existing quote comparison, acceptance, commission basis, and order creation continue to use the final amount stored in `quotes.price`.
+
+For spare-part quotations, the form also records availability status, available quantity, part number, and item condition. The buyer/supplier dashboard displays the breakdown, and the complete terms JSON is copied into immutable quote revision history and the accepted-order snapshot.
+
+This is an amount breakdown, not a tax engine: suppliers remain responsible for entering the correct tax amount and treatment. It does not yet support multiple independently priced RFQ line items, automatic stock reservation/decrement, tax invoice generation, or contract validation. Legacy quotations remain readable; missing breakdown fields fall back to zero or the stored quote amount.

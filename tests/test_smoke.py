@@ -2437,6 +2437,58 @@ def test_admin_listing_deactivation_requires_reason_and_preserves_moderation_not
         assert row["moderation_note"]==""
 
 
+def test_quote_commercial_breakdown_revision_and_order_snapshot(client):
+    register(client,"Commercial Buyer","commercial-buyer@example.com","buyer")
+    login(client,"commercial-buyer@example.com")
+    client.post("/rfq/new",data={
+        "_csrf":csrf(client),"title":"Spare part commercial RFQ","kind":"parts",
+        "deal_type":"sale","category":"Filter","specification":"OEM filter 1R-1808",
+        "quantity":"10","unit":"pcs","location":"Cikarang"
+    },follow_redirects=True)
+    register(flask_app.test_client(),"Commercial Supplier","commercial-supplier@example.com","supplier")
+    add_listing("commercial-supplier@example.com",category="Filter",kind="parts")
+    with flask_app.app_context():
+        rfq_id=db().execute("SELECT id FROM rfqs WHERE title='Spare part commercial RFQ'").fetchone()["id"]
+    supplier=flask_app.test_client()
+    login(supplier,"commercial-supplier@example.com")
+    payload={"_csrf":csrf(supplier),"price":"10000000","price_unit":"total RFQ",
+        "lead_time":"3 hari","valid_until":"2099-12-31","mobilization_cost":"500000",
+        "shipping_cost":"250000","tax_amount":"100000","discount_amount":"350000",
+        "deposit_amount":"2000000","stock_status":"ready","available_quantity":"12",
+        "part_number":"1R-1808","item_condition":"OEM baru",
+        "delivery_estimate":"Dikirim ke Cikarang dalam 3 hari",
+        "warranty_terms":"Garansi 3 bulan","return_terms":"Retur 7 hari jika belum dipasang",
+        "exclusions":"Biaya instalasi tidak termasuk"}
+    first=supplier.post(f"/quote/{rfq_id}",data=payload)
+    assert first.status_code==302
+    revised=dict(payload,price="11000000",shipping_cost="300000",available_quantity="8")
+    second=supplier.post(f"/quote/{rfq_id}",data=revised)
+    assert second.status_code==302
+    with flask_app.app_context():
+        quote=db().execute("SELECT * FROM quotes WHERE rfq_id=?",(rfq_id,)).fetchone()
+        current=json.loads(quote["commercial_terms"])
+        history=db().execute("SELECT * FROM quote_revision_history WHERE quote_id=?",(quote["id"],)).fetchone()
+        archived=json.loads(history["commercial_terms"])
+        assert quote["price"]==11000000+500000+300000+100000-350000
+        assert current["total_amount"]==quote["price"]
+        assert current["price_breakdown"]["shipping_cost"]==300000
+        assert current["available_quantity"]==8
+        assert archived["total_amount"]==10000000+500000+250000+100000-350000
+        assert archived["available_quantity"]==12
+    buyer=flask_app.test_client()
+    login(buyer,"commercial-buyer@example.com")
+    accepted=buyer.post(f"/quote/{quote['id']}/decision/accepted",data={"_csrf":csrf(buyer)})
+    assert accepted.status_code==302
+    with flask_app.app_context():
+        order=db().execute("SELECT accepted_snapshot FROM orders WHERE quote_id=?",(quote["id"],)).fetchone()
+        snapshot=json.loads(order["accepted_snapshot"])
+        terms=snapshot["commercial_terms"]
+        assert snapshot["price"]==quote["price"]
+        assert terms["price_breakdown"]["total_amount"]==quote["price"]
+        assert terms["part_number"]=="1R-1808"
+        assert terms["shipping_cost"]==300000
+
+
 def test_quote_revision_history_is_append_only(client):
     register(client,"Revision Supplier","revision-guard@example.com","supplier")
     add_listing("revision-guard@example.com",category="Excavator",status="approved")
