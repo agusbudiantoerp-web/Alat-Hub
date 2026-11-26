@@ -1,6 +1,7 @@
 """Live PostgreSQL tests. Skipped locally unless ALATHUB_TEST_DATABASE_URL is set."""
 import os
 import uuid
+from pathlib import Path
 
 import pytest
 
@@ -61,3 +62,25 @@ def test_postgres_migration_runner_rejects_changed_migration(postgres_connection
             postgres_connection,
             [Migration(1, "initial", "CREATE TABLE immutable_probe(id INTEGER)")],
         )
+
+
+
+def test_full_alathub_initial_schema_migration(postgres_connection):
+    sql = Path("migrations/postgres/0001_initial_schema.sql").read_text(encoding="utf-8")
+    migration = Migration(1, "AlatHub initial schema", sql)
+    assert apply_migrations(postgres_connection, [migration]) == [1]
+    assert apply_migrations(postgres_connection, [migration]) == []
+
+    tables = postgres_connection.execute(
+        "SELECT count(*) FROM information_schema.tables "
+        "WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'"
+    ).fetchone()[0]
+    assert tables == 23  # 22 application tables plus migration ledger
+
+    triggers = postgres_connection.execute(
+        "SELECT count(*) FROM pg_trigger t "
+        "JOIN pg_class c ON c.oid = t.tgrelid "
+        "JOIN pg_namespace n ON n.oid = c.relnamespace "
+        "WHERE n.nspname = current_schema() AND NOT t.tgisinternal"
+    ).fetchone()[0]
+    assert triggers == 7
