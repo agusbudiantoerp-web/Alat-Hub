@@ -1017,6 +1017,20 @@ def test_postgres_migration_ddl_conversion():
     assert TABLE_ORDER[0] == "schema_migrations"
     assert TABLE_ORDER.index("users") < TABLE_ORDER.index("listings")
     assert TABLE_ORDER.index("orders") < TABLE_ORDER.index("order_disputes")
+    assert len(TABLE_ORDER) == 22
+    assert {
+        "billing_invoices", "billing_invoice_events", "billing_payments",
+        "billing_payment_reversals", "platform_commission_policies",
+        "order_commission_snapshots", "commission_accruals",
+        "commission_accrual_invoices",
+    }.issubset(set(TABLE_ORDER))
+    from app import SCHEMA
+    import re
+    source_tables = set(re.findall(r"CREATE TABLE IF NOT EXISTS\\s+([a-zA-Z0-9_]+)", SCHEMA))
+    assert source_tables == set(TABLE_ORDER)
+    assert TABLE_ORDER.index("billing_invoices") < TABLE_ORDER.index("billing_payments")
+    assert TABLE_ORDER.index("platform_commission_policies") < TABLE_ORDER.index("order_commission_snapshots")
+    assert TABLE_ORDER.index("commission_accruals") < TABLE_ORDER.index("commission_accrual_invoices")
 
 
 def test_database_path_rejects_postgresql_url():
