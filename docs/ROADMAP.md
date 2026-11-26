@@ -83,15 +83,15 @@ Status diperbarui berdasarkan source code di branch `development`. Checklist han
 
 ## Phase 7 — Commercial model and analytics
 - [x] Manual supplier plan assignment and listing caps (Starter 10, Growth 50, Enterprise unlimited); no billing.
-- [ ] Commission rules, fee disclosures, and billing (specification documented in `docs/COMMERCIAL_MODEL.md`; runtime not implemented).
+- [x] Internal commission policy, accepted-order snapshot, completion accrual, admin review, and draft commission invoice workflow (not live collection; see `docs/COMMERCIAL_MODEL.md`).
 - [ ] Verification service workflow and external registry checks.
-- [ ] Invoice and payment status records (without custody of funds; requirements documented in `docs/COMMERCIAL_MODEL.md`).
+- [x] Internal supplier invoice issue workflow, manual payment ledger, full reversal history, and receivables summary (not payment-provider settlement or tax invoice).
 - [ ] Platform activity and conversion analytics.
 
 ## Phase 8 — Production readiness
 - [x] Render deployment configuration and persistent disk declaration.
 - [x] Production environment variables and secret generation declaration.
-- [ ] PostgreSQL migration.
+- [ ] PostgreSQL runtime adapter, schema migrations, parity tests, and rehearsal. The one-time data migration utility is not runtime compatibility.
 - [x] SQLite online backup command, guarded restore, integrity checks, and pre-restore snapshot.
 - [ ] Scheduled off-site backup, retention policy, encryption/key management, and restore drills.
 - [ ] Structured logging, monitoring, and alerting.
