@@ -994,6 +994,39 @@ def test_supplier_plan_entitlements_and_admin_assignment(client):
     with flask_app.app_context():
         assert db().execute("SELECT plan_code FROM supplier_plan_assignments WHERE supplier_id=?",(sid,)).fetchone()["plan_code"]=="growth"
 
+
+def test_supplier_downgrade_preserves_existing_listings_but_blocks_new_ones(client):
+    add_admin()
+    register(client,"Downgrade Supplier","downgrade@example.com","supplier")
+    with flask_app.app_context():
+        sid=db().execute("SELECT id FROM users WHERE email='downgrade@example.com'").fetchone()["id"]
+        for i in range(11):
+            add_listing("downgrade@example.com",category=f"Existing {i}",status="approved")
+    login(client,"admin@example.com")
+    assigned=client.post(f"/admin/supplier-plan/{sid}",data={
+        "_csrf":csrf(client),"plan_code":"growth","note":"Set Growth before downgrade regression"
+    },follow_redirects=True)
+    assert assigned.status_code==200
+    downgraded=client.post(f"/admin/supplier-plan/{sid}",data={
+        "_csrf":csrf(client),"plan_code":"starter","note":"Downgrade with existing listings"
+    },follow_redirects=True)
+    assert downgraded.status_code==200
+
+    login(client,"downgrade@example.com")
+    with flask_app.app_context():
+        first=db().execute("SELECT id FROM listings WHERE supplier_id=? ORDER BY id LIMIT 1",(sid,)).fetchone()
+        assert db().execute("SELECT COUNT(*) FROM listings WHERE supplier_id=?",(sid,)).fetchone()[0]==11
+    # Downgrade must not remove or deactivate the supplier's existing listings.
+    assert client.get(f"/listing/{first['id']}/edit").status_code==200
+    blocked=client.post("/listing/new",data={
+        "_csrf":csrf(client),"kind":"parts","deal_type":"sale","title":"New listing after downgrade",
+        "category":"New part","description":"Part description","location":"Bekasi",
+        "price":"1000","price_unit":"per unit","availability":"available"
+    },follow_redirects=True)
+    assert blocked.status_code==200 and b"Batas listing paket Starter" in blocked.data
+    with flask_app.app_context():
+        assert db().execute("SELECT COUNT(*) FROM listings WHERE supplier_id=?",(sid,)).fetchone()[0]==11
+
 def test_listing_report_and_admin_moderation(client):
     register(client,"Supplier Reported","reported@example.com","supplier")
     listing_id=add_listing("reported@example.com",status="approved")
