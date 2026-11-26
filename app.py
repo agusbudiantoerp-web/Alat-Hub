@@ -2278,12 +2278,9 @@ def backup_bundle(output_path):
                     raise click.ClickException("Snapshot database memiliki foreign key rusak pada tabel "+str(fk[0])+".")
             finally:
                 target.close()
-            entries=[]
+            entries=[{"path":"database/alathub.sqlite3"}]
             with zipfile.ZipFile(temporary_output,"w",compression=zipfile.ZIP_DEFLATED,compresslevel=6) as archive:
                 archive.write(database_copy,"database/alathub.sqlite3")
-                with open(database_copy,"rb") as database_stream:
-                    digest,size=_sha256_stream(database_stream)
-                entries.append({"path":"database/alathub.sqlite3","sha256":digest,"size":size})
                 for current,dirs,files in os.walk(upload_root,followlinks=False):
                     dirs[:]=[name for name in dirs if not os.path.islink(os.path.join(current,name))]
                     for filename in sorted(files):
@@ -2293,13 +2290,21 @@ def backup_bundle(output_path):
                         relative=os.path.relpath(full,upload_root).replace(os.sep,"/")
                         archive_name="uploads/"+relative
                         archive.write(full,archive_name)
-                        # Hash the exact bytes stored in the ZIP, not the live source file.
-                        with archive.open(archive_name) as stream:
-                            digest,size=_sha256_stream(stream)
-                        entries.append({"path":archive_name,"sha256":digest,"size":size})
-                manifest={"format":"alathub-backup-bundle","version":1,
-                          "created_at":datetime.now(timezone.utc).isoformat(),
-                          "database_backend":"sqlite","files":entries}
+                        entries.append({"path":archive_name})
+
+            # Read the completed archive to hash its exact stored bytes. ZIP files
+            # cannot be read while the same ZipFile is still in write mode.
+            with zipfile.ZipFile(temporary_output,"r") as archive:
+                for record in entries:
+                    with archive.open(record["path"]) as stream:
+                        digest,size=_sha256_stream(stream)
+                    record["sha256"]=digest
+                    record["size"]=size
+
+            manifest={"format":"alathub-backup-bundle","version":1,
+                      "created_at":datetime.now(timezone.utc).isoformat(),
+                      "database_backend":"sqlite","files":entries}
+            with zipfile.ZipFile(temporary_output,"a",compression=zipfile.ZIP_DEFLATED,compresslevel=6) as archive:
                 archive.writestr("manifest.json",json.dumps(manifest,ensure_ascii=False,indent=2))
         # Validate the completed temporary archive before publishing it atomically.
         _verify_bundle_file(temporary_output)
