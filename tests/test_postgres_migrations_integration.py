@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from postgres_migrations import Migration, apply_migrations
+from postgres_app_runtime import initialize_postgres_database
 
 
 DATABASE_URL = os.environ.get("ALATHUB_TEST_DATABASE_URL")
@@ -151,3 +152,19 @@ def test_postgres_financial_append_only_guards_reject_mutation(postgres_connecti
         with pytest.raises(Exception, match="append-only|cannot be deleted|immutable"):
             with connection.transaction():
                 connection.execute(statement)
+
+
+def test_postgres_app_initializer_is_idempotent_and_baselines_legacy_migrations(postgres_connection):
+    assert initialize_postgres_database(postgres_connection) == [1]
+    assert initialize_postgres_database(postgres_connection) == []
+
+    versions = postgres_connection.execute(
+        "SELECT version FROM schema_migrations ORDER BY version"
+    ).fetchall()
+    assert [row[0] for row in versions] == list(range(1, 15))
+
+    table_count = postgres_connection.execute(
+        "SELECT count(*) FROM information_schema.tables "
+        "WHERE table_schema=current_schema() AND table_type='BASE TABLE'"
+    ).fetchone()[0]
+    assert table_count == 23
