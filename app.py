@@ -682,6 +682,7 @@ def init_db():
         (16,"company accounts, memberships, invitations and audit foundation"),
         (17,"RFQ- and order-scoped buyer-supplier conversations and contact moderation"),
         (18,"transaction-scoped site visit scheduling and append-only visit events"),
+        (19,"one quotation claim per supplier organization per RFQ"),
     ]
     for version,name in migration_rows:
         conn.execute(
