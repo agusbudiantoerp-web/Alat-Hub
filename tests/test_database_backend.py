@@ -317,3 +317,10 @@ def test_postgresql_schema_identifier_is_validated_before_driver_import():
             "postgresql://localhost/alathub",
             postgres_schema="tenant; DROP SCHEMA public",
         )
+
+
+def test_qmark_to_format_preserves_sqlite_case_insensitive_like_semantics():
+    sql = "SELECT * FROM listings WHERE title LIKE ? AND note NOT LIKE '?' -- LIKE ?"
+    assert qmark_to_format(sql) == (
+        "SELECT * FROM listings WHERE title ILIKE %s AND note NOT ILIKE '?' -- LIKE ?"
+    )
