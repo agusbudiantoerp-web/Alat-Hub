@@ -322,7 +322,7 @@ def main():
                 cur.execute(
                     "INSERT INTO alathub_schema_migrations(version,name,checksum) "
                     "VALUES(%s,%s,%s)",
-                    (1, "AlatHub initial schema (SQLite import baseline)", schema_migration_checksum),
+                    (1, "AlatHub initial schema", schema_migration_checksum),
                 )
                 for name, expected in counts.items():
                     actual = cur.execute(sql.SQL("SELECT count(*) FROM {}").format(sql.Identifier(name))).fetchone()[0]
