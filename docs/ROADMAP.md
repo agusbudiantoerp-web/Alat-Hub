@@ -130,3 +130,9 @@ The source-level compatibility inventory and gated implementation sequence are d
 - [x] Versioned PostgreSQL migration ledger runner added with checksums, idempotency, and immutable-version checks.
 - [x] Live PostgreSQL integration tests and PostgreSQL 16 CI service configured; execution result still needs confirmation from GitHub Actions.
 - [ ] Define and review the initial business schema migration set before any runtime cutover.
+
+
+- [x] Initial PostgreSQL schema SQL added: 22 tables, 17 distinct indexes, and 7 append-only protections.
+- [x] PostgreSQL integration test now applies the full initial schema in an isolated temporary schema.
+- [ ] Confirm successful GitHub Actions run; recent jobs fail before a runner/job log is available.
+- [ ] Complete route-level SQL portability and runtime adapter integration before any PostgreSQL cutover.
