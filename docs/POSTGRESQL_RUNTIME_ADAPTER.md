@@ -232,3 +232,11 @@ The isolated backend contract has received additional source-level hardening:
 - new regression tests cover nested commit/rollback, dollar-quoted and nested-comment SQL, and a live PostgreSQL adapter contract for mapping rows, generated IDs, batch execution, cursor lifecycle, and rollback.
 
 The adapter remains intentionally isolated. The live PostgreSQL contract test is gated by `ALATHUB_TEST_DATABASE_URL`; neither it nor the full application parity suite has been accepted by a successful CI run.
+
+## Nested transaction contract and live adapter acceptance — 2026-11-26
+
+SQLite adapter transactions now preserve an outer transaction when an inner unit fails by using a savepoint; a successful nested unit releases its savepoint without committing the caller's outer transaction. Psycopg 3 uses its native nested transaction context, which maps to a savepoint when a transaction is already active.
+
+Added regression tests for inner rollback with continued outer work and nested success. Added a live PostgreSQL adapter acceptance module that verifies mapping rows, INSERT RETURNING identity, executemany, cursor context closure, and transaction rollback in an isolated temporary schema. This module is configured to run in the existing PostgreSQL 16 CI job.
+
+These are implementation and test artifacts. The current Actions runner has failed before executing steps, so no pass/fail result from Python tests is available yet.
