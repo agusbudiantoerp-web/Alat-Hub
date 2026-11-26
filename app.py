@@ -1548,24 +1548,32 @@ def contact_sharing_reason(text_value):
     return None
 
 def conversation_pair(scope_type, scope_id, other_user_id, actor_id):
-    """Resolve and authorize one buyer-supplier thread; never trust IDs from the form."""
+    """Resolve a canonical buyer/supplier pair and authorize any active member of either company."""
+    membership=company_membership_for_user(actor_id)
+    if not membership:
+        abort(404)
     if scope_type == "rfq":
-        row=db().execute(
-            """SELECT r.id,r.buyer_id,q.supplier_id
-               FROM rfqs r JOIN quotes q ON q.rfq_id=r.id
-               WHERE r.id=? AND q.supplier_id=?""",
-            (scope_id,other_user_id)
-        ).fetchone()
+        if membership["account_type"]=="buyer":
+            row=db().execute(
+                """SELECT r.id,r.buyer_id,q.supplier_id
+                   FROM rfqs r JOIN quotes q ON q.rfq_id=r.id
+                   WHERE r.id=? AND q.supplier_id=?""",
+                (scope_id,other_user_id)
+            ).fetchone()
+        else:
+            supplier_ids=company_member_ids("supplier",actor_id)
+            marks=",".join("?" for _ in supplier_ids)
+            row=db().execute(
+                """SELECT r.id,r.buyer_id,q.supplier_id
+                   FROM rfqs r JOIN quotes q ON q.rfq_id=r.id
+                   WHERE r.id=? AND r.buyer_id=? AND q.supplier_id IN ({})""".format(marks),
+                (scope_id,other_user_id,*supplier_ids)
+            ).fetchone()
     elif scope_type == "order":
         row=db().execute(
-            """SELECT id AS id,buyer_id,supplier_id FROM orders
-               WHERE id=? AND (buyer_id=? OR supplier_id=?)""",
-            (scope_id,actor_id,actor_id)
+            "SELECT id,buyer_id,supplier_id FROM orders WHERE id=?",
+            (scope_id,)
         ).fetchone()
-        if row:
-            expected=row["supplier_id"] if actor_id==row["buyer_id"] else row["buyer_id"]
-            if int(expected)!=int(other_user_id):
-                row=None
     else:
         abort(404)
     if not row:
@@ -1579,7 +1587,6 @@ def conversation_pair(scope_type, scope_id, other_user_id, actor_id):
     if int(other_user_id)!=int(expected_other):
         abort(404)
     return buyer_id,supplier_id
-
 
 def render_conversation(scope_type,scope_id,other_user_id):
     actor=current_user()
