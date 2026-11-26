@@ -1,0 +1,82 @@
+# PostgreSQL runtime adapter — engineering inventory
+
+Status: design and source inventory only. The Flask runtime remains SQLite-only. Do not set `DATABASE_PATH` to a PostgreSQL URL and do not perform production cutover.
+
+Reviewed source: `app.py` on branch `development`, blob `15f0bbe28d4be3cc9672739a363a6294247fb674`, 1,840 lines.
+
+## Source-level compatibility inventory
+
+| Pattern in current app.py | Count | Adapter work required |
+|---|---:|---|
+| `.execute(` calls | 192 | Centralize execution and parameter handling; audit every query |
+| `?` characters | 403 | Replace SQLite qmark binding safely; do not blind-replace inside SQL strings |
+| `sqlite3.connect(` | 4 | Route request, backup, snapshot, and migration connections through explicit backend-specific factories |
+| `PRAGMA` references | 18 | Replace with backend-neutral health/metadata operations or PostgreSQL equivalents |
+| `lastrowid` | 10 | Use `INSERT ... RETURNING id` and a consistent result contract |
+| `INSERT OR IGNORE` | 2 | Translate to explicit `ON CONFLICT ... DO NOTHING` with correct conflict targets |
+| `INSERT OR REPLACE` | 1 | Redesign as explicit `INSERT ... ON CONFLICT DO UPDATE`; SQLite REPLACE delete/insert semantics must not be copied blindly |
+| `executescript(` | 1 | Replace implicit multi-statement schema setup with versioned migrations |
+| `row_factory` | 1 | Provide a mapping-row abstraction matching current named-column access |
+
+Current SQLite trigger inventory (7):
+- `billing_payment_reversals_no_update`
+- `billing_payment_reversals_no_delete`
+- `billing_invoice_events_no_update`
+- `billing_invoice_events_no_delete`
+- `commission_accruals_no_delete`
+- `commission_accrual_invoices_no_update`
+- `commission_accrual_invoices_no_delete`
+
+The one-time migration utility explicitly recreates these seven guards. It does not make the application runtime PostgreSQL-compatible.
+
+## Required adapter contract
+
+Implement a small database layer with these explicit responsibilities:
+
+1. Backend selection: `sqlite` or `postgresql` from validated environment configuration. SQLite remains the default for local development.
+2. Connection lifecycle: one connection per Flask request, deterministic close/rollback behavior, and independent connections for backup/snapshot jobs.
+3. Cursor/result compatibility: mapping-style row access, `fetchone`, `fetchall`, row counts, generated IDs, and consistent exception translation.
+4. Transaction boundary: explicit begin/commit/rollback; nested transaction behavior must be defined before use.
+5. SQL portability: parameter binding, conflict handling, identity retrieval, boolean/date handling, and pagination must be reviewed query by query.
+6. Schema lifecycle: versioned migrations with an upgrade ledger; no `CREATE TABLE IF NOT EXISTS` as the only production schema management.
+7. Health checks: backend-neutral connectivity, schema version, and referential-integrity checks. Never expose credentials or raw SQL errors publicly.
+
+## Safe implementation sequence
+
+### Phase A — tests before integration
+- Capture existing SQLite behavior with regression tests for authentication, listing, RFQ, quotation, order, dispute, notifications, billing, payment reversal, commission, and audit events.
+- Add adapter contract tests for connection lifecycle, rollback, row mappings, generated IDs, and error handling.
+- Add a PostgreSQL service to CI and run the same business-flow tests against both engines.
+
+### Phase B — adapter in isolation
+- Add a separate module; do not replace `app.py` connection calls in one bulk edit.
+- Implement connection and result primitives first.
+- Test them against disposable SQLite and PostgreSQL databases.
+- Add explicit SQL compatibility helpers for `RETURNING`, `ON CONFLICT`, and transaction handling.
+
+### Phase C — route migration
+- Migrate one coherent workflow at a time behind the adapter.
+- Preserve existing authorization and supplier ownership checks.
+- Run parity tests after each workflow group.
+- Do not enable PostgreSQL in deployment until all route groups pass.
+
+### Phase D — operational readiness
+- Test concurrent writes, lock contention, rollback, restart recovery, backup/restore, and migration from a production-sized sanitized copy.
+- Validate uploaded-file storage separately; database migration does not copy local files.
+- Reconcile table counts, foreign keys, financial ledgers, and audit history.
+- Keep SQLite backup read-only and define a tested rollback window.
+
+## Acceptance gates
+
+PostgreSQL runtime is not complete until all are true:
+- The same business-flow suite passes on SQLite and PostgreSQL.
+- No unreviewed SQLite-only SQL remains in application paths.
+- All seven append-only protections are verified by negative UPDATE/DELETE tests on PostgreSQL.
+- Transaction rollback and concurrent payment/order updates pass.
+- Schema migration is repeatable on a fresh database and safely rejects unsupported versions.
+- Backup/restore and rollback rehearsal is signed off.
+- No production secret or customer data is committed to the repository.
+
+## Explicit non-goals of the current phase
+
+This inventory does not implement a PostgreSQL adapter, payment gateway, object storage, or a production deployment. It is a source-derived implementation plan intended to prevent an unsafe driver swap.
