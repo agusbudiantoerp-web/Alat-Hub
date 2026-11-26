@@ -2176,6 +2176,8 @@ def backup_bundle(output_path):
                           "created_at":datetime.now(timezone.utc).isoformat(),
                           "database_backend":"sqlite","files":entries}
                 archive.writestr("manifest.json",json.dumps(manifest,ensure_ascii=False,indent=2))
+        # Validate the completed temporary archive before publishing it atomically.
+        _verify_bundle_file(temporary_output)
         os.replace(temporary_output,output_path)
         click.echo("Backup bundle berhasil dibuat: "+output_path)
         click.echo("Jumlah file termasuk database: "+str(len(entries)))
