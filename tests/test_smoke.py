@@ -1026,7 +1026,7 @@ def test_postgres_migration_ddl_conversion():
     }.issubset(set(TABLE_ORDER))
     from app import SCHEMA
     import re
-    source_tables = set(re.findall(r"CREATE TABLE IF NOT EXISTS\\s+([a-zA-Z0-9_]+)", SCHEMA))
+    source_tables = set(re.findall(r"CREATE TABLE IF NOT EXISTS\s+([a-zA-Z0-9_]+)", SCHEMA))
     assert source_tables == set(TABLE_ORDER)
     assert TABLE_ORDER.index("billing_invoices") < TABLE_ORDER.index("billing_payments")
     assert TABLE_ORDER.index("platform_commission_policies") < TABLE_ORDER.index("order_commission_snapshots")
