@@ -66,10 +66,13 @@ def apply_migrations(connection, migrations: Iterable[Migration]) -> list[int]:
             cursor.execute(
                 f"SELECT version, name, checksum FROM {LEDGER_TABLE} ORDER BY version"
             )
-            existing = {
-                row[0]: (row[1], row[2])
-                for row in cursor.fetchall()
-            }
+            existing = {}
+            for row in cursor.fetchall():
+                if isinstance(row, dict):
+                    version, name, checksum = row["version"], row["name"], row["checksum"]
+                else:
+                    version, name, checksum = row[0], row[1], row[2]
+                existing[version] = (name, checksum)
 
             for migration in ordered:
                 previous = existing.get(migration.version)
