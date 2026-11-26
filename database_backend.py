@@ -255,6 +255,157 @@ class QueryResult:
         self.close()
 
 
+class HybridRow(dict):
+    """Mapping row with SQLite-compatible integer positional indexing."""
+
+    def __getitem__(self, key: Any) -> Any:
+        if isinstance(key, int):
+            try:
+                return tuple(self.values())[key]
+            except IndexError:
+                raise IndexError(key) from None
+        return super().__getitem__(key)
+
+
+class CompatibleCursor:
+    """Cursor facade preserving common sqlite3.Cursor access patterns."""
+
+    def __init__(self, cursor: Any, generated_id: Any = None):
+        self._cursor = cursor
+        self._generated_id = generated_id
+        self._closed = False
+
+    @property
+    def rowcount(self) -> int:
+        return self._cursor.rowcount
+
+    @property
+    def lastrowid(self) -> Any:
+        return self._generated_id
+
+    @property
+    def description(self) -> Any:
+        return self._cursor.description
+
+    def _row(self, row: Any) -> Any:
+        if row is None or isinstance(row, HybridRow):
+            return row
+        if isinstance(row, dict):
+            return HybridRow(row)
+        description = self._cursor.description or ()
+        names = [
+            column.name if hasattr(column, "name") else column[0]
+            for column in description
+        ]
+        return HybridRow(zip(names, row))
+
+    def fetchone(self) -> Any:
+        return self._row(self._cursor.fetchone())
+
+    def fetchall(self) -> list[Any]:
+        return [self._row(row) for row in self._cursor.fetchall()]
+
+    def fetchmany(self, size: int = 1) -> list[Any]:
+        return [self._row(row) for row in self._cursor.fetchmany(size)]
+
+    def close(self) -> None:
+        if not self._closed:
+            self._cursor.close()
+            self._closed = True
+
+    def __enter__(self) -> "CompatibleCursor":
+        return self
+
+    def __exit__(self, exc_type: Any, exc: Any, traceback: Any) -> None:
+        self.close()
+
+
+class PostgresConnectionFacade:
+    """SQLite-shaped execution facade over a psycopg 3 connection.
+
+    This compatibility layer is deliberately opt-in and is not wired into the
+    Flask application until the route SQL inventory and parity suite pass.
+    """
+
+    _primary_keys = {
+        "supplier_plan_assignments": "supplier_id",
+        "commission_accrual_invoices": "accrual_id",
+        "order_commission_snapshots": "order_id",
+        "schema_migrations": "version",
+        "login_attempts": "ip",
+    }
+
+    def __init__(self, connection: Any):
+        self.connection = connection
+
+    @classmethod
+    def _prepare_insert(cls, statement: str) -> tuple[str, str | None, bool]:
+        ignore = bool(re.search(r"^\\s*INSERT\\s+OR\\s+IGNORE\\s+INTO\\s+", statement, re.I))
+        replace = bool(re.search(r"^\\s*INSERT\\s+OR\\s+REPLACE\\s+INTO\\s+", statement, re.I))
+        if replace:
+            raise RuntimeError(
+                "SQLite INSERT OR REPLACE is not portable; rewrite this operation "
+                "as an explicit PostgreSQL ON CONFLICT DO UPDATE."
+            )
+        if ignore:
+            statement = re.sub(
+                r"^\\s*INSERT\\s+OR\\s+IGNORE\\s+INTO\\s+",
+                "INSERT INTO ",
+                statement,
+                count=1,
+                flags=re.I,
+            )
+            if not re.search(r"\\bON\\s+CONFLICT\\b", statement, re.I):
+                statement = statement.rstrip().rstrip(";") + " ON CONFLICT DO NOTHING"
+
+        match = re.match(
+            r"^\\s*INSERT\\s+INTO\\s+([A-Za-z_][A-Za-z0-9_]*)",
+            statement,
+            flags=re.I,
+        )
+        if not match or re.search(r"\\bRETURNING\\b", statement, re.I):
+            return statement, None, False
+        table = match.group(1).lower()
+        primary_key = cls._primary_keys.get(table, "id")
+        return statement.rstrip().rstrip(";") + f" RETURNING {primary_key}", primary_key, True
+
+    def execute(self, statement: str, parameters: tuple[Any, ...] | list[Any] = ()) -> CompatibleCursor:
+        prepared, pk, added_returning = self._prepare_insert(statement)
+        cursor = self.connection.cursor()
+        cursor.execute(qmark_to_format(prepared), parameters)
+        generated_id = None
+        if added_returning:
+            row = cursor.fetchone()
+            if row is not None:
+                generated_id = row[pk] if isinstance(row, dict) else row[0]
+        return CompatibleCursor(cursor, generated_id)
+
+    def executemany(
+        self,
+        statement: str,
+        parameter_sets: Iterable[tuple[Any, ...] | list[Any]],
+    ) -> CompatibleCursor:
+        prepared, _, added_returning = self._prepare_insert(statement)
+        if added_returning:
+            raise ValueError("executemany does not support generated-ID RETURNING; use a batch without lastrowid")
+        cursor = self.connection.cursor()
+        cursor.executemany(qmark_to_format(prepared), parameter_sets)
+        return CompatibleCursor(cursor)
+
+    def commit(self) -> None:
+        self.connection.commit()
+
+    def rollback(self) -> None:
+        self.connection.rollback()
+
+    def close(self) -> None:
+        self.connection.close()
+
+    @property
+    def raw_connection(self) -> Any:
+        return self.connection
+
+
 class DatabaseSession:
     """Backend-aware execution facade; intentionally not wired into Flask yet."""
 
