@@ -428,8 +428,9 @@ def test_importer_rejects_source_missing_append_only_guard(tmp_path):
     source = sqlite3.connect(":memory:")
     try:
         # A structurally valid SQLite trigger set must match the reviewed allowlist.
-        for trigger_name, table_name, event, _message in APPEND_ONLY_GUARDS:
+        for table_name in sorted({guard[1] for guard in APPEND_ONLY_GUARDS}):
             source.execute(f'CREATE TABLE "{table_name}" (id INTEGER)')
+        for trigger_name, table_name, event, _message in APPEND_ONLY_GUARDS:
             source.execute(
                 f'CREATE TRIGGER "{trigger_name}" BEFORE {event} ON "{table_name}" '
                 f'BEGIN SELECT RAISE(ABORT, "append-only"); END'
