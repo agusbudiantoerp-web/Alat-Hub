@@ -8,7 +8,7 @@
 - New buyer/supplier registration creates a company and an owner membership.
 - Company names are not used as proof of common ownership. Two registrations with identical free-text company names receive separate organization IDs. This prevents accidental cross-company data exposure.
 - Company owner/company admin can create a seven-day invitation. Only a SHA-256 hash of the invitation token is stored. The raw token is shown once in the response.
-- An invitee can create an account from the invitation link or accept it while signed in to the matching email address.
+- A new invitee can create an account from the invitation link. An already existing account can accept only if it has no company membership; accounts created through normal registration already own a separate organization and cannot yet switch/join another organization.
 - Invitation acceptance checks email, account type, expiry, revocation/acceptance state, and the one-company membership constraint.
 - Organization page displays company state, membership roles, and active invitations.
 - Membership and invitation events are written to an append-only organization audit table.
@@ -25,7 +25,7 @@ The legacy `users.role` continues to control current buyer/supplier route access
 ## Operational limitations
 
 - Invitations are copy-and-share links; outbound email delivery is not integrated.
-- A user belongs to one company in this release. Multi-company memberships and active-organization switching are not implemented.
+- A user belongs to one company in this release. Existing account-to-company transfer, multi-company memberships, and active-organization switching are not implemented.
 - Company verification remains internal document review. No external registry API or government verification is implied.
 - Company status and membership state must be checked server-side on every organization-sensitive operation.
 - The feature is not production accepted until SQLite and PostgreSQL migration/route parity, invitation lifecycle, cross-company authorization, concurrency, and full acceptance tests run successfully.
