@@ -1962,10 +1962,15 @@ def backup_db(output_path):
     try:
         target=sqlite3.connect(output_path)
         db().backup(target)
-        target.execute("PRAGMA integrity_check")
         check=target.execute("PRAGMA integrity_check").fetchone()[0]
         if check!="ok":
             raise click.ClickException("Backup gagal melewati integrity_check.")
+        foreign_key_issue=target.execute("PRAGMA foreign_key_check").fetchone()
+        if foreign_key_issue:
+            raise click.ClickException(
+                "Backup memiliki pelanggaran foreign key pada tabel "+str(foreign_key_issue[0])+
+                "; file backup dibatalkan."
+            )
         target.close()
         target=None
         click.echo("Backup database berhasil: "+output_path)
@@ -1998,6 +2003,12 @@ def restore_db(source_path,confirm):
         source=sqlite3.connect("file:"+source_path+"?mode=ro",uri=True)
         if source.execute("PRAGMA integrity_check").fetchone()[0]!="ok":
             raise click.ClickException("File sumber gagal integrity_check.")
+        foreign_key_issue=source.execute("PRAGMA foreign_key_check").fetchone()
+        if foreign_key_issue:
+            raise click.ClickException(
+                "File sumber memiliki pelanggaran foreign key pada tabel "+str(foreign_key_issue[0])+
+                "; database aktif tidak diubah."
+            )
         tables={row[0] for row in source.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         required={"users","listings","rfqs","quotes","orders","notifications"}
         if not required.issubset(tables):

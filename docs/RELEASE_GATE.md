@@ -233,3 +233,8 @@ Commits:
 - Regression test: `97fda64a3592a29bce05e0003cf2f41adcdfffde`
 
 The regression test is committed but not yet executed successfully.
+
+
+## Backup integrity follow-up — 2026-11-26
+
+SQLite backup creation now checks both `PRAGMA integrity_check` and `PRAGMA foreign_key_check` before reporting success. Restore validates the same two conditions against the source backup before creating the pre-restore snapshot or replacing the active database. A source with broken foreign-key references is rejected without touching the active database. Regression coverage is committed; execution remains pending until GitHub provisions a runner.

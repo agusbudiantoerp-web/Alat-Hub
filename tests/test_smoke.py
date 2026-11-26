@@ -948,6 +948,39 @@ def test_sqlite_backup_and_confirmed_restore_roundtrip(client,tmp_path):
     snapshot=list(tmp_path.glob("test.sqlite3.pre-restore-*.sqlite3"))
     assert snapshot
 
+def test_restore_rejects_backup_with_foreign_key_violations_before_touching_active_db(client,tmp_path):
+    register(client,"FK Backup Supplier","fk-backup@example.com","supplier")
+    valid_backup=tmp_path/"valid.sqlite3"
+    invalid_backup=tmp_path/"invalid-fk.sqlite3"
+    runner=flask_app.test_cli_runner()
+    created=runner.invoke(args=["backup-db","--output",str(valid_backup)])
+    assert created.exit_code==0,created.output
+
+    import shutil
+    shutil.copy2(valid_backup,invalid_backup)
+    corrupt=sqlite3.connect(invalid_backup)
+    try:
+        corrupt.execute("PRAGMA foreign_keys=OFF")
+        corrupt.execute(
+            """INSERT INTO listings(
+                supplier_id,kind,deal_type,title,description,category,location,
+                price_unit,created_at
+            ) VALUES(999999,'equipment','sale','Invalid FK','test','test','test','unit','2026-11-26')"""
+        )
+        corrupt.commit()
+    finally:
+        corrupt.close()
+
+    rejected=runner.invoke(args=["restore-db",str(invalid_backup),"--confirm"])
+    assert rejected.exit_code!=0
+    assert "foreign key" in rejected.output.lower()
+    with flask_app.app_context():
+        assert db().execute(
+            "SELECT COUNT(*) FROM users WHERE email='fk-backup@example.com'"
+        ).fetchone()[0]==1
+    assert not list(tmp_path.glob("test.sqlite3.pre-restore-*.sqlite3"))
+
+
 def test_schema_migration_history_is_recorded_and_idempotent(client):
     with flask_app.app_context():
         init_db()
