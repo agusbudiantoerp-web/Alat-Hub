@@ -147,6 +147,15 @@ def test_supplier_matching_and_quote_decision(client):
     login(alternative,"alternative@example.com")
     assert b"Butuh excavator" in alternative.get("/dashboard").data
 
+    # Incomplete commercial terms must not create a quotation.
+    incomplete=client.post(f"/quote/{rfq_id}",data={
+        "_csrf":csrf(client),"price":"2500000","price_unit":"total",
+        "lead_time":"7 hari","valid_until":"2099-12-31"
+    },follow_redirects=True)
+    assert incomplete.status_code==200
+    with flask_app.app_context():
+        assert db().execute("SELECT COUNT(*) FROM quotes WHERE rfq_id=?",(rfq_id,)).fetchone()[0]==0
+
     # Supplier 1 submits and revises its quotation.
     token=csrf(client)
     response=client.post(f"/quote/{rfq_id}",data={
@@ -165,7 +174,9 @@ def test_supplier_matching_and_quote_decision(client):
     token=csrf(alternative)
     alt_quote=alternative.post(f"/quote/{rfq_id}",data={
         "_csrf":token,"price":"2600000","price_unit":"total",
-        "lead_time":"6 hari","valid_until":"2099-12-31","notes":"Unit siap operasi"
+        "lead_time":"6 hari","valid_until":"2099-12-31","notes":"Unit siap operasi",
+        "delivery_estimate":"Buyer pickup","warranty_terms":"Tidak ada garansi",
+        "return_terms":"Tidak berlaku","exclusions":"Biaya pengiriman tidak termasuk"
     },follow_redirects=True)
     assert alt_quote.status_code == 200
 

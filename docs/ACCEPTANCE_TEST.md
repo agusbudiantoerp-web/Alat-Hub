@@ -31,6 +31,7 @@ Pengujian penerimaan dilakukan satu putaran setelah implementasi dinyatakan leng
 - [ ] RFQ hanya ditampilkan kepada supplier yang memiliki listing approved dengan jenis yang sesuai.
 - [ ] Supplier mengirim satu quotation per RFQ.
 - [ ] Harga, satuan, lead time, dan tanggal berlaku tampil sebagai field berbeda.
+- [ ] Supplier wajib menjelaskan pengiriman/mobilisasi, garansi, retur/pengembalian, dan pengecualian; opsi 'tidak berlaku' harus dinyatakan secara eksplisit.
 - [ ] Buyer menerima atau menolak quotation.
 - [ ] Saat quotation diterima, RFQ berubah menjadi awarded dan quotation lain ditolak.
 - [ ] Quotation kedaluwarsa tidak dapat diterima.
