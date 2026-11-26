@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS companies (
         CHECK (verification_status IN ('pending','under_review','verified','rejected','suspended')),
     created_by BIGINT UNIQUE REFERENCES users(id),
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_companies_status_type ON companies(status,account_type);
 
