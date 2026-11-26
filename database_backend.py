@@ -117,7 +117,7 @@ def qmark_to_format(sql: str) -> str:
 
         if state == "line_comment":
             out.append(ch)
-            if ch == "\\n":
+            if ch == "\n":
                 state = "normal"
             i += 1
             continue
