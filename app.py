@@ -820,7 +820,7 @@ def company_member_ids(account_type=None, user_id=None):
     if not membership:
         return []
     if account_type and membership["account_type"]!=account_type:
-        return [int(user_id or current_user()["id"])]
+        return []
     rows=db().execute(
         """SELECT m.user_id FROM company_memberships m
            JOIN users u ON u.id=m.user_id
@@ -829,7 +829,7 @@ def company_member_ids(account_type=None, user_id=None):
         (membership["company_id"],membership["account_type"])
     ).fetchall()
     ids=[int(row["user_id"]) for row in rows]
-    return ids or [int(user_id or current_user()["id"])]
+    return ids
 
 
 def same_company_member(owner_user_id, actor_user_id=None):
