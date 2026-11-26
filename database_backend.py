@@ -72,3 +72,87 @@ def transaction(connection: Any) -> Iterator[Any]:
         raise
     else:
         connection.commit()
+
+
+
+def qmark_to_format(sql: str) -> str:
+    """Translate SQLite-style ? bind markers to psycopg %s markers.
+
+    Question marks inside single/double quoted strings, quoted identifiers,
+    line comments, and block comments are preserved. This deliberately does
+    not support PostgreSQL JSON '?' operators or nested block comments; use
+    native PostgreSQL SQL for those statements instead.
+    """
+    if not isinstance(sql, str):
+        raise TypeError("SQL statement must be a string.")
+
+    out = []
+    i = 0
+    state = "normal"
+    while i < len(sql):
+        ch = sql[i]
+        nxt = sql[i + 1] if i + 1 < len(sql) else ""
+
+        if state == "single":
+            out.append(ch)
+            if ch == "'" and nxt == "'":
+                out.append(nxt)
+                i += 2
+                continue
+            if ch == "'":
+                state = "normal"
+            i += 1
+            continue
+
+        if state == "double":
+            out.append(ch)
+            if ch == '"' and nxt == '"':
+                out.append(nxt)
+                i += 2
+                continue
+            if ch == '"':
+                state = "normal"
+            i += 1
+            continue
+
+        if state == "line_comment":
+            out.append(ch)
+            if ch == "\\n":
+                state = "normal"
+            i += 1
+            continue
+
+        if state == "block_comment":
+            out.append(ch)
+            if ch == "*" and nxt == "/":
+                out.append(nxt)
+                i += 2
+                state = "normal"
+                continue
+            i += 1
+            continue
+
+        if ch == "'":
+            state = "single"
+            out.append(ch)
+            i += 1
+        elif ch == '"':
+            state = "double"
+            out.append(ch)
+            i += 1
+        elif ch == "-" and nxt == "-":
+            state = "line_comment"
+            out.extend((ch, nxt))
+            i += 2
+        elif ch == "/" and nxt == "*":
+            state = "block_comment"
+            out.extend((ch, nxt))
+            i += 2
+        elif ch == "?":
+            out.append("%s")
+            i += 1
+        else:
+            out.append(ch)
+            i += 1
+
+    return "".join(out)
