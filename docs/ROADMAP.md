@@ -25,12 +25,13 @@ Status diperbarui berdasarkan source code di branch `development`. Checklist han
 ## Phase 2 — Data model and migrations
 - [ ] Normalisasi company terpisah dari user.
 - [x] Internal supplier company document review; external verification remains pending.
-- [ ] RFQ line items dan multi-item quotation.
+- [x] RFQ multi-line (maksimal 20 item) dan multi-item quotation; line items saat ini disimpan dalam payload RFQ, bukan tabel relasional terpisah.
 - [x] Quotation per supplier/RFQ, revisi, dan expiry.
 - [x] Orders dan order event history.
 - [x] Additive SQLite schema migration untuk user, listing, dan RFQ.
 - [x] Rebuild migration untuk mendukung beberapa order attempt per RFQ.
-- [ ] Migration framework formal dan PostgreSQL compatibility tests.
+- [ ] Inventory balance, reservation ledger, dan event audit untuk stok; spesifikasi implementasi ada di `docs/STOCK_RESERVATION_IMPLEMENTATION_CONTRACT.md` (belum diterapkan).
+- [x] Migration framework PostgreSQL versi/checksum dan compatibility/integration test modules tersedia; [ ] eksekusi CI live, route parity, dan acceptance PostgreSQL masih menunggu bukti.
 
 ## Phase 3 — Marketplace
 - [x] Listing alat berat dan spare part.
@@ -55,7 +56,7 @@ Status diperbarui berdasarkan source code di branch `development`. Checklist han
 - [x] Explicit IDR price, price unit, lead time, and expiry date.
 - [x] Mandatory explicit delivery/mobilization, warranty, return, and exclusion terms in each supplier quotation.
 - [x] Quotation commercial breakdown for base amount, mobilization, freight, tax, discount, deposit (separate), and server-calculated total; spare-part availability, quantity, part number, and condition are captured.
-- [ ] Tax treatment validation against applicable Indonesian tax rules and multi-line RFQ/quotation items.
+- [ ] Validasi perlakuan pajak terhadap ketentuan Indonesia (multi-line RFQ/quotation sudah didukung; validasi pajak dan review legal masih terbuka).
 - [x] Buyer can compare submitted quotations in dashboard.
 - [x] Buyer can accept or reject quotations.
 - [x] Expired quotations cannot be accepted.
@@ -66,6 +67,7 @@ Status diperbarui berdasarkan source code di branch `development`. Checklist han
 ## Phase 5 — Order workflow
 - [x] Create order from accepted quotation.
 - [x] Supplier confirms or declines order.
+- [ ] Reservasi stok atomik saat buyer accept quotation, release saat decline/cancel yang memenuhi syarat, consume saat fulfillment; belum tersedia.
 - [x] Supplier can start and complete work.
 - [x] Supplier decline reopens RFQ so buyer can choose an alternative quotation.
 - [x] Buyer can cancel before work starts.
