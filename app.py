@@ -972,11 +972,11 @@ def company_permission(action, account_type=None):
         return False
     role=membership["role"]
     permissions={
-        "owner":{"read","send_message","propose_site_visit","manage_delivery","receive_goods","create_rfq","manage_rfq","accept_quote","manage_listing","submit_quote","manage_order","manage_finance","manage_dispute","invite_members"},
-        "company_admin":{"read","send_message","propose_site_visit","manage_delivery","receive_goods","create_rfq","manage_rfq","accept_quote","manage_listing","submit_quote","manage_order","manage_finance","manage_dispute","invite_members"},
-        "procurement_manager":{"read","send_message","propose_site_visit","receive_goods","create_rfq","manage_rfq","accept_quote","manage_order","manage_dispute"},
-        "procurement_staff":{"read","send_message","propose_site_visit","receive_goods","create_rfq","submit_quote"},
-        "supplier_manager":{"read","send_message","propose_site_visit","manage_delivery","manage_listing","submit_quote","manage_order","manage_dispute"},
+        "owner":{"read","send_message","propose_site_visit","manage_delivery","receive_goods","open_warranty","manage_warranty","create_rfq","manage_rfq","accept_quote","manage_listing","submit_quote","manage_order","manage_finance","manage_dispute","invite_members"},
+        "company_admin":{"read","send_message","propose_site_visit","manage_delivery","receive_goods","open_warranty","manage_warranty","create_rfq","manage_rfq","accept_quote","manage_listing","submit_quote","manage_order","manage_finance","manage_dispute","invite_members"},
+        "procurement_manager":{"read","send_message","propose_site_visit","receive_goods","open_warranty","create_rfq","manage_rfq","accept_quote","manage_order","manage_dispute"},
+        "procurement_staff":{"read","send_message","propose_site_visit","receive_goods","open_warranty","create_rfq","submit_quote"},
+        "supplier_manager":{"read","send_message","propose_site_visit","manage_delivery","manage_warranty","manage_listing","submit_quote","manage_order","manage_dispute"},
         "supplier_staff":{"read","send_message","propose_site_visit","submit_quote"},
         "finance":{"read","send_message","manage_finance"},
         "viewer":{"read"},
@@ -2631,6 +2631,137 @@ def admin_disputes():
     return page("Sengketa order",body,rows=rows)
 
 
+
+
+
+@app.route("/order/<int:order_id>/warranty",methods=["GET","POST"])
+@login_required
+def order_warranty_workspace(order_id):
+    order=db().execute("SELECT * FROM orders WHERE id=?",(order_id,)).fetchone()
+    actor=current_user()
+    if not order:
+        abort(404)
+    buyer_side=same_company_member(order["buyer_id"],actor["id"])
+    supplier_side=same_company_member(order["supplier_id"],actor["id"])
+    if not (buyer_side or supplier_side):
+        abort(404)
+    can_open=buyer_side and company_permission("open_warranty","buyer")
+    can_respond=supplier_side and company_permission("manage_warranty","supplier")
+    try:
+        accepted_snapshot=json.loads(order["accepted_snapshot"] or "{}")
+    except (TypeError,ValueError):
+        accepted_snapshot={}
+    commercial_terms=accepted_snapshot.get("commercial_terms",{}) if isinstance(accepted_snapshot,dict) else {}
+    warranty_terms=str(commercial_terms.get("warranty_terms","") or "")
+    normalized_warranty=warranty_terms.casefold()
+    warranty_allowed=bool(warranty_terms.strip()) and not any(
+        phrase in normalized_warranty for phrase in ("tidak ada garansi","tanpa garansi","tidak berlaku")
+    )
+    claims=db().execute(
+        """SELECT c.*,opener.company AS opener_company,handler.company AS handler_company
+           FROM warranty_claims c
+           JOIN users opener ON opener.id=c.opened_by
+           LEFT JOIN users handler ON handler.id=c.resolved_by
+           WHERE c.order_id=? ORDER BY c.id DESC""",
+        (order_id,)
+    ).fetchall()
+    events=db().execute(
+        """SELECT e.*,u.company AS actor_company FROM warranty_claim_events e
+           JOIN warranty_claims c ON c.id=e.claim_id
+           JOIN users u ON u.id=e.actor_id
+           WHERE c.order_id=? ORDER BY e.id""",
+        (order_id,)
+    ).fetchall()
+    if request.method=="POST":
+        action=request.form.get("action","")
+        now=datetime.now(timezone.utc).isoformat()
+        if action=="open_claim":
+            if not can_open or order["status"]!="completed" or not warranty_allowed:
+                abort(403)
+            category=request.form.get("category","")
+            description=request.form.get("description","").strip()
+            if category not in ("defect","performance","missing_parts","other") or len(description)<30 or len(description)>3000:
+                flash("Kategori dan uraian klaim garansi minimal 30 karakter wajib diisi.")
+                return redirect(request.url)
+            cur=db().execute(
+                """INSERT INTO warranty_claims
+                   (order_id,buyer_id,supplier_id,opened_by,category,description,status,created_at,updated_at)
+                   VALUES(?,?,?,?,?,?,'open',?,?)""",
+                (order_id,order["buyer_id"],order["supplier_id"],actor["id"],category,description,now,now)
+            )
+            db().execute(
+                """INSERT INTO warranty_claim_events
+                   (claim_id,actor_id,event_type,from_status,to_status,note,created_at)
+                   VALUES(?,?,'claim_opened',NULL,'open',?,?)""",
+                (cur.lastrowid,actor["id"],description[:500],now)
+            )
+            notify_company_members(order["supplier_id"],"Klaim garansi baru",
+                f"Buyer membuka klaim garansi untuk order #{order_id}.","/order/"+str(order_id)+"/warranty")
+            audit("warranty_claim_opened","warranty_claim",cur.lastrowid,category)
+            db().commit()
+            flash("Klaim garansi berhasil dicatat dan dikirim ke supplier.")
+            return redirect(request.url)
+        if action=="respond_claim":
+            if not can_respond:
+                abort(403)
+            claim_id=request.form.get("claim_id",type=int)
+            claim=db().execute(
+                "SELECT * FROM warranty_claims WHERE id=? AND order_id=?",
+                (claim_id,order_id)
+            ).fetchone() if claim_id else None
+            if not claim:
+                abort(404)
+            new_status=request.form.get("status","")
+            note=request.form.get("resolution","").strip()
+            allowed={
+                "under_review":("open",),
+                "approved":("open","under_review"),
+                "rejected":("open","under_review"),
+                "resolved":("approved",),
+            }
+            if new_status not in allowed or claim["status"] not in allowed[new_status]:
+                abort(409)
+            if len(note)<10 or len(note)>2000 or (new_status in ("approved","rejected","resolved") and len(note)<20):
+                flash("Catatan supplier minimal 10 karakter; keputusan final minimal 20 karakter.")
+                return redirect(request.url)
+            changed=db().execute(
+                """UPDATE warranty_claims SET status=?,resolution=?,resolved_by=?,updated_at=?
+                   WHERE id=? AND status=?""",
+                (new_status,note,actor["id"] if new_status in ("rejected","resolved") else None,
+                 now,claim_id,claim["status"])
+            )
+            if changed.rowcount!=1:
+                db().rollback()
+                abort(409)
+            db().execute(
+                """INSERT INTO warranty_claim_events
+                   (claim_id,actor_id,event_type,from_status,to_status,note,created_at)
+                   VALUES(?,?,?,?,?,?,?)""",
+                (claim_id,actor["id"],"supplier_"+new_status,claim["status"],new_status,note,now)
+            )
+            notify_company_members(order["buyer_id"],"Pembaruan klaim garansi",
+                f"Supplier memperbarui klaim garansi #{claim_id}: {new_status}.","/order/"+str(order_id)+"/warranty")
+            audit("warranty_claim_"+new_status,"warranty_claim",claim_id,note)
+            db().commit()
+            flash("Tanggapan supplier berhasil dicatat.")
+            return redirect(request.url)
+        abort(400)
+    body="""<div class=card><h1>Klaim garansi</h1><p>Order #{{order.id}} · {{order.status}}</p>
+    <p>Ketentuan garansi pada quotation yang diterima: {{warranty_terms or 'Tidak tercatat'}}.</p>
+    {% if can_open and order.status=='completed' and warranty_allowed %}<h2>Buka klaim garansi</h2>
+    <form method=post><input type=hidden name=_csrf value="{{csrf}}"><input type=hidden name=action value=open_claim>
+    <label>Kategori</label><select name=category><option value=defect>Cacat / kerusakan</option><option value=performance>Kinerja tidak sesuai</option><option value=missing_parts>Komponen kurang</option><option value=other>Lainnya</option></select>
+    <label>Uraian klaim (30–3.000 karakter)</label><textarea name=description minlength=30 maxlength=3000 required></textarea><button>Kirim klaim garansi</button></form>
+    {% elif can_open and not warranty_allowed %}<p class=muted>Quotation yang diterima tidak mencatat garansi yang dapat diklaim.</p>{% endif %}
+    <h2>Riwayat klaim</h2>
+    {% for c in claims %}<div class=card><b>Klaim #{{c.id}} · {{c.status|upper}}</b><p>{{c.category}} · Dibuka oleh {{c.opener_company}} · {{c.created_at[:16]}}</p><p>{{c.description}}</p>{% if c.resolution %}<p>Tanggapan supplier: {{c.resolution}}</p>{% endif %}
+    {% if can_respond and c.status in ['open','under_review','approved'] %}<form method=post><input type=hidden name=_csrf value="{{csrf}}"><input type=hidden name=action value=respond_claim><input type=hidden name=claim_id value="{{c.id}}"><label>Tindakan</label><select name=status>{% if c.status=='open' %}<option value=under_review>Dalam pemeriksaan</option>{% endif %}{% if c.status in ['open','under_review'] %}<option value=approved>Setujui klaim</option><option value=rejected>Tolak klaim</option>{% endif %}{% if c.status=='approved' %}<option value=resolved>Tandai selesai</option>{% endif %}</select><label>Catatan / tindakan perbaikan</label><textarea name=resolution minlength=10 maxlength=2000 required></textarea><button>Kirim tanggapan</button></form>{% endif %}</div>
+    {% else %}<p>Belum ada klaim garansi.</p>{% endfor %}
+    <h2>Audit klaim</h2><table><tr><th>Waktu</th><th>Aktivitas</th><th>Pelaku</th><th>Catatan</th></tr>{% for e in events %}<tr><td>{{e.created_at[:16]}}</td><td>{{e.from_status or '—'}} → {{e.to_status or '—'}}</td><td>{{e.actor_company}}</td><td>{{e.note}}</td></tr>{% else %}<tr><td colspan=4>Belum ada aktivitas.</td></tr>{% endfor %}</table>
+    <p><a href=/dashboard>Kembali ke dashboard</a></p></div>"""
+    return page("Klaim garansi",body,order=order,claims=claims,events=events,
+                can_open=can_open,can_respond=can_respond,warranty_terms=warranty_terms,
+                warranty_allowed=warranty_allowed)
 
 @app.route("/order/<int:order_id>/delivery",methods=["GET","POST"])
 @login_required
