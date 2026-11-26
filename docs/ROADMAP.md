@@ -119,3 +119,6 @@ The source-level compatibility inventory and gated implementation sequence are d
 
 
 - [x] Isolated database connection primitive and SQLite transaction contract tests added; PostgreSQL server integration and Flask runtime wiring remain pending.
+
+
+- [x] Isolated qmark-to-psycopg placeholder translator with quote/comment regression cases; PostgreSQL JSON operators and runtime integration remain unsupported.
