@@ -6,7 +6,7 @@ Wajib set SECRET_KEY acak yang panjang. Untuk Render, gunakan environment variab
 ## Render
 1. Hubungkan repository GitHub dan pilih branch development untuk staging.
 2. Setelah URL service tersedia, set `PUBLIC_BASE_URL` ke domain HTTPS kanonis; sitemap dan robots akan memakai domain ini.
-3. Gunakan render.yaml sebagai konfigurasi awal; health check menggunakan `/health` dan memeriksa koneksi database. Aplikasi mempercayai satu hop reverse proxy untuk IP client dan skema HTTPS.
+3. Gunakan `render.yaml` sebagai konfigurasi awal; health check menggunakan `/health` dan memeriksa koneksi database. Aplikasi mempercayai satu hop reverse proxy untuk IP client dan skema HTTPS. Konfigurasi default tetap SQLite.
 4. Pastikan persistent disk terpasang di /var/data.
 5. Build: pip install -r requirements.txt.
 6. Start: gunicorn --bind 0.0.0.0:$PORT app:app.
@@ -22,6 +22,6 @@ Wajib set SECRET_KEY acak yang panjang. Untuk Render, gunakan environment variab
 ## Lokal Windows
 Jalankan run_windows.bat dari folder project. Database lokal dibuat pada instance/alathub.sqlite3. Jangan menghapus database jika berisi data yang ingin dipertahankan.
 
-Catatan kapasitas: konfigurasi saat ini memakai SQLite pada persistent disk dan ditujukan untuk staging/pilot bertrafik rendah dengan satu instance aplikasi. Jangan menambah beberapa instance atau menganggapnya siap untuk skala nasional. Sebelum peluncuran nasional, migrasikan ke PostgreSQL, uji migrasi dan konkurensi, serta siapkan backup/restore.
+Catatan kapasitas: konfigurasi default SQLite pada persistent disk ditujukan untuk staging/pilot bertrafik rendah dengan satu instance aplikasi. Branch `development` memiliki jalur PostgreSQL opt-in melalui `DATABASE_BACKEND=postgresql`, `DATABASE_URL`, dan `DATABASE_SCHEMA`; jalur ini belum lulus acceptance penuh. Jangan aktifkan di production atau menambah beberapa instance sebelum route parity, CI, migrasi data, konkurensi, file storage bersama, backup/restore, dan rollback diuji.
 
 Konfigurasi ini belum berarti deployment sudah dilakukan. Lakukan staging dan verifikasi HTTPS, persistent storage, serta admin bootstrap sebelum menerima pengguna nyata.
