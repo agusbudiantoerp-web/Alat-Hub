@@ -94,3 +94,13 @@ Do not advertise AlatHub as production-ready or invite real transactions until C
 - [x] Regression test ditambahkan untuk lifecycle pengiriman hingga penyelesaian order.
 - [ ] Belum diuji; masih menunggu acceptance menyeluruh.
 - [ ] Integrasi carrier API, bukti foto/BAST, quantity reconciliation per line item, dan klaim kerusakan masih perlu dibangun.
+
+
+## RC15 — warranty claims
+- [x] Buyer dapat membuka klaim setelah order completed dan quotation mencatat garansi yang berlaku.
+- [x] Supplier dapat meninjau, menyetujui, menolak, dan menandai klaim selesai.
+- [x] Akses dibatasi pada anggota aktif organisasi buyer/supplier; role checks diterapkan.
+- [x] Riwayat status/catatan bersifat append-only.
+- [x] Regression test ditambahkan untuk lifecycle dan isolasi perusahaan.
+- [ ] Belum diuji; menunggu acceptance menyeluruh.
+- [ ] Bukti foto/video, SLA klaim, retur/RMA, pengiriman pengganti, dan mediasi admin masih perlu dikembangkan.
