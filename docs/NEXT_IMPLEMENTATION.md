@@ -60,3 +60,12 @@ Do not advertise AlatHub as production-ready or invite real transactions until C
 - [x] Uji regresi ditambahkan untuk akses thread, penolakan kontak, dan perlindungan part number.
 - [ ] Belum diuji end-to-end; pengujian tetap ditahan sampai fase penerimaan menyeluruh.
 - [ ] Belum real-time, belum ada attachment scanning, human review/appeal, site-visit log, dan company-wide access.
+
+
+### RC12 — pencatatan inspeksi/kunjungan lokasi
+- [x] Pengajuan jadwal dari thread RFQ/order dengan lokasi, tanggal/waktu WIB, dan agenda.
+- [x] Notifikasi in-app kepada mitra transaksi.
+- [x] Tabel jadwal dan append-only event log untuk riwayat pengajuan.
+- [x] Regression test ditambahkan.
+- [ ] Belum ada konfirmasi, reschedule, pembatalan, check-in, daftar peserta, lampiran berita acara, dan laporan hasil inspeksi.
+- [ ] Belum diuji sampai fase acceptance menyeluruh.
