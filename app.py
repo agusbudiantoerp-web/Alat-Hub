@@ -1,4 +1,5 @@
 import os, sqlite3, secrets, math, uuid, json
+from pathlib import Path
 import click
 from datetime import datetime, date, timezone, timedelta
 from zoneinfo import ZoneInfo
@@ -7,6 +8,8 @@ from flask import Flask, g, request, redirect, url_for, session, flash, abort, r
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.middleware.proxy_fix import ProxyFix
 from PIL import Image, UnidentifiedImageError
+from database_backend import connect_database, PostgresConnectionFacade
+from postgres_app_runtime import initialize_postgres_database
 
 APP_TZ = ZoneInfo('Asia/Jakarta')
 
@@ -51,6 +54,9 @@ if _is_production and (not _secret or len(_secret) < 32):
 app.config.update(
     SECRET_KEY=_secret or secrets.token_hex(32),
     DATABASE=os.environ.get("DATABASE_PATH", "instance/alathub.sqlite3"),
+    DATABASE_BACKEND=os.environ.get("DATABASE_BACKEND", "sqlite").strip().lower(),
+    DATABASE_URL=os.environ.get("DATABASE_URL", "").strip(),
+    DATABASE_SCHEMA=os.environ.get("DATABASE_SCHEMA", "public").strip(),
     UPLOAD_FOLDER=os.environ.get("UPLOAD_FOLDER", os.path.join(os.path.dirname(__file__),"instance","uploads")),
     PUBLIC_BASE_URL=os.environ.get("PUBLIC_BASE_URL","").rstrip("/"),
     MAX_CONTENT_LENGTH=5*1024*1024,
@@ -303,12 +309,23 @@ def validate_database_path(path):
 
 def db():
     if "db" not in g:
-        path = validate_database_path(app.config["DATABASE"])
-        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-        g.db = sqlite3.connect(path, timeout=5)
-        g.db.row_factory = sqlite3.Row
-        g.db.execute("PRAGMA foreign_keys=ON")
-        g.db.execute("PRAGMA busy_timeout=5000")
+        backend = app.config.get("DATABASE_BACKEND", "sqlite")
+        if backend == "sqlite":
+            path = validate_database_path(app.config["DATABASE"])
+            os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+            g.db = sqlite3.connect(path, timeout=5)
+            g.db.row_factory = sqlite3.Row
+            g.db.execute("PRAGMA foreign_keys=ON")
+            g.db.execute("PRAGMA busy_timeout=5000")
+        elif backend == "postgresql":
+            database_url = app.config.get("DATABASE_URL", "")
+            if not database_url.startswith(("postgres://", "postgresql://")):
+                raise RuntimeError("DATABASE_URL PostgreSQL wajib diisi saat DATABASE_BACKEND=postgresql.")
+            schema = app.config.get("DATABASE_SCHEMA", "public")
+            raw = connect_database("postgresql", database_url, postgres_schema=schema)
+            g.db = PostgresConnectionFacade(raw)
+        else:
+            raise RuntimeError("DATABASE_BACKEND hanya mendukung sqlite atau postgresql.")
     return g.db
 
 @app.teardown_appcontext
@@ -326,6 +343,20 @@ def notify_user(user_id,title,message,link="/dashboard"):
 
 
 def init_db():
+    backend=app.config.get("DATABASE_BACKEND", "sqlite")
+    if backend=="postgresql":
+        database_url=app.config.get("DATABASE_URL", "")
+        schema=app.config.get("DATABASE_SCHEMA", "public")
+        cache_key=f"postgresql:{database_url}:{schema}"
+        if cache_key in _initialized_databases:
+            return
+        conn=db()
+        initialize_postgres_database(conn.raw_connection)
+        conn.commit()
+        _initialized_databases.add(cache_key)
+        return
+    if backend!="sqlite":
+        raise RuntimeError("DATABASE_BACKEND hanya mendukung sqlite atau postgresql.")
     path=app.config["DATABASE"]
     if path in _initialized_databases:
         return
@@ -395,6 +426,20 @@ def db_status():
     """Show database engine, schema migration history, and SQLite integrity."""
     conn=db()
     versions=conn.execute("SELECT version,name,applied_at FROM schema_migrations ORDER BY version").fetchall()
+    if app.config.get("DATABASE_BACKEND", "sqlite")=="postgresql":
+        unvalidated=conn.execute(
+            "SELECT count(*) FROM pg_constraint WHERE connamespace=current_schema()::regnamespace AND NOT convalidated"
+        ).fetchone()[0]
+        click.echo("Engine: PostgreSQL")
+        click.echo("Schema: "+str(app.config.get("DATABASE_SCHEMA", "public")))
+        click.echo("Connection: OK")
+        click.echo("Unvalidated constraints: "+str(unvalidated))
+        click.echo("Applied schema migrations:")
+        for row in versions:
+            click.echo(f"- {row['version']:04d} {row['name']} ({row['applied_at']})")
+        if unvalidated:
+            raise click.ClickException("PostgreSQL contains unvalidated constraints.")
+        return
     integrity=conn.execute("PRAGMA integrity_check").fetchone()[0]
     foreign_key_violations=conn.execute("PRAGMA foreign_key_check").fetchall()
     click.echo("Engine: SQLite")
@@ -1663,10 +1708,12 @@ def health():
     try:
         conn=db()
         conn.execute("SELECT 1").fetchone()
+        if app.config.get("DATABASE_BACKEND", "sqlite")=="postgresql":
+            return {"status":"ok","database":"postgresql","schema":app.config.get("DATABASE_SCHEMA","public")},200
         foreign_key_violations=conn.execute("PRAGMA foreign_key_check").fetchall()
         if foreign_key_violations:
             return {"status":"error","database":"ok","foreign_key_violations":len(foreign_key_violations)},503
-        return {"status":"ok","database":"ok","foreign_key_violations":0}, 200
+        return {"status":"ok","database":"sqlite","foreign_key_violations":0}, 200
     except sqlite3.Error:
         return {"status":"error","database":"unavailable"}, 503
 
