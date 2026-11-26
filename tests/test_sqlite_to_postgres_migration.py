@@ -417,3 +417,43 @@ def test_table_content_checksum_detects_exact_row_parity():
             table_content_checksum(source, target, FakeSQLModule, "item", 2)
     finally:
         source.close()
+
+
+def test_importer_rejects_source_missing_append_only_guard(tmp_path):
+    from scripts.migrate_sqlite_to_postgres import (
+        APPEND_ONLY_GUARDS,
+        validate_append_only_source_guards,
+    )
+
+    source = sqlite3.connect(":memory:")
+    try:
+        # A structurally valid SQLite trigger set must match the reviewed allowlist.
+        for trigger_name, table_name, event, _message in APPEND_ONLY_GUARDS:
+            source.execute(f'CREATE TABLE "{table_name}" (id INTEGER)')
+            source.execute(
+                f'CREATE TRIGGER "{trigger_name}" BEFORE {event} ON "{table_name}" '
+                f'BEGIN SELECT RAISE(ABORT, "append-only"); END'
+            )
+        validate_append_only_source_guards(source)
+
+        source.execute("DROP TRIGGER " + APPEND_ONLY_GUARDS[0][0])
+        with pytest.raises(ValueError, match="missing:"):
+            validate_append_only_source_guards(source)
+    finally:
+        source.close()
+
+
+def test_importer_rejects_unreviewed_source_trigger():
+    from scripts.migrate_sqlite_to_postgres import validate_append_only_source_guards
+
+    source = sqlite3.connect(":memory:")
+    try:
+        source.execute("CREATE TABLE sample (id INTEGER)")
+        source.execute(
+            "CREATE TRIGGER unexpected_guard BEFORE UPDATE ON sample "
+            "BEGIN SELECT RAISE(ABORT, 'unexpected'); END"
+        )
+        with pytest.raises(ValueError, match="unexpected: unexpected_guard"):
+            validate_append_only_source_guards(source)
+    finally:
+        source.close()
