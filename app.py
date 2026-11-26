@@ -299,8 +299,8 @@ def validate_database_path(path):
     # a local SQLite filename and silently create a misleading database file.
     if isinstance(path, str) and (path.startswith("postgres://") or path.startswith("postgresql://")):
         raise RuntimeError(
-            "PostgreSQL runtime belum didukung. Aplikasi masih memakai SQLite; "
-            "ikuti docs/POSTGRESQL_MIGRATION.md hanya untuk persiapan migrasi."
+            "PostgreSQL URL tidak boleh dipasang pada DATABASE_PATH; "
+            "gunakan DATABASE_BACKEND=postgresql dan DATABASE_URL."
         )
     if not isinstance(path, str) or not path.strip() or "://" in path:
         raise RuntimeError("DATABASE_PATH harus berupa path file SQLite lokal yang valid.")
@@ -1713,7 +1713,7 @@ def health():
         foreign_key_violations=conn.execute("PRAGMA foreign_key_check").fetchall()
         if foreign_key_violations:
             return {"status":"error","database":"ok","foreign_key_violations":len(foreign_key_violations)},503
-        return {"status":"ok","database":"sqlite","foreign_key_violations":0}, 200
+        return {"status":"ok","database":"ok"}, 200
     except Exception:
         return {"status":"error","database":"unavailable"}, 503
 
