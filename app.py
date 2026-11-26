@@ -2584,7 +2584,7 @@ def order_delivery_workspace(order_id):
            FROM order_deliveries d
            LEFT JOIN goods_receipts g ON g.delivery_id=d.id
            JOIN users creator ON creator.id=d.created_by
-           LEFT LEFT JOIN users receiver ON receiver.id=g.received_by
+           LEFT JOIN users receiver ON receiver.id=g.received_by
            WHERE d.order_id=? ORDER BY d.id DESC""",
         (order_id,)
     ).fetchall()
