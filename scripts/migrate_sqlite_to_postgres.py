@@ -98,7 +98,7 @@ def sync_identity_sequences(source, target_cursor, sql_module):
             if not sequence_row or not sequence_row[0]:
                 continue
             statement = sql_module.SQL(
-                "SELECT setval(%s, COALESCE(MAX({column}), 1), MAX({column}) IS NOT NULL) "
+                "SELECT setval(%s::regclass, COALESCE(MAX({column}), 1), MAX({column}) IS NOT NULL) "
                 "FROM {table}"
             ).format(
                 column=sql_module.Identifier(column_name),
