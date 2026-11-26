@@ -47,7 +47,7 @@ Admin dapat membuka Dashboard → Komisi (/admin/commission) untuk mencatat kebi
 - Restore memerlukan konfirmasi eksplisit: `flask --app app restore-db C:\\AlatHubBackups\\alathub.sqlite3 --confirm`.
 - Sebelum restore, aplikasi otomatis membuat snapshot database aktif dengan akhiran `.pre-restore-<timestamp>.sqlite3`. Simpan backup di lokasi terpisah dari server untuk pemulihan bencana; perintah ini belum mengirim backup ke cloud.
 
-**Database compatibility:** the application runtime currently supports SQLite only. PostgreSQL migration tooling is preparatory and does not mean PostgreSQL can be configured as the live database. See [docs/POSTGRESQL_MIGRATION.md](docs/POSTGRESQL_MIGRATION.md) and [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+**Database compatibility:** SQLite remains the default runtime. The `development` branch also contains an explicitly opt-in PostgreSQL runtime (`DATABASE_BACKEND=postgresql`) with a compatibility facade and versioned schema initialization. PostgreSQL is intended for controlled CI/staging validation only: full route parity, successful executable CI, concurrency/rollback acceptance, and backup/restore rehearsal are still release gates. Do not switch production to PostgreSQL or merge to `main` based on source presence alone. See [docs/POSTGRESQL_RUNTIME_ADAPTER.md](docs/POSTGRESQL_RUNTIME_ADAPTER.md), [docs/POSTGRESQL_MIGRATION.md](docs/POSTGRESQL_MIGRATION.md), and [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ## Persiapan migrasi PostgreSQL
 
