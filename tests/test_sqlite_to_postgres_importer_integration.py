@@ -65,7 +65,16 @@ def test_full_sqlite_importer_migrates_and_verifies_a_real_database(tmp_path, mo
         target.commit()
         # Verify that the Flask initializer recognizes the importer's baseline
         # migration checksum and only seeds the legacy app migration history.
+        # The importer records immutable schema baseline v1; runtime then
+        # applies the separately versioned active-dispute index migration v2.
+        assert initialize_postgres_database(target) == [2]
         assert initialize_postgres_database(target) == []
+        active_dispute_index = target.execute(
+            "SELECT indexname FROM pg_indexes WHERE schemaname=%s "
+            "AND indexname='uq_order_disputes_one_active_per_order'",
+            (schema_name,),
+        ).fetchone()
+        assert active_dispute_index is not None
         assert target.execute("SELECT count(*) FROM schema_migrations").fetchone()[0] == 14
         assert target.execute(
             "SELECT email FROM users WHERE id=41"
