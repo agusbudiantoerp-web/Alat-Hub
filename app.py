@@ -1251,7 +1251,13 @@ def admin_disputes():
         if status in ("resolved","rejected") and len(resolution)<20:
             flash("Catatan penyelesaian minimal 20 karakter."); return redirect(url_for("admin_disputes"))
         now=datetime.now(timezone.utc).isoformat()
-        db().execute("UPDATE order_disputes SET status=?,resolution=?,resolved_by=?,updated_at=? WHERE id=?",(status,resolution,current_user()["id"],now,dispute_id))
+        changed=db().execute("""UPDATE order_disputes
+            SET status=?,resolution=?,resolved_by=?,updated_at=?
+            WHERE id=? AND status IN ('open','investigating')""",
+            (status,resolution,current_user()["id"],now,dispute_id))
+        if changed.rowcount!=1:
+            db().rollback()
+            abort(409)
         notify_user(d["opened_by"],"Status sengketa diperbarui",f"Sengketa #{dispute_id}: {status}. {resolution}","/dashboard")
         audit("order_dispute_"+status,"order_dispute",dispute_id,resolution)
         db().commit(); flash("Status sengketa diperbarui."); return redirect(url_for("admin_disputes"))
