@@ -1559,7 +1559,7 @@ def listing_new(listing_id):
         if year is not None and not (1950 <= year <= today_local().year + 1):
             flash("Tahun produksi tidak valid."); return redirect(url_for("listing_new",listing_id=listing_id))
         if listing_id is None:
-            plan=db().execute("SELECT plan_code FROM supplier_plan_assignments WHERE supplier_id=?",(current_user()["id"],)).fetchone()
+            plan=db().execute("SELECT plan_code FROM supplier_plan_assignments WHERE supplier_id IN ({}) ORDER BY changed_at DESC LIMIT 1".format(member_marks),member_ids).fetchone()
             plan_code=plan["plan_code"] if plan else "starter"
             limits={"starter":10,"growth":50,"enterprise":None}
             cap=limits[plan_code]
@@ -1984,7 +1984,7 @@ def quote_new(rfq_id):
         price=total_amount
         commercial_terms=json.dumps(terms,ensure_ascii=False)
         now=datetime.now(timezone.utc).isoformat()
-        existing=db().execute("SELECT * FROM quotes WHERE rfq_id=? AND supplier_id=?",(rfq_id,current_user()["id"])).fetchone()
+        existing=db().execute("SELECT * FROM quotes WHERE rfq_id=? AND supplier_id IN ({}) ORDER BY id LIMIT 1".format(member_marks),(rfq_id,*member_ids)).fetchone()
         if existing and existing["status"] != "submitted":
             flash("Penawaran yang sudah diputuskan buyer tidak dapat direvisi."); return redirect(url_for("dashboard"))
         if existing:
