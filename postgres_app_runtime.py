@@ -28,6 +28,7 @@ APPLICATION_MIGRATIONS = (
     (17, "RFQ- and order-scoped buyer-supplier conversations and contact moderation"),
     (18, "transaction-scoped site visit scheduling and append-only visit events"),
     (19, "one quotation claim per supplier organization per RFQ"),
+    (20, "order delivery tracking, append-only events and goods receipts"),
 )
 
 
@@ -114,9 +115,15 @@ def initialize_postgres_database(
         "one quotation claim per supplier organization per RFQ",
         company_quote_claims_path.read_text(encoding="utf-8"),
     )
+    order_deliveries_path=Path(__file__).resolve().parent / "migrations" / "postgres" / "0008_order_deliveries_goods_receipts.sql"
+    order_deliveries_migration=Migration(
+        8,
+        "order delivery tracking, append-only events and goods receipts",
+        order_deliveries_path.read_text(encoding="utf-8"),
+    )
     applied = apply_migrations(
         connection,
-        [migration, active_disputes_migration, quote_history_migration, company_accounts_migration, conversations_migration, site_visits_migration, company_quote_claims_migration],
+        [migration, active_disputes_migration, quote_history_migration, company_accounts_migration, conversations_migration, site_visits_migration, company_quote_claims_migration, order_deliveries_migration],
     )
 
     timestamp = datetime.now(timezone.utc).isoformat()
