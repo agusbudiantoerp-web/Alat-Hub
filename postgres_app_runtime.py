@@ -25,6 +25,7 @@ APPLICATION_MIGRATIONS = (
     (14, "commission accrual invoice issuance links"),
     (15, "append-only quotation revision history"),
     (16, "company accounts, memberships, invitations and audit foundation"),
+    (17, "RFQ- and order-scoped buyer-supplier conversations and contact moderation"),
 )
 
 
@@ -93,9 +94,15 @@ def initialize_postgres_database(
         "company accounts, memberships, invitations and audit foundation",
         company_accounts_path.read_text(encoding="utf-8"),
     )
+    conversations_path=Path(__file__).resolve().parent / "migrations" / "postgres" / "0005_conversations.sql"
+    conversations_migration=Migration(
+        5,
+        "RFQ- and order-scoped buyer-supplier conversations and contact moderation",
+        conversations_path.read_text(encoding="utf-8"),
+    )
     applied = apply_migrations(
         connection,
-        [migration, active_disputes_migration, quote_history_migration, company_accounts_migration],
+        [migration, active_disputes_migration, quote_history_migration, company_accounts_migration, conversations_migration],
     )
 
     timestamp = datetime.now(timezone.utc).isoformat()
