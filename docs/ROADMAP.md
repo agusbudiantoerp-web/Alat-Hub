@@ -183,3 +183,7 @@ Dashboard dan operasi utama kini menggunakan keanggotaan organisasi aktif, bukan
 
 
 Owner transfer and invitation token rotation have also been implemented with audit events. Multi-company switching, automated email delivery, and permanent member removal remain future work.
+
+
+### RC14 — Delivery tracking dan goods receipt
+Workflow pengiriman supplier dan penerimaan buyer telah ditambahkan ke halaman order. Event pengiriman dicatat secara append-only; order tidak dapat diselesaikan sebelum penerimaan buyer dicatat untuk seluruh pengiriman aktif. Integrasi ekspedisi, BAST/attachment, dan rekonsiliasi kuantitas per item masih menjadi pekerjaan lanjutan.
