@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from io import BytesIO
 from PIL import Image
 from werkzeug.security import generate_password_hash
-from app import app as flask_app, db, init_db, validate_database_path, rfq_items_for_row
+from app import app as flask_app, db, init_db, validate_database_path, rfq_items_for_row, supplier_item_match, supplier_rfq_match_summary
 
 @pytest.fixture()
 def client(tmp_path):
@@ -2512,7 +2512,7 @@ def test_multi_item_rfq_and_per_item_quotation(client):
     login(supplier,"multi-supplier@example.com")
     quote_page=supplier.get(f"/quote/{rfq['id']}")
     assert quote_page.status_code==200 and b"Fuel filter 1R-0750" in quote_page.data
-    payload={"_csrf":csrf(supplier),"line_item_prices":"250000\n175000",
+    payload={"_csrf":csrf(supplier),"line_item_prices":"250000\n175000","line_item_stock":"8\n3",
         "price":"0","price_unit":"per item","lead_time":"4 hari","valid_until":"2099-12-31",
         "mobilization_cost":"0","shipping_cost":"100000","tax_amount":"0",
         "discount_amount":"50000","deposit_amount":"0","stock_status":"ready",
@@ -2655,3 +2655,22 @@ def test_prune_backups_is_dry_run_by_default_and_keeps_latest(client,tmp_path):
     assert not old_one.exists() and not old_two.exists()
     assert latest.exists()
     assert unrelated.exists()
+
+def test_supplier_item_match_prefers_exact_part_number_and_falls_back_to_generic():
+    item={"name":"Oil filter","part_number":"1R-1808","quantity":2,"unit":"pcs"}
+    exact={"id":11,"part_number":"1r-1808"}
+    generic={"id":12,"part_number":""}
+    other={"id":13,"part_number":"1R-0750"}
+    assert supplier_item_match(item,[generic,other,exact])["match_type"]=="part_number"
+    assert supplier_item_match(item,[generic,other])["listing_ids"]==[12]
+    assert supplier_item_match(item,[other])["matched"] is False
+
+def test_supplier_rfq_match_summary_reports_each_line():
+    rfq={"title":"Multi filter RFQ","specification":"ALATHUB_RFQ_ITEMS_V1:"+json.dumps([
+        {"name":"Filter A","part_number":"A-1","quantity":2,"unit":"pcs"},
+        {"name":"Filter B","part_number":"B-2","quantity":3,"unit":"pcs"}]),
+        "quantity":2,"unit":"line items"}
+    catalog=[{"id":21,"part_number":"A-1"},{"id":22,"part_number":""}]
+    summary=supplier_rfq_match_summary(rfq,catalog)
+    assert summary["matched_count"]==2 and summary["total_count"]==2
+    assert summary["items"][0]["match_type"]=="part_number"
