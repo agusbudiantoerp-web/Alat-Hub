@@ -48,7 +48,24 @@ jobs:
       - name: Run full marketplace smoke suite against PostgreSQL
         env:
           ALATHUB_RUN_POSTGRES_APP_TESTS: "1"
-        run: python -m pytest -vv --tb=long --junitxml=pytest-postgres-app.xml tests/test_smoke.py
+        run: python -m pytest -vv -rs --tb=long --junitxml=pytest-postgres-app.xml tests/test_smoke.py
+
+      - name: Run dedicated PostgreSQL runtime and migration acceptance tests
+        run: >-
+          python -m pytest -vv -rs --tb=long
+          --junitxml=pytest-postgres-runtime.xml
+          tests/test_app_postgres_integration.py
+          tests/test_postgres_migrations_integration.py
+          tests/test_sqlite_to_postgres_importer_integration.py
+
+      - name: Upload PostgreSQL runtime acceptance report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pytest-postgres-runtime-report
+          path: pytest-postgres-runtime.xml
+          if-no-files-found: warn
+          retention-days: 14
       - name: Upload PostgreSQL application smoke report
         if: always()
         uses: actions/upload-artifact@v4
