@@ -2475,6 +2475,7 @@ def test_quote_commercial_breakdown_revision_and_order_snapshot(client):
         assert current["available_quantity"]==8
         assert archived["total_amount"]==10000000+500000+250000+100000-350000
         assert archived["available_quantity"]==12
+        assert archived["price_breakdown"]["shipping_cost"]==250000
     buyer=flask_app.test_client()
     login(buyer,"commercial-buyer@example.com")
     accepted=buyer.post(f"/quote/{quote['id']}/decision/accepted",data={"_csrf":csrf(buyer)})
