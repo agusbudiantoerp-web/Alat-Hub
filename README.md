@@ -1,6 +1,6 @@
 # AlatHub — B2B Heavy Equipment & Spare Parts Marketplace
 
-AlatHub adalah marketplace B2B nasional Indonesia untuk alat berat dan spare part. MVP menyediakan listing alat berat untuk jual/sewa dan spare part untuk dijual dengan foto, moderasi admin, pencarian, filter lokasi dan rentang harga, pengurutan, serta sitemap listing publik, RFQ buyer, quotation supplier dengan masa berlaku dan revisi, keputusan buyer, notifikasi in-app, serta order lifecycle tanpa escrow. Buyer dan supplier mendaftarkan nomor kontak yang dapat diperbarui di profil; nomor kontak hanya dibagikan setelah quotation diterima dan order dibuat.
+AlatHub adalah marketplace B2B nasional Indonesia untuk alat berat dan spare part. MVP menyediakan listing alat berat untuk jual/sewa dan spare part untuk dijual dengan foto, moderasi admin, pencarian, filter lokasi dan rentang harga, pengurutan, serta sitemap listing publik, RFQ buyer, quotation supplier dengan masa berlaku dan revisi, keputusan buyer, notifikasi in-app, serta order lifecycle tanpa escrow. Buyer dan supplier dapat mendaftarkan nomor kontak privat untuk kebutuhan administrasi; nomor tersebut tidak ditampilkan otomatis kepada lawan transaksi. Diskusi komersial diarahkan ke percakapan internal yang terikat pada RFQ/order, dengan moderasi awal untuk nomor telepon, email, akun sosial, dan tautan kontak.
 
 ## Status
 Branch `development` berisi implementasi MVP awal. Belum dinyatakan production-ready dan belum di-deploy. Pengujian penerimaan menyeluruh dilakukan setelah seluruh pengembangan selesai.
@@ -93,7 +93,7 @@ Supplier dapat mengirim dokumen NIB/NPWP/akta (PDF/JPG/PNG maksimal 5 MB) melalu
 - Tidak ada billing, langganan otomatis, pembayaran, invoice, atau komisi yang dieksekusi. Paket ini hanya kontrol entitlement internal untuk pengujian dan perencanaan komersial.
 
 ## Fitur yang belum termasuk MVP
-Escrow/pembayaran, chat real-time, verifikasi eksternal perusahaan, notifikasi email/WhatsApp, dan integrasi logistik.
+Escrow/pembayaran, chat real-time/push, lampiran percakapan, pemindaian konten/file lanjutan, verifikasi eksternal perusahaan, notifikasi email/WhatsApp, dan integrasi logistik.
 
 
 ## Next implementation work
@@ -114,3 +114,9 @@ The GitHub Actions workflow preserves a diagnostics artifact on every run, inclu
 ## Release gate
 
 Before any production launch, follow the evidence-based checklist in [docs/RELEASE_GATE.md](docs/RELEASE_GATE.md). The current branch is development and is not certified production-ready.
+
+
+## Percakapan internal dan perlindungan kontak (fondasi)
+Buyer dan supplier yang memiliki quotation pada RFQ, atau menjadi pihak pada order, dapat berkomunikasi melalui menu Pesan. Setiap thread dibatasi pada pasangan buyer-supplier dan konteks RFQ/order. Pesan menyimpan pengirim, isi, dan waktu; pesan tidak dapat dibaca oleh akun yang bukan pihak transaksi. Moderasi awal menolak pola nomor telepon Indonesia, email, akun sosial, dan tautan kontak eksternal; konten yang ditolak tidak disimpan, hanya kode alasan dan metadata moderasi yang dicatat.
+
+**Batasan:** ini fondasi percakapan berbasis halaman (bukan real-time), belum mendukung lampiran, notifikasi push/email, deteksi obfuscation yang komprehensif, antrean banding moderasi, atau akses percakapan berbasis seluruh anggota perusahaan. Deteksi pola dapat menghasilkan false positive/false negative dan tidak boleh dianggap sebagai jaminan bahwa transaksi tidak dapat dilakukan di luar platform. Jadwal inspeksi/kunjungan lokasi yang transparan dan pencatatan tindak lanjut masih perlu dikembangkan.
