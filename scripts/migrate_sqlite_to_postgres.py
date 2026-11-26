@@ -129,6 +129,29 @@ def validate_foreign_key_table_order(source, table_order):
                 )
 
 
+
+def validate_append_only_source_guards(source):
+    """Require the source SQLite DB to contain every reviewed immutable-record trigger."""
+    actual = {
+        row[0]
+        for row in source.execute(
+            "SELECT name FROM sqlite_master WHERE type='trigger'"
+        ).fetchall()
+    }
+    expected = {trigger_name for trigger_name, *_ in APPEND_ONLY_GUARDS}
+    missing = expected - actual
+    unexpected = actual - expected
+    if missing or unexpected:
+        details = []
+        if missing:
+            details.append("missing: " + ", ".join(sorted(missing)))
+        if unexpected:
+            details.append("unexpected: " + ", ".join(sorted(unexpected)))
+        raise ValueError(
+            "Source append-only trigger schema does not match the reviewed allowlist ("
+            + "; ".join(details) + "). Refusing migration."
+        )
+
 def open_readonly_source(path):
     """Open an existing SQLite database read-only using a properly escaped URI."""
     database_uri = Path(path).resolve().as_uri() + "?mode=ro"
@@ -271,6 +294,7 @@ def main():
             raise SystemExit("Source schema does not match the migration allowlist (" + "; ".join(details) + "). Update TABLE_ORDER and review dependencies before retrying.")
         try:
             validate_foreign_key_table_order(source, TABLE_ORDER)
+            validate_append_only_source_guards(source)
         except ValueError as exc:
             raise SystemExit(str(exc)) from exc
         counts = {name: source.execute(f'SELECT COUNT(*) FROM "{name}"').fetchone()[0] for name in TABLE_ORDER}
