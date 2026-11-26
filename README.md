@@ -99,7 +99,7 @@ See [`docs/NEXT_IMPLEMENTATION.md`](docs/NEXT_IMPLEMENTATION.md) for the consoli
 
 ## Architecture and production data services
 
-The production database and file-storage decisions, required adapter work, migration gates, and release blockers are documented in [docs/ADR_PRODUCTION_DATA_SERVICES.md](docs/ADR_PRODUCTION_DATA_SERVICES.md). The current application remains SQLite/filesystem-based; the migration script does not provide PostgreSQL runtime support.
+The production database and file-storage decisions, required adapter work, migration gates, and release blockers are documented in [docs/ADR_PRODUCTION_DATA_SERVICES.md](docs/ADR_PRODUCTION_DATA_SERVICES.md). SQLite remains the default runtime and filesystem uploads remain the current storage implementation. The `development` branch includes an opt-in PostgreSQL runtime and SQLite importer, but full CI acceptance, route parity, concurrency, backup/restore, and production cutover are still pending. Shared object storage is not implemented.
 
 ## Commercial model specification
 
