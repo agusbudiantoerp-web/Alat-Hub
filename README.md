@@ -124,3 +124,11 @@ Buyer dan supplier yang memiliki quotation pada RFQ, atau menjadi pihak pada ord
 
 ## Jadwal inspeksi dan kunjungan lokasi
 Pada thread RFQ/order, buyer atau supplier yang menjadi pihak transaksi dapat mengajukan jadwal inspeksi/kunjungan dengan lokasi, tanggal/waktu WIB, dan agenda. Usulan disimpan sebagai catatan transaksi dan pihak lawan menerima notifikasi in-app. Kunjungan fisik diperbolehkan dan tidak dianggap pelanggaran anti-bypass. Fitur ini belum mencakup konfirmasi/penjadwalan ulang dua arah, check-in, daftar peserta, atau laporan hasil inspeksi.
+
+
+## Workspace organisasi dan akses berbasis peran — RC13
+AlatHub kini memperluas akses transaksi untuk anggota aktif dalam satu organisasi buyer atau supplier. Dashboard RFQ, quotation, order, riwayat revisi, sengketa, listing, dan invoice supplier menggunakan daftar anggota aktif organisasi. Aksi sensitif diperiksa berdasarkan role di server. Owner/company admin dapat mengubah peran, menangguhkan/mengaktifkan anggota, mencabut undangan, dan melihat audit aktivitas organisasi.
+
+Quotation supplier dibatasi satu klaim per organisasi untuk setiap RFQ; quotation lama dibackfill ke tabel klaim organisasi. Notifikasi transaksi utama dikirim kepada anggota aktif organisasi, bukan hanya akun pemilik record.
+
+**Batasan:** beberapa operasi administratif dan integrasi eksternal masih perlu acceptance/security review. Satu akun tetap hanya dapat menjadi anggota satu organisasi. Owner transfer, multi-company switching, pengiriman email undangan, dan semua kemungkinan route non-dashboard belum dianggap selesai sampai audit dan pengujian akhir.
