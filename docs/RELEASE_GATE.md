@@ -167,3 +167,17 @@ Commits on `development`:
 - Regression test: `c8caa96fefee1ec95ee804c0dbd38a4cd43fb5bc`
 
 The test is committed but has not been executed successfully. CI runner provisioning remains an unresolved release blocker; PostgreSQL concurrency acceptance still requires a live PostgreSQL test environment. This guard does not replace payment-gateway reconciliation or bank-statement reconciliation.
+
+## Commission invoice creation serialization — 2026-11-26
+
+Commission draft invoice creation now serializes access to the source accrual before checking that it remains approved and before creating the invoice/link:
+- PostgreSQL locks the accrual row with `SELECT ... FOR UPDATE`.
+- SQLite starts `BEGIN IMMEDIATE` when no transaction is active.
+- The existing one-to-one constraints on `commission_accrual_invoices.accrual_id` and `invoice_id` remain the database-level duplicate barrier.
+- The regression test additionally asserts that a repeated draft request leaves exactly one invoice link, one commission-accrual invoice event, and one draft audit entry.
+
+Commits:
+- Application: `74f6281d43b7eade97cb409586b5dc63254e87dd`
+- Regression test: `a494efbf73e2928044a4e2409bacd4c90b9111f7`
+
+The regression test is committed but has not been executed successfully. This is not evidence of a live concurrent multi-admin test; PostgreSQL concurrency acceptance still requires a working CI runner and PostgreSQL test service.
