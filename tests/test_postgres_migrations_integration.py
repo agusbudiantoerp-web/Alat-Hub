@@ -66,6 +66,29 @@ def test_postgres_migration_runner_rejects_changed_migration(postgres_connection
 
 
 
+def test_postgres_migration_failure_rolls_back_schema_and_ledger(postgres_connection):
+    """A failed migration must not leave partial DDL or a recorded version."""
+    import psycopg
+
+    migration = Migration(
+        1,
+        "migration that must roll back",
+        "CREATE TABLE rollback_probe(id BIGINT PRIMARY KEY); "
+        "INSERT INTO missing_table(id) VALUES (1);",
+    )
+    with pytest.raises(psycopg.errors.UndefinedTable):
+        apply_migrations(postgres_connection, [migration])
+
+    table = postgres_connection.execute(
+        "SELECT to_regclass('rollback_probe')"
+    ).fetchone()[0]
+    ledger = postgres_connection.execute(
+        "SELECT to_regclass('alathub_schema_migrations')"
+    ).fetchone()[0]
+    assert table is None
+    assert ledger is None
+
+
 def test_full_alathub_initial_schema_migration(postgres_connection):
     sql = Path("migrations/postgres/0001_initial_schema.sql").read_text(encoding="utf-8")
     migration = Migration(1, "AlatHub initial schema", sql)
