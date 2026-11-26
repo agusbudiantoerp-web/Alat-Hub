@@ -189,3 +189,11 @@ Regression tests cover both shared primary/foreign keys and ordinary integer ide
 A programmatic comparison of the current `app.py` SQLite schema and the importer allowlist confirms that the existing 22-table order already places all referenced parent tables before their child tables. In particular, `platform_commission_policies` is created before `order_commission_snapshots`; no reorder was required.
 
 To prevent a future regression, the importer now inspects SQLite `PRAGMA foreign_key_list` metadata and rejects an invalid table order before touching the PostgreSQL target. Tests cover both a valid dependency order and an intentionally invalid child-before-parent order.
+
+## Full schema parity regression gate — 2026-11-26
+
+The source comparison now covers all 22 SQLite application tables against all 22 PostgreSQL tables, including exact column-name sets after the two additive quote/order fields. Separate regression tests compare all seven SQLite append-only triggers to the PostgreSQL guard allowlist and compare all explicit application index names.
+
+The dependency validator is also tested against the complete SQLite `SCHEMA` from `app.py`, rather than only a synthetic two-table example. This guards the actual table creation order used by the importer.
+
+The audit's current static comparison found no missing/extra tables or columns, and all seven trigger names and all 17 explicit index names match. This is a source inspection result, not an executed pytest or live PostgreSQL result.
