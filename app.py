@@ -160,6 +160,60 @@ CREATE TABLE IF NOT EXISTS users (
  role TEXT NOT NULL CHECK(role IN ('buyer','supplier','admin')),
  company TEXT NOT NULL, phone TEXT DEFAULT '', active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS companies (
+ id INTEGER PRIMARY KEY,
+ legal_name TEXT NOT NULL,
+ normalized_name TEXT NOT NULL,
+ account_type TEXT NOT NULL CHECK(account_type IN ('buyer','supplier')),
+ status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','suspended')),
+ verification_status TEXT NOT NULL DEFAULT 'pending' CHECK(verification_status IN ('pending','under_review','verified','rejected','suspended')),
+ created_by INTEGER REFERENCES users(id),
+ created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL,
+ UNIQUE(normalized_name,account_type)
+);
+CREATE INDEX IF NOT EXISTS idx_companies_status_type ON companies(status,account_type);
+CREATE TABLE IF NOT EXISTS company_memberships (
+ id INTEGER PRIMARY KEY,
+ company_id INTEGER NOT NULL REFERENCES companies(id),
+ user_id INTEGER NOT NULL UNIQUE REFERENCES users(id),
+ role TEXT NOT NULL CHECK(role IN ('owner','company_admin','procurement_manager','procurement_staff','finance','viewer','supplier_manager','supplier_staff')),
+ status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('invited','active','suspended','removed')),
+ invited_by INTEGER REFERENCES users(id),
+ joined_at TEXT NOT NULL,
+ created_at TEXT NOT NULL,
+ UNIQUE(company_id,user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_company_memberships_company ON company_memberships(company_id,status,role);
+CREATE TABLE IF NOT EXISTS company_invitations (
+ id INTEGER PRIMARY KEY,
+ company_id INTEGER NOT NULL REFERENCES companies(id),
+ email TEXT NOT NULL,
+ role TEXT NOT NULL CHECK(role IN ('company_admin','procurement_manager','procurement_staff','finance','viewer','supplier_manager','supplier_staff')),
+ token_hash TEXT NOT NULL UNIQUE,
+ invited_by INTEGER NOT NULL REFERENCES users(id),
+ expires_at TEXT NOT NULL,
+ accepted_at TEXT,
+ revoked_at TEXT,
+ created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_company_invitations_email ON company_invitations(email,expires_at);
+CREATE TABLE IF NOT EXISTS company_audit_events (
+ id INTEGER PRIMARY KEY,
+ company_id INTEGER NOT NULL REFERENCES companies(id),
+ actor_user_id INTEGER REFERENCES users(id),
+ target_user_id INTEGER REFERENCES users(id),
+ event_type TEXT NOT NULL,
+ detail TEXT NOT NULL DEFAULT '',
+ created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_company_audit_events_company ON company_audit_events(company_id,created_at);
+CREATE TRIGGER IF NOT EXISTS company_audit_events_no_update
+ BEFORE UPDATE ON company_audit_events
+ BEGIN SELECT RAISE(ABORT, 'company audit events are append-only'); END;
+CREATE TRIGGER IF NOT EXISTS company_audit_events_no_delete
+ BEFORE DELETE ON company_audit_events
+ BEGIN SELECT RAISE(ABORT, 'company audit events are append-only'); END;
 CREATE TABLE IF NOT EXISTS listings (
  id INTEGER PRIMARY KEY, supplier_id INTEGER NOT NULL REFERENCES users(id),
  kind TEXT NOT NULL CHECK(kind IN ('equipment','parts')), deal_type TEXT NOT NULL DEFAULT 'sale' CHECK(deal_type IN ('sale','rent')), title TEXT NOT NULL,
@@ -449,6 +503,43 @@ def notify_user(user_id,title,message,link="/dashboard"):
                  (user_id,title,message,link,datetime.now(timezone.utc).isoformat()))
 
 
+def migrate_legacy_company_accounts(conn):
+    """Backfill organization records for existing buyer/supplier accounts.
+
+    Existing account IDs, roles, credentials and commercial records are preserved.
+    The legacy user.role remains the runtime authorization source until the
+    organization-aware route migration is completed.
+    """
+    rows=conn.execute(
+        "SELECT id,email,role,company,created_at FROM users WHERE role IN ('buyer','supplier') ORDER BY id"
+    ).fetchall()
+    for user in rows:
+        legal_name=(user["company"] or "").strip()
+        normalized=" ".join(legal_name.casefold().split())
+        if not normalized:
+            continue
+        account_type=user["role"]
+        now=datetime.now(timezone.utc).isoformat()
+        conn.execute(
+            """INSERT OR IGNORE INTO companies
+               (legal_name,normalized_name,account_type,status,verification_status,created_by,created_at,updated_at)
+               VALUES(?,?,?,'active','pending',?,?,?)""",
+            (legal_name,normalized,account_type,user["id"],user["created_at"] or now,now)
+        )
+        company=conn.execute(
+            "SELECT id FROM companies WHERE normalized_name=? AND account_type=?",
+            (normalized,account_type)
+        ).fetchone()
+        if not company:
+            raise RuntimeError("Gagal membuat company record untuk akun lama.")
+        conn.execute(
+            """INSERT OR IGNORE INTO company_memberships
+               (company_id,user_id,role,status,joined_at,created_at)
+               VALUES(?,?,'owner','active',?,?)""",
+            (company["id"],user["id"],user["created_at"] or now,now)
+        )
+
+
 def init_db():
     backend=app.config.get("DATABASE_BACKEND", "sqlite")
     if backend=="postgresql":
@@ -469,6 +560,7 @@ def init_db():
         return
     conn=db()
     conn.executescript(SCHEMA)
+    migrate_legacy_company_accounts(conn)
     # Idempotent additive migrations for databases created by earlier AlatHub iterations.
     user_columns={row["name"] for row in conn.execute("PRAGMA table_info(users)").fetchall()}
     if "phone" not in user_columns:
@@ -520,6 +612,7 @@ def init_db():
         (13,"commission accrual review ledger"),
         (14,"commission accrual invoice issuance links"),
         (15,"append-only quotation revision history"),
+        (16,"company accounts, memberships, invitations and audit foundation"),
     ]
     for version,name in migration_rows:
         conn.execute(
