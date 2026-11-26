@@ -261,3 +261,18 @@ The PostgreSQL integration suite now also exercises the SQLite-shaped facade aga
 The login-attempt reset path in `app.py` no longer uses SQLite's `INSERT OR REPLACE` delete-and-reinsert behavior. It now uses an explicit conflict-key upsert (`ON CONFLICT(ip) DO UPDATE`) supported by modern SQLite and PostgreSQL, preserving the existing reset semantics without a hidden delete. A smoke regression test covers an expired lockout window and confirms the row is reset rather than duplicated.
 
 This removes the one known `INSERT OR REPLACE` call from the application SQL inventory. The remaining PostgreSQL runtime blockers are startup/schema handling, PRAGMA and backup/restore paths, generated-ID cursor behavior across the full route set, and complete route parity.
+
+## Flask runtime branch integration — 2026-11-26
+
+The Flask application now has an explicit opt-in `DATABASE_BACKEND=postgresql` path on the development branch:
+- opens a schema-scoped psycopg connection through the compatibility facade;
+- initializes a fresh PostgreSQL schema through the versioned migration runner;
+- recognizes a SQLite-imported target through the importer's initial-schema checksum ledger;
+- seeds the legacy application migration history (versions 1–14) idempotently;
+- provides PostgreSQL-aware `db-status` and `/health` responses;
+- refuses to run SQLite backup/restore commands against PostgreSQL;
+- preserves the existing SQLite default and health response.
+
+The existing 62-test marketplace smoke suite can now be run in a separate PostgreSQL mode using `ALATHUB_RUN_POSTGRES_APP_TESTS=1`; the CI workflow includes that additional run. SQLite-only schema/backup tests are explicitly skipped in this mode, while the core buyer/supplier/RFQ/quote/order and billing routes are included in the shared smoke suite. A dedicated PostgreSQL end-to-end marketplace test also exercises registration, RFQ, quote acceptance, order events, and migration history.
+
+**Runtime code is integrated in development, but not accepted or production-ready yet.** The latest workflow still fails before runner steps are available; the test report has not been generated. Keep SQLite as the production backend until the complete CI suite passes and backup/restore and concurrency gates are rehearsed.
