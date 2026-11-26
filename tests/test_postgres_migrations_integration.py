@@ -51,6 +51,49 @@ def test_postgres_migration_runner_applies_and_is_idempotent(postgres_connection
     ).fetchone() == ("AlatHub",)
 
 
+def test_postgres_concurrent_migration_runners_apply_version_once(postgres_connection):
+    """Two independent connections racing on one version must apply it once."""
+    import threading
+    import psycopg
+
+    schema = postgres_connection.execute("SELECT current_schema()").fetchone()[0]
+    barrier = threading.Barrier(2)
+    migration = Migration(
+        1,
+        "concurrent migration",
+        "CREATE TABLE concurrent_migration_probe(id BIGINT PRIMARY KEY)",
+    )
+    outcomes = []
+    failures = []
+
+    def run_migration():
+        try:
+            with psycopg.connect(DATABASE_URL) as connection:
+                connection.execute(
+                    "SELECT set_config('search_path', %s, false)", (schema,)
+                )
+                barrier.wait(timeout=10)
+                outcomes.append(apply_migrations(connection, [migration]))
+        except Exception as exc:
+            failures.append(exc)
+
+    workers = [threading.Thread(target=run_migration) for _ in range(2)]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join(timeout=20)
+
+    assert all(not worker.is_alive() for worker in workers)
+    assert failures == []
+    assert sorted(outcomes, key=len) == [[], [1]]
+    assert postgres_connection.execute(
+        "SELECT count(*) FROM alathub_schema_migrations WHERE version=1"
+    ).fetchone()[0] == 1
+    assert postgres_connection.execute(
+        "SELECT to_regclass('concurrent_migration_probe')"
+    ).fetchone()[0] is not None
+
+
 def test_postgres_migration_runner_uses_transaction_scoped_advisory_lock(postgres_connection):
     """The runner serializes concurrent migration checks through PostgreSQL."""
     import inspect
