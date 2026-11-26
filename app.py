@@ -1215,6 +1215,14 @@ def company_home():
              AND expires_at>? ORDER BY id DESC""",
         (company_id,datetime.now(timezone.utc).isoformat())
     ).fetchall()
+    events=db().execute(
+        """SELECT e.event_type,e.detail,e.created_at,actor.email AS actor_email,target.email AS target_email
+           FROM company_audit_events e
+           LEFT JOIN users actor ON actor.id=e.actor_user_id
+           LEFT JOIN users target ON target.id=e.target_user_id
+           WHERE e.company_id=? ORDER BY e.id DESC LIMIT 100""",
+        (company_id,)
+    ).fetchall()
     can_manage=membership["role"] in ("owner","company_admin")
     return page("Organisasi perusahaan","""<div class=card>
       <h1>Organisasi perusahaan</h1><p><b>{{company.legal_name}}</b></p>
@@ -1234,7 +1242,9 @@ def company_home():
       </div>
       <div class=card><h2>Undangan aktif</h2><table><tr><th>Email</th><th>Peran</th><th>Kedaluwarsa</th><th>Aksi</th></tr>
       {% for inv in invitations %}<tr><td>{{inv.email}}</td><td>{{inv.role}}</td><td>{{inv.expires_at[:10]}}</td><td><form method=post action="/company/invitations/{{inv.id}}/revoke"><input type=hidden name=_csrf value="{{csrf}}"><button class=danger>Cabut</button></form></td></tr>{% else %}<tr><td colspan=4>Tidak ada undangan aktif.</td></tr>{% endfor %}</table></div>{% endif %}
-      """,company=membership,members=members,invitations=invitations,can_manage=can_manage)
+      <div class=card><h2>Riwayat aktivitas organisasi</h2><table><tr><th>Waktu</th><th>Aktivitas</th><th>Pelaku</th><th>Anggota terkait</th><th>Detail</th></tr>
+      {% for e in events %}<tr><td>{{e.created_at[:16]}}</td><td>{{e.event_type}}</td><td>{{e.actor_email or 'Sistem'}}</td><td>{{e.target_email or '—'}}</td><td>{{e.detail}}</td></tr>{% else %}<tr><td colspan=5>Belum ada aktivitas.</td></tr>{% endfor %}</table></div>
+      """,company=membership,members=members,invitations=invitations,events=events,can_manage=can_manage)
 
 
 @app.post("/company/invitations")
