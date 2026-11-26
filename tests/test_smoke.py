@@ -944,6 +944,16 @@ def test_supplier_company_document_private_upload_and_admin_review(client):
     approved_upload=client.get(f"/company-document/{document_id}")
     assert approved_upload.status_code==200
 
+def test_oversized_supplier_document_upload_returns_clear_413(client):
+    register(client,"Large Upload Co","large-upload@example.com","supplier")
+    login(client,"large-upload@example.com")
+    response=client.post("/supplier/verification",data={
+        "_csrf":csrf(client),"document_type":"nib",
+        "document":(BytesIO(b"x"*(5*1024*1024+1)),"oversized.pdf")
+    },content_type="multipart/form-data")
+    assert response.status_code==413
+    assert b"Ukuran unggahan maksimal 5 MB" in response.data
+
 def test_supplier_company_document_rejects_invalid_content_and_extensions(client):
     register(client,"Supplier Verification Co","verify@example.com","supplier")
     login(client,"verify@example.com")
