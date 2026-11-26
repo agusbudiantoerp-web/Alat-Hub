@@ -1820,3 +1820,17 @@ def test_explicit_postgresql_backend_never_falls_back_to_sqlite():
                 db()
     finally:
         flask_app.config.update(DATABASE_BACKEND=old_backend, DATABASE_URL=old_url)
+
+
+
+def test_postgres_append_only_guard_ddl_uses_valid_dollar_quoting():
+    from scripts.migrate_sqlite_to_postgres import (
+        APPEND_ONLY_GUARDS,
+        postgres_append_only_guard_ddl,
+    )
+
+    statements = postgres_append_only_guard_ddl()
+    assert len(statements) == len(APPEND_ONLY_GUARDS) * 2
+    function_ddl = statements[::2]
+    assert all("LANGUAGE plpgsql AS $$" in statement for statement in function_ddl)
+    assert all(statement.endswith("END; $$") for statement in function_ddl)
