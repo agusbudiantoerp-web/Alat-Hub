@@ -240,3 +240,14 @@ SQLite adapter transactions now preserve an outer transaction when an inner unit
 Added regression tests for inner rollback with continued outer work and nested success. Added a live PostgreSQL adapter acceptance module that verifies mapping rows, INSERT RETURNING identity, executemany, cursor context closure, and transaction rollback in an isolated temporary schema. This module is configured to run in the existing PostgreSQL 16 CI job.
 
 These are implementation and test artifacts. The current Actions runner has failed before executing steps, so no pass/fail result from Python tests is available yet.
+
+## SQLite-shaped PostgreSQL connection facade — 2026-11-26
+
+Added an opt-in `PostgresConnectionFacade` and `CompatibleCursor` to bridge common application call patterns while preserving mapping and positional row access. It currently supports:
+- `execute` and `executemany` with qmark translation;
+- automatic primary-key `RETURNING` for single INSERTs, including the known shared/nonstandard key tables;
+- safe `INSERT OR IGNORE` translation to `ON CONFLICT DO NOTHING`;
+- explicit rejection of SQLite `INSERT OR REPLACE` semantics rather than silently changing data behavior;
+- cursor fetch/close/context-manager behavior and `lastrowid` compatibility.
+
+Contract tests cover the translation and generated-ID cases. This facade remains opt-in and has not been wired into Flask. SQLite schema startup, PRAGMA maintenance, backups, all route SQL, and conflict semantics still need a deliberate PostgreSQL branch and end-to-end parity coverage. Do not enable it by setting an environment variable.
