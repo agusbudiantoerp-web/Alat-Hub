@@ -51,3 +51,12 @@ Do not advertise AlatHub as production-ready or invite real transactions until C
 - [x] Supplier dashboard reports indicative item match count using part-number preference and generic listing fallback.
 - [x] Multi-item quotation captures stock availability per requested line and records shortfall.
 - [ ] Stock reservation and decrement are not implemented; stock is a supplier declaration snapshot.
+
+
+## RC11 — percakapan transaksi internal (fondasi selesai di branch)
+- [x] Thread pesan per RFQ dan order dengan otorisasi pasangan buyer-supplier.
+- [x] Filter awal nomor telepon, email, akun sosial, dan tautan eksternal.
+- [x] Pesan yang diblokir tidak disimpan; hanya metadata alasan moderasi dicatat.
+- [x] Uji regresi ditambahkan untuk akses thread, penolakan kontak, dan perlindungan part number.
+- [ ] Belum diuji end-to-end; pengujian tetap ditahan sampai fase penerimaan menyeluruh.
+- [ ] Belum real-time, belum ada attachment scanning, human review/appeal, site-visit log, dan company-wide access.
