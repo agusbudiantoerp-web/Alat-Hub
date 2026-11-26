@@ -45,6 +45,12 @@ def initialize_postgres_database(
         / "0001_initial_schema.sql"
     )
     migration = Migration(1, "AlatHub initial schema", path.read_text(encoding="utf-8"))
+    active_disputes_migration = Migration(
+        2,
+        "one active dispute per order",
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_order_disputes_one_active_per_order "
+        "ON order_disputes(order_id) WHERE status IN ('open','investigating');",
+    )
     with connection.cursor() as cursor:
         cursor.execute(
             "SELECT to_regclass('alathub_schema_migrations') AS ledger_relation"
@@ -73,7 +79,7 @@ def initialize_postgres_database(
                 raise RuntimeError(
                     "PostgreSQL schema has tables but no initial AlatHub baseline record."
                 )
-    applied = apply_migrations(connection, [migration])
+    applied = apply_migrations(connection, [migration, active_disputes_migration])
 
     timestamp = datetime.now(timezone.utc).isoformat()
     with connection.transaction():
