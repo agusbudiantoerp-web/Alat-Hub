@@ -1,6 +1,6 @@
 # PostgreSQL runtime adapter — engineering inventory
 
-Status: design and source inventory only. The Flask runtime remains SQLite-only. Do not set `DATABASE_PATH` to a PostgreSQL URL and do not perform production cutover.
+Status: opt-in PostgreSQL runtime branch is integrated on `development`; SQLite remains the default. Runtime acceptance and production cutover are still pending. Do not point `DATABASE_PATH` at a PostgreSQL URL.
 
 Reviewed source: `app.py` on branch `development`, blob `15f0bbe28d4be3cc9672739a363a6294247fb674`, 1,840 lines.
 
@@ -8,13 +8,13 @@ Reviewed source: `app.py` on branch `development`, blob `15f0bbe28d4be3cc9672739
 
 | Pattern in current app.py | Count | Adapter work required |
 |---|---:|---|
-| `.execute(` calls | 192 | Centralize execution and parameter handling; audit every query |
+| `.execute(` calls | 193 | Centralize execution and parameter handling; audit every query |
 | `?` characters | 403 | Replace SQLite qmark binding safely; do not blind-replace inside SQL strings |
 | `sqlite3.connect(` | 4 | Route request, backup, snapshot, and migration connections through explicit backend-specific factories |
 | `PRAGMA` references | 18 | Replace with backend-neutral health/metadata operations or PostgreSQL equivalents |
 | `lastrowid` | 10 | Use `INSERT ... RETURNING id` and a consistent result contract |
 | `INSERT OR IGNORE` | 2 | Translate to explicit `ON CONFLICT ... DO NOTHING` with correct conflict targets |
-| `INSERT OR REPLACE` | 1 | Redesign as explicit `INSERT ... ON CONFLICT DO UPDATE`; SQLite REPLACE delete/insert semantics must not be copied blindly |
+| `INSERT OR REPLACE` | 0 | The sole application call was replaced by explicit `ON CONFLICT(ip) DO UPDATE`; no SQLite REPLACE syntax remains in `app.py` |
 | `executescript(` | 1 | Replace implicit multi-statement schema setup with versioned migrations |
 | `row_factory` | 1 | Provide a mapping-row abstraction matching current named-column access |
 
