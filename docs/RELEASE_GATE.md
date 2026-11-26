@@ -223,3 +223,13 @@ Media cleanup hardening commits:
 - Restrict orphan candidates to generated UUID filenames: `b292c6906be9803ad24f1c10e71dbab9b8a6caff`
 - Test that unrelated root/private files survive explicit cleanup: `fef8faeea8da3029a1d7145b054eee90df7da770`
 - Deployment usage clarification: `e0af34bd87d3ecc0703485a92a134669fe3261b4`
+
+## Unpublished listing image cache protection — 2026-11-26
+
+The listing media endpoint now distinguishes public approved/active images from owner/admin previews of pending or inactive listings. Preview responses are marked `private, no-store, max-age=0` with `Pragma: no-cache`; only approved images from active suppliers retain the public 24-hour cache. All image responses also set `X-Content-Type-Options: nosniff`. A regression test checks the private preview and public approved cache headers.
+
+Commits:
+- Application: `5e35ee80a7b7c2aae7252e90a09a46bc9cfacd85`
+- Regression test: `97fda64a3592a29bce05e0003cf2f41adcdfffde`
+
+The regression test is committed but not yet executed successfully.
