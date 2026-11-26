@@ -295,7 +295,7 @@ CREATE INDEX IF NOT EXISTS idx_listing_reports_status ON listing_reports(status,
 """
 
 def validate_database_path(path):
-    # Runtime currently supports SQLite only. Never let a PostgreSQL URL become
+    # This helper validates SQLite paths only. Never let a PostgreSQL URL become
     # a local SQLite filename and silently create a misleading database file.
     if isinstance(path, str) and (path.startswith("postgres://") or path.startswith("postgresql://")):
         raise RuntimeError(
@@ -423,7 +423,8 @@ def init_db():
 
 @app.cli.command("db-status")
 def db_status():
-    """Show database engine, schema migration history, and SQLite integrity."""
+    """Show backend, migration history, and database integrity/constraint status."""
+    init_db()
     conn=db()
     versions=conn.execute("SELECT version,name,applied_at FROM schema_migrations ORDER BY version").fetchall()
     if app.config.get("DATABASE_BACKEND", "sqlite")=="postgresql":
