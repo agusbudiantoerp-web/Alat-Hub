@@ -30,7 +30,7 @@ Action required outside code: inspect repository Actions settings and billing/us
 - [x] Reasoned account activation/deactivation with audit trail and affected-user notification
 - [x] Reasoned listing deactivation/rejection and conditional moderation updates for stale admin actions
 - [x] Conditional quotation revision/decision updates and accepted-row reread for immutable commercial snapshots
-- [ ] Immutable revision-by-revision quotation history; current submitted revisions overwrite the current quote row
+- [x] Immutable revision-by-revision quotation history; prior submitted values are archived before a revision, visible only to the RFQ buyer, submitting supplier, and admin, and protected by append-only database triggers.
 
 ### Billing foundation
 - [x] Invoice and billing event schema exists (migration 9)
@@ -246,3 +246,8 @@ The regression test is committed but not yet executed successfully.
 ## Backup integrity follow-up — 2026-11-26
 
 SQLite backup creation now checks both `PRAGMA integrity_check` and `PRAGMA foreign_key_check` before reporting success. Restore validates the same two conditions against the source backup before creating the pre-restore snapshot or replacing the active database. A source with broken foreign-key references is rejected without touching the active database. Regression coverage is committed; execution remains pending until GitHub provisions a runner.
+
+
+## Quotation revision history completion — 2026-11-26
+
+Every pre-acceptance supplier revision now archives the previous submitted values with a monotonically increasing revision number before updating the current quote. The history table rejects UPDATE and DELETE, and dashboard queries scope history to the RFQ buyer, the submitting supplier, or admin. Regression coverage verifies the archived price/revision number and append-only protections. The test is committed but has not yet been executed successfully because GitHub Actions runner provisioning remains blocked; implementation is present, acceptance is pending.

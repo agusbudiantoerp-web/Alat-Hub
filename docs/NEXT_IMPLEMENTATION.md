@@ -19,7 +19,7 @@ Dokumen ini adalah urutan implementasi berikutnya pada branch `development`. Ite
 - [x] Require explicit delivery/mobilization, warranty, return/hand-back, and exclusion terms in supplier quotations; retain the accepted commercial snapshot. Unit rate, rental period, operator/fuel, and deposit still require product-level review.
 - For spare parts, clarify part number, condition, quantity/stock, warranty/return terms, shipping, and delivery estimates.
 - [x] Accepted commercial snapshot is retained and supplier revisions are blocked after buyer acceptance.
-- Preserve every pre-acceptance quotation revision as a separately retrievable immutable revision record; current revisions update the submitted quote row in place.
+- [x] Preserve every pre-acceptance quotation revision as a separately retrievable immutable revision record; revisions are shown to the relevant buyer, supplier, and admin, and history rows are append-only.
 - [x] Buyer/supplier dispute and cancellation pathways exist without holding funds or promising escrow.
 
 ## Work package 4 — Production data and operations

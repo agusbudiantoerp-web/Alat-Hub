@@ -51,7 +51,7 @@ Status diperbarui berdasarkan source code di branch `development`. Checklist han
 - [ ] RFQ multi-line items and attachment upload.
 - [x] Supplier matching by approved listing kind, transaction type, and category.
 - [x] One quotation per supplier/RFQ with controlled revision and conditional updates against concurrent acceptance/revision.
-- [ ] Immutable, separately retrievable history for every pre-acceptance quotation revision (current row is overwritten).
+- [x] Immutable, separately retrievable history for every pre-acceptance quotation revision; dashboard access is scoped to buyer, supplier, and admin, with append-only database protection.
 - [x] Explicit IDR price, price unit, lead time, and expiry date.
 - [x] Mandatory explicit delivery/mobilization, warranty, return, and exclusion terms in each supplier quotation.
 - [ ] Tax, delivery/mobilization components, and quotation line items.
@@ -137,3 +137,8 @@ The source-level compatibility inventory and gated implementation sequence are d
 - [x] Opt-in Flask runtime wiring and fail-closed backend selection are implemented on `development`.
 - [ ] Confirm successful CI execution; latest inspected jobs fail before runner steps and provide no pytest evidence.
 - [ ] Complete full route-level SQL parity, concurrency, backup/restore, and staging acceptance before any PostgreSQL production cutover.
+
+
+## Quotation history status — 2026-11-26
+
+Pre-acceptance revisions archive the prior quote values before the current quote row is updated. Each archived revision has a per-quote revision number and immutable append-only protection. The dashboard exposes only revisions belonging to the current buyer's RFQs or supplier's own quotations, while admin can review all revisions. Regression coverage exists; successful execution remains pending due to the GitHub Actions runner provisioning blocker.
