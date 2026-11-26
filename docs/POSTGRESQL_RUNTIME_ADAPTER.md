@@ -255,3 +255,9 @@ Contract tests cover the translation and generated-ID cases. This facade remains
 ## Live facade parity additions
 
 The PostgreSQL integration suite now also exercises the SQLite-shaped facade against the PostgreSQL service: `INSERT OR IGNORE` and conflict/no-row behavior, generated `lastrowid`, batch inserts without a RETURNING clause, qmark SELECTs, mapping and positional row access, and nested savepoint rollback that preserves the outer transaction.
+
+## First application SQL portability fix
+
+The login-attempt reset path in `app.py` no longer uses SQLite's `INSERT OR REPLACE` delete-and-reinsert behavior. It now uses an explicit conflict-key upsert (`ON CONFLICT(ip) DO UPDATE`) supported by modern SQLite and PostgreSQL, preserving the existing reset semantics without a hidden delete. A smoke regression test covers an expired lockout window and confirms the row is reset rather than duplicated.
+
+This removes the one known `INSERT OR REPLACE` call from the application SQL inventory. The remaining PostgreSQL runtime blockers are startup/schema handling, PRAGMA and backup/restore paths, generated-ID cursor behavior across the full route set, and complete route parity.
