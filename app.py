@@ -502,6 +502,13 @@ def prepare():
         if not token or not secrets.compare_digest(token, supplied):
             abort(400, "Invalid CSRF token")
 
+@app.errorhandler(413)
+def upload_too_large(_error):
+    # Flask rejects oversized multipart requests before route-level validation.
+    # Return a clear, non-sensitive response instead of the default HTML traceback page.
+    return ("Permintaan terlalu besar. Ukuran unggahan maksimal 5 MB.", 413,
+            {"Content-Type": "text/plain; charset=utf-8"})
+
 @app.after_request
 def security_headers(response):
     response.headers["X-Content-Type-Options"]="nosniff"
