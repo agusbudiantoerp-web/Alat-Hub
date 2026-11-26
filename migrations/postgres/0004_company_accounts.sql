@@ -78,7 +78,7 @@ CREATE TRIGGER company_audit_events_no_update
 INSERT INTO companies
     (legal_name,normalized_name,account_type,status,verification_status,created_by,created_at,updated_at)
 SELECT trim(u.company),
-       lower(regexp_replace(trim(u.company), '\\s+', ' ', 'g')),
+       lower(regexp_replace(trim(u.company), '\s+', ' ', 'g')),
        u.role,'active','pending',u.id,u.created_at,u.created_at
 FROM users u
 WHERE u.role IN ('buyer','supplier')
