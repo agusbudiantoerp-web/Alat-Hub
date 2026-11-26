@@ -2394,6 +2394,59 @@ def _verify_bundle_file(bundle_path):
         raise click.ClickException("Backup bundle tidak valid atau rusak: "+str(exc))
 
 
+
+@app.cli.command("prune-backups")
+@click.option("--keep-days",type=int,default=30,show_default=True,
+              help="Pertahankan semua backup dalam jumlah hari ini.")
+@click.option("--keep-latest",type=int,default=7,show_default=True,
+              help="Selalu pertahankan sejumlah backup terbaru.")
+@click.option("--apply",is_flag=True,help="Hapus kandidat. Tanpa opsi ini hanya simulasi.")
+def prune_backups(keep_days,keep_latest,apply):
+    """Safely prune old AlatHub bundle archives; dry-run is the default."""
+    if app.config.get("DATABASE_BACKEND","sqlite")!="sqlite":
+        raise click.ClickException("Prune backup bundle otomatis saat ini hanya mendukung SQLite.")
+    source_path=app.config["DATABASE"]
+    if source_path==":memory:":
+        raise click.ClickException("Prune backup tidak mendukung database in-memory.")
+    if keep_days<0 or keep_latest<1:
+        raise click.ClickException("--keep-days harus >= 0 dan --keep-latest harus >= 1.")
+    backup_dir=os.path.join(os.path.dirname(os.path.abspath(source_path)),"backups")
+    if os.path.islink(backup_dir):
+        raise click.ClickException("Direktori backup tidak boleh berupa symlink.")
+    if not os.path.isdir(backup_dir):
+        click.echo("Direktori backup belum ada; tidak ada file untuk dibersihkan.")
+        return
+    candidates=[]
+    for name in os.listdir(backup_dir):
+        if not (name.startswith("alathub-bundle-") and name.endswith(".zip")):
+            continue
+        try:
+            datetime.strptime(name,"alathub-bundle-%Y%m%d-%H%M%S.zip")
+        except ValueError:
+            continue
+        path=os.path.join(backup_dir,name)
+        if os.path.islink(path) or not os.path.isfile(path):
+            continue
+        candidates.append((os.path.getmtime(path),name,path))
+    candidates.sort(key=lambda item:item[0],reverse=True)
+    cutoff=datetime.now(timezone.utc).timestamp()-keep_days*86400
+    remove=[item for index,item in enumerate(candidates)
+            if index>=keep_latest and item[0]<cutoff]
+    if not remove:
+        click.echo("Tidak ada backup lama yang memenuhi kebijakan penghapusan.")
+        click.echo("Jumlah arsip yang dipertahankan: "+str(len(candidates)))
+        return
+    click.echo(("APPLY: " if apply else "DRY RUN: ")+str(len(remove))+" arsip menjadi kandidat penghapusan.")
+    for _,name,path in remove:
+        if apply:
+            os.remove(path)
+            click.echo("Dihapus: "+name)
+        else:
+            click.echo("Kandidat: "+name)
+    click.echo("Jumlah arsip tersisa: "+str(len(candidates)-len(remove) if apply else len(candidates)))
+    if not apply:
+        click.echo("Belum ada file yang dihapus. Tambahkan --apply untuk menjalankan penghapusan.")
+
 @app.cli.command("verify-bundle")
 @click.argument("bundle_path",type=click.Path(exists=True,dir_okay=False))
 def verify_bundle(bundle_path):
@@ -2493,10 +2546,13 @@ def restore_bundle(bundle_path,confirm):
         rollback_errors=[]
         if database_changed and active_conn is not None and os.path.exists(snapshot_path):
             try:
+                active_conn.rollback()
                 rollback_conn=sqlite3.connect("file:"+snapshot_path+"?mode=ro",uri=True)
-                rollback_conn.backup(active_conn)
-                active_conn.commit()
-                rollback_conn.close()
+                try:
+                    rollback_conn.backup(active_conn)
+                    active_conn.commit()
+                finally:
+                    rollback_conn.close()
             except Exception as rollback_exc:
                 rollback_errors.append("pemulihan database: "+str(rollback_exc))
         try:

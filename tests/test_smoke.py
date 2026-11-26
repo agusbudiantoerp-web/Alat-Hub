@@ -2478,3 +2478,29 @@ def test_quote_revision_history_is_append_only(client):
             db().execute("DELETE FROM quote_revision_history WHERE quote_id=?",(quote_id,))
             db().commit()
         db().rollback()
+
+
+@pytest.mark.skipif(os.environ.get("ALATHUB_RUN_POSTGRES_APP_TESTS") == "1", reason="SQLite-only backup/restore test")
+def test_prune_backups_is_dry_run_by_default_and_keeps_latest(client,tmp_path):
+    runner=flask_app.test_cli_runner()
+    created=runner.invoke(args=["backup-bundle"])
+    assert created.exit_code==0,created.output
+    backup_dir=tmp_path/"backups"
+    latest=next(backup_dir.glob("alathub-bundle-*.zip"))
+    old_one=backup_dir/"alathub-bundle-20200101-000001.zip"
+    old_two=backup_dir/"alathub-bundle-20200102-000002.zip"
+    old_one.write_bytes(latest.read_bytes())
+    old_two.write_bytes(latest.read_bytes())
+    os.utime(old_one,(1,1))
+    os.utime(old_two,(2,2))
+
+    dry_run=runner.invoke(args=["prune-backups","--keep-days","0","--keep-latest","1"])
+    assert dry_run.exit_code==0,dry_run.output
+    assert "DRY RUN" in dry_run.output
+    assert old_one.exists() and old_two.exists()
+    assert latest.exists()
+
+    applied=runner.invoke(args=["prune-backups","--keep-days","0","--keep-latest","1","--apply"])
+    assert applied.exit_code==0,applied.output
+    assert not old_one.exists() and not old_two.exists()
+    assert latest.exists()
