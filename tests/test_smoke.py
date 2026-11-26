@@ -910,6 +910,10 @@ def test_supplier_company_document_private_upload_and_admin_review(client):
     downloaded=client.get(f"/company-document/{document_id}")
     assert downloaded.status_code==200
     assert downloaded.data.startswith(b"%PDF-")
+    assert "private" in downloaded.headers.get("Cache-Control","")
+    assert "no-store" in downloaded.headers.get("Cache-Control","")
+    assert downloaded.headers.get("X-Content-Type-Options")=="nosniff"
+    assert downloaded.headers.get("Content-Security-Policy")=="sandbox"
     register(client,"Other Supplier Co","other@example.com","supplier")
     with flask_app.test_client() as other_client:
         login(other_client,"other@example.com")
