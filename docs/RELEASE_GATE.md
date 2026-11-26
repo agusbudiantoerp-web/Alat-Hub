@@ -86,3 +86,9 @@ After all implementation is completed and CI is available, execute one structure
 6. Backup, restore and recovery.
 7. Load/concurrency and deployment health.
 8. Review generated test reports and sign off before any main merge or production deployment.
+
+## PostgreSQL data-import completion state — 2026-11-26
+
+The one-time importer package now includes read-only source access and a consistent SQLite read snapshot, schema allowlist and foreign-key order checks, configurable bounded batches, parent/identity sequence handling, row-count reconciliation, streaming SHA-256 content parity, transactional PostgreSQL writes, append-only guard recreation, and deterministic source cleanup.
+
+A live end-to-end importer acceptance test has been added to the PostgreSQL-enabled test suite. **Implementation is present; execution and acceptance remain pending** because the repository's observed GitHub Actions runner has not provisioned. Do not run this against production data or merge/deploy until the test suite executes on a functioning runner and the full application runtime compatibility gate is complete.
