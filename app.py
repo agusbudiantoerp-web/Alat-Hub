@@ -720,7 +720,15 @@ def company_document_download(document_id):
     folder=os.path.join(app.config["UPLOAD_FOLDER"],"private","company-documents")
     path=os.path.join(folder,doc["stored_filename"])
     if not os.path.isfile(path): abort(404)
-    return send_file(path,mimetype=doc["mime_type"],as_attachment=True,download_name=doc["original_filename"],conditional=True)
+    response=send_file(path,mimetype=doc["mime_type"],as_attachment=True,
+                       download_name=doc["original_filename"],conditional=True)
+    # Verification documents contain sensitive company and tax information.
+    # Prevent shared/proxy/browser caches from retaining private downloads.
+    response.headers["Cache-Control"]="private, no-store, max-age=0"
+    response.headers["Pragma"]="no-cache"
+    response.headers["X-Content-Type-Options"]="nosniff"
+    response.headers["Content-Security-Policy"]="sandbox"
+    return response
 
 @app.post("/admin/company-document/<int:document_id>/<action>")
 @role_required("admin")
