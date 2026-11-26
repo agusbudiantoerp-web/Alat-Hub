@@ -2613,8 +2613,9 @@ def order_delivery_workspace(order_id):
             except ValueError:
                 eta=None
                 eta_raw="invalid"
-            if not 2<=len(carrier)<=100 or len(tracking)>120 or eta_raw=="invalid":
-                flash("Nama ekspedisi/armada, nomor referensi, atau estimasi tiba tidak valid.")
+            if (not 2<=len(carrier)<=100 or len(tracking)>120 or eta_raw=="invalid"
+                    or (eta is not None and eta<=datetime.now(timezone.utc))):
+                flash("Nama ekspedisi/armada, nomor referensi, atau estimasi tiba tidak valid. Estimasi tiba harus berada di masa depan.")
                 return redirect(request.url)
             if contact_sharing_reason(carrier) or contact_sharing_reason(tracking):
                 flash("Kolom ekspedisi dan nomor referensi tidak boleh berisi nomor kontak, email, atau tautan pribadi.")
