@@ -3,7 +3,7 @@ import sqlite3
 import pytest
 
 from database_backend import (
-    DatabaseSession, close_database, connect_database,
+    DatabaseSession, HybridRow, PostgresConnectionFacade, close_database, connect_database,
     open_database_session, qmark_to_format, transaction,
 )
 
@@ -266,3 +266,45 @@ def test_nested_sqlite_transaction_can_commit_inner_savepoint(tmp_path):
         assert conn.execute("SELECT COUNT(*) FROM sample").fetchone()[0] == 2
     finally:
         conn.close()
+
+
+def test_postgres_facade_translates_insert_ignore_and_preserves_lastrowid():
+    cursor = FakeCursor({"version": 14})
+    facade = PostgresConnectionFacade(FakeConnection(cursor))
+    result = facade.execute(
+        "INSERT OR IGNORE INTO schema_migrations(version,name,applied_at) VALUES(?,?,?)",
+        (14, "migration", "timestamp"),
+    )
+    assert cursor.statement == (
+        "INSERT INTO schema_migrations(version,name,applied_at) "
+        "VALUES(%s,%s,%s) ON CONFLICT DO NOTHING RETURNING version"
+    )
+    assert result.lastrowid == 14
+    result.close()
+
+
+def test_postgres_facade_batch_insert_does_not_add_returning():
+    cursor = FakeCursor()
+    facade = PostgresConnectionFacade(FakeConnection(cursor))
+    result = facade.executemany(
+        "INSERT OR IGNORE INTO sample(value) VALUES (?)",
+        [("a",), ("b",)],
+    )
+    assert cursor.statement == (
+        "INSERT INTO sample(value) VALUES (%s) ON CONFLICT DO NOTHING"
+    )
+    assert cursor.batch == [("a",), ("b",)]
+    result.close()
+
+
+def test_postgres_facade_rejects_sqlite_replace_semantics():
+    facade = PostgresConnectionFacade(FakeConnection(FakeCursor()))
+    with pytest.raises(RuntimeError, match="INSERT OR REPLACE is not portable"):
+        facade.execute("INSERT OR REPLACE INTO sample(id,value) VALUES (?,?)", (1, "x"))
+
+
+def test_hybrid_row_supports_named_and_positional_columns():
+    row = HybridRow({"id": 8, "name": "loader"})
+    assert row["id"] == 8
+    assert row[0] == 8
+    assert row[1] == "loader"
