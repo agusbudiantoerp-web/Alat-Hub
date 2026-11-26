@@ -33,7 +33,13 @@ def postgres_marketplace_clients(tmp_path):
     try:
         yield flask_app.test_client(), flask_app.test_client()
     finally:
+        # Flask's teardown_appcontext closes the facade, but clear any cached
+        # initialization key so each isolated test schema is initialized.
         flask_app.config.update(old_config)
+        from app import _initialized_databases
+        _initialized_databases.discard(
+            f"postgresql:{DATABASE_URL}:{schema}"
+        )
         with psycopg.connect(DATABASE_URL, autocommit=True) as admin:
             admin.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
 
