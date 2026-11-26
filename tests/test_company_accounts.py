@@ -1,0 +1,122 @@
+import re
+from datetime import datetime, timezone, timedelta
+
+import pytest
+
+import app as alathub
+from app import app as flask_app, db
+
+
+@pytest.fixture()
+def client(tmp_path):
+    old_config=dict(flask_app.config)
+    database_path=str(tmp_path/"company_accounts.sqlite3")
+    flask_app.config.update(
+        TESTING=True,
+        SECRET_KEY="company-test-secret",
+        DATABASE_BACKEND="sqlite",
+        DATABASE=database_path,
+        UPLOAD_FOLDER=str(tmp_path/"uploads"),
+    )
+    alathub._initialized_databases.discard(database_path)
+    try:
+        with flask_app.test_client() as test_client:
+            yield test_client
+    finally:
+        flask_app.config.update(old_config)
+        alathub._initialized_databases.discard(database_path)
+
+
+def csrf(client):
+    client.get("/register")
+    with client.session_transaction() as session:
+        return session["_csrf"]
+
+
+def register(client,email,company,role="buyer"):
+    return client.post("/register",data={
+        "_csrf":csrf(client),
+        "email":email,
+        "company":company,
+        "phone":"+6281234567890",
+        "role":role,
+        "password":"StrongPass123!",
+    },follow_redirects=True)
+
+
+def login(client,email):
+    return client.post("/login",data={
+        "_csrf":csrf(client),
+        "email":email,
+        "password":"StrongPass123!",
+    },follow_redirects=True)
+
+
+def test_registration_creates_isolated_company_owner_membership(client):
+    register(client,"owner-one@example.com","PT Nama Sama","buyer")
+    register(client,"owner-two@example.com","PT Nama Sama","buyer")
+    with flask_app.app_context():
+        rows=db().execute(
+            """SELECT u.email,c.id AS company_id,m.role
+               FROM users u JOIN company_memberships m ON m.user_id=u.id
+               JOIN companies c ON c.id=m.company_id
+               WHERE u.email IN (?,?) ORDER BY u.email""",
+            ("owner-one@example.com","owner-two@example.com")
+        ).fetchall()
+        assert len(rows)==2
+        assert rows[0]["company_id"] != rows[1]["company_id"]
+        assert {row["role"] for row in rows}=={"owner"}
+
+
+def test_company_invitation_creates_member_with_scoped_role(client):
+    register(client,"owner@example.com","PT Kontraktor Utama","buyer")
+    login(client,"owner@example.com")
+    response=client.post("/company/invitations",data={
+        "_csrf":csrf(client),
+        "email":"staff@example.com",
+        "role":"procurement_staff",
+    })
+    assert response.status_code==200
+    match=re.search(rb"/company/invitations/([A-Za-z0-9_-]{32,128})",response.data)
+    assert match
+    token=match.group(1).decode("ascii")
+    assert client.get("/company").status_code==200
+
+    assert client.get(f"/company/invitations/{token}").status_code==200
+    accepted=client.post(f"/company/invitations/{token}",data={
+        "_csrf":csrf(client),
+        "phone":"+6281234567891",
+        "password":"StrongPass123!",
+    },follow_redirects=True)
+    assert accepted.status_code==200
+    assert b"berhasil bergabung" in accepted.data.lower()
+
+    with flask_app.app_context():
+        member=db().execute(
+            """SELECT u.email,u.role,m.role AS membership_role,c.legal_name
+               FROM users u JOIN company_memberships m ON m.user_id=u.id
+               JOIN companies c ON c.id=m.company_id WHERE u.email=?""",
+            ("staff@example.com",)
+        ).fetchone()
+        assert member["role"]=="buyer"
+        assert member["membership_role"]=="procurement_staff"
+        assert member["legal_name"]=="PT Kontraktor Utama"
+
+
+def test_invitation_cannot_be_accepted_twice(client):
+    register(client,"owner@example.com","PT Supplier Utama","supplier")
+    login(client,"owner@example.com")
+    response=client.post("/company/invitations",data={
+        "_csrf":csrf(client),
+        "email":"staff@example.com",
+        "role":"supplier_staff",
+    })
+    match=re.search(rb"/company/invitations/([A-Za-z0-9_-]{32,128})",response.data)
+    assert match
+    token=match.group(1).decode("ascii")
+    first=client.post(f"/company/invitations/{token}",data={
+        "_csrf":csrf(client),"phone":"+6281234567892","password":"StrongPass123!"
+    },follow_redirects=True)
+    assert first.status_code==200
+    second=client.get(f"/company/invitations/{token}")
+    assert second.status_code==404
