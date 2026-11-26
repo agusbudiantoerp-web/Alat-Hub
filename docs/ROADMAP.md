@@ -143,3 +143,9 @@ The source-level compatibility inventory and gated implementation sequence are d
 ## Quotation history status — 2026-11-26
 
 Pre-acceptance revisions archive the prior quote values before the current quote row is updated. Each archived revision has a per-quote revision number and immutable append-only protection. The dashboard exposes only revisions belonging to the current buyer's RFQs or supplier's own quotations, while admin can review all revisions. Regression coverage exists; successful execution remains pending due to the GitHub Actions runner provisioning blocker.
+
+
+## Multi-item RFQ and quotation — development update (2026-11-26)
+- [x] Buyer can describe up to 20 items in one RFQ using item name, specification, quantity, and unit; legacy single-item RFQs remain readable.
+- [x] Supplier can submit a unit price for each requested item; line subtotals and base amount are calculated server-side and retained in commercial terms, revision history, and accepted-order snapshot.
+- [ ] Mixed-category RFQs, independent supplier matching per line, stock reservation/decrement, and multi-vendor split awards remain future work.

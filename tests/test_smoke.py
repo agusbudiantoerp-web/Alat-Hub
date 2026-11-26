@@ -2490,6 +2490,68 @@ def test_quote_commercial_breakdown_revision_and_order_snapshot(client):
         assert terms["shipping_cost"]==300000
 
 
+def test_multi_item_rfq_and_per_item_quotation(client):
+    buyer=client
+    register(buyer,"Multi Item Buyer","multi-buyer@example.com","buyer")
+    login(buyer,"multi-buyer@example.com")
+    response=buyer.post("/rfq/new",data={
+        "_csrf":csrf(buyer),"title":"Filter package CAT 320D","kind":"parts",
+        "deal_type":"sale","category":"Filter",
+        "items":"Oil filter 1R-1808 | OEM CAT 320D | 10 | pcs\nFuel filter 1R-0750 | OEM CAT 320D | 5 | pcs",
+        "location":"Cikarang"
+    })
+    assert response.status_code==302
+    with flask_app.app_context():
+        rfq=db().execute("SELECT * FROM rfqs WHERE title='Filter package CAT 320D'").fetchone()
+        items=rfq_items_for_row(rfq)
+        assert len(items)==2 and rfq["unit"]=="line items"
+    register(flask_app.test_client(),"Multi Item Supplier","multi-supplier@example.com","supplier")
+    add_listing("multi-supplier@example.com",category="Filter",kind="parts")
+    supplier=flask_app.test_client()
+    login(supplier,"multi-supplier@example.com")
+    payload={"_csrf":csrf(supplier),"line_item_prices":"250000\n175000",
+        "price":"0","price_unit":"per item","lead_time":"4 hari","valid_until":"2099-12-31",
+        "mobilization_cost":"0","shipping_cost":"100000","tax_amount":"0",
+        "discount_amount":"50000","deposit_amount":"0","stock_status":"ready",
+        "available_quantity":"20","part_number":"MULTI-FILTER","item_condition":"OEM baru",
+        "delivery_estimate":"Dikirim 4 hari","warranty_terms":"Garansi 3 bulan",
+        "return_terms":"Retur 7 hari","exclusions":"Instalasi tidak termasuk"}
+    quoted=supplier.post(f"/quote/{rfq['id']}",data=payload)
+    assert quoted.status_code==302
+    with flask_app.app_context():
+        quote=db().execute("SELECT * FROM quotes WHERE rfq_id=?",(rfq["id"],)).fetchone()
+        terms=json.loads(quote["commercial_terms"])
+        assert quote["price"]==3425000
+        assert len(terms["line_items"])==2
+        assert terms["line_items"][0]["line_total"]==2500000
+        assert terms["line_items"][1]["line_total"]==875000
+
+def test_multi_item_rfq_rejects_mismatched_line_prices(client):
+    register(client,"RFQ Buyer","rfq-buyer@example.com","buyer")
+    login(client,"rfq-buyer@example.com")
+    client.post("/rfq/new",data={
+        "_csrf":csrf(client),"title":"Two filter types","kind":"parts","deal_type":"sale",
+        "category":"Filter","items":"Oil filter | OEM | 2 | pcs\nFuel filter | OEM | 3 | pcs",
+        "location":"Bekasi"
+    })
+    register(flask_app.test_client(),"RFQ Supplier","rfq-supplier@example.com","supplier")
+    add_listing("rfq-supplier@example.com",category="Filter",kind="parts")
+    with flask_app.app_context():
+        rfq_id=db().execute("SELECT id FROM rfqs WHERE title='Two filter types'").fetchone()["id"]
+    supplier=flask_app.test_client()
+    login(supplier,"rfq-supplier@example.com")
+    response=supplier.post(f"/quote/{rfq_id}",data={
+        "_csrf":csrf(supplier),"line_item_prices":"100000","price":"0",
+        "price_unit":"per item","lead_time":"2 hari","valid_until":"2099-12-31",
+        "mobilization_cost":"0","shipping_cost":"0","tax_amount":"0","discount_amount":"0",
+        "deposit_amount":"0","stock_status":"ready","available_quantity":"5",
+        "delivery_estimate":"Dikirim 2 hari","warranty_terms":"Tidak ada",
+        "return_terms":"Tidak berlaku","exclusions":"Tidak ada"
+    })
+    assert response.status_code==302
+    with flask_app.app_context():
+        assert db().execute("SELECT COUNT(*) FROM quotes WHERE rfq_id=?",(rfq_id,)).fetchone()[0]==0
+
 def test_quote_revision_history_is_append_only(client):
     register(client,"Revision Supplier","revision-guard@example.com","supplier")
     add_listing("revision-guard@example.com",category="Excavator",status="approved")

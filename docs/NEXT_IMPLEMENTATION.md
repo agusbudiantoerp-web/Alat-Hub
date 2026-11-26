@@ -23,6 +23,8 @@ Dokumen ini adalah urutan implementasi berikutnya pada branch `development`. Ite
 - [x] Preserve every pre-acceptance quotation revision as a separately retrievable immutable revision record; revisions are shown to the relevant buyer, supplier, and admin, and history rows are append-only.
 - [x] Buyer/supplier dispute and cancellation pathways exist without holding funds or promising escrow.
 
+- [x] Support up to 20 same-category RFQ line items and supplier unit-price-per-item quotation; line totals are calculated server-side. Mixed-category matching and split awards remain out of scope.
+
 ## Work package 4 — Production data and operations
 - Plan and implement PostgreSQL-compatible migrations before multi-instance deployment.
 - [x] Add JSON request access logs with an allow-list of non-sensitive fields and generated correlation IDs. Centralized retention/alerting remain open; `/health` now verifies connectivity, required tables, and SQLite foreign-key integrity.
