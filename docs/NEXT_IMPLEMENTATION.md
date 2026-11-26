@@ -10,16 +10,17 @@ Dokumen ini adalah urutan implementasi berikutnya pada branch `development`. Ite
 - Once CI executes, fix all failures in one consolidated pass and retain the final report.
 
 ## Work package 2 — Commercial trust workflow
-- Define supplier verification levels and what each badge means; do not call internal document review "externally verified".
-- Add an admin review queue with decision reasons and a review audit trail.
-- [x] Complaint/report handling and account activation/deactivation reasons with audit trail and notification are implemented. Formal moderation escalation thresholds and analytics remain open.
-- Define supplier subscription entitlement behavior, effective dates, upgrade/downgrade rules, and listing-cap behavior. Billing remains out of scope until a payment provider and legal terms are selected.
+- [x] Supplier document statuses and UI copy explicitly describe internal AlatHub review; no public external-verification badge is issued. Government registry checks and formal verification levels remain future work.
+- [x] Admin review queue for supplier documents and listing reports records decision reasons, reviewer, timestamps, and notifications.
+- [x] Complaint/report handling, reasoned listing/account moderation, conditional updates against stale admin actions, and audit history are implemented. Formal moderation escalation thresholds and analytics remain open.
+- [x] Manual supplier plan entitlements are defined: immediate effect for new listing creation, existing listings are preserved on downgrade, and plan changes require an audit reason. Recurring billing and future-dated plan changes remain out of scope.
 
 ## Work package 3 — Transaction clarity
 - [x] Require explicit delivery/mobilization, warranty, return/hand-back, and exclusion terms in supplier quotations; retain the accepted commercial snapshot. Unit rate, rental period, operator/fuel, and deposit still require product-level review.
 - For spare parts, clarify part number, condition, quantity/stock, warranty/return terms, shipping, and delivery estimates.
-- Preserve quotation revision history and the accepted commercial snapshot in an order.
-- Add a buyer/supplier dispute and cancellation pathway without holding funds or promising escrow.
+- [x] Accepted commercial snapshot is retained and supplier revisions are blocked after buyer acceptance.
+- Preserve every pre-acceptance quotation revision as a separately retrievable immutable revision record; current revisions update the submitted quote row in place.
+- [x] Buyer/supplier dispute and cancellation pathways exist without holding funds or promising escrow.
 
 ## Work package 4 — Production data and operations
 - Plan and implement PostgreSQL-compatible migrations before multi-instance deployment.

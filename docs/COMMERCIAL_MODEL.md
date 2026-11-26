@@ -129,3 +129,8 @@ Supplier quotations now require explicit text for delivery/mobilization, warrant
 ## Supplier plan assignment behavior
 
 Supplier plan changes are manual admin entitlement changes, not paid subscription events. The admin must provide a reason of at least 10 characters. A change takes effect immediately for future listing creation. Downgrading below the current listing count does not delete, unpublish, or block management of existing listings; it only prevents creation of additional listings until the count is below the new cap. No future-dated activation, recurring billing, automatic renewal, or payment confirmation is implemented.
+
+
+## Outstanding quotation history limitation
+
+Supplier revisions are allowed only while a quotation is still submitted, and acceptance uses the accepted row to create the immutable order snapshot. The current runtime does not retain each earlier submitted revision as a separate immutable record; revisions overwrite the current quote row. An append-only quotation revision archive and buyer-visible revision comparison remain future work.

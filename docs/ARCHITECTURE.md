@@ -36,7 +36,7 @@ Suggested Flask blueprints:
 - RFQ belongs to a Buyer Company and contains one or more RFQ Items.
 - Supplier access to an RFQ is granted by matching rules, not by exposing all RFQs by default.
 - Quotation belongs to one RFQ and one Supplier Company and contains one or more Quotation Items.
-- Quotation revisions preserve previous submitted versions.
+- Target behavior: quotation revisions preserve previous submitted versions. Current runtime updates one submitted quote row in place; immutable revision history is still a release follow-up.
 - An accepted quotation creates an Order; the accepted quotation snapshot is retained.
 - Order status changes create append-only Order Status History records.
 - Administrative actions create Audit Log records.
@@ -131,3 +131,8 @@ Do not overload one field for both lead time and quotation validity. Do not assu
 - Native mobile apps.
 
 These can be considered after core marketplace workflows, trust controls, and operating procedures are stable.
+
+
+## Current workflow implementation note
+
+The current quotation runtime supports one supplier quotation per RFQ and allows the supplier to revise it while its status remains submitted. Buyer acceptance/rejection and supplier revision use conditional status updates, and the accepted commercial snapshot is immutable in the order. However, pre-acceptance revisions currently overwrite the same quotation row; a separately retrievable immutable revision-history table is not yet implemented. Do not represent this as a full revision archive.
