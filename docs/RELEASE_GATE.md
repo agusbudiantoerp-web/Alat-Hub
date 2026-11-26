@@ -106,3 +106,9 @@ Added nested transaction/savepoint behavior and corrected placeholder lexer edge
 Nested transaction savepoint semantics are implemented for SQLite and psycopg, and a live PostgreSQL adapter contract suite has been added. The test suite now includes real-server checks for adapter behavior and all seven append-only financial protections. CI is still not executable: the latest observed job ended with `failure`, no job steps/logs, and runner ID 0. This remains an infrastructure blocker rather than an accepted test result.
 
 The live PostgreSQL acceptance suite has been expanded to include the opt-in SQLite-compatible facade and nested psycopg savepoint behavior. All are pending execution because Actions is still failing before runner steps begin.
+
+## PostgreSQL Flask runtime — implementation status
+
+The development branch now contains an opt-in PostgreSQL path in Flask and a PostgreSQL-mode run of the existing marketplace smoke suite, plus a dedicated buyer/supplier/RFQ/quote/order integration test. Fresh schema setup uses the versioned migration runner; imported databases are recognized by the baseline ledger written by the SQLite importer. SQLite remains the default backend.
+
+Acceptance remains pending. Latest GitHub Actions run `45753940074` completed as failure, but the job metadata contains no steps or logs (runner provisioning failure); this is not a passing test report and does not identify a Python assertion failure. Do not enable PostgreSQL in production or cut over until the CI runner executes the entire suite and operational backup/restore and concurrency tests pass.
