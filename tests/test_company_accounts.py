@@ -168,3 +168,64 @@ def test_company_member_sees_company_rfq_and_suspension_revokes_access(client):
         db().commit()
         assert not alathub.same_company_member(owner_id,staff_id)
     assert client.get("/dashboard").status_code==403
+
+
+def test_owner_can_change_member_role_suspend_and_revoke_invitation(client):
+    register(client,"owner-controls@example.com","PT Controls","supplier")
+    login(client,"owner-controls@example.com")
+    invite=client.post("/company/invitations",data={
+        "_csrf":csrf(client),
+        "email":"staff-controls@example.com",
+        "role":"supplier_staff",
+    })
+    token_match=re.search(rb"/company/invitations/([A-Za-z0-9_-]{32,128})",invite.data)
+    assert token_match
+    token=token_match.group(1).decode("ascii")
+    client.post("/logout",data={"_csrf":csrf(client)})
+    client.post(f"/company/invitations/{token}",data={
+        "_csrf":csrf(client),
+        "phone":"+6281234567894",
+        "password":"StrongPass123!",
+    },follow_redirects=True)
+    client.post("/logout",data={"_csrf":csrf(client)})
+    login(client,"owner-controls@example.com")
+
+    with flask_app.app_context():
+        staff_id=db().execute(
+            "SELECT id FROM users WHERE email=?",("staff-controls@example.com",)
+        ).fetchone()["id"]
+    changed=client.post(f"/company/members/{staff_id}/role",data={
+        "_csrf":csrf(client),
+        "role":"supplier_manager",
+    },follow_redirects=True)
+    assert changed.status_code==200
+    with flask_app.app_context():
+        role=db().execute(
+            "SELECT role FROM company_memberships WHERE user_id=?",(staff_id,)
+        ).fetchone()["role"]
+        assert role=="supplier_manager"
+
+    suspended=client.post(f"/company/members/{staff_id}/status",data={
+        "_csrf":csrf(client),
+        "status":"suspended",
+    },follow_redirects=True)
+    assert suspended.status_code==200
+    with flask_app.app_context():
+        status=db().execute(
+            "SELECT status FROM company_memberships WHERE user_id=?",(staff_id,)
+        ).fetchone()["status"]
+        assert status=="suspended"
+
+    second=client.post("/company/invitations",data={
+        "_csrf":csrf(client),
+        "email":"another-staff@example.com",
+        "role":"supplier_staff",
+    })
+    second_token=re.search(rb"/company/invitations/([A-Za-z0-9_-]{32,128})",second.data).group(1).decode("ascii")
+    company_page=client.get("/company")
+    invitation_id=int(re.search(rb"/company/invitations/(\d+)/revoke",company_page.data).group(1))
+    revoked=client.post(f"/company/invitations/{invitation_id}/revoke",data={
+        "_csrf":csrf(client),
+    },follow_redirects=True)
+    assert revoked.status_code==200
+    assert client.get(f"/company/invitations/{second_token}").status_code==404
