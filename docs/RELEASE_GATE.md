@@ -142,3 +142,13 @@ A separate JUnit artifact is configured for the dedicated runtime/migration suit
 The workflow change is committed as `be479c7afea56495214e408ef41db6b5043f49bb`. GitHub Actions run 495 was created for that commit but failed before exposing any job steps; the job returned an empty step list and no logs. Consequently the newly added PostgreSQL acceptance commands have **not been demonstrated to execute**. This is an infrastructure blocker, not a test pass or a test failure.
 
 Do not merge, deploy, or declare PostgreSQL cutover complete until a functioning runner executes every workflow step, all JUnit reports are inspected, and the remaining backup/restore and uploaded-file storage gates are signed off.
+
+## Supplier verification review concurrency guard — 2026-11-26
+
+The admin document-review route now checks the affected-row count from its conditional `UPDATE ... WHERE status='pending'` before creating notifications or audit events. If another admin has already changed the document after the initial read, the stale request rolls back and returns HTTP 409; it cannot overwrite the first decision or emit duplicate side effects. A regression test covers repeated review requests and verifies the original decision, audit history, and notification count remain unchanged.
+
+The change is committed on `development` as:
+- Application: `005783564c76dde6868ddc66927ed6228d3facd7`
+- Regression test: `12b8f3250b691556bb357291d140994b3240fa8f`
+
+The regression test is stored but has not been executed successfully because GitHub Actions has not provisioned a runner. This change does not close the broader private-file persistence/object-storage, backup/restore, or production security gates.
