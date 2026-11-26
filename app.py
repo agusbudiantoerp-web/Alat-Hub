@@ -1210,10 +1210,13 @@ def company_home():
         (company_id,)
     ).fetchall()
     invitations=db().execute(
-        """SELECT id,email,role,expires_at,created_at FROM company_invitations
-           WHERE company_id=? AND accepted_at IS NULL AND revoked_at IS NULL
-             AND expires_at>? ORDER BY id DESC""",
-        (company_id,datetime.now(timezone.utc).isoformat())
+        """SELECT id,email,role,expires_at,created_at,revoked_at,
+                  CASE WHEN revoked_at IS NOT NULL THEN 'revoked'
+                       WHEN expires_at<=? THEN 'expired' ELSE 'active' END AS invitation_status
+           FROM company_invitations
+           WHERE company_id=? AND accepted_at IS NULL
+           ORDER BY id DESC LIMIT 50""",
+        (datetime.now(timezone.utc).isoformat(),company_id)
     ).fetchall()
     events=db().execute(
         """SELECT e.event_type,e.detail,e.created_at,actor.email AS actor_email,target.email AS target_email
@@ -1241,8 +1244,8 @@ def company_home():
       </select><button>Buat undangan</button></form>
       <p class=muted>Undangan berlaku 7 hari. Salin tautan undangan dan kirimkan melalui kanal perusahaan yang Anda pilih.</p>
       </div>
-      <div class=card><h2>Undangan aktif</h2><table><tr><th>Email</th><th>Peran</th><th>Kedaluwarsa</th><th>Aksi</th></tr>
-      {% for inv in invitations %}<tr><td>{{inv.email}}</td><td>{{inv.role}}</td><td>{{inv.expires_at[:10]}}</td><td><form method=post action="/company/invitations/{{inv.id}}/resend"><input type=hidden name=_csrf value="{{csrf}}"><button>Buat ulang tautan</button></form><form method=post action="/company/invitations/{{inv.id}}/revoke"><input type=hidden name=_csrf value="{{csrf}}"><button class=danger>Cabut</button></form></td></tr>{% else %}<tr><td colspan=4>Tidak ada undangan aktif.</td></tr>{% endfor %}</table></div>{% endif %}
+      <div class=card><h2>Undangan aktif</h2><table><tr><th>Email</th><th>Peran</th><th>Kedaluwarsa</th><th>Status</th><th>Aksi</th></tr>
+      {% for inv in invitations %}<tr><td>{{inv.email}}</td><td>{{inv.role}}</td><td>{{inv.expires_at[:10]}}</td><td>{{inv.invitation_status}}</td><td><form method=post action="/company/invitations/{{inv.id}}/resend"><input type=hidden name=_csrf value="{{csrf}}"><button>Buat ulang tautan</button></form>{% if inv.invitation_status=='active' %}<form method=post action="/company/invitations/{{inv.id}}/revoke"><input type=hidden name=_csrf value="{{csrf}}"><button class=danger>Cabut</button></form>{% endif %}</td></tr>{% else %}<tr><td colspan=5>Tidak ada undangan.</td></tr>{% endfor %}</table></div>{% endif %}
       {% if is_owner %}<div class=card><h2>Alih kepemilikan organisasi</h2><p>Alihkan peran owner kepada anggota aktif. Akun owner lama akan menjadi Company Admin dan seluruh perubahan dicatat.</p><form method=post action=/company/transfer-owner><input type=hidden name=_csrf value="{{csrf}}"><label>Owner baru</label><select name=target_user_id required>{% for m in members if m.status=='active' and m.role!='owner' %}<option value="{{m.user_id}}">{{m.email}} · {{m.role}}</option>{% endfor %}</select><label>Ketik TRANSFER untuk konfirmasi</label><input name=confirmation required pattern="TRANSFER"><button class=danger>Alihkan kepemilikan</button></form></div>{% endif %}
       <div class=card><h2>Riwayat aktivitas organisasi</h2><table><tr><th>Waktu</th><th>Aktivitas</th><th>Pelaku</th><th>Anggota terkait</th><th>Detail</th></tr>
       {% for e in events %}<tr><td>{{e.created_at[:16]}}</td><td>{{e.event_type}}</td><td>{{e.actor_email or 'Sistem'}}</td><td>{{e.target_email or '—'}}</td><td>{{e.detail}}</td></tr>{% else %}<tr><td colspan=5>Belum ada aktivitas.</td></tr>{% endfor %}</table></div>
