@@ -2206,6 +2206,11 @@ def test_admin_account_status_change_requires_reason_and_records_audit_and_notif
         ).fetchone()
         assert event["action"]=="account_activated"
         assert event["detail"]==enable_reason
+    dashboard=client.get("/dashboard")
+    assert dashboard.status_code==200
+    assert disable_reason.encode() in dashboard.data
+    assert enable_reason.encode() in dashboard.data
+    assert b"Riwayat perubahan status akun" in dashboard.data
 
 
 
