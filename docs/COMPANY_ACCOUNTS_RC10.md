@@ -59,5 +59,11 @@ Implemented in the continuing development branch:
 - An invited member sees only rows owned by members of the same active organization. Equal free-text company names never grant access.
 - Suspended membership immediately removes dashboard scope and fails authorization checks.
 - Role enforcement is applied to the primary RFQ, listing, quote, order, dispute, invoice, document, messaging, and site-visit paths. Full route-by-route acceptance/security review is still required before production.
-- Owner transfer, member removal (beyond suspension), multi-company accounts, email delivery/resend automation, and advanced delegation are not implemented.
+- Member removal (beyond suspension), multi-company accounts, email delivery, and advanced delegation are not implemented.
 - These changes have regression tests added but not run yet, per the build-first/testing-at-end sequence.
+
+
+### Additional lifecycle controls
+- Owner can transfer ownership to an active member. The previous owner becomes company_admin and the new owner becomes owner in the same database transaction.
+- Invitation list shows active, expired, and revoked unaccepted invitations. Owner/company_admin can rotate an invitation link; the previous token is revoked and a new seven-day token is shown once.
+- Owner transfer, role changes, suspension/reactivation, invitation revoke/resend, and membership events are captured in the append-only organization audit log.
