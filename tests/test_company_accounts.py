@@ -229,3 +229,55 @@ def test_owner_can_change_member_role_suspend_and_revoke_invitation(client):
     },follow_redirects=True)
     assert revoked.status_code==200
     assert client.get(f"/company/invitations/{second_token}").status_code==404
+
+
+def test_supplier_company_can_hold_only_one_quote_claim_per_rfq(client):
+    register(client,"buyer-claims@example.com","PT Buyer Claims","buyer")
+    register(client,"supplier-claims@example.com","PT Supplier Claims","supplier")
+    login(client,"supplier-claims@example.com")
+    invitation=client.post("/company/invitations",data={
+        "_csrf":csrf(client),
+        "email":"supplier-staff-claims@example.com",
+        "role":"supplier_staff",
+    })
+    token=re.search(rb"/company/invitations/([A-Za-z0-9_-]{32,128})",invitation.data).group(1).decode("ascii")
+    client.post("/logout",data={"_csrf":csrf(client)})
+    client.post(f"/company/invitations/{token}",data={
+        "_csrf":csrf(client),
+        "phone":"+6281234567896",
+        "password":"StrongPass123!",
+    },follow_redirects=True)
+
+    with flask_app.app_context():
+        buyer_id=db().execute("SELECT id FROM users WHERE email=?",("buyer-claims@example.com",)).fetchone()["id"]
+        owner_id=db().execute("SELECT id FROM users WHERE email=?",("supplier-claims@example.com",)).fetchone()["id"]
+        staff_id=db().execute("SELECT id FROM users WHERE email=?",("supplier-staff-claims@example.com",)).fetchone()["id"]
+        company_id=db().execute("SELECT company_id FROM company_memberships WHERE user_id=?",(owner_id,)).fetchone()["company_id"]
+        now=datetime.now(timezone.utc).isoformat()
+        rfq_id=db().execute(
+            """INSERT INTO rfqs(buyer_id,title,kind,deal_type,category,specification,
+               quantity,unit,location,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)""",
+            (buyer_id,"RFQ single supplier quote","parts","sale","Filter","OEM",1,"pcs","Bekasi",now),
+        ).lastrowid
+        quote_one=db().execute(
+            """INSERT INTO quotes(rfq_id,supplier_id,price,price_unit,lead_time,valid_until,
+               notes,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)""",
+            (rfq_id,owner_id,100000,"total","3 days","2030-01-01","",now,now),
+        ).lastrowid
+        quote_two=db().execute(
+            """INSERT INTO quotes(rfq_id,supplier_id,price,price_unit,lead_time,valid_until,
+               notes,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)""",
+            (rfq_id,staff_id,110000,"total","4 days","2030-01-01","",now,now),
+        ).lastrowid
+        db().execute(
+            """INSERT INTO company_rfq_quote_claims(company_id,rfq_id,quote_id,supplier_id,created_at)
+               VALUES(?,?,?,?,?)""",
+            (company_id,rfq_id,quote_one,owner_id,now),
+        )
+        with pytest.raises(Exception):
+            db().execute(
+                """INSERT INTO company_rfq_quote_claims(company_id,rfq_id,quote_id,supplier_id,created_at)
+                   VALUES(?,?,?,?,?)""",
+                (company_id,rfq_id,quote_two,staff_id,now),
+            )
+        db().rollback()
