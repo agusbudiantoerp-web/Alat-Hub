@@ -80,3 +80,15 @@ PostgreSQL runtime is not complete until all are true:
 ## Explicit non-goals of the current phase
 
 This inventory does not implement a PostgreSQL adapter, payment gateway, object storage, or a production deployment. It is a source-derived implementation plan intended to prevent an unsafe driver swap.
+
+
+## Isolated connection primitive — 2026-11-26
+
+A first isolated module now exists at `database_backend.py`. It provides:
+- SQLite connection creation with mapping rows, foreign keys, and busy timeout.
+- PostgreSQL connection creation using psycopg 3 and dictionary rows when the PostgreSQL extra is installed.
+- Explicit close helper and a transaction context that commits on success and rolls back on exceptions.
+
+A separate `tests/test_database_backend.py` covers the SQLite connection contract, commit/rollback behavior, invalid backend/location combinations, and safe close of a null connection.
+
+**This module is not imported by `app.py` and is not a complete adapter.** It does not translate qmark placeholders, `lastrowid`, `PRAGMA`, `INSERT OR REPLACE`, or schema DDL. No PostgreSQL server integration test has run yet. Keep production configuration SQLite-only.
