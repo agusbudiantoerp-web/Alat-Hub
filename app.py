@@ -2005,9 +2005,14 @@ def backup_bundle(output_path):
         os.makedirs(folder,exist_ok=True)
         output_path=os.path.join(folder,"alathub-bundle-"+datetime.now(APP_TZ).strftime("%Y%m%d-%H%M%S")+".zip")
     output_path=os.path.abspath(output_path)
+    upload_root=os.path.realpath(app.config["UPLOAD_FOLDER"])
     if os.path.exists(output_path) or output_path==os.path.abspath(source_path):
         raise click.ClickException("File tujuan sudah ada atau menunjuk ke database aktif.")
-    upload_root=os.path.realpath(app.config["UPLOAD_FOLDER"])
+    try:
+        if os.path.commonpath((upload_root,output_path))==upload_root:
+            raise click.ClickException("Simpan arsip di luar direktori upload agar arsip tidak ikut terarsip.")
+    except ValueError:
+        pass
     os.makedirs(upload_root,exist_ok=True)
     os.makedirs(os.path.dirname(output_path),exist_ok=True)
     temporary_output=output_path+".tmp"
@@ -2029,7 +2034,8 @@ def backup_bundle(output_path):
             entries=[]
             with zipfile.ZipFile(temporary_output,"w",compression=zipfile.ZIP_DEFLATED,compresslevel=6) as archive:
                 archive.write(database_copy,"database/alathub.sqlite3")
-                digest,size=_sha256_stream(open(database_copy,"rb"))
+                with open(database_copy,"rb") as database_stream:
+                    digest,size=_sha256_stream(database_stream)
                 entries.append({"path":"database/alathub.sqlite3","sha256":digest,"size":size})
                 for current,dirs,files in os.walk(upload_root,followlinks=False):
                     dirs[:]=[name for name in dirs if not os.path.islink(os.path.join(current,name))]

@@ -1004,6 +1004,18 @@ def test_backup_bundle_contains_database_uploads_and_verifies(client,tmp_path):
     assert verified.exit_code==0,verified.output
     assert "Backup bundle VALID" in verified.output
 
+def test_backup_bundle_rejects_destination_inside_upload_root(client,tmp_path):
+    upload_root=Path(flask_app.config["UPLOAD_FOLDER"])
+    upload_root.mkdir(parents=True,exist_ok=True)
+    destination=upload_root/"recursive-backup.zip"
+    result=flask_app.test_cli_runner().invoke(
+        args=["backup-bundle","--output",str(destination)]
+    )
+    assert result.exit_code!=0
+    assert "di luar direktori upload" in result.output
+    assert not destination.exists()
+
+
 def test_verify_bundle_rejects_tampered_upload(client,tmp_path):
     register(client,"Tamper Supplier","tamper@example.com","supplier")
     upload_root=Path(flask_app.config["UPLOAD_FOLDER"])
