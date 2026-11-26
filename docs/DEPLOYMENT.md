@@ -72,7 +72,15 @@ Perintah akan memverifikasi seluruh arsip terlebih dahulu, membuat snapshot data
 
 ## Retensi backup bundle
 
-Backup otomatis disimpan pada direktori `backups` di samping database. Untuk meninjau arsip yang sudah melewati masa retensi, jalankan simulasi terlebih dahulu:
+Hasil perintah `backup-bundle` disimpan pada direktori `backups` di samping database. Perintah ini belum dijadwalkan otomatis; jadwal harus dikonfigurasi terpisah pada sistem operasi atau platform hosting. Untuk memeriksa integritas arsip yang tersimpan, jalankan:
+
+```bash
+flask --app app audit-backups
+```
+
+Audit hanya membaca file: memeriksa arsip yang mengikuti pola nama AlatHub, manifest, checksum, dan integritas database SQLite. Arsip yang rusak dilaporkan dan membuat perintah berakhir dengan status gagal; file tidak dihapus atau diubah.
+
+Untuk meninjau arsip yang sudah melewati masa retensi, jalankan simulasi terlebih dahulu:
 
 ```bash
 flask --app app prune-backups --keep-days 30 --keep-latest 7

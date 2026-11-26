@@ -2481,6 +2481,28 @@ def test_quote_revision_history_is_append_only(client):
 
 
 @pytest.mark.skipif(os.environ.get("ALATHUB_RUN_POSTGRES_APP_TESTS") == "1", reason="SQLite-only backup/restore test")
+def test_audit_backups_verifies_archives_and_reports_corruption(client,tmp_path):
+    runner=flask_app.test_cli_runner()
+    created=runner.invoke(args=["backup-bundle"])
+    assert created.exit_code==0,created.output
+    backup_dir=tmp_path/"backups"
+    valid=next(backup_dir.glob("alathub-bundle-*.zip"))
+    broken=backup_dir/"alathub-bundle-20200101-000001.zip"
+    broken.write_bytes(b"not a zip archive")
+
+    audited=runner.invoke(args=["audit-backups"])
+    assert audited.exit_code!=0
+    assert "VALID | "+valid.name in audited.output
+    assert "TIDAK VALID | "+broken.name in audited.output
+    assert "1 valid, 1 tidak valid" in audited.output
+
+    broken.unlink()
+    clean=runner.invoke(args=["audit-backups"])
+    assert clean.exit_code==0,clean.output
+    assert "1 valid, 0 tidak valid" in clean.output
+
+
+@pytest.mark.skipif(os.environ.get("ALATHUB_RUN_POSTGRES_APP_TESTS") == "1", reason="SQLite-only backup/restore test")
 def test_prune_backups_is_dry_run_by_default_and_keeps_latest(client,tmp_path):
     runner=flask_app.test_cli_runner()
     created=runner.invoke(args=["backup-bundle"])

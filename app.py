@@ -2447,6 +2447,57 @@ def prune_backups(keep_days,keep_latest,apply):
     if not apply:
         click.echo("Belum ada file yang dihapus. Tambahkan --apply untuk menjalankan penghapusan.")
 
+@app.cli.command("audit-backups")
+def audit_backups():
+    """Audit named backup bundles and verify their contents without modifying files."""
+    if app.config.get("DATABASE_BACKEND","sqlite")!="sqlite":
+        raise click.ClickException("Audit backup bundle saat ini hanya mendukung SQLite.")
+    source_path=app.config["DATABASE"]
+    if source_path==":memory:":
+        raise click.ClickException("Audit backup tidak mendukung database in-memory.")
+    backup_dir=os.path.join(os.path.dirname(os.path.abspath(source_path)),"backups")
+    if os.path.islink(backup_dir):
+        raise click.ClickException("Direktori backup tidak boleh berupa symlink.")
+    if not os.path.isdir(backup_dir):
+        click.echo("Direktori backup belum ada.")
+        click.echo("Status: BELUM ADA BACKUP")
+        return
+    records=[]
+    for name in sorted(os.listdir(backup_dir)):
+        if not (name.startswith("alathub-bundle-") and name.endswith(".zip")):
+            continue
+        try:
+            datetime.strptime(name,"alathub-bundle-%Y%m%d-%H%M%S.zip")
+        except ValueError:
+            continue
+        path=os.path.join(backup_dir,name)
+        if os.path.islink(path) or not os.path.isfile(path):
+            click.echo("SKIP (bukan file reguler): "+name)
+            continue
+        records.append((name,path,os.path.getmtime(path),os.path.getsize(path)))
+    if not records:
+        click.echo("Tidak ada arsip dengan pola nama backup AlatHub yang dapat diaudit.")
+        click.echo("Status: BELUM ADA BACKUP")
+        return
+    records.sort(key=lambda item:item[2],reverse=True)
+    valid=0
+    invalid=0
+    now=datetime.now(timezone.utc).timestamp()
+    for name,path,modified,size in records:
+        age_days=max(0,int((now-modified)//86400))
+        try:
+            _verify_bundle_file(path)
+            valid+=1
+            click.echo("VALID | "+name+" | "+str(size)+" bytes | umur "+str(age_days)+" hari")
+        except Exception as exc:
+            invalid+=1
+            click.echo("TIDAK VALID | "+name+" | "+str(size)+" bytes | "+str(exc))
+    click.echo("Ringkasan audit: "+str(valid)+" valid, "+str(invalid)+" tidak valid.")
+    click.echo("Backup terbaru: "+records[0][0])
+    if invalid:
+        raise click.ClickException("Audit menemukan arsip backup yang tidak valid. Jangan gunakan arsip tersebut untuk restore.")
+
+
 @app.cli.command("verify-bundle")
 @click.argument("bundle_path",type=click.Path(exists=True,dir_okay=False))
 def verify_bundle(bundle_path):
