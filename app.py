@@ -1224,6 +1224,7 @@ def company_home():
         (company_id,)
     ).fetchall()
     can_manage=membership["role"] in ("owner","company_admin")
+    is_owner=membership["role"]=="owner"
     return page("Organisasi perusahaan","""<div class=card>
       <h1>Organisasi perusahaan</h1><p><b>{{company.legal_name}}</b></p>
       <p>Jenis akun: {{company.account_type}} · Status organisasi: {{company.company_status}} · Pemeriksaan dokumen: {{company.verification_status}}</p>
@@ -1242,9 +1243,10 @@ def company_home():
       </div>
       <div class=card><h2>Undangan aktif</h2><table><tr><th>Email</th><th>Peran</th><th>Kedaluwarsa</th><th>Aksi</th></tr>
       {% for inv in invitations %}<tr><td>{{inv.email}}</td><td>{{inv.role}}</td><td>{{inv.expires_at[:10]}}</td><td><form method=post action="/company/invitations/{{inv.id}}/revoke"><input type=hidden name=_csrf value="{{csrf}}"><button class=danger>Cabut</button></form></td></tr>{% else %}<tr><td colspan=4>Tidak ada undangan aktif.</td></tr>{% endfor %}</table></div>{% endif %}
+      {% if is_owner %}<div class=card><h2>Alih kepemilikan organisasi</h2><p>Alihkan peran owner kepada anggota aktif. Akun owner lama akan menjadi Company Admin dan seluruh perubahan dicatat.</p><form method=post action=/company/transfer-owner><input type=hidden name=_csrf value="{{csrf}}"><label>Owner baru</label><select name=target_user_id required>{% for m in members if m.status=='active' and m.role!='owner' %}<option value="{{m.user_id}}">{{m.email}} · {{m.role}}</option>{% endfor %}</select><label>Ketik TRANSFER untuk konfirmasi</label><input name=confirmation required pattern="TRANSFER"><button class=danger>Alihkan kepemilikan</button></form></div>{% endif %}
       <div class=card><h2>Riwayat aktivitas organisasi</h2><table><tr><th>Waktu</th><th>Aktivitas</th><th>Pelaku</th><th>Anggota terkait</th><th>Detail</th></tr>
       {% for e in events %}<tr><td>{{e.created_at[:16]}}</td><td>{{e.event_type}}</td><td>{{e.actor_email or 'Sistem'}}</td><td>{{e.target_email or '—'}}</td><td>{{e.detail}}</td></tr>{% else %}<tr><td colspan=5>Belum ada aktivitas.</td></tr>{% endfor %}</table></div>
-      """,company=membership,members=members,invitations=invitations,events=events,can_manage=can_manage)
+      """,company=membership,members=members,invitations=invitations,events=events,can_manage=can_manage,is_owner=is_owner)
 
 
 @app.post("/company/invitations")
@@ -1300,6 +1302,55 @@ def company_create_invitation():
 
 
 
+
+
+
+@app.post("/company/transfer-owner")
+@login_required
+def company_transfer_owner():
+    actor=current_user()
+    membership=company_membership_for_user()
+    if not membership or membership["role"]!="owner":
+        abort(403)
+    if request.form.get("confirmation")!="TRANSFER":
+        abort(400)
+    target_id=request.form.get("target_user_id",type=int)
+    if not target_id or target_id==actor["id"]:
+        abort(400)
+    conn=db()
+    if app.config.get("DATABASE_BACKEND")=="postgresql":
+        conn.execute("SELECT id FROM companies WHERE id=? FOR UPDATE",(membership["company_id"],)).fetchone()
+    elif not conn.in_transaction:
+        conn.execute("BEGIN IMMEDIATE")
+    target=conn.execute(
+        """SELECT * FROM company_memberships
+           WHERE company_id=? AND user_id=? AND status='active'""",
+        (membership["company_id"],target_id)
+    ).fetchone()
+    current=conn.execute(
+        """SELECT * FROM company_memberships
+           WHERE company_id=? AND user_id=? AND role='owner' AND status='active'""",
+        (membership["company_id"],actor["id"])
+    ).fetchone()
+    if not target or target["role"]=="owner" or not current:
+        conn.rollback()
+        abort(409)
+    now=datetime.now(timezone.utc).isoformat()
+    conn.execute("UPDATE company_memberships SET role='company_admin' WHERE id=?",(current["id"],))
+    conn.execute("UPDATE company_memberships SET role='owner' WHERE id=?",(target["id"],))
+    conn.execute(
+        """INSERT INTO company_audit_events
+           (company_id,actor_user_id,target_user_id,event_type,detail,created_at)
+           VALUES(?,?,?,'company_owner_transferred',?,?,?)""".replace("VALUES(?,?,?,'company_owner_transferred',?,?,?)","VALUES(?,?,?,'company_owner_transferred',?,?)"),
+        (membership["company_id"],actor["id"],target_id,
+         "Previous owner became company_admin; new owner assigned",now)
+    )
+    audit("company_owner_transferred","company",membership["company_id"],"New owner user_id="+str(target_id))
+    notify_company_members(target_id,"Kepemilikan organisasi dialihkan",
+        "Anda sekarang menjadi owner organisasi AlatHub.","/company")
+    conn.commit()
+    flash("Kepemilikan organisasi berhasil dialihkan.")
+    return redirect(url_for("company_home"))
 
 @app.post("/company/members/<int:member_user_id>/role")
 @login_required
