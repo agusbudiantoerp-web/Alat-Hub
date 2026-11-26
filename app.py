@@ -1037,9 +1037,17 @@ def quote_decision(quote_id,decision):
         db().commit()
         flash("Masa berlaku penawaran sudah berakhir dan tidak dapat diterima.")
         return redirect(url_for("dashboard"))
-    db().execute("UPDATE quotes SET status=? WHERE id=?",(decision,quote_id))
     if decision=="accepted":
-        db().execute("UPDATE rfqs SET status='awarded' WHERE id=?",(q["rfq_id"],))
+        # Claim the RFQ atomically. Only one concurrent quotation acceptance
+        # can transition an open RFQ to awarded and create its order.
+        claimed=db().execute("UPDATE rfqs SET status='awarded' WHERE id=? AND status='open'",(q["rfq_id"],))
+        if claimed.rowcount!=1:
+            db().rollback()
+            abort(409)
+        accepted=db().execute("UPDATE quotes SET status='accepted' WHERE id=? AND status='submitted'",(quote_id,))
+        if accepted.rowcount!=1:
+            db().rollback()
+            abort(409)
         now=datetime.now(timezone.utc).isoformat()
         snapshot={"quote_id":quote_id,"price":q["price"],"price_unit":q["price_unit"],"lead_time":q["lead_time"],"valid_until":q["valid_until"],"notes":q["notes"],"commercial_terms":json.loads(q["commercial_terms"] or "{}"),"accepted_at":now}
         cur=db().execute("INSERT INTO orders(rfq_id,quote_id,buyer_id,supplier_id,status,accepted_snapshot,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
@@ -1055,6 +1063,8 @@ def quote_decision(quote_id,decision):
         db().execute("INSERT INTO order_events(order_id,actor_id,from_status,to_status,note,created_at) VALUES(?,?,?,?,?,?)",
                      (order_id,current_user()["id"],None,"awaiting_supplier_confirmation",f"Order dibuat dari quotation #{quote_id}",now))
         audit("order_created","order",order_id)
+    else:
+        db().execute("UPDATE quotes SET status='rejected' WHERE id=? AND status='submitted'",(quote_id,))
     notify_user(q["supplier_id"],"Keputusan quotation",f"Buyer {decision} penawaran Anda untuk RFQ #{q['rfq_id']}.","/dashboard")
     audit("quote_"+decision,"quote",quote_id); db().commit(); flash("Keputusan penawaran disimpan."); return redirect(url_for("dashboard"))
 
