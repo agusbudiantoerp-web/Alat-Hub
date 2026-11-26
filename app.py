@@ -1682,7 +1682,7 @@ def profile():
             db().execute(
                 """UPDATE users SET company=?
                    WHERE id IN (SELECT user_id FROM company_memberships
-                                WHERE company_id=? AND status='active')""",
+                                WHERE company_id=?)""",
                 (company,membership["company_id"])
             )
             db().execute(
@@ -1696,10 +1696,9 @@ def profile():
         flash("Profil berhasil diperbarui.")
         return redirect(url_for("profile"))
     body="""<div class=card><h1>Profil akun dan organisasi</h1>
+    <form method=post><input type=hidden name=_csrf value="{{csrf}}">
     {% if can_edit_company %}<label>Nama legal perusahaan</label><input name=company value="{{company_name}}" required maxlength=200>
     {% else %}<p>Organisasi: <b>{{company_name}}</b></p><p class=muted>Perubahan nama legal perusahaan hanya dapat dilakukan owner atau company admin.</p>{% endif %}
-    <form method=post><input type=hidden name=_csrf value="{{csrf}}">
-    {% if can_edit_company %}<label>Nama legal perusahaan</label><input name=company value="{{company_name}}" required maxlength=200>{% endif %}
     <label>Nomor telepon pribadi / administrasi akun</label><input name=phone type=tel value="{{me.phone}}" required>
     <button>Simpan profil</button></form></div>"""
     return page("Profil",body,company_name=membership["legal_name"],can_edit_company=can_edit_company)
