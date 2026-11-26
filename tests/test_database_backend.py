@@ -222,3 +222,17 @@ def test_postgresql_execute_rejects_existing_returning_clause():
             ("Excavator",),
             id_column="id",
         )
+
+
+def test_qmark_parser_preserves_nested_block_comments_exactly():
+    sql = "SELECT ? /* outer ? /* nested ? */ still outer ? */ + ?"
+    assert qmark_to_format(sql) == (
+        "SELECT %s /* outer ? /* nested ? */ still outer ? */ + %s"
+    )
+
+
+def test_qmark_parser_preserves_postgresql_dollar_quoted_bodies():
+    sql = "SELECT ?, $$ body ? $$, $fn$ BEGIN RETURN ?; END $fn$, ?"
+    assert qmark_to_format(sql) == (
+        "SELECT %s, $$ body ? $$, $fn$ BEGIN RETURN ?; END $fn$, %s"
+    )
