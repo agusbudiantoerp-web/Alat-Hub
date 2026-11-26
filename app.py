@@ -1937,7 +1937,7 @@ def rfq_cancel(rfq_id):
     audit("rfq_cancelled","rfq",rfq_id)
     suppliers=db().execute("SELECT DISTINCT supplier_id FROM quotes WHERE rfq_id=?",(rfq_id,)).fetchall()
     for supplier in suppliers:
-        notify_user(supplier["supplier_id"],"RFQ dibatalkan",f"Buyer membatalkan RFQ: {rfq['title']}.","/dashboard")
+        notify_company_members(supplier["supplier_id"],"RFQ dibatalkan",f"Buyer membatalkan RFQ: {rfq['title']}.","/dashboard")
     db().commit()
     flash("RFQ dibatalkan.")
     return redirect(url_for("dashboard"))
