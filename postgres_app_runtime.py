@@ -26,6 +26,7 @@ APPLICATION_MIGRATIONS = (
     (15, "append-only quotation revision history"),
     (16, "company accounts, memberships, invitations and audit foundation"),
     (17, "RFQ- and order-scoped buyer-supplier conversations and contact moderation"),
+    (18, "transaction-scoped site visit scheduling and append-only visit events"),
 )
 
 
@@ -100,9 +101,15 @@ def initialize_postgres_database(
         "RFQ- and order-scoped buyer-supplier conversations and contact moderation",
         conversations_path.read_text(encoding="utf-8"),
     )
+    site_visits_path=Path(__file__).resolve().parent / "migrations" / "postgres" / "0006_site_visits.sql"
+    site_visits_migration=Migration(
+        6,
+        "transaction-scoped site visit scheduling and append-only visit events",
+        site_visits_path.read_text(encoding="utf-8"),
+    )
     applied = apply_migrations(
         connection,
-        [migration, active_disputes_migration, quote_history_migration, company_accounts_migration, conversations_migration],
+        [migration, active_disputes_migration, quote_history_migration, company_accounts_migration, conversations_migration, site_visits_migration],
     )
 
     timestamp = datetime.now(timezone.utc).isoformat()
