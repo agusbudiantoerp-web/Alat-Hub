@@ -1832,5 +1832,5 @@ def test_postgres_append_only_guard_ddl_uses_valid_dollar_quoting():
     statements = postgres_append_only_guard_ddl()
     assert len(statements) == len(APPEND_ONLY_GUARDS) * 2
     function_ddl = statements[::2]
-    assert all("LANGUAGE plpgsql AS $$" in statement for statement in function_ddl)
-    assert all(statement.endswith("END; $$") for statement in function_ddl)
+    assert all("LANGUAGE plpgsql AS $alathub_guard$" in statement for statement in function_ddl)
+    assert all(statement.endswith("END; $alathub_guard$") for statement in function_ddl)
