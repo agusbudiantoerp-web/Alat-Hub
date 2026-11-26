@@ -83,3 +83,14 @@ Do not advertise AlatHub as production-ready or invite real transactions until C
 - [ ] Complete route-by-route authorization review and final test run.
 - [x] Owner transfer and secure invitation token rotation/resend.
 - [ ] Multi-company switching, invitation email delivery, member removal, and broader finance permissions.
+
+
+## RC14 — delivery tracking dan goods receipt
+- [x] Supplier membuat record pengiriman per order.
+- [x] Status prepared → in_transit → delivered dengan event log append-only.
+- [x] Buyer mencatat hasil goods receipt accepted/partial/rejected.
+- [x] Penolakan menutup pengiriman sebagai cancelled dan memungkinkan pengiriman pengganti.
+- [x] Penyelesaian order diblokir sampai seluruh pengiriman aktif memiliki goods receipt.
+- [x] Regression test ditambahkan untuk lifecycle pengiriman hingga penyelesaian order.
+- [ ] Belum diuji; masih menunggu acceptance menyeluruh.
+- [ ] Integrasi carrier API, bukti foto/BAST, quantity reconciliation per line item, dan klaim kerusakan masih perlu dibangun.
