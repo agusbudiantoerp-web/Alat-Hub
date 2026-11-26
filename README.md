@@ -140,3 +140,7 @@ Owner dapat mengalihkan kepemilikan organisasi kepada anggota aktif; owner lama 
 
 ## Pengiriman dan goods receipt — RC14
 Supplier dapat mencatat ekspedisi/armada, nomor referensi, estimasi tiba, keberangkatan, dan status tiba. Buyer yang berwenang mencatat goods receipt sebagai diterima, diterima sebagian, atau ditolak beserta catatan pemeriksaan. Riwayat pengiriman bersifat append-only. Penyelesaian order oleh supplier kini mensyaratkan seluruh pengiriman aktif memiliki penerimaan buyer yang tercatat; pengiriman yang ditolak ditutup sebagai cancelled sehingga supplier dapat mengirim pengganti.
+
+
+## Klaim garansi — RC15
+Setelah order selesai, buyer dengan hak akses yang sesuai dapat membuka klaim berdasarkan ketentuan garansi pada quotation yang diterima. Supplier dapat memeriksa, menyetujui, menolak, dan menandai klaim selesai. Seluruh perubahan status dan catatan disimpan dalam event log append-only dan hanya terlihat oleh anggota aktif kedua perusahaan.
