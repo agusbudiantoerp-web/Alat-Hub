@@ -34,3 +34,8 @@ Do not treat this document as a security certification or production-readiness d
 ## Account suspension and reactivation
 
 Admin account status changes are manual moderation actions, not an automated fraud finding. Every activation or deactivation requires a reason of at least 10 characters. The update checks the previous active state in the database so a stale admin screen cannot silently overwrite a newer decision. The action and reason are written to the audit log, and the affected account receives an in-app notification. Deactivation prevents login; reactivation does not erase the earlier history. Admins cannot deactivate their own account through this route.
+
+
+## Request logging and correlation
+
+HTTP access events are emitted as JSON to standard output with a server-generated request ID, method, Flask endpoint name, response status, and elapsed milliseconds. The logger deliberately excludes URL paths and query strings, client IP addresses, headers, request bodies, email addresses, phone numbers, passwords, CSRF tokens, and uploaded filenames. The response includes the generated `X-Request-ID` for support correlation. This is structured access logging only; centralized log retention, alerting, and an incident-response process remain deployment responsibilities.

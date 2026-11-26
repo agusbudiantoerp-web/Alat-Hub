@@ -68,3 +68,8 @@ flask --app app restore-bundle <file-arsip.zip> --confirm
 ```
 
 Perintah akan memverifikasi seluruh arsip terlebih dahulu, membuat snapshot database dan menyimpan folder upload lama sebagai cadangan di samping lokasi aktif, lalu mengganti keduanya. Cadangan sebelum restore tidak dihapus otomatis. Pastikan ruang disk cukup untuk arsip, staging, dan salinan sebelum restore. Fitur restore bundle saat ini hanya mendukung SQLite; PostgreSQL tetap memerlukan prosedur `pg_dump`/`pg_restore` terpisah. Arsip memuat dokumen perusahaan privat sehingga harus disimpan terenkripsi dan dengan akses terbatas.
+
+
+## Structured access logs
+
+The application emits one JSON access event per handled request to standard output. Fields are limited to UTC timestamp, severity, logger, event name, generated request ID, HTTP method, Flask endpoint, status code, and duration in milliseconds. The request ID is returned in the `X-Request-ID` response header. Do not add request bodies, query strings, authentication headers, IP addresses, or user contact data to this logger. Configure platform-level log retention and access controls separately.

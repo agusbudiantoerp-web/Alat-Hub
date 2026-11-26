@@ -2310,3 +2310,15 @@ def test_spare_part_listing_requires_part_number_condition_stock_and_warranty(cl
         assert listing["warranty"]=="Garansi 30 hari"
         assert listing["condition"]=="Baru"
         assert listing["status"]=="pending"
+
+
+
+def test_request_id_is_generated_and_returned_without_trusting_client_header(client):
+    first=client.get("/",headers={"X-Request-ID":"caller-controlled-id"})
+    second=client.get("/")
+    first_id=first.headers.get("X-Request-ID","")
+    second_id=second.headers.get("X-Request-ID","")
+    assert len(first_id)==32 and all(ch in "0123456789abcdef" for ch in first_id)
+    assert len(second_id)==32 and all(ch in "0123456789abcdef" for ch in second_id)
+    assert first_id!="caller-controlled-id"
+    assert first_id!=second_id

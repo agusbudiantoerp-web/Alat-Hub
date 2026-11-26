@@ -1,4 +1,4 @@
-import os, sqlite3, secrets, math, uuid, json, hashlib, zipfile, tempfile, shutil, stat
+import os, sqlite3, secrets, math, uuid, json, hashlib, zipfile, tempfile, shutil, stat, logging, time
 from pathlib import Path
 import click
 from datetime import datetime, date, timezone, timedelta
@@ -47,6 +47,30 @@ def valid_phone(value):
     return bool(value) and all(ch in allowed for ch in value) and 8 <= len(digits) <= 15
 
 app = Flask(__name__)
+
+class SafeAccessJsonFormatter(logging.Formatter):
+    """Emit only allow-listed request metadata; never log paths, query strings, or form data."""
+    def format(self, record):
+        payload={
+            "timestamp":datetime.now(timezone.utc).isoformat(),
+            "level":record.levelname,
+            "logger":record.name,
+            "event":record.getMessage(),
+        }
+        for key in ("request_id","method","endpoint","status_code","duration_ms"):
+            value=getattr(record,key,None)
+            if value is not None:
+                payload[key]=value
+        return json.dumps(payload,ensure_ascii=False,separators=(",",":"))
+
+access_logger=logging.getLogger("alathub.access")
+access_logger.setLevel(logging.INFO)
+access_logger.propagate=False
+if not access_logger.handlers:
+    _access_handler=logging.StreamHandler()
+    _access_handler.setFormatter(SafeAccessJsonFormatter())
+    access_logger.addHandler(_access_handler)
+
 _secret = os.environ.get("SECRET_KEY")
 _is_production = os.environ.get("FLASK_ENV") == "production" or os.environ.get("RENDER") == "true"
 if _is_production and (not _secret or len(_secret) < 32):
@@ -497,6 +521,9 @@ def migrate_order_attempts(conn):
 
 @app.before_request
 def prepare():
+    # Generate an internal correlation ID; never trust a caller-supplied ID.
+    g.request_id=uuid.uuid4().hex
+    g.request_started=time.perf_counter()
     init_db()
     if request.method == "POST":
         token = session.get("_csrf")
@@ -513,6 +540,19 @@ def upload_too_large(_error):
 
 @app.after_request
 def security_headers(response):
+    request_id=getattr(g,"request_id",None)
+    if request_id:
+        response.headers["X-Request-ID"]=request_id
+        access_logger.info(
+            "http_request",
+            extra={
+                "request_id":request_id,
+                "method":request.method,
+                "endpoint":request.endpoint or "unmatched",
+                "status_code":response.status_code,
+                "duration_ms":round((time.perf_counter()-getattr(g,"request_started",time.perf_counter()))*1000,2),
+            },
+        )
     response.headers["X-Content-Type-Options"]="nosniff"
     response.headers["X-Frame-Options"]="DENY"
     response.headers["Referrer-Policy"]="strict-origin-when-cross-origin"
