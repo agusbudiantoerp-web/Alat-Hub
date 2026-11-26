@@ -116,3 +116,6 @@ AlatHub belum production-ready. Jangan buka untuk transaksi riil sampai seluruh 
 ## PostgreSQL runtime adapter
 
 The source-level compatibility inventory and gated implementation sequence are documented in [docs/POSTGRESQL_RUNTIME_ADAPTER.md](POSTGRESQL_RUNTIME_ADAPTER.md). This remains design/inventory work: PostgreSQL is not a supported Flask runtime yet.
+
+
+- [x] Isolated database connection primitive and SQLite transaction contract tests added; PostgreSQL server integration and Flask runtime wiring remain pending.
