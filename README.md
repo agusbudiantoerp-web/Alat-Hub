@@ -120,3 +120,7 @@ Before any production launch, follow the evidence-based checklist in [docs/RELEA
 Buyer dan supplier yang memiliki quotation pada RFQ, atau menjadi pihak pada order, dapat berkomunikasi melalui menu Pesan. Setiap thread dibatasi pada pasangan buyer-supplier dan konteks RFQ/order. Pesan menyimpan pengirim, isi, dan waktu; pesan tidak dapat dibaca oleh akun yang bukan pihak transaksi. Moderasi awal menolak pola nomor telepon Indonesia, email, akun sosial, dan tautan kontak eksternal; konten yang ditolak tidak disimpan, hanya kode alasan dan metadata moderasi yang dicatat.
 
 **Batasan:** ini fondasi percakapan berbasis halaman (bukan real-time), belum mendukung lampiran, notifikasi push/email, deteksi obfuscation yang komprehensif, antrean banding moderasi, atau akses percakapan berbasis seluruh anggota perusahaan. Deteksi pola dapat menghasilkan false positive/false negative dan tidak boleh dianggap sebagai jaminan bahwa transaksi tidak dapat dilakukan di luar platform. Jadwal inspeksi/kunjungan lokasi yang transparan dan pencatatan tindak lanjut masih perlu dikembangkan.
+
+
+## Jadwal inspeksi dan kunjungan lokasi
+Pada thread RFQ/order, buyer atau supplier yang menjadi pihak transaksi dapat mengajukan jadwal inspeksi/kunjungan dengan lokasi, tanggal/waktu WIB, dan agenda. Usulan disimpan sebagai catatan transaksi dan pihak lawan menerima notifikasi in-app. Kunjungan fisik diperbolehkan dan tidak dianggap pelanggaran anti-bypass. Fitur ini belum mencakup konfirmasi/penjadwalan ulang dua arah, check-in, daftar peserta, atau laporan hasil inspeksi.
