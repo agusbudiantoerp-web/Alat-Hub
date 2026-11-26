@@ -294,6 +294,17 @@ CREATE TABLE IF NOT EXISTS quotes (
  created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
  UNIQUE(rfq_id, supplier_id)
 );
+CREATE TABLE IF NOT EXISTS company_rfq_quote_claims (
+ id INTEGER PRIMARY KEY,
+ company_id INTEGER NOT NULL REFERENCES companies(id),
+ rfq_id INTEGER NOT NULL REFERENCES rfqs(id),
+ quote_id INTEGER NOT NULL UNIQUE REFERENCES quotes(id),
+ supplier_id INTEGER NOT NULL REFERENCES users(id),
+ created_at TEXT NOT NULL,
+ UNIQUE(company_id,rfq_id)
+);
+CREATE INDEX IF NOT EXISTS idx_company_rfq_quote_claims_company
+ ON company_rfq_quote_claims(company_id,rfq_id);
 CREATE TABLE IF NOT EXISTS quote_revision_history (
  id INTEGER PRIMARY KEY,
  quote_id INTEGER NOT NULL REFERENCES quotes(id),
@@ -611,6 +622,12 @@ def init_db():
     conn=db()
     conn.executescript(SCHEMA)
     migrate_legacy_company_accounts(conn)
+    # One commercial quotation per buyer/supplier organization, including legacy quotations.
+    conn.execute("""INSERT OR IGNORE INTO company_rfq_quote_claims
+        (company_id,rfq_id,quote_id,supplier_id,created_at)
+        SELECT m.company_id,q.rfq_id,q.id,q.supplier_id,q.created_at
+        FROM quotes q JOIN company_memberships m ON m.user_id=q.supplier_id
+        WHERE m.status='active'""")
     # Idempotent additive migrations for databases created by earlier AlatHub iterations.
     user_columns={row["name"] for row in conn.execute("PRAGMA table_info(users)").fetchall()}
     if "phone" not in user_columns:
@@ -1951,13 +1968,19 @@ def rfq_cancel(rfq_id):
 def quote_new(rfq_id):
     if not company_permission("submit_quote","supplier"):
         abort(403)
+    membership=company_membership_for_user()
+    if not membership:
+        abort(403)
+    company_id=membership["company_id"]
     member_ids=company_member_ids("supplier")
     member_marks=",".join("?" for _ in member_ids)
     r=db().execute("SELECT * FROM rfqs WHERE id=? AND status='open'",(rfq_id,)).fetchone()
     if not r: abort(404)
     matched = db().execute("SELECT 1 FROM listings WHERE supplier_id IN ({}) AND status='approved' AND kind=? AND deal_type=? AND lower(trim(category))=lower(trim(?)) LIMIT 1".format(member_marks), (*member_ids,r["kind"],r["deal_type"],r["category"])).fetchone()
     if not matched: abort(403)
-    existing=db().execute("SELECT id,status,valid_until FROM quotes WHERE rfq_id=? AND supplier_id IN ({}) ORDER BY id LIMIT 1".format(member_marks),(rfq_id,*member_ids)).fetchone()
+    existing=db().execute("""SELECT q.id,q.status,q.valid_until FROM company_rfq_quote_claims c
+        JOIN quotes q ON q.id=c.quote_id WHERE c.company_id=? AND c.rfq_id=?""",
+        (company_id,rfq_id)).fetchone()
     if existing and existing["status"]!="submitted":
         abort(403)
     if existing and existing["valid_until"]<today_local().isoformat():
@@ -2062,7 +2085,9 @@ def quote_new(rfq_id):
         price=total_amount
         commercial_terms=json.dumps(terms,ensure_ascii=False)
         now=datetime.now(timezone.utc).isoformat()
-        existing=db().execute("SELECT * FROM quotes WHERE rfq_id=? AND supplier_id IN ({}) ORDER BY id LIMIT 1".format(member_marks),(rfq_id,*member_ids)).fetchone()
+        existing=db().execute("""SELECT q.* FROM company_rfq_quote_claims c
+            JOIN quotes q ON q.id=c.quote_id WHERE c.company_id=? AND c.rfq_id=?""",
+            (company_id,rfq_id)).fetchone()
         if existing and existing["status"] != "submitted":
             flash("Penawaran yang sudah diputuskan buyer tidak dapat direvisi."); return redirect(url_for("dashboard"))
         if existing:
@@ -2096,6 +2121,14 @@ def quote_new(rfq_id):
             if cur.rowcount!=1:
                 db().rollback()
                 abort(409,"Quotation untuk RFQ ini sudah dibuat oleh sesi lain. Muat ulang dashboard.")
+            try:
+                db().execute("""INSERT INTO company_rfq_quote_claims
+                    (company_id,rfq_id,quote_id,supplier_id,created_at)
+                    VALUES(?,?,?,?,?)""",
+                    (company_id,rfq_id,cur.lastrowid,current_user()["id"],now))
+            except Exception:
+                db().rollback()
+                abort(409,"Perusahaan Anda sudah mengirim quotation untuk RFQ ini. Muat ulang dashboard.")
             audit("quote_submitted","quote",cur.lastrowid)
         notify_company_members(r["buyer_id"],"Penawaran baru diterima",f"{current_user()['company']} mengirim atau memperbarui penawaran untuk {r['title']}.","/dashboard")
         db().commit(); flash("Penawaran berhasil disimpan."); return redirect(url_for("dashboard"))
