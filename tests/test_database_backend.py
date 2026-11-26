@@ -2,7 +2,10 @@ import sqlite3
 
 import pytest
 
-from database_backend import (\n    DatabaseSession, close_database, connect_database,\n    open_database_session, qmark_to_format, transaction,\n)
+from database_backend import (
+    DatabaseSession, close_database, connect_database,
+    open_database_session, qmark_to_format, transaction,
+)
 
 
 def test_sqlite_connection_uses_mapping_rows_and_foreign_keys(tmp_path):
