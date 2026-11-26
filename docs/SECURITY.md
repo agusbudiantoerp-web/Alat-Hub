@@ -7,6 +7,7 @@
 - Logout is POST-only.
 - Login attempts are throttled after repeated failures (per client IP, SQLite-backed); one trusted reverse-proxy hop is normalized with ProxyFix.
 - Role-based route checks and object ownership checks protect buyer/supplier/admin actions.
+- Admin account activation/deactivation requires a minimum-length reason, uses a conditional update to prevent stale concurrent decisions, records the reason in the audit log, and notifies the affected account.
 - Public listings require approved status and an active supplier account.
 - RFQs are visible to suppliers with an approved listing matching kind and category; buyer identity is not broadcast in the supplier RFQ dashboard.
 - Buyer/supplier phone numbers are collected at registration, editable from profile, and only exposed to the counterparty after quotation acceptance creates an order.
@@ -28,3 +29,8 @@
 - External company registry verification, document authenticity checks, retention/deletion policy, malware scanning, and encryption at rest need further development.
 
 Do not treat this document as a security certification or production-readiness declaration.
+
+
+## Account suspension and reactivation
+
+Admin account status changes are manual moderation actions, not an automated fraud finding. Every activation or deactivation requires a reason of at least 10 characters. The update checks the previous active state in the database so a stale admin screen cannot silently overwrite a newer decision. The action and reason are written to the audit log, and the affected account receives an in-app notification. Deactivation prevents login; reactivation does not erase the earlier history. Admins cannot deactivate their own account through this route.

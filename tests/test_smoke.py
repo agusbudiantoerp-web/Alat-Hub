@@ -2135,3 +2135,74 @@ def test_restore_bundle_rejects_tampered_archive_without_changing_live_data(clie
     with flask_app.app_context():
         assert db().execute("SELECT COUNT(*) FROM users WHERE email='keep-live@example.com'").fetchone()[0]==1
     assert not list(tmp_path.glob("test.sqlite3.pre-restore-bundle-*.sqlite3"))
+
+
+
+def test_admin_account_status_change_requires_reason_and_records_audit_and_notification(client):
+    add_admin()
+    register(client,"Supplier Status Co","supplier-status@example.com","supplier")
+    with flask_app.app_context():
+        supplier=db().execute(
+            "SELECT id FROM users WHERE email='supplier-status@example.com'"
+        ).fetchone()
+        supplier_id=supplier["id"]
+
+    assert login(client,"admin@example.com").status_code==200
+    missing=client.post(
+        f"/admin/user/{supplier_id}/toggle",
+        data={"_csrf":csrf(client),"reason":"short"},
+        follow_redirects=False
+    )
+    assert missing.status_code==302
+    with flask_app.app_context():
+        assert db().execute(
+            "SELECT active FROM users WHERE id=?",(supplier_id,)
+        ).fetchone()["active"]==1
+        assert db().execute(
+            "SELECT COUNT(*) FROM audit_logs WHERE entity='user' AND entity_id=? AND action LIKE 'account_%'",
+            (supplier_id,)
+        ).fetchone()[0]==0
+
+    disable_reason="Dokumen perusahaan perlu klarifikasi lebih lanjut."
+    disabled=client.post(
+        f"/admin/user/{supplier_id}/toggle",
+        data={"_csrf":csrf(client),"reason":disable_reason},
+        follow_redirects=False
+    )
+    assert disabled.status_code==302
+    with flask_app.app_context():
+        assert db().execute(
+            "SELECT active FROM users WHERE id=?",(supplier_id,)
+        ).fetchone()["active"]==0
+        event=db().execute(
+            "SELECT action,detail FROM audit_logs WHERE entity='user' AND entity_id=? ORDER BY id DESC LIMIT 1",
+            (supplier_id,)
+        ).fetchone()
+        assert event["action"]=="account_deactivated"
+        assert event["detail"]==disable_reason
+        notice=db().execute(
+            "SELECT title,message,link FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 1",
+            (supplier_id,)
+        ).fetchone()
+        assert notice["title"]=="Status akun diperbarui"
+        assert "dinonaktifkan" in notice["message"]
+        assert disable_reason in notice["message"]
+        assert notice["link"]=="/login"
+
+    enable_reason="Klarifikasi dokumen telah diterima dan ditinjau."
+    enabled=client.post(
+        f"/admin/user/{supplier_id}/toggle",
+        data={"_csrf":csrf(client),"reason":enable_reason},
+        follow_redirects=False
+    )
+    assert enabled.status_code==302
+    with flask_app.app_context():
+        assert db().execute(
+            "SELECT active FROM users WHERE id=?",(supplier_id,)
+        ).fetchone()["active"]==1
+        event=db().execute(
+            "SELECT action,detail FROM audit_logs WHERE entity='user' AND entity_id=? ORDER BY id DESC LIMIT 1",
+            (supplier_id,)
+        ).fetchone()
+        assert event["action"]=="account_activated"
+        assert event["detail"]==enable_reason

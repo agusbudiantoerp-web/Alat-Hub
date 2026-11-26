@@ -12,7 +12,7 @@ Dokumen ini adalah urutan implementasi berikutnya pada branch `development`. Ite
 ## Work package 2 — Commercial trust workflow
 - Define supplier verification levels and what each badge means; do not call internal document review "externally verified".
 - Add an admin review queue with decision reasons and a review audit trail.
-- Define complaint/report handling, moderation escalation, and account suspension reasons.
+- [x] Complaint/report handling and account activation/deactivation reasons with audit trail and notification are implemented. Formal moderation escalation thresholds and analytics remain open.
 - Define supplier subscription entitlement behavior, effective dates, upgrade/downgrade rules, and listing-cap behavior. Billing remains out of scope until a payment provider and legal terms are selected.
 
 ## Work package 3 — Transaction clarity

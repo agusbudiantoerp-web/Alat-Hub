@@ -9,6 +9,8 @@ Pengujian penerimaan dilakukan satu putaran setelah implementasi dinyatakan leng
 - [ ] Buyer dan supplier dapat memperbarui nomor kontak melalui profil.
 - [ ] Supplier tidak dapat membuka fungsi buyer/admin.
 - [ ] Akun nonaktif tidak dapat login.
+- [ ] Admin wajib mengisi alasan minimal 10 karakter saat menonaktifkan atau mengaktifkan kembali akun.
+- [ ] Perubahan status akun mencatat aktor, alasan, waktu, dan notifikasi; perubahan bersamaan tidak boleh menimpa keputusan admin lain.
 - [ ] Percobaan login berulang dibatasi per IP client melalui reverse proxy.
 
 ## B. Marketplace

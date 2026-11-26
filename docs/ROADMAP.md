@@ -79,7 +79,8 @@ Status diperbarui berdasarkan source code di branch `development`. Checklist han
 - [x] Admin dashboard operational summary metrics.
 - [x] Supplier company document upload, private access control, and admin review queue.
 - [x] Listing reports from buyers, duplicate-pending prevention, admin review/action/dismissal, listing deactivation on action, notifications, and audit trail.
-- [ ] Moderation analytics and account-suspension escalation policy.
+- [x] Account activation/deactivation requires a reason, uses a conditional update against concurrent admin actions, and records audit/notification history.
+- [ ] Moderation analytics and a formal account-suspension escalation policy.
 
 ## Phase 7 — Commercial model and analytics
 - [x] Manual supplier plan assignment and listing caps (Starter 10, Growth 50, Enterprise unlimited); no billing.

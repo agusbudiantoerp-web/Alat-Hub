@@ -1398,10 +1398,40 @@ def moderate_listing(listing_id,action):
 @app.route("/admin/user/<int:user_id>/toggle",methods=["POST"])
 @role_required("admin")
 def toggle_user(user_id):
-    if user_id==current_user()["id"]: abort(400)
-    cur=db().execute("UPDATE users SET active=CASE active WHEN 1 THEN 0 ELSE 1 END WHERE id=? AND role<>'admin'",(user_id,))
-    if not cur.rowcount: abort(404)
-    audit("user_toggled","user",user_id); db().commit(); return redirect(url_for("dashboard"))
+    if user_id==current_user()["id"]:
+        abort(400)
+    target=db().execute(
+        "SELECT id,company,role,active FROM users WHERE id=? AND role<>'admin'",
+        (user_id,)
+    ).fetchone()
+    if not target:
+        abort(404)
+    reason=request.form.get("reason","").strip()[:500]
+    if len(reason)<10:
+        flash("Alasan perubahan status akun wajib diisi minimal 10 karakter.")
+        return redirect(url_for("dashboard"))
+    previous_active=int(target["active"])
+    new_active=0 if previous_active else 1
+    changed=db().execute(
+        "UPDATE users SET active=? WHERE id=? AND role<>'admin' AND active=?",
+        (new_active,user_id,previous_active)
+    )
+    # Conditional update prevents concurrent admins from overwriting one another.
+    if changed.rowcount!=1:
+        db().rollback()
+        abort(409,"Status akun telah diubah oleh admin lain. Muat ulang dashboard.")
+    action="account_activated" if new_active else "account_deactivated"
+    status_label="diaktifkan kembali" if new_active else "dinonaktifkan"
+    audit(action,"user",user_id,reason)
+    notify_user(
+        user_id,
+        "Status akun diperbarui",
+        f"Akun perusahaan {target['company']} {status_label} oleh admin. Alasan: {reason}",
+        "/dashboard" if new_active else "/login"
+    )
+    db().commit()
+    flash(f"Akun {target['company']} berhasil {status_label}.")
+    return redirect(url_for("dashboard"))
 
 @app.post("/admin/supplier-plan/<int:supplier_id>")
 @role_required("admin")
@@ -1870,7 +1900,7 @@ def dashboard():
     {% elif u.role=='buyer' and o.status in ['awaiting_supplier_confirmation','confirmed'] %}<form method=post action=/order/{{o.id}}/transition/cancel><input type=hidden name=_csrf value='{{csrf}}'><input name=reason required minlength=20 maxlength=500 placeholder="Alasan pembatalan (min. 20 karakter)"><button>Ajukan pembatalan</button></form>{% endif %}
     </td></tr>{% endfor %}</table>
     {% if u.role in ['buyer','supplier'] %}<h2>Sengketa order</h2>{% for d in disputes %}<div class=card><b>Sengketa #{{d.id}} · Order #{{d.order_id}}</b><p>{{d.category}} · {{d.status}}</p><p>{{d.description}}</p>{% if d.resolution %}<p>Catatan admin: {{d.resolution}}</p>{% endif %}</div>{% else %}<p class=muted>Belum ada sengketa.</p>{% endfor %}{% endif %}
-    {% if u.role=='admin' %}<h2>Verifikasi perusahaan supplier</h2><table><tr><th>Perusahaan</th><th>Dokumen</th><th>File</th><th>Aksi</th></tr>{% for d in company_docs %}<tr><td>{{d.company}}<br><small>{{d.email}}</small></td><td>{{d.document_type|upper}}</td><td><a href="{{url_for('company_document_download',document_id=d.id)}}">{{d.original_filename}}</a></td><td><form method=post action=/admin/company-document/{{d.id}}/approved><input type=hidden name=_csrf value='{{csrf}}'><button>Setujui</button></form><form method=post action=/admin/company-document/{{d.id}}/rejected><input type=hidden name=_csrf value='{{csrf}}'><input name=reason placeholder='Alasan penolakan min. 10 karakter' required minlength=10><button>Tolak</button></form></td></tr>{% else %}<tr><td colspan=4>Tidak ada dokumen menunggu pemeriksaan.</td></tr>{% endfor %}</table><h2>Pengguna</h2><table><tr><th>Perusahaan</th><th>Email</th><th>Role</th><th>Status</th><th>Aksi</th></tr>{% for x in users %}<tr><td>{{x.company}}</td><td>{{x.email}}</td><td>{{x.role}}</td><td>{{'Aktif' if x.active else 'Nonaktif'}}</td><td>{% if x.role=='supplier' %}<form method=post action=/admin/supplier-plan/{{x.id}}><input type=hidden name=_csrf value='{{csrf}}'><select name=plan_code><option value=starter {% if x.plan_code=='starter' %}selected{% endif %}>Starter (10 listing)</option><option value=growth {% if x.plan_code=='growth' %}selected{% endif %}>Growth (50 listing)</option><option value=enterprise {% if x.plan_code=='enterprise' %}selected{% endif %}>Enterprise (tanpa batas)</option></select><input name=note placeholder='Catatan internal'><button>Simpan paket</button></form>{% endif %}{% if x.role!='admin' %}<form method=post action=/admin/user/{{x.id}}/toggle><input type=hidden name=_csrf value='{{csrf}}'><button>Ubah status</button></form>{% endif %}</td></tr>{% endfor %}</table>{% endif %}"""
+    {% if u.role=='admin' %}<h2>Verifikasi perusahaan supplier</h2><table><tr><th>Perusahaan</th><th>Dokumen</th><th>File</th><th>Aksi</th></tr>{% for d in company_docs %}<tr><td>{{d.company}}<br><small>{{d.email}}</small></td><td>{{d.document_type|upper}}</td><td><a href="{{url_for('company_document_download',document_id=d.id)}}">{{d.original_filename}}</a></td><td><form method=post action=/admin/company-document/{{d.id}}/approved><input type=hidden name=_csrf value='{{csrf}}'><button>Setujui</button></form><form method=post action=/admin/company-document/{{d.id}}/rejected><input type=hidden name=_csrf value='{{csrf}}'><input name=reason placeholder='Alasan penolakan min. 10 karakter' required minlength=10><button>Tolak</button></form></td></tr>{% else %}<tr><td colspan=4>Tidak ada dokumen menunggu pemeriksaan.</td></tr>{% endfor %}</table><h2>Pengguna</h2><table><tr><th>Perusahaan</th><th>Email</th><th>Role</th><th>Status</th><th>Aksi</th></tr>{% for x in users %}<tr><td>{{x.company}}</td><td>{{x.email}}</td><td>{{x.role}}</td><td>{{'Aktif' if x.active else 'Nonaktif'}}</td><td>{% if x.role=='supplier' %}<form method=post action=/admin/supplier-plan/{{x.id}}><input type=hidden name=_csrf value='{{csrf}}'><select name=plan_code><option value=starter {% if x.plan_code=='starter' %}selected{% endif %}>Starter (10 listing)</option><option value=growth {% if x.plan_code=='growth' %}selected{% endif %}>Growth (50 listing)</option><option value=enterprise {% if x.plan_code=='enterprise' %}selected{% endif %}>Enterprise (tanpa batas)</option></select><input name=note placeholder='Catatan internal'><button>Simpan paket</button></form>{% endif %}{% if x.role!='admin' %}<form method=post action=/admin/user/{{x.id}}/toggle><input type=hidden name=_csrf value='{{csrf}}'><input name=reason required minlength=10 maxlength=500 placeholder="Alasan perubahan status akun (min. 10 karakter)"><button>{{'Aktifkan kembali' if not x.active else 'Nonaktifkan akun'}}</button></form>{% endif %}</td></tr>{% endfor %}</table>{% endif %}"""
     return page("Dashboard",body,u=u,listings=listings,rfqs=rfqs,quotes=quotes,orders=orders,order_events=order_events,users=users,stats=stats,company_docs=company_docs,supplier_doc_status=supplier_doc_status,supplier_plan=supplier_plan,supplier_listing_count=supplier_listing_count,supplier_plans=supplier_plans)
 
 @app.cli.command("audit-media")
