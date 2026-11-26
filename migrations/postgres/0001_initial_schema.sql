@@ -221,6 +221,7 @@ CREATE INDEX IF NOT EXISTS idx_company_docs_user ON company_verification_documen
 CREATE INDEX IF NOT EXISTS idx_company_docs_review ON company_verification_documents(status,uploaded_at);
 CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id,read_at,created_at);
 CREATE INDEX IF NOT EXISTS idx_order_disputes_status ON order_disputes(status,created_at);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_order_disputes_one_active_per_order ON order_disputes(order_id) WHERE status IN ('open','investigating');
 CREATE INDEX IF NOT EXISTS idx_billing_invoices_supplier ON billing_invoices(supplier_id,status,created_at);
 CREATE INDEX IF NOT EXISTS idx_billing_invoices_order ON billing_invoices(order_id);
 CREATE INDEX IF NOT EXISTS idx_invoice_events_invoice ON billing_invoice_events(invoice_id,created_at);
