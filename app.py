@@ -2252,7 +2252,10 @@ def backup_bundle(output_path):
         os.makedirs(folder,exist_ok=True)
         output_path=os.path.join(folder,"alathub-bundle-"+datetime.now(APP_TZ).strftime("%Y%m%d-%H%M%S")+".zip")
     output_path=os.path.abspath(output_path)
-    upload_root=os.path.realpath(app.config["UPLOAD_FOLDER"])
+    configured_upload_root=os.path.abspath(app.config["UPLOAD_FOLDER"])
+    if os.path.islink(configured_upload_root):
+        raise click.ClickException("Direktori upload tidak boleh berupa symlink untuk backup bundle.")
+    upload_root=os.path.realpath(configured_upload_root)
     if os.path.exists(output_path) or output_path==os.path.abspath(source_path):
         raise click.ClickException("File tujuan sudah ada atau menunjuk ke database aktif.")
     try:
@@ -2332,8 +2335,9 @@ def _verify_bundle_file(bundle_path):
             manifest=json.loads(archive.read("manifest.json"))
             if not isinstance(manifest,dict):
                 raise click.ClickException("Manifest backup tidak valid.")
-            if manifest.get("format")!="alathub-backup-bundle" or manifest.get("version")!=1:
-                raise click.ClickException("Format atau versi backup tidak didukung.")
+            if (manifest.get("format")!="alathub-backup-bundle" or
+                manifest.get("version")!=1 or manifest.get("database_backend")!="sqlite"):
+                raise click.ClickException("Format, versi, atau backend backup tidak didukung.")
             records=manifest.get("files")
             if not isinstance(records,list) or not records:
                 raise click.ClickException("Daftar file manifest kosong atau tidak valid.")
@@ -2416,6 +2420,11 @@ def restore_bundle(bundle_path,confirm):
     upload_root=os.path.abspath(app.config["UPLOAD_FOLDER"])
     if os.path.islink(upload_root):
         raise click.ClickException("Direktori upload aktif tidak boleh berupa symlink.")
+    try:
+        if os.path.commonpath((os.path.realpath(upload_root),os.path.realpath(active_db)))==os.path.realpath(upload_root):
+            raise click.ClickException("Database aktif tidak boleh berada di dalam direktori upload.")
+    except ValueError:
+        pass
     bundle_path=os.path.abspath(bundle_path)
     if os.path.islink(bundle_path):
         raise click.ClickException("File bundle sumber tidak boleh berupa symlink.")

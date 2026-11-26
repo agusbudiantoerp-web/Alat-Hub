@@ -47,17 +47,17 @@ Jalankan hanya pada satu instance/maintenance window agar hasil pemeriksaan tida
 
 Untuk membuat satu arsip yang mencakup database SQLite dan file upload:
 
-\`\`\`bash
+```bash
 flask --app app backup-bundle
-\`\`\`
+```
 
 Arsip berisi snapshot database konsisten, semua file reguler dalam direktori upload (termasuk dokumen privat), serta manifest SHA-256. Symlink tidak diikuti. Simpan arsip di lokasi eksternal terenkripsi dan batasi akses karena arsip memuat dokumen sensitif.
 
 Verifikasi arsip sebelum dipindahkan atau dipakai untuk pemulihan:
 
-\`\`\`bash
+```bash
 flask --app app verify-bundle <file-arsip.zip>
-\`\`\`
+```
 
 Verifikasi memeriksa daftar anggota arsip, path traversal, checksum setiap file, integritas SQLite, foreign key, dan tabel inti.
 
