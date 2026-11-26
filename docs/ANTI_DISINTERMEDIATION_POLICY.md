@@ -79,3 +79,10 @@ Fondasi percakapan internal telah ditambahkan:
 - Menu Pesan tersedia untuk menemukan thread transaksi.
 
 Belum selesai: real-time transport, lampiran dan pemeriksaan malware, deteksi obfuscation multi-lingual yang lebih luas, moderasi manusia/banding, pencatatan kunjungan lokasi, serta otorisasi anggota perusahaan secara penuh. Regex bukan kontrol sempurna; jangan mengiklankan fitur ini sebagai jaminan anti-bypass.
+
+
+### Pencatatan kunjungan lokasi
+- Buyer atau supplier yang menjadi pihak pada thread RFQ/order dapat mengajukan lokasi, tanggal/waktu WIB, dan tujuan inspeksi.
+- Jadwal disimpan dalam catatan transaksi; mitra menerima notifikasi in-app.
+- Kunjungan lokasi, inspeksi unit, demo, dan koordinasi keselamatan tetap diperbolehkan. Fitur ini mendokumentasikan koordinasi, bukan melarang pertemuan langsung.
+- Belum ada workflow persetujuan/penjadwalan ulang, check-in, daftar peserta, unggah berita acara, dan pencatatan hasil inspeksi.
