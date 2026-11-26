@@ -107,6 +107,20 @@ def sync_identity_sequences(source, target_cursor, sql_module):
             target_cursor.execute(statement, (sequence_row[0],))
 
 
+def validate_foreign_key_table_order(source, table_order):
+    """Fail early if a referenced table would be created after its child."""
+    positions = {name: index for index, name in enumerate(table_order)}
+    for child in table_order:
+        rows = source.execute(f'PRAGMA foreign_key_list("{child}")').fetchall()
+        for row in rows:
+            parent = row["table"] if isinstance(row, sqlite3.Row) else row[2]
+            if parent in positions and positions[parent] >= positions[child]:
+                raise ValueError(
+                    f"Invalid migration order: {child} references {parent}, "
+                    "but the referenced table is not created first."
+                )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", required=True, help="Path to source SQLite database")
@@ -138,6 +152,10 @@ def main():
         if unexpected:
             details.append("not in migration allowlist: " + ", ".join(sorted(unexpected)))
         raise SystemExit("Source schema does not match the migration allowlist (" + "; ".join(details) + "). Update TABLE_ORDER and review dependencies before retrying.")
+    try:
+        validate_foreign_key_table_order(source, TABLE_ORDER)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
     counts = {name: source.execute(f'SELECT COUNT(*) FROM "{name}"').fetchone()[0] for name in TABLE_ORDER}
     print("Source integrity: OK")
     for name in TABLE_ORDER:
