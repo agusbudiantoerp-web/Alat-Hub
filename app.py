@@ -922,18 +922,28 @@ def listing_new(listing_id):
             flash(str(exc)); return redirect(url_for("listing_new",listing_id=listing_id))
         image_filename=uploaded_image or (existing["image_filename"] if existing else "")
         values=(kind,deal_type,title,desc,category,f.get("brand","").strip(),f.get("model","").strip(),loc,price_value,price_unit,f.get("condition","").strip(),f.get("part_number","").strip(),stock,f.get("capacity","").strip(),year,f.get("warranty","").strip(),availability,image_filename)
-        if listing_id is None:
-            cur=db().execute("""INSERT INTO listings(supplier_id,kind,deal_type,title,description,category,brand,model,location,price,price_unit,condition,part_number,stock,capacity,manufacture_year,warranty,availability,image_filename,created_at)
-              VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",(current_user()["id"],*values,datetime.now(timezone.utc).isoformat()))
-            audit("listing_submitted","listing",cur.lastrowid)
-            flash("Listing dikirim untuk moderasi admin.")
-        else:
-            db().execute("""UPDATE listings SET kind=?,deal_type=?,title=?,description=?,category=?,brand=?,model=?,location=?,price=?,price_unit=?,condition=?,part_number=?,stock=?,capacity=?,manufacture_year=?,warranty=?,availability=?,image_filename=?,status='pending',moderation_note='' WHERE id=? AND supplier_id=?""",(*values,listing_id,current_user()["id"]))
-            audit("listing_updated","listing",listing_id)
-            flash("Listing diperbarui dan dikirim ulang untuk moderasi admin.")
-        for admin in db().execute("SELECT id FROM users WHERE role='admin' AND active=1").fetchall():
-            notify_user(admin["id"],"Listing menunggu moderasi",f"{title} dikirim oleh {current_user()['company']}.","/dashboard")
-        db().commit()
+        try:
+            if listing_id is None:
+                cur=db().execute("""INSERT INTO listings(supplier_id,kind,deal_type,title,description,category,brand,model,location,price,price_unit,condition,part_number,stock,capacity,manufacture_year,warranty,availability,image_filename,created_at)
+                  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",(current_user()["id"],*values,datetime.now(timezone.utc).isoformat()))
+                audit("listing_submitted","listing",cur.lastrowid)
+                flash("Listing dikirim untuk moderasi admin.")
+            else:
+                db().execute("""UPDATE listings SET kind=?,deal_type=?,title=?,description=?,category=?,brand=?,model=?,location=?,price=?,price_unit=?,condition=?,part_number=?,stock=?,capacity=?,manufacture_year=?,warranty=?,availability=?,image_filename=?,status='pending',moderation_note='' WHERE id=? AND supplier_id=?""",(*values,listing_id,current_user()["id"]))
+                audit("listing_updated","listing",listing_id)
+                flash("Listing diperbarui dan dikirim ulang untuk moderasi admin.")
+            for admin in db().execute("SELECT id FROM users WHERE role='admin' AND active=1").fetchall():
+                notify_user(admin["id"],"Listing menunggu moderasi",f"{title} dikirim oleh {current_user()['company']}.","/dashboard")
+            db().commit()
+    
+        except Exception:
+            db().rollback()
+            if uploaded_image:
+                try:
+                    os.remove(os.path.join(app.config["UPLOAD_FOLDER"],uploaded_image))
+                except FileNotFoundError:
+                    pass
+            raise
         if old_image and uploaded_image and old_image!=uploaded_image:
             try: os.remove(os.path.join(app.config["UPLOAD_FOLDER"],old_image))
             except FileNotFoundError: pass
