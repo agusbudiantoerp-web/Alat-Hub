@@ -939,11 +939,11 @@ def company_permission(action, account_type=None):
         return False
     role=membership["role"]
     permissions={
-        "owner":{"read","send_message","propose_site_visit","create_rfq","manage_rfq","accept_quote","manage_listing","submit_quote","manage_order","manage_finance","manage_dispute","invite_members"},
-        "company_admin":{"read","send_message","propose_site_visit","create_rfq","manage_rfq","accept_quote","manage_listing","submit_quote","manage_order","manage_finance","manage_dispute","invite_members"},
-        "procurement_manager":{"read","send_message","propose_site_visit","create_rfq","manage_rfq","accept_quote","manage_order","manage_dispute"},
-        "procurement_staff":{"read","send_message","propose_site_visit","create_rfq","submit_quote"},
-        "supplier_manager":{"read","send_message","propose_site_visit","manage_listing","submit_quote","manage_order","manage_dispute"},
+        "owner":{"read","send_message","propose_site_visit","manage_delivery","receive_goods","create_rfq","manage_rfq","accept_quote","manage_listing","submit_quote","manage_order","manage_finance","manage_dispute","invite_members"},
+        "company_admin":{"read","send_message","propose_site_visit","manage_delivery","receive_goods","create_rfq","manage_rfq","accept_quote","manage_listing","submit_quote","manage_order","manage_finance","manage_dispute","invite_members"},
+        "procurement_manager":{"read","send_message","propose_site_visit","receive_goods","create_rfq","manage_rfq","accept_quote","manage_order","manage_dispute"},
+        "procurement_staff":{"read","send_message","propose_site_visit","receive_goods","create_rfq","submit_quote"},
+        "supplier_manager":{"read","send_message","propose_site_visit","manage_delivery","manage_listing","submit_quote","manage_order","manage_dispute"},
         "supplier_staff":{"read","send_message","propose_site_visit","submit_quote"},
         "finance":{"read","send_message","manage_finance"},
         "viewer":{"read"},
@@ -2562,6 +2562,176 @@ def admin_disputes():
     rows=db().execute("SELECT d.*,o.id AS order_ref,u.company AS opener FROM order_disputes d JOIN orders o ON o.id=d.order_id JOIN users u ON u.id=d.opened_by ORDER BY CASE d.status WHEN 'open' THEN 0 WHEN 'investigating' THEN 1 ELSE 2 END,d.id DESC").fetchall()
     body="""<h1>Penanganan sengketa order</h1>{% for d in rows %}<div class=card><b>Sengketa #{{d.id}} · Order #{{d.order_ref}}</b><p>{{d.category}} · {{d.status}} · {{d.opener}}</p><p>{{d.description}}</p>{% if d.status in ['open','investigating'] %}<form method=post><input type=hidden name=_csrf value='{{csrf}}'><input type=hidden name=dispute_id value={{d.id}}><textarea name=resolution required minlength=20 maxlength=2000 placeholder='Catatan penanganan'></textarea><button name=status value=investigating>Dalam investigasi</button> <button name=status value=resolved>Selesaikan</button> <button name=status value=rejected>Tolak</button></form>{% else %}<p>{{d.resolution}}</p>{% endif %}</div>{% else %}<p>Belum ada sengketa.</p>{% endfor %}"""
     return page("Sengketa order",body,rows=rows)
+
+
+
+@app.route("/order/<int:order_id>/delivery",methods=["GET","POST"])
+@login_required
+def order_delivery_workspace(order_id):
+    order=db().execute("SELECT * FROM orders WHERE id=?",(order_id,)).fetchone()
+    actor=current_user()
+    if not order:
+        abort(404)
+    buyer_side=same_company_member(order["buyer_id"],actor["id"])
+    supplier_side=same_company_member(order["supplier_id"],actor["id"])
+    if not (buyer_side or supplier_side):
+        abort(404)
+    can_create= supplier_side and company_permission("manage_delivery","supplier")
+    can_receive= buyer_side and company_permission("receive_goods","buyer")
+    deliveries=db().execute(
+        """SELECT d.*,g.receipt_status,g.notes AS receipt_notes,g.received_at,
+                  creator.company AS created_by_company,receiver.company AS received_by_company
+           FROM order_deliveries d
+           LEFT JOIN goods_receipts g ON g.delivery_id=d.id
+           JOIN users creator ON creator.id=d.created_by
+           LEFT JOIN users receiver ON receiver.id=g.received_by
+           WHERE d.order_id=? ORDER BY d.id DESC""",
+        (order_id,)
+    ).fetchall()
+    events=db().execute(
+        """SELECT e.*,u.company AS actor_company FROM order_delivery_events e
+           JOIN order_deliveries d ON d.id=e.delivery_id
+           JOIN users u ON u.id=e.actor_id
+           WHERE d.order_id=? ORDER BY e.id""",
+        (order_id,)
+    ).fetchall()
+    if request.method=="POST":
+        action=request.form.get("action","")
+        now=datetime.now(timezone.utc).isoformat()
+        if action=="create_delivery":
+            if not can_create or order["status"] not in ("confirmed","in_progress"):
+                abort(403)
+            carrier=request.form.get("carrier","").strip()
+            tracking=request.form.get("tracking_reference","").strip()
+            eta_raw=request.form.get("estimated_arrival","").strip()
+            try:
+                eta=datetime.fromisoformat(eta_raw) if eta_raw else None
+                if eta and eta.tzinfo is None:
+                    eta=eta.replace(tzinfo=APP_TZ)
+                if eta:
+                    eta=eta.astimezone(timezone.utc)
+            except ValueError:
+                eta=None
+                eta_raw="invalid"
+            if not 2<=len(carrier)<=100 or len(tracking)>120 or eta_raw=="invalid":
+                flash("Nama ekspedisi/armada, nomor referensi, atau estimasi tiba tidak valid.")
+                return redirect(request.url)
+            if contact_sharing_reason(carrier) or contact_sharing_reason(tracking):
+                flash("Kolom ekspedisi dan nomor referensi tidak boleh berisi nomor kontak, email, atau tautan pribadi.")
+                return redirect(request.url)
+            cur=db().execute(
+                """INSERT INTO order_deliveries
+                   (order_id,buyer_id,supplier_id,created_by,carrier,tracking_reference,estimated_arrival,status,created_at,updated_at)
+                   VALUES(?,?,?,?,?,?,?,'prepared',?,?)""",
+                (order_id,order["buyer_id"],order["supplier_id"],actor["id"],carrier,tracking,
+                 eta.isoformat() if eta else None,now,now)
+            )
+            db().execute(
+                """INSERT INTO order_delivery_events
+                   (delivery_id,actor_id,event_type,from_status,to_status,note,created_at)
+                   VALUES(?,?,'delivery_created',NULL,'prepared',?,?)""",
+                (cur.lastrowid,actor["id"],"Data pengiriman dibuat",now)
+            )
+            notify_company_members(order["buyer_id"],"Pengiriman order disiapkan",
+                f"Supplier menyiapkan pengiriman untuk order #{order_id}.","/order/"+str(order_id)+"/delivery")
+            audit("order_delivery_created","order_delivery",cur.lastrowid)
+            db().commit()
+            flash("Data pengiriman berhasil dicatat.")
+            return redirect(request.url)
+        delivery_id=request.form.get("delivery_id",type=int)
+        delivery=db().execute(
+            "SELECT * FROM order_deliveries WHERE id=? AND order_id=?",
+            (delivery_id,order_id)
+        ).fetchone() if delivery_id else None
+        if not delivery:
+            abort(404)
+        old=delivery["status"]
+        if action in ("dispatch","mark_delivered"):
+            if not can_create:
+                abort(403)
+            new_status={"dispatch":("prepared","in_transit"),
+                        "mark_delivered":("in_transit","delivered")}[action][1]
+            required_old={"dispatch":"prepared","mark_delivered":"in_transit"}[action]
+            if old!=required_old:
+                abort(409)
+            note=request.form.get("note","").strip()[:500]
+            changed=db().execute(
+                "UPDATE order_deliveries SET status=?,updated_at=? WHERE id=? AND status=?",
+                (new_status,now,delivery_id,required_old)
+            )
+            if changed.rowcount!=1:
+                db().rollback()
+                abort(409)
+            db().execute(
+                """INSERT INTO order_delivery_events
+                   (delivery_id,actor_id,event_type,from_status,to_status,note,created_at)
+                   VALUES(?,?,?,?,?,?,?)""",
+                (delivery_id,actor["id"],"delivery_"+new_status,old,new_status,note,now)
+            )
+            notify_company_members(order["buyer_id"],"Status pengiriman diperbarui",
+                f"Pengiriman untuk order #{order_id}: {new_status}.","/order/"+str(order_id)+"/delivery")
+            audit("order_delivery_"+new_status,"order_delivery",delivery_id,note)
+            db().commit()
+            flash("Status pengiriman diperbarui.")
+            return redirect(request.url)
+        if action=="receive_goods":
+            if not can_receive or old!="delivered":
+                abort(403)
+            receipt_status=request.form.get("receipt_status","")
+            notes=request.form.get("receipt_notes","").strip()
+            if receipt_status not in ("accepted","partial","rejected") or len(notes)<10 or len(notes)>2000:
+                flash("Status penerimaan dan catatan minimal 10 karakter wajib diisi.")
+                return redirect(request.url)
+            cur=db().execute(
+                """INSERT INTO goods_receipts
+                   (delivery_id,order_id,buyer_id,supplier_id,received_by,receipt_status,received_at,notes,created_at)
+                   VALUES(?,?,?,?,?,?,?,?,?)""",
+                (delivery_id,order_id,order["buyer_id"],order["supplier_id"],actor["id"],
+                 receipt_status,now,notes,now)
+            )
+            new_status="cancelled" if receipt_status=="rejected" else "received"
+            changed=db().execute(
+                "UPDATE order_deliveries SET status=?,updated_at=? WHERE id=? AND status='delivered'",
+                (new_status,now,delivery_id)
+            )
+            if changed.rowcount!=1:
+                db().rollback()
+                abort(409)
+            db().execute(
+                """INSERT INTO order_delivery_events
+                   (delivery_id,actor_id,event_type,from_status,to_status,note,created_at)
+                   VALUES(?,?,'goods_receipt_recorded',?,?,?,?)""",
+                (delivery_id,actor["id"],old,new_status,receipt_status+": "+notes,now)
+            )
+            notify_company_members(order["supplier_id"],"Penerimaan barang dicatat",
+                f"Buyer mencatat penerimaan untuk pengiriman order #{order_id}: {receipt_status}.","/order/"+str(order_id)+"/delivery")
+            audit("goods_receipt_"+receipt_status,"order_delivery",delivery_id,notes)
+            db().commit()
+            flash("Penerimaan barang berhasil dicatat.")
+            return redirect(request.url)
+        abort(400)
+    body="""<div class=card><h1>Pengiriman dan penerimaan barang</h1>
+    <p><b>Order #{{order.id}}</b> · {{order.status}} · RFQ #{{order.rfq_id}}</p>
+    <p>Data pengiriman, status perjalanan, dan goods receipt menjadi bagian dari riwayat transaksi AlatHub.</p>
+    {% if can_create and order.status in ['confirmed','in_progress'] %}<h2>Tambah pengiriman</h2>
+    <form method=post><input type=hidden name=_csrf value="{{csrf}}"><input type=hidden name=action value=create_delivery>
+    <label>Ekspedisi / armada</label><input name=carrier minlength=2 maxlength=100 required>
+    <label>Nomor resi / referensi (opsional)</label><input name=tracking_reference maxlength=120>
+    <label>Estimasi tiba (WIB, opsional)</label><input type=datetime-local name=estimated_arrival>
+    <button>Catat pengiriman</button></form>{% endif %}
+    <h2>Daftar pengiriman</h2>
+    {% for d in deliveries %}<div class=card><b>Pengiriman #{{d.id}} · {{d.status|upper}}</b>
+    <p>{{d.carrier}} · Referensi: {{d.tracking_reference or 'Belum tersedia'}} · Estimasi tiba: {{d.estimated_arrival or 'Belum ditentukan'}}</p>
+    {% if d.receipt_status %}<p>Goods receipt: <b>{{d.receipt_status|upper}}</b> · {{d.received_at}} · {{d.receipt_notes}}</p>{% endif %}
+    {% if can_create and d.status=='prepared' %}<form method=post><input type=hidden name=_csrf value="{{csrf}}"><input type=hidden name=delivery_id value="{{d.id}}"><input type=hidden name=action value=dispatch><button>Berangkatkan / kirim</button></form>
+    {% elif can_create and d.status=='in_transit' %}<form method=post><input type=hidden name=_csrf value="{{csrf}}"><input type=hidden name=delivery_id value="{{d.id}}"><input type=hidden name=action value=mark_delivered><label>Catatan pengiriman</label><input name=note maxlength=500><button>Tandai tiba di lokasi</button></form>
+    {% elif can_receive and d.status=='delivered' %}<form method=post><input type=hidden name=_csrf value="{{csrf}}"><input type=hidden name=delivery_id value="{{d.id}}"><input type=hidden name=action value=receive_goods><label>Hasil penerimaan</label><select name=receipt_status><option value=accepted>Diterima sesuai</option><option value=partial>Diterima sebagian / ada kekurangan</option><option value=rejected>Ditolak / tidak sesuai</option></select><label>Catatan penerimaan (min. 10 karakter)</label><textarea name=receipt_notes minlength=10 maxlength=2000 required></textarea><button>Simpan goods receipt</button></form>{% endif %}
+    </div>{% else %}<p>Belum ada data pengiriman.</p>{% endfor %}
+    <h2>Riwayat status pengiriman</h2><table><tr><th>Waktu</th><th>Aktivitas</th><th>Pelaku</th><th>Catatan</th></tr>
+    {% for e in events %}<tr><td>{{e.created_at[:16]}}</td><td>{{e.event_type}} · {{e.from_status or '—'}} → {{e.to_status or '—'}}</td><td>{{e.actor_company}}</td><td>{{e.note}}</td></tr>{% else %}<tr><td colspan=4>Belum ada riwayat.</td></tr>{% endfor %}</table>
+    <p><a href=/dashboard>Kembali ke dashboard</a></p></div>"""
+    return page("Pengiriman order",body,order=order,deliveries=deliveries,events=events,
+                can_create=can_create,can_receive=can_receive)
 
 @app.route("/order/<int:order_id>/transition/<action>",methods=["POST"])
 @login_required
