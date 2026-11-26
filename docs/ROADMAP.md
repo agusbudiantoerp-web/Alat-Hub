@@ -176,3 +176,7 @@ Fondasi thread RFQ/order dan moderasi kontak awal telah ditambahkan pada branch 
 
 ### RC12 — Koordinasi inspeksi lokasi
 Pengajuan jadwal inspeksi/kunjungan kini tersedia pada thread RFQ/order dan dicatat dengan event log. Ini menjaga transparansi pertemuan fisik tanpa melarangnya. Workflow konfirmasi, reschedule, check-in, peserta, dan laporan hasil inspeksi masih menjadi pekerjaan lanjutan.
+
+
+### RC13 — Workspace organisasi dan RBAC
+Dashboard dan operasi utama kini menggunakan keanggotaan organisasi aktif, bukan hanya ID pemilik akun. Role permission diterapkan di server; owner/admin dapat mengelola role, menangguhkan anggota, mencabut undangan, dan melihat audit organisasi. Supplier company dibatasi satu quotation per RFQ. Ini masih tahap fondasi yang harus melewati audit route dan acceptance test sebelum produksi.
