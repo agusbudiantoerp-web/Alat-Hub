@@ -206,3 +206,14 @@ Commits:
 - Regression test: `c6718f3b728bb6a03b8b1e85a839581ddc86463f`
 
 The test is committed but not executed successfully yet. Private document files still rely on the configured persistent upload volume; a shared object-storage backend and offsite backup are not implemented.
+
+## Media integrity audit command — 2026-11-26
+
+Added `flask --app app audit-media` to compare database references for listing images and private company documents with files on the configured upload volume. Default mode is dry-run and reports missing referenced files and orphan files without deleting anything. Explicit `--delete-orphans` enables deletion of regular orphan files only; symlinks are not followed. Deployment guidance warns to run cleanup in a single-instance maintenance window and notes that database backups do not include uploaded files.
+
+Commits:
+- CLI command: `a09a50b6f8b3fe28cc5db0e7cdce7bc45cdce4d4`
+- CLI regression test: `8a5b2baa7e1bd36b80c0098a3d7105135d720bc9`
+- Deployment instructions: `3fffe4eff0ad8ea89c974784c4839da90dc14617`
+
+The CLI regression test is committed but has not been executed successfully. File storage is still local to the configured persistent volume; shared object storage, external file backups, and restore drills remain release requirements.
