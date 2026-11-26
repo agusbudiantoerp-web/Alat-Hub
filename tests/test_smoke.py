@@ -255,6 +255,15 @@ def test_supplier_matching_and_quote_decision(client):
     with flask_app.app_context():
         dispute_id=db().execute("SELECT id FROM order_disputes WHERE order_id=?",(order2_id,)).fetchone()["id"]
 
+    # The database must independently enforce one active dispute per order.
+    with flask_app.app_context():
+        with pytest.raises(sqlite3.IntegrityError):
+            db().execute(
+                "INSERT INTO order_disputes(order_id,opened_by,category,description,created_at,updated_at) VALUES(?,?,?,?,?,?)",
+                (order2_id, 1, "quality", "Duplicate active dispute must be rejected by database.", "2026-11-26T00:00:00Z", "2026-11-26T00:00:00Z")
+            )
+        db().rollback()
+
     # A user who is neither buyer nor supplier must not open a dispute on this order.
     outsider=flask_app.test_client()
     register(outsider,"Unrelated Company","outsider@example.com","buyer")
