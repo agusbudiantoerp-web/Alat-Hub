@@ -726,9 +726,19 @@ def company_document_download(document_id):
     doc=db().execute("SELECT * FROM company_verification_documents WHERE id=?",(document_id,)).fetchone()
     if not doc: abort(404)
     if me["role"]!="admin" and doc["user_id"]!=me["id"]: abort(403)
-    folder=os.path.join(app.config["UPLOAD_FOLDER"],"private","company-documents")
-    path=os.path.join(folder,doc["stored_filename"])
-    if not os.path.isfile(path): abort(404)
+    # Stored names are generated UUIDs, never user paths. Validate the
+    # database value as well as the resolved path before serving sensitive files.
+    stored=doc["stored_filename"] or ""
+    if not re.fullmatch(r"[0-9a-f]{32}\\.(?:pdf|jpg|jpeg|png)",stored):
+        abort(404)
+    folder=os.path.realpath(os.path.join(app.config["UPLOAD_FOLDER"],"private","company-documents"))
+    path=os.path.realpath(os.path.join(folder,stored))
+    if os.path.commonpath((folder,path))!=folder or not os.path.isfile(path):
+        abort(404)
+    expected_mime={".pdf":"application/pdf",".jpg":"image/jpeg",
+                   ".jpeg":"image/jpeg",".png":"image/png"}.get(os.path.splitext(stored)[1])
+    if expected_mime!=doc["mime_type"]:
+        abort(404)
     response=send_file(path,mimetype=doc["mime_type"],as_attachment=True,
                        download_name=doc["original_filename"],conditional=True)
     # Verification documents contain sensitive company and tax information.
