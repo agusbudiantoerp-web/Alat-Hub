@@ -67,3 +67,15 @@ This is a UI-level privacy control only. It does not yet remove phone data from 
 ## Product acceptance rule
 
 A feature is not complete merely because its page exists. For each workflow, verify that (a) the right parties can complete it inside AlatHub, (b) unrelated users cannot see it, (c) commercial changes are versioned, (d) contact data is not unnecessarily exposed, and (e) an audit trail exists. Anti-bypass effectiveness must be measured after launch using privacy-respecting aggregate indicators, not assumed from UI masking alone.
+
+
+## Status implementasi percakapan internal — RC11
+Fondasi percakapan internal telah ditambahkan:
+- Thread RFQ tersedia bagi buyer pemilik RFQ dan supplier yang telah mengirim quotation pada RFQ tersebut.
+- Thread order tersedia bagi buyer dan supplier yang tercatat sebagai pihak order.
+- Pemeriksaan akses dilakukan di server berdasarkan pasangan pihak transaksi; ID thread yang ditebak akun lain menghasilkan akses tidak ditemukan.
+- Pesan dibatasi 4.000 karakter dan tersimpan bersama konteks RFQ/order, pengirim, serta timestamp.
+- Pola awal nomor telepon Indonesia, email, akun sosial, dan URL/short-link kontak ditolak sebelum penyimpanan. Isi pesan yang ditolak tidak disimpan; audit hanya menyimpan kode alasan.
+- Menu Pesan tersedia untuk menemukan thread transaksi.
+
+Belum selesai: real-time transport, lampiran dan pemeriksaan malware, deteksi obfuscation multi-lingual yang lebih luas, moderasi manusia/banding, pencatatan kunjungan lokasi, serta otorisasi anggota perusahaan secara penuh. Regex bukan kontrol sempurna; jangan mengiklankan fitur ini sebagai jaminan anti-bypass.
