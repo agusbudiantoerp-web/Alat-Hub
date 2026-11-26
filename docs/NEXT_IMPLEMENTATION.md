@@ -34,3 +34,9 @@ Dokumen ini adalah urutan implementasi berikutnya pada branch `development`. Ite
 
 ## Release rule
 Do not advertise AlatHub as production-ready or invite real transactions until CI is reproducibly green, critical workflows pass the consolidated acceptance suite, and the production blockers in `docs/ROADMAP.md` are closed or explicitly accepted with documented risk.
+
+
+## Work package 5 — Item-level supplier match and stock
+- [x] Supplier dashboard reports indicative item match count using part-number preference and generic listing fallback.
+- [x] Multi-item quotation captures stock availability per requested line and records shortfall.
+- [ ] Stock reservation and decrement are not implemented; stock is a supplier declaration snapshot.

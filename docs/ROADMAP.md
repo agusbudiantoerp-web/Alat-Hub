@@ -149,3 +149,9 @@ Pre-acceptance revisions archive the prior quote values before the current quote
 - [x] Buyer can describe up to 20 items in one RFQ using item name, specification, quantity, and unit; legacy single-item RFQs remain readable.
 - [x] Supplier can submit a unit price for each requested item; line subtotals and base amount are calculated server-side and retained in commercial terms, revision history, and accepted-order snapshot.
 - [ ] Mixed-category RFQs, independent supplier matching per line, stock reservation/decrement, and multi-vendor split awards remain future work.
+
+
+## Supplier matching dan stok per item — update 2026-11-26
+- [x] Dashboard supplier menunjukkan indikasi pencocokan katalog per item; part number tepat diprioritaskan, listing generik menjadi fallback.
+- [x] RFQ multi-item meminta deklarasi jumlah stok per baris dan menyimpan potensi kekurangan dalam rincian quotation.
+- [ ] Reservasi/pengurangan stok, inventory ledger, mixed-category RFQ, dan split award belum tersedia.
