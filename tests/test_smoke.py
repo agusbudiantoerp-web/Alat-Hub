@@ -1690,3 +1690,15 @@ def test_login_attempt_expired_window_uses_portable_upsert(client):
         assert len(rows) == 1
         assert rows[0]["attempts"] == 1
         assert rows[0]["locked_until"] is None
+
+
+def test_explicit_postgresql_backend_never_falls_back_to_sqlite():
+    old_backend = flask_app.config.get("DATABASE_BACKEND", "sqlite")
+    old_url = flask_app.config.get("DATABASE_URL", "")
+    flask_app.config.update(DATABASE_BACKEND="postgresql", DATABASE_URL="")
+    try:
+        with flask_app.app_context():
+            with pytest.raises(RuntimeError, match="DATABASE_URL PostgreSQL wajib diisi"):
+                db()
+    finally:
+        flask_app.config.update(DATABASE_BACKEND=old_backend, DATABASE_URL=old_url)
