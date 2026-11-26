@@ -1242,7 +1242,7 @@ def company_home():
       <p class=muted>Undangan berlaku 7 hari. Salin tautan undangan dan kirimkan melalui kanal perusahaan yang Anda pilih.</p>
       </div>
       <div class=card><h2>Undangan aktif</h2><table><tr><th>Email</th><th>Peran</th><th>Kedaluwarsa</th><th>Aksi</th></tr>
-      {% for inv in invitations %}<tr><td>{{inv.email}}</td><td>{{inv.role}}</td><td>{{inv.expires_at[:10]}}</td><td><form method=post action="/company/invitations/{{inv.id}}/revoke"><input type=hidden name=_csrf value="{{csrf}}"><button class=danger>Cabut</button></form></td></tr>{% else %}<tr><td colspan=4>Tidak ada undangan aktif.</td></tr>{% endfor %}</table></div>{% endif %}
+      {% for inv in invitations %}<tr><td>{{inv.email}}</td><td>{{inv.role}}</td><td>{{inv.expires_at[:10]}}</td><td><form method=post action="/company/invitations/{{inv.id}}/resend"><input type=hidden name=_csrf value="{{csrf}}"><button>Buat ulang tautan</button></form><form method=post action="/company/invitations/{{inv.id}}/revoke"><input type=hidden name=_csrf value="{{csrf}}"><button class=danger>Cabut</button></form></td></tr>{% else %}<tr><td colspan=4>Tidak ada undangan aktif.</td></tr>{% endfor %}</table></div>{% endif %}
       {% if is_owner %}<div class=card><h2>Alih kepemilikan organisasi</h2><p>Alihkan peran owner kepada anggota aktif. Akun owner lama akan menjadi Company Admin dan seluruh perubahan dicatat.</p><form method=post action=/company/transfer-owner><input type=hidden name=_csrf value="{{csrf}}"><label>Owner baru</label><select name=target_user_id required>{% for m in members if m.status=='active' and m.role!='owner' %}<option value="{{m.user_id}}">{{m.email}} · {{m.role}}</option>{% endfor %}</select><label>Ketik TRANSFER untuk konfirmasi</label><input name=confirmation required pattern="TRANSFER"><button class=danger>Alihkan kepemilikan</button></form></div>{% endif %}
       <div class=card><h2>Riwayat aktivitas organisasi</h2><table><tr><th>Waktu</th><th>Aktivitas</th><th>Pelaku</th><th>Anggota terkait</th><th>Detail</th></tr>
       {% for e in events %}<tr><td>{{e.created_at[:16]}}</td><td>{{e.event_type}}</td><td>{{e.actor_email or 'Sistem'}}</td><td>{{e.target_email or '—'}}</td><td>{{e.detail}}</td></tr>{% else %}<tr><td colspan=5>Belum ada aktivitas.</td></tr>{% endfor %}</table></div>
@@ -1440,6 +1440,59 @@ def company_member_status(member_user_id):
     flash("Status anggota perusahaan diperbarui.")
     return redirect(url_for("company_home"))
 
+
+
+
+@app.post("/company/invitations/<int:invitation_id>/resend")
+@login_required
+def company_resend_invitation(invitation_id):
+    actor=current_user()
+    membership=company_membership_for_user()
+    if not membership or membership["role"] not in ("owner","company_admin"):
+        abort(403)
+    old=db().execute(
+        """SELECT * FROM company_invitations
+           WHERE id=? AND company_id=? AND accepted_at IS NULL""",
+        (invitation_id,membership["company_id"])
+    ).fetchone()
+    if not old:
+        abort(404)
+    existing=db().execute("SELECT id,role FROM users WHERE email=?",(old["email"],)).fetchone()
+    if existing:
+        existing_membership=db().execute(
+            "SELECT company_id FROM company_memberships WHERE user_id=?",(existing["id"],)
+        ).fetchone()
+        if existing_membership or existing["role"]!=membership["account_type"]:
+            abort(409,"Akun undangan sudah terhubung atau jenis akunnya tidak sesuai.")
+    now=datetime.now(timezone.utc)
+    raw_token=secrets.token_urlsafe(32)
+    token_hash=hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+    expires=(now+timedelta(days=7)).isoformat()
+    conn=db()
+    conn.execute(
+        "UPDATE company_invitations SET revoked_at=? WHERE id=? AND accepted_at IS NULL AND revoked_at IS NULL",
+        (now.isoformat(),invitation_id)
+    )
+    cur=conn.execute(
+        """INSERT INTO company_invitations
+           (company_id,email,role,token_hash,invited_by,expires_at,created_at)
+           VALUES(?,?,?,?,?,?,?)""",
+        (membership["company_id"],old["email"],old["role"],token_hash,actor["id"],expires,now.isoformat())
+    )
+    conn.execute(
+        """INSERT INTO company_audit_events
+           (company_id,actor_user_id,event_type,detail,created_at)
+           VALUES(?,?, 'invitation_resent', ?,?)""",
+        (membership["company_id"],actor["id"],old["email"]+" | invitation #"+str(cur.lastrowid),now.isoformat())
+    )
+    audit("company_invitation_resent","company",membership["company_id"],old["email"])
+    conn.commit()
+    invite_url=url_for("company_accept_invitation",token=raw_token,_external=True)
+    return page("Tautan undangan baru","""<div class=card><h1>Tautan undangan diperbarui</h1>
+      <p>Tautan sebelumnya sudah dicabut. Berikan tautan baru ini kepada {{email}}. Tautan berlaku sampai {{expires}}.</p>
+      <textarea readonly>{{invite_url}}</textarea><p class=muted>Token hanya ditampilkan sekali. Bagikan secara privat.</p>
+      <a class=btn href=/company>Kembali ke organisasi</a></div>""",
+      email=old["email"],expires=expires[:10],invite_url=invite_url)
 
 @app.post("/company/invitations/<int:invitation_id>/revoke")
 @login_required
