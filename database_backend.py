@@ -10,7 +10,7 @@ import os
 import re
 import sqlite3
 from contextlib import contextmanager
-from typing import Iterator, Literal, Any
+from typing import Any, Iterable, Iterator, Literal
 
 Backend = Literal["sqlite", "postgresql"]
 
@@ -21,11 +21,7 @@ def connect_database(
     *,
     sqlite_timeout: float = 5.0,
 ) -> Any:
-    """Open a connection with mapping-style rows and safe defaults.
-
-    PostgreSQL support here is only a connection primitive; it does not
-    translate SQLite SQL, qmark placeholders, PRAGMA, lastrowid, or schema.
-    """
+    """Open a connection with mapping-style rows and safe defaults."""
     if not isinstance(database, str) or not database.strip():
         raise ValueError("Database location must be a non-empty string.")
 
@@ -75,14 +71,12 @@ def transaction(connection: Any) -> Iterator[Any]:
         connection.commit()
 
 
-
 def qmark_to_format(sql: str) -> str:
     """Translate SQLite-style ? bind markers to psycopg %s markers.
 
-    Question marks inside single/double quoted strings, quoted identifiers,
-    line comments, and block comments are preserved. This deliberately does
-    not support PostgreSQL JSON '?' operators or nested block comments; use
-    native PostgreSQL SQL for those statements instead.
+    Question marks inside quoted strings, quoted identifiers, and comments are
+    preserved. PostgreSQL JSON '?' operators and nested block comments are not
+    supported by this compatibility helper.
     """
     if not isinstance(sql, str):
         raise TypeError("SQL statement must be a string.")
@@ -93,7 +87,6 @@ def qmark_to_format(sql: str) -> str:
     while i < len(sql):
         ch = sql[i]
         nxt = sql[i + 1] if i + 1 < len(sql) else ""
-
         if state == "single":
             out.append(ch)
             if ch == "'" and nxt == "'":
@@ -104,7 +97,6 @@ def qmark_to_format(sql: str) -> str:
                 state = "normal"
             i += 1
             continue
-
         if state == "double":
             out.append(ch)
             if ch == '"' and nxt == '"':
@@ -115,24 +107,22 @@ def qmark_to_format(sql: str) -> str:
                 state = "normal"
             i += 1
             continue
-
         if state == "line_comment":
             out.append(ch)
             if ch == "\n":
                 state = "normal"
             i += 1
             continue
-
         if state == "block_comment":
             out.append(ch)
             if ch == "*" and nxt == "/":
-                out.append(nxt)
+                out.extend((ch, nxt))
                 i += 2
                 state = "normal"
                 continue
             i += 1
+            out.append(ch)
             continue
-
         if ch == "'":
             state = "single"
             out.append(ch)
@@ -142,30 +132,29 @@ def qmark_to_format(sql: str) -> str:
             out.append(ch)
             i += 1
         elif ch == "-" and nxt == "-":
+            out.extend((ch, nxt))
+            i += 2
             state = "line_comment"
-            out.extend((ch, nxt))
-            i += 2
         elif ch == "/" and nxt == "*":
-            state = "block_comment"
             out.extend((ch, nxt))
             i += 2
+            state = "block_comment"
         elif ch == "?":
             out.append("%s")
             i += 1
         else:
             out.append(ch)
             i += 1
-
     return "".join(out)
 
 
-
 class QueryResult:
-    """Small result facade with mapping rows and an optional generated ID."""
+    """Small result facade with explicit cursor lifecycle."""
 
     def __init__(self, cursor: Any, generated_id: Any = None):
         self._cursor = cursor
         self._generated_id = generated_id
+        self._closed = False
 
     @property
     def rowcount(self) -> int:
@@ -173,8 +162,6 @@ class QueryResult:
 
     @property
     def lastrowid(self) -> Any:
-        # PostgreSQL IDs are supplied by execute_insert(); raw INSERTs do not
-        # pretend to expose SQLite's lastrowid behavior.
         return self._generated_id
 
     def fetchone(self) -> Any:
@@ -182,6 +169,17 @@ class QueryResult:
 
     def fetchall(self) -> list[Any]:
         return self._cursor.fetchall()
+
+    def close(self) -> None:
+        if not self._closed:
+            self._cursor.close()
+            self._closed = True
+
+    def __enter__(self) -> "QueryResult":
+        return self
+
+    def __exit__(self, exc_type: Any, exc: Any, traceback: Any) -> None:
+        self.close()
 
 
 class DatabaseSession:
@@ -201,33 +199,49 @@ class DatabaseSession:
             cursor.execute(qmark_to_format(sql), parameters)
         return QueryResult(cursor)
 
+    def executemany(
+        self,
+        sql: str,
+        parameter_sets: Iterable[tuple[Any, ...] | list[Any]],
+    ) -> QueryResult:
+        """Execute a statement for each parameter set and return its cursor result."""
+        if self.backend == "sqlite":
+            cursor = self.connection.executemany(sql, parameter_sets)
+        else:
+            cursor = self.connection.cursor()
+            cursor.executemany(qmark_to_format(sql), parameter_sets)
+        return QueryResult(cursor)
+
     def execute_insert(
         self,
         sql: str,
         parameters: tuple[Any, ...] | list[Any] = (),
         *,
-        id_column: str = "id",
+        id_column: str | None = None,
     ) -> QueryResult:
         """Execute one INSERT and expose its generated primary key.
 
-        For PostgreSQL, callers must pass a single-row INSERT without an
-        existing RETURNING clause. The identifier is validated before being
-        interpolated because SQL identifiers cannot be bind parameters.
+        SQLite uses cursor.lastrowid. PostgreSQL requires the caller to specify
+        the actual primary-key column because AlatHub tables do not all use
+        a column named 'id' (for example supplier_id and accrual_id).
         """
-        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", id_column):
+        if id_column is not None and not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", id_column):
             raise ValueError("id_column must be a simple SQL identifier")
 
         if self.backend == "sqlite":
             cursor = self.connection.execute(sql, parameters)
             return QueryResult(cursor, cursor.lastrowid)
 
-        if " returning " in sql.lower():
+        if id_column is None:
+            raise ValueError("PostgreSQL execute_insert requires an explicit id_column")
+        if re.search(r"\\breturning\\b", sql, flags=re.IGNORECASE):
             raise ValueError("execute_insert adds RETURNING; do not supply it in SQL")
         cursor = self.connection.cursor()
         statement = qmark_to_format(sql.rstrip().rstrip(";")) + f" RETURNING {id_column}"
         cursor.execute(statement, parameters)
         row = cursor.fetchone()
         if row is None:
+            cursor.close()
             raise RuntimeError("PostgreSQL INSERT returned no generated ID")
         generated_id = row[id_column] if isinstance(row, dict) else row[0]
         return QueryResult(cursor, generated_id)
