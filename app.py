@@ -1866,6 +1866,65 @@ def dashboard():
     {% if u.role=='admin' %}<h2>Verifikasi perusahaan supplier</h2><table><tr><th>Perusahaan</th><th>Dokumen</th><th>File</th><th>Aksi</th></tr>{% for d in company_docs %}<tr><td>{{d.company}}<br><small>{{d.email}}</small></td><td>{{d.document_type|upper}}</td><td><a href="{{url_for('company_document_download',document_id=d.id)}}">{{d.original_filename}}</a></td><td><form method=post action=/admin/company-document/{{d.id}}/approved><input type=hidden name=_csrf value='{{csrf}}'><button>Setujui</button></form><form method=post action=/admin/company-document/{{d.id}}/rejected><input type=hidden name=_csrf value='{{csrf}}'><input name=reason placeholder='Alasan penolakan min. 10 karakter' required minlength=10><button>Tolak</button></form></td></tr>{% else %}<tr><td colspan=4>Tidak ada dokumen menunggu pemeriksaan.</td></tr>{% endfor %}</table><h2>Pengguna</h2><table><tr><th>Perusahaan</th><th>Email</th><th>Role</th><th>Status</th><th>Aksi</th></tr>{% for x in users %}<tr><td>{{x.company}}</td><td>{{x.email}}</td><td>{{x.role}}</td><td>{{'Aktif' if x.active else 'Nonaktif'}}</td><td>{% if x.role=='supplier' %}<form method=post action=/admin/supplier-plan/{{x.id}}><input type=hidden name=_csrf value='{{csrf}}'><select name=plan_code><option value=starter {% if x.plan_code=='starter' %}selected{% endif %}>Starter (10 listing)</option><option value=growth {% if x.plan_code=='growth' %}selected{% endif %}>Growth (50 listing)</option><option value=enterprise {% if x.plan_code=='enterprise' %}selected{% endif %}>Enterprise (tanpa batas)</option></select><input name=note placeholder='Catatan internal'><button>Simpan paket</button></form>{% endif %}{% if x.role!='admin' %}<form method=post action=/admin/user/{{x.id}}/toggle><input type=hidden name=_csrf value='{{csrf}}'><button>Ubah status</button></form>{% endif %}</td></tr>{% endfor %}</table>{% endif %}"""
     return page("Dashboard",body,u=u,listings=listings,rfqs=rfqs,quotes=quotes,orders=orders,order_events=order_events,users=users,stats=stats,company_docs=company_docs,supplier_doc_status=supplier_doc_status,supplier_plan=supplier_plan,supplier_listing_count=supplier_listing_count,supplier_plans=supplier_plans)
 
+@app.cli.command("audit-media")
+@click.option("--delete-orphans",is_flag=True,
+              help="Hapus file yatim yang terdeteksi. Tanpa opsi ini perintah hanya memeriksa.")
+def audit_media(delete_orphans):
+    """Audit listing images and private verification documents against database references."""
+    init_db()
+    root=os.path.realpath(app.config["UPLOAD_FOLDER"])
+    private_root=os.path.realpath(os.path.join(root,"private","company-documents"))
+    os.makedirs(root,exist_ok=True)
+    listing_rows=db().execute(
+        "SELECT image_filename FROM listings WHERE image_filename IS NOT NULL AND image_filename<>''"
+    ).fetchall()
+    document_rows=db().execute(
+        "SELECT stored_filename FROM company_verification_documents"
+    ).fetchall()
+    listing_refs={row["image_filename"] for row in listing_rows
+                  if row["image_filename"] and os.path.basename(row["image_filename"])==row["image_filename"]}
+    document_refs={row["stored_filename"] for row in document_rows
+                   if row["stored_filename"] and os.path.basename(row["stored_filename"])==row["stored_filename"]}
+    missing_listing=sorted(name for name in listing_refs
+                           if not os.path.isfile(os.path.join(root,name)))
+    missing_documents=sorted(name for name in document_refs
+                              if not os.path.isfile(os.path.join(private_root,name)))
+    def regular_files(folder):
+        if not os.path.isdir(folder):
+            return []
+        found=[]
+        with os.scandir(folder) as entries:
+            for entry in entries:
+                if entry.is_file(follow_symlinks=False):
+                    found.append(entry)
+        return found
+    orphan_listing=[entry for entry in regular_files(root)
+                    if entry.name not in listing_refs]
+    orphan_documents=[entry for entry in regular_files(private_root)
+                      if entry.name not in document_refs]
+    click.echo("Listing image references: "+str(len(listing_refs)))
+    click.echo("Private document references: "+str(len(document_refs)))
+    click.echo("Missing listing images: "+str(len(missing_listing)))
+    for name in missing_listing[:50]: click.echo("  missing listing: "+name)
+    click.echo("Missing private documents: "+str(len(missing_documents)))
+    for name in missing_documents[:50]: click.echo("  missing private: "+name)
+    click.echo("Orphan listing files: "+str(len(orphan_listing)))
+    click.echo("Orphan private files: "+str(len(orphan_documents)))
+    if delete_orphans:
+        deleted=0
+        for folder,entries in ((root,orphan_listing),(private_root,orphan_documents)):
+            for entry in entries:
+                # Re-check the directory entry and never follow/delete symlinks.
+                try:
+                    if entry.is_file(follow_symlinks=False):
+                        os.unlink(entry.path)
+                        deleted+=1
+                except FileNotFoundError:
+                    pass
+        click.echo("Deleted orphan files: "+str(deleted))
+    else:
+        click.echo("Mode: dry-run; no files deleted. Use --delete-orphans only after reviewing this report.")
+
 @app.cli.command("backup-db")
 @click.option("--output", "output_path", type=click.Path(dir_okay=False), default=None,
               help="Lokasi file backup SQLite. Default: instance/backups dengan timestamp.")
