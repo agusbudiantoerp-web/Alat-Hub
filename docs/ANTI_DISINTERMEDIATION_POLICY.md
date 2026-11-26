@@ -107,3 +107,12 @@ Batasan: mekanisme ini mengurangi fragmentasi dan mendorong tim tetap bekerja di
 - Nomor kontak dan tautan pribadi tidak boleh dimasukkan ke kolom ekspedisi/referensi.
 
 Kontrol ini meningkatkan dokumentasi dan akuntabilitas pemenuhan, tetapi belum memverifikasi status fisik melalui API ekspedisi atau bukti foto/BAST. Pencatatan pengguna tetap memerlukan audit dan mekanisme penyelesaian sengketa.
+
+
+## RC15 — layanan purna jual
+- Klaim garansi terikat pada order dan ketentuan garansi dari quotation yang diterima.
+- Buyer mengajukan klaim melalui AlatHub; supplier mencatat pemeriksaan, keputusan, dan penyelesaian.
+- Hanya anggota aktif perusahaan buyer dan supplier terkait yang dapat membaca/mengelola klaim sesuai role.
+- Event status dan catatan klaim disimpan sebagai audit append-only.
+
+Layanan purna jual menambah alasan kedua pihak untuk kembali ke AlatHub setelah transaksi. Ini belum menggantikan inspeksi independen, bukti foto/video, prosedur RMA, SLA, dan mediasi sengketa.
