@@ -691,6 +691,22 @@ def test_marketplace_pagination_preserves_rental_filter(client):
     assert b"13 listing ditemukan" in second.data
     assert b"Halaman 2 dari 2" in second.data
 
+def test_rfq_cancel_is_conditional_on_open_status(client):
+    register(client,"Buyer Co","buyer@example.com","buyer")
+    login(client,"buyer@example.com")
+    with flask_app.app_context():
+        buyer=db().execute("SELECT id FROM users WHERE email='buyer@example.com'").fetchone()
+        cur=db().execute("""INSERT INTO rfqs(buyer_id,title,kind,category,specification,quantity,unit,location,status,created_at)
+                            VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                         (buyer["id"],"Closed RFQ","equipment","Excavator","20 ton",1,"unit","Bekasi","awarded","2026-01-01T00:00:00"))
+        rfq_id=cur.lastrowid
+        db().commit()
+    response=client.post(f"/rfq/{rfq_id}/cancel",data={"_csrf":csrf(client)},follow_redirects=True)
+    assert response.status_code==409
+    with flask_app.app_context():
+        row=db().execute("SELECT status FROM rfqs WHERE id=?",(rfq_id,)).fetchone()
+        assert row["status"]=="awarded"
+
 def test_buyer_can_cancel_own_open_rfq(client):
     register(client,"Buyer One","buyer1@example.com","buyer")
     login(client,"buyer1@example.com")
