@@ -211,3 +211,15 @@ After importing and checking row counts, the importer now streams each table fro
 The checksum uses bounded fetch batches and deterministic ordering; text primary keys use SQLite BINARY and PostgreSQL C collation to keep ordering comparable. A regression test verifies identical data passes and a changed row fails. The source is read-only and held in a SQLite read transaction for a consistent snapshot during the import.
 
 This is a source-level implementation and test addition. The full importer and checksum gate have not yet been executed against a live PostgreSQL service.
+
+## Complete importer live acceptance test — 2026-11-26
+
+Added `tests/test_sqlite_to_postgres_importer_integration.py`, gated by the CI PostgreSQL service environment. It builds a temporary SQLite database from the authoritative current `app.py` schema, inserts a probe user with a non-default ID, invokes the actual importer CLI entry point against a disposable PostgreSQL schema, and verifies:
+- the imported record is present;
+- the PostgreSQL identity sequence advances beyond the imported ID;
+- all 22 application tables are created;
+- all seven append-only triggers are installed;
+- the importer runs with a deliberately small batch size, exercising multi-batch flow;
+- importer row counts and streaming SHA-256 checksums pass before transaction commit.
+
+This test is written but has not run successfully in CI yet. It does not authorize production migration or runtime cutover.
