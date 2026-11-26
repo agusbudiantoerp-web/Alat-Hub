@@ -84,3 +84,66 @@ def test_full_alathub_initial_schema_migration(postgres_connection):
         "WHERE n.nspname = current_schema() AND NOT t.tgisinternal"
     ).fetchone()[0]
     assert triggers == 7
+
+
+def test_postgres_financial_append_only_guards_reject_mutation(postgres_connection):
+    """Exercise all seven append-only protections on a real PostgreSQL server."""
+    connection = postgres_connection
+    connection.execute(
+        "INSERT INTO users(id,email,password_hash,role,company,created_at) VALUES "
+        "(9101,'guard-buyer@example.test','x','buyer','Buyer','2026-11-26'),"
+        "(9102,'guard-supplier@example.test','x','supplier','Supplier','2026-11-26'),"
+        "(9103,'guard-admin@example.test','x','admin','Admin','2026-11-26')"
+    )
+    connection.execute(
+        "INSERT INTO rfqs(id,buyer_id,title,kind,category,specification,quantity,unit,location,created_at) "
+        "VALUES (9201,9101,'Guard RFQ','equipment','heavy','test',1,'unit','Jakarta','2026-11-26')"
+    )
+    connection.execute(
+        "INSERT INTO quotes(id,rfq_id,supplier_id,price,price_unit,lead_time,valid_until,created_at,updated_at) "
+        "VALUES (9301,9201,9102,100,'unit','1 day','2026-12-01','2026-11-26','2026-11-26')"
+    )
+    connection.execute(
+        "INSERT INTO orders(id,rfq_id,quote_id,buyer_id,supplier_id,status,created_at,updated_at) "
+        "VALUES (9401,9201,9301,9101,9102,'confirmed','2026-11-26','2026-11-26')"
+    )
+    connection.execute(
+        "INSERT INTO billing_invoices(id,invoice_number,supplier_id,buyer_id,invoice_type,status,"
+        "subtotal_amount,tax_amount,total_amount,created_at,updated_at) "
+        "VALUES (9501,'GUARD-INV-1',9102,9101,'commission','issued',100,0,100,'2026-11-26','2026-11-26'),"
+        "(9502,'GUARD-INV-2',9102,9101,'commission','issued',100,0,100,'2026-11-26','2026-11-26')"
+    )
+    connection.execute(
+        "INSERT INTO billing_payments(id,invoice_id,amount,payment_method,external_reference,received_at,recorded_by,created_at) "
+        "VALUES (9601,9501,100,'bank_transfer','GUARD-PAY-1','2026-11-26',9103,'2026-11-26')"
+    )
+    connection.execute(
+        "INSERT INTO billing_payment_reversals(id,payment_id,invoice_id,amount,reason,reversed_by,reversed_at,created_at) "
+        "VALUES (9701,9601,9501,100,'test guard',9103,'2026-11-26','2026-11-26')"
+    )
+    connection.execute(
+        "INSERT INTO billing_invoice_events(id,invoice_id,actor_id,to_status,created_at) "
+        "VALUES (9801,9501,9103,'issued','2026-11-26')"
+    )
+    connection.execute(
+        "INSERT INTO commission_accruals(id,order_id,supplier_id,basis_amount,rate_bps,commission_amount,created_at,updated_at) "
+        "VALUES (9901,9401,9102,10000,100,100,'2026-11-26','2026-11-26')"
+    )
+    connection.execute(
+        "INSERT INTO commission_accrual_invoices(accrual_id,invoice_id,created_by,created_at) "
+        "VALUES (9901,9502,9103,'2026-11-26')"
+    )
+
+    forbidden_statements = [
+        "UPDATE billing_payment_reversals SET reason='tampered' WHERE id=9701",
+        "DELETE FROM billing_payment_reversals WHERE id=9701",
+        "UPDATE billing_invoice_events SET note='tampered' WHERE id=9801",
+        "DELETE FROM billing_invoice_events WHERE id=9801",
+        "DELETE FROM commission_accruals WHERE id=9901",
+        "UPDATE commission_accrual_invoices SET invoice_id=9501 WHERE accrual_id=9901",
+        "DELETE FROM commission_accrual_invoices WHERE accrual_id=9901",
+    ]
+    for statement in forbidden_statements:
+        with pytest.raises(Exception, match="append-only|cannot be deleted|immutable"):
+            with connection.transaction():
+                connection.execute(statement)
