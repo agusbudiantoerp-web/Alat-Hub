@@ -21,6 +21,7 @@ def connect_database(
     database: str,
     *,
     sqlite_timeout: float = 5.0,
+    postgres_schema: str | None = None,
 ) -> Any:
     """Open a connection with mapping-style rows and safe defaults."""
     if not isinstance(database, str) or not database.strip():
@@ -49,7 +50,12 @@ def connect_database(
             raise RuntimeError(
                 "PostgreSQL driver is missing. Install requirements-postgres.txt."
             ) from exc
-        return psycopg.connect(database, row_factory=dict_row)
+        connection_options = {}
+        if postgres_schema is not None:
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", postgres_schema):
+                raise ValueError("PostgreSQL schema must be a simple SQL identifier.")
+            connection_options["options"] = f"-c search_path={postgres_schema}"
+        return psycopg.connect(database, row_factory=dict_row, **connection_options)
 
     raise ValueError(f"Unsupported database backend: {backend!r}")
 
@@ -479,8 +485,9 @@ def open_database_session(
     database: str,
     *,
     sqlite_timeout: float = 5.0,
+    postgres_schema: str | None = None,
 ) -> DatabaseSession:
     return DatabaseSession(
-        connect_database(backend, database, sqlite_timeout=sqlite_timeout),
+        connect_database(backend, database, sqlite_timeout=sqlite_timeout, postgres_schema=postgres_schema),
         backend,
     )
