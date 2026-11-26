@@ -244,6 +244,38 @@ CREATE TRIGGER IF NOT EXISTS site_visit_events_no_update
 CREATE TRIGGER IF NOT EXISTS site_visit_events_no_delete
  BEFORE DELETE ON site_visit_events
  BEGIN SELECT RAISE(ABORT, 'site visit events are append-only'); END;
+CREATE TABLE IF NOT EXISTS warranty_claims (
+ id INTEGER PRIMARY KEY,
+ order_id INTEGER NOT NULL REFERENCES orders(id),
+ buyer_id INTEGER NOT NULL REFERENCES users(id),
+ supplier_id INTEGER NOT NULL REFERENCES users(id),
+ opened_by INTEGER NOT NULL REFERENCES users(id),
+ category TEXT NOT NULL CHECK(category IN ('defect','performance','missing_parts','other')),
+ description TEXT NOT NULL,
+ status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','under_review','approved','rejected','resolved')),
+ resolution TEXT NOT NULL DEFAULT '',
+ resolved_by INTEGER REFERENCES users(id),
+ created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_warranty_claims_order ON warranty_claims(order_id,status,created_at);
+CREATE TABLE IF NOT EXISTS warranty_claim_events (
+ id INTEGER PRIMARY KEY,
+ claim_id INTEGER NOT NULL REFERENCES warranty_claims(id),
+ actor_id INTEGER NOT NULL REFERENCES users(id),
+ event_type TEXT NOT NULL,
+ from_status TEXT,
+ to_status TEXT,
+ note TEXT NOT NULL DEFAULT '',
+ created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_warranty_claim_events_claim ON warranty_claim_events(claim_id,created_at);
+CREATE TRIGGER IF NOT EXISTS warranty_claim_events_no_update
+ BEFORE UPDATE ON warranty_claim_events
+ BEGIN SELECT RAISE(ABORT, 'warranty claim events are append-only'); END;
+CREATE TRIGGER IF NOT EXISTS warranty_claim_events_no_delete
+ BEFORE DELETE ON warranty_claim_events
+ BEGIN SELECT RAISE(ABORT, 'warranty claim events are append-only'); END;
 CREATE TABLE IF NOT EXISTS order_deliveries (
  id INTEGER PRIMARY KEY,
  order_id INTEGER NOT NULL REFERENCES orders(id),
@@ -728,6 +760,7 @@ def init_db():
         (18,"transaction-scoped site visit scheduling and append-only visit events"),
         (19,"one quotation claim per supplier organization per RFQ"),
         (20,"order delivery tracking, append-only events and goods receipts"),
+        (21,"warranty claims and append-only claim event history"),
     ]
     for version,name in migration_rows:
         conn.execute(
