@@ -1,0 +1,61 @@
+"""Initialize a fresh or SQLite-imported PostgreSQL AlatHub database."""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from postgres_migrations import Migration, apply_migrations
+
+
+APPLICATION_MIGRATIONS = (
+    (1, "initial marketplace schema"),
+    (2, "listing and RFQ additive fields"),
+    (3, "multiple order attempts per RFQ"),
+    (4, "private supplier company verification documents"),
+    (5, "manual supplier plan assignment and listing entitlements"),
+    (6, "listing reports and admin moderation"),
+    (7, "structured commercial terms for quotations"),
+    (8, "accepted order commercial snapshot and disputes"),
+    (9, "invoice records and append-only billing status events"),
+    (10, "manual invoice payment ledger and reconciliation records"),
+    (11, "append-only full payment reversals"),
+    (12, "platform commission policy and accepted-order snapshots"),
+    (13, "commission accrual review ledger"),
+    (14, "commission accrual invoice issuance links"),
+)
+
+
+def initialize_postgres_database(
+    connection: Any,
+    *,
+    schema_sql_path: str | Path | None = None,
+) -> list[int]:
+    """Apply the reviewed initial schema and baseline the app's legacy ledger.
+
+    SQLite-imported databases record the initial PostgreSQL schema checksum
+    during import. Fresh PostgreSQL databases apply the same migration here.
+    The application-specific schema_migrations table is then seeded with the
+    historical 1-14 migration labels for compatibility with db-status output.
+    """
+    path = Path(schema_sql_path) if schema_sql_path else (
+        Path(__file__).resolve().parent
+        / "migrations"
+        / "postgres"
+        / "0001_initial_schema.sql"
+    )
+    migration = Migration(1, "AlatHub initial schema", path.read_text(encoding="utf-8"))
+    applied = apply_migrations(connection, [migration])
+
+    timestamp = datetime.now(timezone.utc).isoformat()
+    with connection.transaction():
+        with connection.cursor() as cursor:
+            cursor.executemany(
+                "INSERT INTO schema_migrations(version,name,applied_at) "
+                "VALUES(%s,%s,%s) ON CONFLICT(version) DO NOTHING",
+                [
+                    (version, name, timestamp)
+                    for version, name in APPLICATION_MIGRATIONS
+                ],
+            )
+    return applied
