@@ -1341,7 +1341,7 @@ def company_transfer_owner():
     conn.execute(
         """INSERT INTO company_audit_events
            (company_id,actor_user_id,target_user_id,event_type,detail,created_at)
-           VALUES(?,?,?,'company_owner_transferred',?,?,?)""".replace("VALUES(?,?,?,'company_owner_transferred',?,?,?)","VALUES(?,?,?,'company_owner_transferred',?,?)"),
+           VALUES(?,?,?,'company_owner_transferred',?,?)""",
         (membership["company_id"],actor["id"],target_id,
          "Previous owner became company_admin; new owner assigned",now)
     )
