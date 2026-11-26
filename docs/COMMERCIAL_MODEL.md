@@ -96,7 +96,7 @@ Important limitations remain:
 - There is no invoice numbering policy approved for tax/legal use; draft identifiers are explicitly prefixed `DRAFT-`.
 - Draft cancellation is supported; controlled credit-note/reversal handling for issued invoices is not.
 - There is no tax computation, tax invoice issuance, payment gateway, signed webhook, or reconciliation.
-- The current implementation is SQLite-only.
+- SQLite remains the default backend. An opt-in PostgreSQL runtime is present on `development`; invoice and commission workflows have not yet passed the complete PostgreSQL acceptance suite.
 
 ## Draft cancellation control
 
@@ -118,4 +118,4 @@ These are application-level bookkeeping workflows only. Manual payment entry is 
 
 The current test file contains regression tests for invoice, manual payment, reversal, commission policy, and accrual workflows. The source-level presence of tests does not prove they pass: the GitHub Actions runner issue remains unresolved, and no green CI result is recorded in this review.
 
-The current application remains SQLite and local-filesystem based. PostgreSQL runtime support and production object storage are not implemented. Keep live collection and production deployment disabled until the commercial/legal basis, tax review, runtime migration, security review, backup/restore drill, and full acceptance suite are complete.
+SQLite remains the default runtime and uploads use the configured filesystem. An opt-in PostgreSQL runtime exists on `development`, but billing/commission route parity and full acceptance on PostgreSQL remain unverified. Shared production object storage is not implemented. Keep live collection and production deployment disabled until the commercial/legal basis, tax review, runtime migration, security review, backup/restore drill, and full acceptance suite are complete.
