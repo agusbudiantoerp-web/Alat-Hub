@@ -23,6 +23,7 @@ APPLICATION_MIGRATIONS = (
     (12, "platform commission policy and accepted-order snapshots"),
     (13, "commission accrual review ledger"),
     (14, "commission accrual invoice issuance links"),
+    (15, "append-only quotation revision history"),
 )
 
 
@@ -79,7 +80,13 @@ def initialize_postgres_database(
                 raise RuntimeError(
                     "PostgreSQL schema has tables but no initial AlatHub baseline record."
                 )
-    applied = apply_migrations(connection, [migration, active_disputes_migration])
+    quote_history_path=Path(__file__).resolve().parent / "migrations" / "postgres" / "0003_quote_revision_history.sql"
+    quote_history_migration=Migration(
+        3,
+        "append-only quotation revision history",
+        quote_history_path.read_text(encoding="utf-8"),
+    )
+    applied = apply_migrations(connection, [migration, active_disputes_migration, quote_history_migration])
 
     timestamp = datetime.now(timezone.utc).isoformat()
     with connection.transaction():

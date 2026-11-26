@@ -23,6 +23,7 @@ TABLE_ORDER = [
     "listings",
     "rfqs",
     "quotes",
+    "quote_revision_history",
     "supplier_plan_assignments",
     "company_verification_documents",
     "notifications",
@@ -52,6 +53,8 @@ APPEND_ONLY_GUARDS = [
     ("commission_accruals_no_delete", "commission_accruals", "DELETE", "commission accruals cannot be deleted"),
     ("commission_accrual_invoices_no_update", "commission_accrual_invoices", "UPDATE", "commission invoice links are immutable"),
     ("commission_accrual_invoices_no_delete", "commission_accrual_invoices", "DELETE", "commission invoice links are immutable"),
+    ("quote_revision_history_no_update", "quote_revision_history", "UPDATE", "quote revision history is append-only"),
+    ("quote_revision_history_no_delete", "quote_revision_history", "DELETE", "quote revision history is append-only"),
 ]
 
 

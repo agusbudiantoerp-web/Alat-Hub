@@ -185,6 +185,10 @@ def test_postgres_financial_append_only_guards_reject_mutation(postgres_connecti
         "VALUES (9301,9201,9102,100,'unit','1 day','2026-12-01','2026-11-26','2026-11-26')"
     )
     connection.execute(
+        "INSERT INTO quote_revision_history(id,quote_id,revision_number,price,price_unit,lead_time,valid_until,actor_id,created_at) "
+        "VALUES (10001,9301,1,90,'unit','1 day','2026-12-01',9102,'2026-11-26')"
+    )
+    connection.execute(
         "INSERT INTO orders(id,rfq_id,quote_id,buyer_id,supplier_id,status,created_at,updated_at) "
         "VALUES (9401,9201,9301,9101,9102,'confirmed','2026-11-26','2026-11-26')"
     )
@@ -223,6 +227,8 @@ def test_postgres_financial_append_only_guards_reject_mutation(postgres_connecti
         "DELETE FROM commission_accruals WHERE id=9901",
         "UPDATE commission_accrual_invoices SET invoice_id=9501 WHERE accrual_id=9901",
         "DELETE FROM commission_accrual_invoices WHERE accrual_id=9901",
+        "UPDATE quote_revision_history SET price=1 WHERE id=10001",
+        "DELETE FROM quote_revision_history WHERE id=10001",
     ]
     for statement in forbidden_statements:
         with pytest.raises(Exception, match="append-only|cannot be deleted|immutable"):
@@ -231,7 +237,7 @@ def test_postgres_financial_append_only_guards_reject_mutation(postgres_connecti
 
 
 def test_postgres_app_initializer_is_idempotent_and_baselines_legacy_migrations(postgres_connection):
-    assert initialize_postgres_database(postgres_connection) == [1, 2]
+    assert initialize_postgres_database(postgres_connection) == [1, 2, 3]
     assert initialize_postgres_database(postgres_connection) == []
 
     active_index = postgres_connection.execute(
@@ -243,13 +249,13 @@ def test_postgres_app_initializer_is_idempotent_and_baselines_legacy_migrations(
     versions = postgres_connection.execute(
         "SELECT version FROM schema_migrations ORDER BY version"
     ).fetchall()
-    assert [row[0] for row in versions] == list(range(1, 15))
+    assert [row[0] for row in versions] == list(range(1, 16))
 
     table_count = postgres_connection.execute(
         "SELECT count(*) FROM information_schema.tables "
         "WHERE table_schema=current_schema() AND table_type='BASE TABLE'"
     ).fetchone()[0]
-    assert table_count == 23
+    assert table_count == 24
 
 
 def test_postgres_app_initializer_applies_dispute_migration_to_existing_baseline(postgres_connection):
@@ -265,7 +271,7 @@ def test_postgres_app_initializer_applies_dispute_migration_to_existing_baseline
     )
     postgres_connection.commit()
 
-    assert initialize_postgres_database(postgres_connection) == [2]
+    assert initialize_postgres_database(postgres_connection) == [2, 3]
     assert initialize_postgres_database(postgres_connection) == []
     index = postgres_connection.execute(
         "SELECT indexname FROM pg_indexes WHERE schemaname=current_schema() "
@@ -295,13 +301,13 @@ def test_postgres_app_initializer_supports_dict_row_connection():
     try:
         with psycopg.connect(DATABASE_URL, row_factory=dict_row) as connection:
             connection.execute(f'SET search_path TO "{schema}"')
-            assert initialize_postgres_database(connection) == [1, 2]
+            assert initialize_postgres_database(connection) == [1, 2, 3]
             assert initialize_postgres_database(connection) == []
             row = connection.execute(
                 "SELECT count(*) AS table_count FROM information_schema.tables "
                 "WHERE table_schema=current_schema() AND table_type='BASE TABLE'"
             ).fetchone()
-            assert row["table_count"] == 23
+            assert row["table_count"] == 24
     finally:
         with psycopg.connect(DATABASE_URL, autocommit=True) as admin:
             admin.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')

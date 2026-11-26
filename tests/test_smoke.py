@@ -220,6 +220,12 @@ def test_supplier_matching_and_quote_decision(client):
         assert quote["status"] == "accepted"
         assert db().execute("SELECT COUNT(*) AS n FROM quotes WHERE rfq_id=?",(rfq_id,)).fetchone()["n"] == 2
         assert quote["valid_until"] == "2099-12-31"
+        revisions=db().execute("SELECT revision_number,price,price_unit,lead_time FROM quote_revision_history WHERE quote_id=1 ORDER BY revision_number").fetchall()
+        assert len(revisions)==1
+        assert revisions[0]["revision_number"]==1
+        assert revisions[0]["price"]==2500000
+        assert revisions[0]["price_unit"]=="total"
+        assert revisions[0]["lead_time"]=="7 hari"
         assert quote["lead_time"] == "5 hari"
         assert '"mobilization_cost": 650000.0' in quote["commercial_terms"]
         assert '"fuel_included": true' in quote["commercial_terms"]
@@ -2429,3 +2435,46 @@ def test_admin_listing_deactivation_requires_reason_and_preserves_moderation_not
         row=db().execute("SELECT status,moderation_note FROM listings WHERE id=?",(listing_id,)).fetchone()
         assert row["status"]=="approved"
         assert row["moderation_note"]==""
+
+
+def test_quote_revision_history_is_append_only(client):
+    register(client,"Revision Supplier","revision-guard@example.com","supplier")
+    add_listing("revision-guard@example.com",category="Excavator",status="approved")
+    register(client,"Revision Buyer","revision-buyer@example.com","buyer")
+    login(client,"revision-buyer@example.com")
+    rfq=client.post("/rfq/new",data={
+        "_csrf":csrf(client),"title":"Revision history RFQ","kind":"equipment",
+        "deal_type":"sale","category":"Excavator","specification":"20 ton",
+        "quantity":"1","unit":"unit","location":"Bekasi"
+    },follow_redirects=True)
+    assert rfq.status_code==200
+    with flask_app.app_context():
+        rfq_id=db().execute("SELECT id FROM rfqs WHERE title='Revision history RFQ'").fetchone()["id"]
+    supplier_client=flask_app.test_client()
+    login(supplier_client,"revision-guard@example.com")
+    first=supplier_client.post(f"/quote/{rfq_id}",data={
+        "_csrf":csrf(supplier_client),"price":"1000000","price_unit":"total",
+        "lead_time":"5 hari","valid_until":"2099-12-31",
+        "delivery_estimate":"Buyer pickup","warranty_terms":"Tidak ada garansi",
+        "return_terms":"Tidak berlaku","exclusions":"Tidak ada pengecualian"
+    })
+    assert first.status_code==302
+    second=supplier_client.post(f"/quote/{rfq_id}",data={
+        "_csrf":csrf(supplier_client),"price":"1100000","price_unit":"total",
+        "lead_time":"6 hari","valid_until":"2099-12-31",
+        "delivery_estimate":"Buyer pickup","warranty_terms":"Garansi 30 hari",
+        "return_terms":"Tidak berlaku","exclusions":"Tidak ada pengecualian"
+    })
+    assert second.status_code==302
+    with flask_app.app_context():
+        quote_id=db().execute("SELECT id FROM quotes WHERE rfq_id=?",(rfq_id,)).fetchone()["id"]
+        history=db().execute("SELECT revision_number,price FROM quote_revision_history WHERE quote_id=?",(quote_id,)).fetchone()
+        assert history["revision_number"]==1 and history["price"]==1000000
+        with pytest.raises(sqlite3.IntegrityError,match="append-only"):
+            db().execute("UPDATE quote_revision_history SET price=1 WHERE quote_id=?",(quote_id,))
+            db().commit()
+        db().rollback()
+        with pytest.raises(sqlite3.IntegrityError,match="append-only"):
+            db().execute("DELETE FROM quote_revision_history WHERE quote_id=?",(quote_id,))
+            db().commit()
+        db().rollback()

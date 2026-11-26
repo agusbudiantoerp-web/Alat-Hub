@@ -130,6 +130,29 @@ CREATE TABLE IF NOT EXISTS quotes (
  created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
  UNIQUE(rfq_id, supplier_id)
 );
+CREATE TABLE IF NOT EXISTS quote_revision_history (
+ id INTEGER PRIMARY KEY,
+ quote_id INTEGER NOT NULL REFERENCES quotes(id),
+ revision_number INTEGER NOT NULL CHECK(revision_number>=1),
+ price REAL NOT NULL,
+ currency TEXT NOT NULL DEFAULT 'IDR' CHECK(currency='IDR'),
+ price_unit TEXT NOT NULL,
+ lead_time TEXT NOT NULL,
+ valid_until TEXT NOT NULL,
+ notes TEXT DEFAULT '',
+ commercial_terms TEXT NOT NULL DEFAULT '{}',
+ actor_id INTEGER REFERENCES users(id),
+ created_at TEXT NOT NULL,
+ UNIQUE(quote_id,revision_number)
+);
+CREATE INDEX IF NOT EXISTS idx_quote_revision_history_quote
+ ON quote_revision_history(quote_id,revision_number);
+CREATE TRIGGER IF NOT EXISTS quote_revision_history_no_update
+ BEFORE UPDATE ON quote_revision_history
+ BEGIN SELECT RAISE(ABORT, 'quote revision history is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS quote_revision_history_no_delete
+ BEFORE DELETE ON quote_revision_history
+ BEGIN SELECT RAISE(ABORT, 'quote revision history is append-only'); END;
 CREATE TABLE IF NOT EXISTS supplier_plan_assignments (
  supplier_id INTEGER PRIMARY KEY REFERENCES users(id),
  plan_code TEXT NOT NULL DEFAULT 'starter' CHECK(plan_code IN ('starter','growth','enterprise')),
@@ -438,6 +461,7 @@ def init_db():
         (12,"platform commission policy and accepted-order snapshots"),
         (13,"commission accrual review ledger"),
         (14,"commission accrual invoice issuance links"),
+        (15,"append-only quotation revision history"),
     ]
     for version,name in migration_rows:
         conn.execute(
@@ -1126,13 +1150,29 @@ def quote_new(rfq_id):
         if existing and existing["status"] != "submitted":
             flash("Penawaran yang sudah diputuskan buyer tidak dapat direvisi."); return redirect(url_for("dashboard"))
         if existing:
+            next_revision=db().execute(
+                "SELECT COALESCE(MAX(revision_number),0)+1 AS next_revision "
+                "FROM quote_revision_history WHERE quote_id=?",
+                (existing["id"],)
+            ).fetchone()["next_revision"]
+            archived=db().execute("""INSERT INTO quote_revision_history
+                (quote_id,revision_number,price,currency,price_unit,lead_time,valid_until,
+                 notes,commercial_terms,actor_id,created_at)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(quote_id,revision_number) DO NOTHING""",
+                (existing["id"],next_revision,existing["price"],existing["currency"],
+                 existing["price_unit"],existing["lead_time"],existing["valid_until"],
+                 existing["notes"],existing["commercial_terms"] or "{}",current_user()["id"],now))
+            if archived.rowcount!=1:
+                db().rollback()
+                abort(409,"Revisi quotation sudah dicatat oleh sesi lain. Muat ulang dashboard.")
             changed=db().execute("""UPDATE quotes SET price=?,price_unit=?,lead_time=?,valid_until=?,notes=?,commercial_terms=?,updated_at=?
                 WHERE id=? AND status='submitted'""",
                 (price,f["price_unit"],f["lead_time"],valid,f.get("notes",""),commercial_terms,now,existing["id"]))
             if changed.rowcount!=1:
                 db().rollback()
                 abort(409,"Quotation sudah diputuskan buyer dan tidak dapat direvisi.")
-            audit("quote_revised","quote",existing["id"])
+            audit("quote_revised","quote",existing["id"],f"Revisi ke-{next_revision+1}")
         else:
             cur=db().execute("""INSERT INTO quotes(rfq_id,supplier_id,price,price_unit,lead_time,valid_until,notes,commercial_terms,created_at,updated_at)
              VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(rfq_id,supplier_id) DO NOTHING""",
@@ -1984,7 +2024,7 @@ def health():
             "company_verification_documents","listing_reports","order_disputes",
             "billing_invoices","billing_invoice_events","billing_payments",
             "billing_payment_reversals","platform_commission_policies",
-            "commission_accruals","commission_accrual_invoices",
+            "commission_accruals","commission_accrual_invoices","quote_revision_history",
         }
         missing=sorted(required-available)
         if missing:
@@ -2023,6 +2063,19 @@ def dashboard():
         quotes=conn.execute("SELECT q.*,r.title,u.company FROM quotes q JOIN rfqs r ON r.id=q.rfq_id JOIN users u ON u.id=q.supplier_id ORDER BY q.id DESC").fetchall()
         orders=conn.execute("SELECT o.*,r.title,b.company AS buyer_company,b.phone AS buyer_phone,s.company AS supplier_company,s.phone AS supplier_phone FROM orders o JOIN rfqs r ON r.id=o.rfq_id JOIN users b ON b.id=o.buyer_id JOIN users s ON s.id=o.supplier_id ORDER BY o.id DESC").fetchall()
         order_events=conn.execute("SELECT e.*,o.id AS order_id FROM order_events e JOIN orders o ON o.id=e.order_id ORDER BY e.id").fetchall()
+    if u["role"]=="admin":
+        quote_revision_history=conn.execute("SELECT h.* FROM quote_revision_history h ORDER BY h.quote_id,h.revision_number DESC").fetchall()
+    elif u["role"]=="supplier":
+        quote_revision_history=conn.execute(
+            "SELECT h.* FROM quote_revision_history h JOIN quotes q ON q.id=h.quote_id "
+            "WHERE q.supplier_id=? ORDER BY h.quote_id,h.revision_number DESC",(u["id"],)
+        ).fetchall()
+    else:
+        quote_revision_history=conn.execute(
+            "SELECT h.* FROM quote_revision_history h JOIN quotes q ON q.id=h.quote_id "
+            "JOIN rfqs r ON r.id=q.rfq_id WHERE r.buyer_id=? ORDER BY h.quote_id,h.revision_number DESC",
+            (u["id"],)
+        ).fetchall()
     disputes=conn.execute("SELECT d.*,o.buyer_id,o.supplier_id,o.status AS order_status FROM order_disputes d JOIN orders o ON o.id=d.order_id WHERE o.buyer_id=? OR o.supplier_id=? ORDER BY d.id DESC",(u["id"],u["id"])).fetchall() if u["role"] in ("buyer","supplier") else []
     quote_terms={q["id"]:json.loads(q["commercial_terms"] or "{}") for q in quotes}
     order_snapshots={o["id"]:json.loads(o["accepted_snapshot"] or "{}") for o in orders}
@@ -2055,7 +2108,7 @@ def dashboard():
     {% if u.role=='supplier' %}<p><a class=btn href=/listing/new>Tambah listing</a> <a class=btn href=/supplier/verification>Verifikasi perusahaan</a> <a class=btn href=/billing/invoices>Invoice perusahaan</a></p><p class=muted>Status dokumen terakhir (pemeriksaan internal AlatHub): {{supplier_doc_status.status if supplier_doc_status else 'Belum dikirim'}}</p><p class=muted>Paket: {{supplier_plan.plan_code if supplier_plan else 'starter'}} · Listing: {{supplier_listing_count}} / {{'∞' if supplier_plan and supplier_plan.plan_code=='enterprise' else 50 if supplier_plan and supplier_plan.plan_code=='growth' else 10}}</p>{% elif u.role=='buyer' %}<p><a class=btn href=/rfq/new>Buat RFQ</a></p>{% endif %}
     {% if u.role in ['supplier','admin'] %}<h2>Listing</h2><table><tr><th>Nama</th><th>Jenis</th><th>Transaksi</th><th>Status</th><th>Aksi</th></tr>{% for x in listings %}<tr><td>{{x.title}}</td><td>{{x.kind}}</td><td>{{'Sewa' if x.deal_type=='rent' else 'Jual'}}</td><td>{{x.status}}{% if x.moderation_note %}<br><small>Catatan: {{x.moderation_note}}</small>{% endif %}</td><td>{% if u.role=='supplier' %}<a href=/listing/{{x.id}}/edit>Edit listing</a>{% elif u.role=='admin' and x.status=='pending' %}{% for a in ['approved','rejected'] %}<form method=post style=display:inline action=/admin/listing/{{x.id}}/{{a}}><input type=hidden name=_csrf value='{{csrf}}'>{% if a=='rejected' %}<input name=reason placeholder='Alasan penolakan (min. 10 karakter)' required minlength=10>{% endif %}<button>{{a}}</button></form>{% endfor %}{% elif u.role=='admin' and x.status=='approved' %}<form method=post action=/admin/listing/{{x.id}}/inactive><input type=hidden name=_csrf value='{{csrf}}'><input name=reason required minlength=10 maxlength=500 placeholder="Alasan penonaktifan min. 10 karakter"><button>Nonaktifkan</button></form>{% elif u.role=='admin' and x.status in ['inactive','rejected'] %}<form method=post action=/admin/listing/{{x.id}}/approved><input type=hidden name=_csrf value='{{csrf}}'><button>Aktifkan kembali</button></form>{% endif %}</td></tr>{% endfor %}</table>{% endif %}
     <h2>RFQ</h2><div class=grid>{% for r in rfqs %}<div class=card><b>{{r.title}}</b><p>{{r.category}} · {{r.quantity}} {{r.unit}} · {{r.location}} · {{'Sewa' if r.deal_type=='rent' else 'Jual'}}</p><p>{{r.specification}}</p><small>Dibutuhkan: {{r.needed_by or 'Tanggal belum ditentukan'}} · {{r.status}}</small>{% if u.role=='supplier' %}<p><a class=btn href=/quote/{{r.id}}>Kirim penawaran</a></p>{% elif u.role=='buyer' and r.status=='open' %}<form method=post action=/rfq/{{r.id}}/cancel><input type=hidden name=_csrf value='{{csrf}}'><button>Batalkan RFQ</button></form>{% endif %}</div>{% endfor %}</div>
-    <h2>Penawaran</h2><table><tr><th>RFQ</th><th>Pemasok</th><th>Kontak</th><th>Harga</th><th>Basis harga</th><th>Lead time</th><th>Berlaku sampai (WIB)</th><th>Ketentuan komersial</th><th>Catatan</th><th>Status / aksi</th></tr>{% for q in quotes %}<tr><td>{{q.title}}</td><td>{{q.supplier_company if q.supplier_company is defined else q.company if q.company is defined else u.company}}</td><td>{% if u.role=='buyer' and q.status=='accepted' and q.supplier_phone %}{{q.supplier_phone}}{% else %}Tersedia setelah dipilih{% endif %}</td><td>Rp {{'{:,.0f}'.format(q.price)}}</td><td>{{q.price_unit}}</td><td>{{q.lead_time}}</td><td>{{q.valid_until}}</td><td><small>Mobilisasi: Rp {{'{:,.0f}'.format(quote_terms[q.id].get('mobilization_cost',0))}} · Deposit: Rp {{'{:,.0f}'.format(quote_terms[q.id].get('deposit_amount',0))}}<br>Operator: {{'Ya' if quote_terms[q.id].get('operator_included') else 'Tidak'}} · BBM: {{'Ya' if quote_terms[q.id].get('fuel_included') else 'Tidak'}}<br>Pengiriman: {{quote_terms[q.id].get('delivery_estimate','-')}}<br>Garansi: {{quote_terms[q.id].get('warranty_terms','-')}}<br>Retur: {{quote_terms[q.id].get('return_terms','-')}}<br>Pengecualian: {{quote_terms[q.id].get('exclusions','-')}}</small></td><td>{{q.notes}}</td><td>{{q.status}} {% if u.role=='buyer' and q.status=='submitted' and q.rfq_status=='open' %}{% for d in ['accepted','rejected'] %}<form method=post style=display:inline action=/quote/{{q.id}}/decision/{{d}}><input type=hidden name=_csrf value='{{csrf}}'><button>{{d}}</button></form>{% endfor %}{% endif %}</td></tr>{% endfor %}</table>
+    <h2>Penawaran</h2><table><tr><th>RFQ</th><th>Pemasok</th><th>Kontak</th><th>Harga</th><th>Basis harga</th><th>Lead time</th><th>Berlaku sampai (WIB)</th><th>Ketentuan komersial</th><th>Catatan</th><th>Riwayat revisi</th><th>Status / aksi</th></tr>{% for q in quotes %}<tr><td>{{q.title}}</td><td>{{q.supplier_company if q.supplier_company is defined else q.company if q.company is defined else u.company}}</td><td>{% if u.role=='buyer' and q.status=='accepted' and q.supplier_phone %}{{q.supplier_phone}}{% else %}Tersedia setelah dipilih{% endif %}</td><td>Rp {{'{:,.0f}'.format(q.price)}}</td><td>{{q.price_unit}}</td><td>{{q.lead_time}}</td><td>{{q.valid_until}}</td><td><small>Mobilisasi: Rp {{'{:,.0f}'.format(quote_terms[q.id].get('mobilization_cost',0))}} · Deposit: Rp {{'{:,.0f}'.format(quote_terms[q.id].get('deposit_amount',0))}}<br>Operator: {{'Ya' if quote_terms[q.id].get('operator_included') else 'Tidak'}} · BBM: {{'Ya' if quote_terms[q.id].get('fuel_included') else 'Tidak'}}<br>Pengiriman: {{quote_terms[q.id].get('delivery_estimate','-')}}<br>Garansi: {{quote_terms[q.id].get('warranty_terms','-')}}<br>Retur: {{quote_terms[q.id].get('return_terms','-')}}<br>Pengecualian: {{quote_terms[q.id].get('exclusions','-')}}</small></td><td>{{q.notes}}</td><td>{% for rev in quote_revision_history if rev.quote_id==q.id %}<small>Versi lama #{{rev.revision_number}} · Rp {{'{:,.0f}'.format(rev.price)}} / {{rev.price_unit}} · {{rev.lead_time}} · {{rev.created_at[:16]}}</small><br>{% else %}—{% endfor %}</td><td>{{q.status}} {% if u.role=='buyer' and q.status=='submitted' and q.rfq_status=='open' %}{% for d in ['accepted','rejected'] %}<form method=post style=display:inline action=/quote/{{q.id}}/decision/{{d}}><input type=hidden name=_csrf value='{{csrf}}'><button>{{d}}</button></form>{% endfor %}{% endif %}</td></tr>{% endfor %}</table>
     <h2>Order</h2><table><tr><th>RFQ</th><th>Status</th><th>Aksi</th></tr>{% for o in orders %}<tr><td>{{o.title}}<br><small>{% if u.role=='buyer' and o.supplier_phone %}Kontak pemasok: {{o.supplier_phone}} · {% elif u.role=='supplier' and o.buyer_phone %}Kontak buyer: {{o.buyer_phone}} · {% endif %}{% for e in order_events if e.order_id==o.id %}{{e.to_status}} · {{e.created_at[:10]}}{% if not loop.last %} → {% endif %}{% endfor %}</small></td><td>{{o.status}}<br><small>Snapshot penawaran saat diterima: Rp {{'{:,.0f}'.format(order_snapshots[o.id].get('price',0))}} / {{order_snapshots[o.id].get('price_unit','-')}} · Lead time {{order_snapshots[o.id].get('lead_time','-')}}<br>Mobilisasi Rp {{'{:,.0f}'.format(order_snapshots[o.id].get('commercial_terms',{}).get('mobilization_cost',0))}} · Deposit Rp {{'{:,.0f}'.format(order_snapshots[o.id].get('commercial_terms',{}).get('deposit_amount',0))}}<br>Operator {{'termasuk' if order_snapshots[o.id].get('commercial_terms',{}).get('operator_included') else 'tidak termasuk'}} · BBM {{'termasuk' if order_snapshots[o.id].get('commercial_terms',{}).get('fuel_included') else 'tidak termasuk'}}<br>Garansi: {{order_snapshots[o.id].get('commercial_terms',{}).get('warranty_terms','-')}} · Pengecualian: {{order_snapshots[o.id].get('commercial_terms',{}).get('exclusions','-')}}</small></td><td>
     {% if u.role in ['buyer','supplier'] and o.status not in ['cancelled','declined'] %}<details><summary>Buka sengketa</summary><form method=post action=/order/{{o.id}}/dispute><input type=hidden name=_csrf value='{{csrf}}'><label>Kategori</label><select name=category required><option value=delivery>Pengiriman / mobilisasi</option><option value=quality>Kualitas barang / unit</option><option value=payment_terms>Ketentuan pembayaran</option><option value=cancellation>Pembatalan</option><option value=other>Lainnya</option></select><label>Uraian (30–3.000 karakter)</label><textarea name=description minlength=30 maxlength=3000 required></textarea><button>Kirim sengketa</button></form></details>{% endif %}
     {% if u.role=='supplier' and o.status=='awaiting_supplier_confirmation' %}{% for a in ['confirm','decline'] %}<form method=post style=display:inline action=/order/{{o.id}}/transition/{{a}}><input type=hidden name=_csrf value='{{csrf}}'><button>{{a}}</button></form>{% endfor %}
@@ -2065,7 +2118,7 @@ def dashboard():
     </td></tr>{% endfor %}</table>
     {% if u.role in ['buyer','supplier'] %}<h2>Sengketa order</h2>{% for d in disputes %}<div class=card><b>Sengketa #{{d.id}} · Order #{{d.order_id}}</b><p>{{d.category}} · {{d.status}}</p><p>{{d.description}}</p>{% if d.resolution %}<p>Catatan admin: {{d.resolution}}</p>{% endif %}</div>{% else %}<p class=muted>Belum ada sengketa.</p>{% endfor %}{% endif %}
     {% if u.role=='admin' %}<h2 id=company-verification>Pemeriksaan dokumen perusahaan supplier</h2><p class=muted>Pemeriksaan ini adalah review internal AlatHub. Status disetujui tidak berarti legalitas telah diverifikasi ke instansi pemerintah.</p><table><tr><th>Perusahaan</th><th>Dokumen</th><th>File</th><th>Aksi</th></tr>{% for d in company_docs %}<tr><td>{{d.company}}<br><small>{{d.email}}</small></td><td>{{d.document_type|upper}}</td><td><a href="{{url_for('company_document_download',document_id=d.id)}}">{{d.original_filename}}</a></td><td><form method=post action=/admin/company-document/{{d.id}}/approved><input type=hidden name=_csrf value='{{csrf}}'><button>Setujui dokumen (review internal)</button></form><form method=post action=/admin/company-document/{{d.id}}/rejected><input type=hidden name=_csrf value='{{csrf}}'><input name=reason placeholder='Alasan penolakan min. 10 karakter' required minlength=10><button>Tolak</button></form></td></tr>{% else %}<tr><td colspan=4>Tidak ada dokumen menunggu pemeriksaan.</td></tr>{% endfor %}</table><h2>Pengguna</h2><table><tr><th>Perusahaan</th><th>Email</th><th>Role</th><th>Status</th><th>Aksi</th></tr>{% for x in users %}<tr><td>{{x.company}}</td><td>{{x.email}}</td><td>{{x.role}}</td><td>{{'Aktif' if x.active else 'Nonaktif'}}</td><td>{% if x.role=='supplier' %}<form method=post action=/admin/supplier-plan/{{x.id}}><input type=hidden name=_csrf value='{{csrf}}'><select name=plan_code><option value=starter {% if x.plan_code=='starter' %}selected{% endif %}>Starter (10 listing)</option><option value=growth {% if x.plan_code=='growth' %}selected{% endif %}>Growth (50 listing)</option><option value=enterprise {% if x.plan_code=='enterprise' %}selected{% endif %}>Enterprise (tanpa batas)</option></select><input name=note required minlength=10 maxlength=300 placeholder='Alasan perubahan paket (min. 10 karakter)'><button>Simpan paket</button></form>{% endif %}{% if x.role!='admin' %}<form method=post action=/admin/user/{{x.id}}/toggle><input type=hidden name=_csrf value='{{csrf}}'><input name=reason required minlength=10 maxlength=500 placeholder="Alasan perubahan status akun (min. 10 karakter)"><button>{{'Aktifkan kembali' if not x.active else 'Nonaktifkan akun'}}</button></form>{% endif %}</td></tr>{% endfor %}</table><h2>Riwayat perubahan status akun</h2><table><tr><th>Perusahaan</th><th>Perubahan</th><th>Alasan</th><th>Admin</th><th>Waktu (UTC)</th></tr>{% for e in account_status_events %}<tr><td>{{e.target_company or 'Akun dihapus'}}</td><td>{{'Dinonaktifkan' if e.action=='account_deactivated' else 'Diaktifkan kembali'}}</td><td>{{e.detail}}</td><td>{{e.actor_company or 'Admin'}}</td><td>{{e.created_at[:19]}}</td></tr>{% else %}<tr><td colspan=5>Belum ada perubahan status akun.</td></tr>{% endfor %}</table>{% endif %}"""
-    return page("Dashboard",body,u=u,listings=listings,rfqs=rfqs,quotes=quotes,orders=orders,order_events=order_events,users=users,stats=stats,company_docs=company_docs,supplier_doc_status=supplier_doc_status,supplier_plan=supplier_plan,supplier_listing_count=supplier_listing_count,supplier_plans=supplier_plans,account_status_events=account_status_events)
+    return page("Dashboard",body,u=u,listings=listings,rfqs=rfqs,quotes=quotes,orders=orders,order_events=order_events,users=users,stats=stats,company_docs=company_docs,supplier_doc_status=supplier_doc_status,supplier_plan=supplier_plan,supplier_listing_count=supplier_listing_count,supplier_plans=supplier_plans,account_status_events=account_status_events,quote_revision_history=quote_revision_history)
 
 @app.cli.command("audit-media")
 @click.option("--delete-orphans",is_flag=True,
@@ -2319,7 +2372,7 @@ def _verify_bundle_file(bundle_path):
                     fk=check.execute("PRAGMA foreign_key_check").fetchone()
                     if fk:
                         raise click.ClickException("Database di dalam bundle memiliki foreign key rusak.")
-                    required={"users","listings","rfqs","quotes","orders","notifications"}
+                    required={"users","listings","rfqs","quotes","orders","notifications","quote_revision_history"}
                     tables={row[0] for row in check.execute("SELECT name FROM sqlite_master WHERE type='table'")}
                     if not required.issubset(tables):
                         raise click.ClickException("Database bundle bukan database AlatHub lengkap.")
