@@ -308,3 +308,12 @@ def test_hybrid_row_supports_named_and_positional_columns():
     assert row["id"] == 8
     assert row[0] == 8
     assert row[1] == "loader"
+
+
+def test_postgresql_schema_identifier_is_validated_before_driver_import():
+    with pytest.raises(ValueError, match="simple SQL identifier"):
+        connect_database(
+            "postgresql",
+            "postgresql://localhost/alathub",
+            postgres_schema="tenant; DROP SCHEMA public",
+        )
