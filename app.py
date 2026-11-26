@@ -1897,13 +1897,38 @@ def health():
         conn=db()
         conn.execute("SELECT 1").fetchone()
         if app.config.get("DATABASE_BACKEND", "sqlite")=="postgresql":
-            return {"status":"ok","database":"postgresql","schema":app.config.get("DATABASE_SCHEMA","public")},200
+            tables=conn.execute(
+                "SELECT table_name FROM information_schema.tables "
+                "WHERE table_schema=current_schema() AND table_type='BASE TABLE'"
+            ).fetchall()
+            available={row["table_name"] for row in tables}
+            database_label="postgresql"
+        else:
+            tables=conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+            available={row["name"] for row in tables}
+            database_label="ok"
+        required={
+            "users","listings","rfqs","quotes","orders","notifications","audit_logs",
+            "company_verification_documents","listing_reports","order_disputes",
+            "billing_invoices","billing_invoice_events","billing_payments",
+            "billing_payment_reversals","platform_commission_policies",
+            "commission_accruals","commission_accrual_invoices",
+        }
+        missing=sorted(required-available)
+        if missing:
+            return {"status":"error","database":database_label,
+                    "schema_status":"incomplete","missing_tables":missing},503
+        if app.config.get("DATABASE_BACKEND", "sqlite")=="postgresql":
+            return {"status":"ok","database":"postgresql",
+                    "schema":app.config.get("DATABASE_SCHEMA","public"),
+                    "schema_status":"ready","missing_tables":[]},200
         foreign_key_violations=conn.execute("PRAGMA foreign_key_check").fetchall()
         if foreign_key_violations:
-            return {"status":"error","database":"ok","foreign_key_violations":len(foreign_key_violations)},503
-        return {"status":"ok","database":"ok"}, 200
+            return {"status":"error","database":"ok","schema_status":"ready",
+                    "missing_tables":[],"foreign_key_violations":len(foreign_key_violations)},503
+        return {"status":"ok","database":"ok","schema_status":"ready","missing_tables":[]},200
     except Exception:
-        return {"status":"error","database":"unavailable"}, 503
+        return {"status":"error","database":"unavailable"},503
 
 @app.route("/dashboard")
 @login_required

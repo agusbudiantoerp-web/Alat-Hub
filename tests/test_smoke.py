@@ -605,8 +605,12 @@ def test_health_endpoint_checks_database(client):
     assert response.status_code == 200
     if flask_app.config.get("DATABASE_BACKEND")=="postgresql":
         assert response.json["database"]=="postgresql"
+        assert response.json["schema_status"]=="ready"
+        assert response.json["missing_tables"]==[]
     else:
-        assert response.json == {"status":"ok","database":"ok"}
+        assert response.json == {
+            "status":"ok","database":"ok","schema_status":"ready","missing_tables":[]
+        }
 
 def test_render_gunicorn_binds_to_platform_port():
     root=Path(__file__).resolve().parents[1]
@@ -2322,3 +2326,16 @@ def test_request_id_is_generated_and_returned_without_trusting_client_header(cli
     assert len(second_id)==32 and all(ch in "0123456789abcdef" for ch in second_id)
     assert first_id!="caller-controlled-id"
     assert first_id!=second_id
+
+
+
+def test_health_detects_missing_core_schema_table(client):
+    with flask_app.app_context():
+        init_db()
+        db().execute("DROP TABLE notifications")
+        db().commit()
+    response=client.get("/health")
+    assert response.status_code==503
+    assert response.json["status"]=="error"
+    assert response.json["schema_status"]=="incomplete"
+    assert "notifications" in response.json["missing_tables"]

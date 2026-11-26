@@ -6,7 +6,7 @@ Wajib set SECRET_KEY acak yang panjang. Untuk Render, gunakan environment variab
 ## Render
 1. Hubungkan repository GitHub dan pilih branch development untuk staging.
 2. Setelah URL service tersedia, set `PUBLIC_BASE_URL` ke domain HTTPS kanonis; sitemap dan robots akan memakai domain ini.
-3. Gunakan `render.yaml` sebagai konfigurasi awal; health check menggunakan `/health` dan memeriksa koneksi database. Aplikasi mempercayai satu hop reverse proxy untuk IP client dan skema HTTPS. Konfigurasi default tetap SQLite.
+3. Gunakan `render.yaml` sebagai konfigurasi awal; health check menggunakan `/health`, memeriksa koneksi database, keberadaan tabel inti, dan integritas foreign key SQLite. Aplikasi mempercayai satu hop reverse proxy untuk IP client dan skema HTTPS. Konfigurasi default tetap SQLite.
 4. Pastikan persistent disk terpasang di /var/data.
 5. Build: pip install -r requirements.txt.
 6. Start: gunicorn --bind 0.0.0.0:$PORT app:app.

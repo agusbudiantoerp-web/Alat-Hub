@@ -23,7 +23,7 @@ Dokumen ini adalah urutan implementasi berikutnya pada branch `development`. Ite
 
 ## Work package 4 — Production data and operations
 - Plan and implement PostgreSQL-compatible migrations before multi-instance deployment.
-- [x] Add JSON request access logs with an allow-list of non-sensitive fields and generated correlation IDs. Centralized retention/alerting and operational health checks remain open.
+- [x] Add JSON request access logs with an allow-list of non-sensitive fields and generated correlation IDs. Centralized retention/alerting remain open; `/health` now verifies connectivity, required tables, and SQLite foreign-key integrity.
 - Specify backup retention, off-site encrypted copies, and a tested restore procedure.
 - Define data retention/deletion rules for identity and company documents; add malware scanning before public launch.
 - Complete staging, security review, load test, accessibility review, and rollback instructions.
