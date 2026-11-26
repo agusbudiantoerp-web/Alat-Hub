@@ -1446,9 +1446,13 @@ def listing_media(filename):
 @app.route("/listing/<int:listing_id>/edit",methods=["GET","POST"])
 @role_required("supplier")
 def listing_new(listing_id):
+    if not company_permission("manage_listing","supplier"):
+        abort(403)
+    member_ids=company_member_ids("supplier")
+    member_marks=",".join("?" for _ in member_ids)
     existing=None
     if listing_id is not None:
-        existing=db().execute("SELECT * FROM listings WHERE id=? AND supplier_id=?",(listing_id,current_user()["id"])).fetchone()
+        existing=db().execute("SELECT * FROM listings WHERE id=? AND supplier_id IN ({})".format(member_marks),(listing_id,*member_ids)).fetchone()
         if not existing: abort(404)
     if request.method=="POST":
         f=request.form
@@ -1489,7 +1493,7 @@ def listing_new(listing_id):
             limits={"starter":10,"growth":50,"enterprise":None}
             cap=limits[plan_code]
             if cap is not None:
-                count=db().execute("SELECT COUNT(*) FROM listings WHERE supplier_id=?",(current_user()["id"],)).fetchone()[0]
+                count=db().execute("SELECT COUNT(*) FROM listings WHERE supplier_id IN ({})".format(member_marks),member_ids).fetchone()[0]
                 if count>=cap:
                     flash(f"Batas listing paket {plan_code.title()} adalah {cap}. Hubungi admin untuk penyesuaian paket.")
                     return redirect(url_for("dashboard"))
@@ -1507,7 +1511,7 @@ def listing_new(listing_id):
                 audit("listing_submitted","listing",cur.lastrowid)
                 flash("Listing dikirim untuk moderasi admin.")
             else:
-                db().execute("""UPDATE listings SET kind=?,deal_type=?,title=?,description=?,category=?,brand=?,model=?,location=?,price=?,price_unit=?,condition=?,part_number=?,stock=?,capacity=?,manufacture_year=?,warranty=?,availability=?,image_filename=?,status='pending',moderation_note='' WHERE id=? AND supplier_id=?""",(*values,listing_id,current_user()["id"]))
+                db().execute("""UPDATE listings SET kind=?,deal_type=?,title=?,description=?,category=?,brand=?,model=?,location=?,price=?,price_unit=?,condition=?,part_number=?,stock=?,capacity=?,manufacture_year=?,warranty=?,availability=?,image_filename=?,status='pending',moderation_note='' WHERE id=? AND supplier_id IN ({})""".format(member_marks),(*values,listing_id,*member_ids))
                 audit("listing_updated","listing",listing_id)
                 flash("Listing diperbarui dan dikirim ulang untuk moderasi admin.")
             for admin in db().execute("SELECT id FROM users WHERE role='admin' AND active=1").fetchall():
@@ -1754,10 +1758,12 @@ def rfq_new():
 @app.post("/rfq/<int:rfq_id>/cancel")
 @role_required("buyer")
 def rfq_cancel(rfq_id):
-    rfq=db().execute("SELECT * FROM rfqs WHERE id=?",(rfq_id,)).fetchone()
-    if not rfq or rfq["buyer_id"]!=current_user()["id"] or rfq["status"]!="open":
+    if not company_permission("manage_rfq","buyer"):
         abort(403)
-    changed=db().execute("UPDATE rfqs SET status='cancelled' WHERE id=? AND buyer_id=? AND status='open'",(rfq_id,current_user()["id"]))
+    rfq=db().execute("SELECT * FROM rfqs WHERE id=?",(rfq_id,)).fetchone()
+    if not rfq or not same_company_member(rfq["buyer_id"]) or rfq["status"]!="open":
+        abort(403)
+    changed=db().execute("UPDATE rfqs SET status='cancelled' WHERE id=? AND buyer_id=? AND status='open'",(rfq_id,rfq["buyer_id"]))
     if changed.rowcount!=1:
         db().rollback()
         abort(409)
@@ -1773,9 +1779,13 @@ def rfq_cancel(rfq_id):
 @app.route("/quote/<int:rfq_id>",methods=["GET","POST"])
 @role_required("supplier")
 def quote_new(rfq_id):
+    if not company_permission("submit_quote","supplier"):
+        abort(403)
+    member_ids=company_member_ids("supplier")
+    member_marks=",".join("?" for _ in member_ids)
     r=db().execute("SELECT * FROM rfqs WHERE id=? AND status='open'",(rfq_id,)).fetchone()
     if not r: abort(404)
-    matched = db().execute("SELECT 1 FROM listings WHERE supplier_id=? AND status='approved' AND kind=? AND deal_type=? AND lower(trim(category))=lower(trim(?)) LIMIT 1", (current_user()["id"],r["kind"],r["deal_type"],r["category"])).fetchone()
+    matched = db().execute("SELECT 1 FROM listings WHERE supplier_id IN ({}) AND status='approved' AND kind=? AND deal_type=? AND lower(trim(category))=lower(trim(?)) LIMIT 1".format(member_marks), (*member_ids,r["kind"],r["deal_type"],r["category"])).fetchone()
     if not matched: abort(403)
     existing=db().execute("SELECT id,status,valid_until FROM quotes WHERE rfq_id=? AND supplier_id=?",(rfq_id,current_user()["id"])).fetchone()
     if existing and existing["status"]!="submitted":
@@ -1925,8 +1935,10 @@ def quote_new(rfq_id):
 @role_required("buyer")
 def quote_decision(quote_id,decision):
     if decision not in ("accepted","rejected"): abort(404)
+    if not company_permission("accept_quote","buyer"):
+        abort(403)
     q=db().execute("SELECT q.*,r.buyer_id,r.status AS rfq_status FROM quotes q JOIN rfqs r ON r.id=q.rfq_id WHERE q.id=?",(quote_id,)).fetchone()
-    if not q or q["buyer_id"]!=current_user()["id"] or q["status"]!="submitted" or q["rfq_status"]!="open": abort(403)
+    if not q or not same_company_member(q["buyer_id"]) or q["status"]!="submitted" or q["rfq_status"]!="open": abort(403)
     if decision == "accepted" and q["valid_until"] < today_local().isoformat():
         expired=db().execute(
             "UPDATE quotes SET status='expired' WHERE id=? AND status='submitted' AND valid_until<?",
@@ -1986,7 +1998,9 @@ def quote_decision(quote_id,decision):
 def open_order_dispute(order_id):
     order=db().execute("SELECT * FROM orders WHERE id=?",(order_id,)).fetchone()
     actor=current_user()
-    if not order or actor["id"] not in (order["buyer_id"],order["supplier_id"]): abort(404)
+    if not order or not (same_company_member(order["buyer_id"]) or same_company_member(order["supplier_id"])): abort(404)
+    if not company_permission("manage_dispute"):
+        abort(403)
     if order["status"] in ("cancelled","declined"): abort(400)
     category=request.form.get("category","")
     description=request.form.get("description","").strip()
@@ -2189,9 +2203,13 @@ def order_transition(order_id,action):
     order=db().execute("SELECT * FROM orders WHERE id=?",(order_id,)).fetchone()
     if not order: abort(404)
     actor=current_user()
+    buyer_side=same_company_member(order["buyer_id"])
+    supplier_side=same_company_member(order["supplier_id"])
+    if not company_permission("manage_order") or not (buyer_side or supplier_side):
+        abort(403)
     old=order["status"]
     new=None
-    if actor["role"]=="supplier" and actor["id"]==order["supplier_id"]:
+    if actor["role"]=="supplier" and supplier_side:
         allowed={
             ("awaiting_supplier_confirmation","confirm"):"confirmed",
             ("awaiting_supplier_confirmation","decline"):"declined",
@@ -2199,7 +2217,7 @@ def order_transition(order_id,action):
             ("in_progress","complete"):"completed",
         }
         new=allowed.get((old,action))
-    elif actor["role"]=="buyer" and actor["id"]==order["buyer_id"]:
+    elif actor["role"]=="buyer" and buyer_side:
         if action=="cancel" and old in ("awaiting_supplier_confirmation","confirmed"):
             new="cancelled"
     if not new: abort(403)
@@ -2355,19 +2373,22 @@ def admin_supplier_plan(supplier_id):
 @app.route("/billing/invoices")
 @role_required("supplier")
 def supplier_invoices():
-    supplier_id=current_user()["id"]
+    if not company_permission("manage_finance","supplier"):
+        abort(403)
+    supplier_ids=company_member_ids("supplier")
+    supplier_marks=",".join("?" for _ in supplier_ids)
     invoices=db().execute("""SELECT i.id,i.invoice_number,i.invoice_type,i.status,i.currency,
         i.subtotal_amount,i.tax_amount,i.total_amount,i.snapshot_json,i.issued_at,i.due_at,
         i.created_at,i.updated_at,COALESCE(SUM(p.amount),0)-COALESCE(SUM(r.amount),0) AS paid_amount
         FROM billing_invoices i LEFT JOIN billing_payments p ON p.invoice_id=i.id
         LEFT JOIN billing_payment_reversals r ON r.payment_id=p.id
-        WHERE i.supplier_id=? GROUP BY i.id ORDER BY i.id DESC LIMIT 100""",
-        (supplier_id,)).fetchall()
+        WHERE i.supplier_id IN ({}) GROUP BY i.id ORDER BY i.id DESC LIMIT 100""".format(supplier_marks),
+        supplier_ids).fetchall()
     payments=db().execute("""SELECT p.invoice_id,p.amount,p.payment_method,p.external_reference,
         p.received_at,p.note,i.invoice_number,r.amount AS reversed_amount,r.reason AS reversal_reason
         FROM billing_payments p JOIN billing_invoices i ON i.id=p.invoice_id
         LEFT JOIN billing_payment_reversals r ON r.payment_id=p.id
-        WHERE i.supplier_id=? ORDER BY p.id DESC LIMIT 250""",(supplier_id,)).fetchall()
+        WHERE i.supplier_id IN ({}) ORDER BY p.id DESC LIMIT 250""".format(supplier_marks),supplier_ids).fetchall()
     body="""<h1>Invoice perusahaan</h1><p class=muted>Daftar dan riwayat ini hanya menampilkan invoice milik perusahaan Anda. Pembayaran dicatat manual oleh admin; status ini bukan konfirmasi langsung dari bank atau payment gateway.</p>
     <table><tr><th>Nomor</th><th>Jenis</th><th>Total</th><th>Dibayar</th><th>Sisa</th><th>Status</th><th>Terbit</th><th>Jatuh tempo</th></tr>
     {% for i in invoices %}<tr><td>{{i.invoice_number}}</td><td>{{i.invoice_type}}</td><td>Rp {{'{:,.0f}'.format(i.total_amount)}}</td><td>Rp {{'{:,.0f}'.format(i.paid_amount)}}</td><td>Rp {{'{:,.0f}'.format([i.total_amount-i.paid_amount,0]|max)}}</td><td>{{i.status}}</td><td>{{(i.issued_at or '—')[:16]}}</td><td>{{(i.due_at or '—')[:16]}}</td></tr>{% else %}<tr><td colspan=8>Belum ada invoice untuk perusahaan Anda.</td></tr>{% endfor %}</table>
