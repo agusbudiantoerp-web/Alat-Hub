@@ -294,3 +294,9 @@ DATABASE_SCHEMA=alathub_staging
 Use a dedicated, initially empty schema for a fresh setup, or a schema fully imported by the verified SQLite importer and containing its `alathub_schema_migrations` checksum baseline. The initializer refuses a non-empty untracked schema and validates the baseline before seeding application migration history.
 
 SQLite remains the default when `DATABASE_BACKEND` is unset. Never commit credentials. Install the optional driver with `pip install -r requirements-postgres.txt`. This is for gated CI/staging only, not a production cutover recommendation.
+
+## Current engineering snapshot — 2026-11-26
+
+The development branch now contains the opt-in Flask PostgreSQL connection path, guarded fresh/imported-schema initialization, SQLite-shaped cursor/row/insert compatibility, qmark and case-insensitive LIKE translation, integrity-error rollback/translation, and portable login-attempt upsert. The test package includes the existing 62-test app smoke suite in PostgreSQL mode, a dedicated marketplace workflow test, live adapter tests, financial append-only guard tests, and the full importer-to-Flask-baseline handoff test.
+
+This is an implementation snapshot, not a completion certificate. The application remains SQLite by default; PostgreSQL acceptance, concurrency, and backup/restore rehearsal are still pending. Do not switch production settings or merge to `main` based on source inspection alone.
