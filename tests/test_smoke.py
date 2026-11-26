@@ -2224,3 +2224,28 @@ def test_verify_bundle_command_reports_valid_archive(client,tmp_path):
     assert verified.exit_code==0,verified.output
     assert "Backup bundle VALID." in verified.output
     assert "Checksum SHA-256 dan integritas database: OK" in verified.output
+
+
+
+def test_restore_bundle_rejects_symlink_source_before_touching_live_data(client,tmp_path):
+    register(client,"Symlink Guard Supplier","symlink-guard@example.com","supplier")
+    upload_root=Path(flask_app.config["UPLOAD_FOLDER"])
+    upload_root.mkdir(parents=True,exist_ok=True)
+    (upload_root/"keep.txt").write_text("keep",encoding="utf-8")
+    real_bundle=tmp_path/"real-bundle.zip"
+    runner=flask_app.test_cli_runner()
+    created=runner.invoke(args=["backup-bundle","--output",str(real_bundle)])
+    assert created.exit_code==0,created.output
+    link=tmp_path/"bundle-link.zip"
+    try:
+        link.symlink_to(real_bundle)
+    except (OSError,NotImplementedError):
+        pytest.skip("Symlink creation is unavailable on this platform.")
+    rejected=runner.invoke(args=["restore-bundle",str(link),"--confirm"])
+    assert rejected.exit_code!=0
+    assert "symlink" in rejected.output.lower()
+    assert (upload_root/"keep.txt").read_text(encoding="utf-8")=="keep"
+    with flask_app.app_context():
+        assert db().execute(
+            "SELECT COUNT(*) FROM users WHERE email='symlink-guard@example.com'"
+        ).fetchone()[0]==1

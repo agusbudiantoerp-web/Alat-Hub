@@ -2194,10 +2194,14 @@ def restore_bundle(bundle_path,confirm):
     if configured_db==":memory:":
         raise click.ClickException("Restore bundle tidak mendukung database in-memory.")
     active_db=os.path.abspath(configured_db)
+    if os.path.islink(active_db):
+        raise click.ClickException("File database aktif tidak boleh berupa symlink untuk restore bundle.")
     upload_root=os.path.abspath(app.config["UPLOAD_FOLDER"])
     if os.path.islink(upload_root):
         raise click.ClickException("Direktori upload aktif tidak boleh berupa symlink.")
     bundle_path=os.path.abspath(bundle_path)
+    if os.path.islink(bundle_path):
+        raise click.ClickException("File bundle sumber tidak boleh berupa symlink.")
     try:
         if os.path.commonpath((os.path.realpath(upload_root),os.path.realpath(bundle_path)))==os.path.realpath(upload_root):
             raise click.ClickException("File bundle harus berada di luar direktori upload aktif.")
