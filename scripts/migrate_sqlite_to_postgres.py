@@ -55,7 +55,7 @@ def postgres_append_only_guard_ddl():
         function_name = trigger_name + "_fn"
         statements.append(
             f"CREATE OR REPLACE FUNCTION {function_name}() RETURNS trigger "
-            f"LANGUAGE plpgsql AS $ BEGIN RAISE EXCEPTION '{message}'; END; $"
+            f"LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION '{message}'; END; $$"
         )
         statements.append(
             f"CREATE TRIGGER {trigger_name} BEFORE {event} ON {table_name} "
