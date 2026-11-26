@@ -51,6 +51,16 @@ def test_postgres_migration_runner_applies_and_is_idempotent(postgres_connection
     ).fetchone() == ("AlatHub",)
 
 
+def test_postgres_migration_runner_uses_transaction_scoped_advisory_lock(postgres_connection):
+    """The runner serializes concurrent migration checks through PostgreSQL."""
+    import inspect
+    import postgres_migrations
+
+    source = inspect.getsource(postgres_migrations.apply_migrations)
+    assert "pg_advisory_xact_lock(hashtextextended(%s, 0))" in source
+    assert '("alathub_schema_migrations",)' in source
+
+
 def test_postgres_migration_runner_rejects_changed_migration(postgres_connection):
     import pytest
 
