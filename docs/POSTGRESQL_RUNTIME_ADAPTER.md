@@ -118,3 +118,20 @@ Added `DatabaseSession` and `QueryResult` to the isolated backend module:
 Identifier validation only accepts simple ASCII identifiers beginning with a letter or underscore. PostgreSQL INSERT statements passed to `execute_insert()` must not already contain a RETURNING clause.
 
 The new contract tests cover SQLite insert/read behavior and generated IDs, plus PostgreSQL SQL generation using a fake cursor. The fake cursor test checks statement construction only; it is **not** a PostgreSQL server integration test. The facade remains isolated and is not imported by `app.py`. It does not yet cover all application-specific query patterns, executemany, server-side cursors, savepoints, or conflict/replace semantics.
+
+
+## Versioned migration runner and live PostgreSQL CI — 2026-11-26
+
+Added `postgres_migrations.py`, a separate PostgreSQL migration ledger runner. It validates positive unique versions, names and SQL, records SHA-256 checksums, skips already-applied identical migrations, and rejects an edited migration version. The ledger read supports both tuple rows and psycopg dictionary rows. Each migration and its ledger record execute in the same connection transaction.
+
+Added `tests/test_postgres_migrations.py` for ordering, duplicate/empty migration rejection, checksum determinism, ledger idempotency, and immutable applied migrations using a fake connection.
+
+Added `tests/test_postgres_migrations_integration.py` for live server behavior. The tests create an isolated temporary schema, apply and re-run a migration, verify the ledger and inserted data, and reject a changed applied migration. They skip locally unless `ALATHUB_TEST_DATABASE_URL` is configured.
+
+GitHub Actions now provisions PostgreSQL 16 as a healthy service, installs the optional psycopg dependency, and sets `ALATHUB_TEST_DATABASE_URL` for the test suite.
+
+Important boundaries:
+- No business-table migration SQL has been registered with this runner yet.
+- The runner is separate from the one-time SQLite data importer.
+- The Flask app remains SQLite-only; no route has been switched to PostgreSQL.
+- CI execution must be confirmed from the actual workflow run before claiming tests passed.
