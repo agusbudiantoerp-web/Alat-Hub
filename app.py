@@ -1656,18 +1656,53 @@ def company_accept_invitation(token):
 @app.route("/profile",methods=["GET","POST"])
 @login_required
 def profile():
+    actor=current_user()
+    membership=company_membership_for_user()
+    if not membership:
+        abort(403)
+    can_edit_company=membership["role"] in ("owner","company_admin")
     if request.method=="POST":
-        company=request.form.get("company","").strip()
         phone=request.form.get("phone","").strip()
-        if not company or not valid_phone(phone):
-            flash("Nama perusahaan dan nomor telepon valid wajib diisi.")
+        if not valid_phone(phone):
+            flash("Nomor telepon pribadi yang valid wajib diisi.")
             return redirect(url_for("profile"))
-        db().execute("UPDATE users SET company=?,phone=? WHERE id=?",(company,phone,current_user()["id"]))
-        audit("profile_updated","user",current_user()["id"])
+        db().execute("UPDATE users SET phone=? WHERE id=?",(phone,actor["id"]))
+        if can_edit_company:
+            company=request.form.get("company","").strip()
+            if not company or len(company)>200:
+                db().rollback()
+                flash("Nama legal perusahaan wajib diisi dan maksimal 200 karakter.")
+                return redirect(url_for("profile"))
+            normalized=" ".join(company.casefold().split())
+            now=datetime.now(timezone.utc).isoformat()
+            db().execute(
+                "UPDATE companies SET legal_name=?,normalized_name=?,updated_at=? WHERE id=?",
+                (company,normalized,now,membership["company_id"])
+            )
+            db().execute(
+                """UPDATE users SET company=?
+                   WHERE id IN (SELECT user_id FROM company_memberships
+                                WHERE company_id=? AND status='active')""",
+                (company,membership["company_id"])
+            )
+            db().execute(
+                """INSERT INTO company_audit_events
+                   (company_id,actor_user_id,event_type,detail,created_at)
+                   VALUES(?,?, 'company_profile_updated', ?,?)""",
+                (membership["company_id"],actor["id"],"Legal company name updated",now)
+            )
+        audit("profile_updated","user",actor["id"])
         db().commit()
         flash("Profil berhasil diperbarui.")
         return redirect(url_for("profile"))
-    return page("Profil", """<div class=card><h1>Profil perusahaan</h1><form method=post><input type=hidden name=_csrf value="{{csrf}}"><label>Nama perusahaan</label><input name=company value="{{me.company}}" required><label>Nomor telepon / WhatsApp</label><input name=phone type=tel value="{{me.phone}}" required><button>Simpan profil</button></form></div>""")
+    body="""<div class=card><h1>Profil akun dan organisasi</h1>
+    {% if can_edit_company %}<label>Nama legal perusahaan</label><input name=company value="{{company_name}}" required maxlength=200>
+    {% else %}<p>Organisasi: <b>{{company_name}}</b></p><p class=muted>Perubahan nama legal perusahaan hanya dapat dilakukan owner atau company admin.</p>{% endif %}
+    <form method=post><input type=hidden name=_csrf value="{{csrf}}">
+    {% if can_edit_company %}<label>Nama legal perusahaan</label><input name=company value="{{company_name}}" required maxlength=200>{% endif %}
+    <label>Nomor telepon pribadi / administrasi akun</label><input name=phone type=tel value="{{me.phone}}" required>
+    <button>Simpan profil</button></form></div>"""
+    return page("Profil",body,company_name=membership["legal_name"],can_edit_company=can_edit_company)
 
 @app.route("/login", methods=["GET","POST"])
 def login():
