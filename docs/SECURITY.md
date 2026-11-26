@@ -39,3 +39,8 @@ Admin account status changes are manual moderation actions, not an automated fra
 ## Request logging and correlation
 
 HTTP access events are emitted as JSON to standard output with a server-generated request ID, method, Flask endpoint name, response status, and elapsed milliseconds. The logger deliberately excludes URL paths and query strings, client IP addresses, headers, request bodies, email addresses, phone numbers, passwords, CSRF tokens, and uploaded filenames. The response includes the generated `X-Request-ID` for support correlation. This is structured access logging only; centralized log retention, alerting, and an incident-response process remain deployment responsibilities.
+
+
+## Listing and report moderation concurrency
+
+Listing approval, rejection, and deactivation now validate the allowed prior status and use a conditional update against that exact status. Rejection and deactivation require a reason; the reason is retained in the listing moderation note, audit log, and supplier notification. Listing-report decisions also use a conditional status update so a stale admin screen cannot overwrite a newer decision or emit duplicate decision events. A report action only deactivates a listing that is still approved.

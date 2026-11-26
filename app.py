@@ -1440,20 +1440,41 @@ def order_transition(order_id,action):
 @app.route("/admin/listing/<int:listing_id>/<action>",methods=["POST"])
 @role_required("admin")
 def moderate_listing(listing_id,action):
-    if action not in ("approved","rejected","inactive"): abort(404)
-    listing=db().execute("SELECT supplier_id,title,moderation_note FROM listings WHERE id=?",(listing_id,)).fetchone()
-    if not listing: abort(404)
+    if action not in ("approved","rejected","inactive"):
+        abort(404)
+    listing=db().execute(
+        "SELECT supplier_id,title,moderation_note,status FROM listings WHERE id=?",
+        (listing_id,)
+    ).fetchone()
+    if not listing:
+        abort(404)
+    allowed_previous={
+        "approved":("pending","inactive","rejected"),
+        "rejected":("pending",),
+        "inactive":("approved",),
+    }
+    if listing["status"] not in allowed_previous[action]:
+        abort(409,"Status listing sudah berubah. Muat ulang dashboard.")
     reason=request.form.get("reason","").strip()[:500]
-    if action=="rejected" and len(reason)<10:
-        flash("Alasan penolakan wajib diisi minimal 10 karakter.")
+    if action in ("rejected","inactive") and len(reason)<10:
+        flash("Alasan penolakan atau penonaktifan wajib diisi minimal 10 karakter.")
         return redirect(url_for("dashboard"))
-    note=reason if action=="rejected" else ("" if action=="approved" else listing["moderation_note"])
-    db().execute("UPDATE listings SET status=?,moderation_note=? WHERE id=?",(action,note,listing_id))
+    note=reason if action in ("rejected","inactive") else ""
+    changed=db().execute(
+        "UPDATE listings SET status=?,moderation_note=? WHERE id=? AND status=?",
+        (action,note,listing_id,listing["status"])
+    )
+    if changed.rowcount!=1:
+        db().rollback()
+        abort(409,"Listing telah dimoderasi oleh admin lain. Muat ulang dashboard.")
     message=f"Listing {listing['title']} sekarang berstatus {action}."
-    if action=="rejected": message+=f" Alasan: {reason}"
+    if action in ("rejected","inactive"):
+        message+=f" Alasan: {reason}"
     notify_user(listing["supplier_id"],"Status listing diperbarui",message,"/dashboard")
     audit("listing_"+action,"listing",listing_id,reason)
-    db().commit(); flash("Status listing diperbarui."); return redirect(url_for("dashboard"))
+    db().commit()
+    flash("Status listing diperbarui.")
+    return redirect(url_for("dashboard"))
 
 @app.route("/admin/user/<int:user_id>/toggle",methods=["POST"])
 @role_required("admin")
@@ -1871,14 +1892,22 @@ def admin_reports():
         if status in ("actioned","dismissed") and len(note)<10:
             flash("Catatan keputusan minimal 10 karakter.")
             return redirect(url_for("admin_reports"))
-        db().execute("""UPDATE listing_reports SET status=?,admin_note=?,reviewed_by=?,reviewed_at=?
-            WHERE id=?""",(status,note,current_user()["id"],datetime.now(timezone.utc).isoformat(),report_id))
+        changed=db().execute("""UPDATE listing_reports SET status=?,admin_note=?,reviewed_by=?,reviewed_at=?
+            WHERE id=? AND status=?""",
+            (status,note,current_user()["id"],datetime.now(timezone.utc).isoformat(),report_id,report["status"]))
+        if changed.rowcount!=1:
+            db().rollback()
+            abort(409,"Laporan telah diproses oleh admin lain. Muat ulang daftar moderasi.")
         notify_user(report["reporter_id"],"Status laporan diperbarui",f"Laporan #{report_id}: {status}. {note}","/dashboard")
         if status=="actioned":
-            listing=db().execute("SELECT supplier_id,title FROM listings WHERE id=?",(report["listing_id"],)).fetchone()
-            if listing:
-                db().execute("UPDATE listings SET status='inactive',moderation_note=? WHERE id=?",(f"Dinonaktifkan setelah laporan #{report_id}",report["listing_id"]))
-                notify_user(listing["supplier_id"],"Listing dinonaktifkan setelah peninjauan",f"Listing {listing['title']} dinonaktifkan. Hubungi admin untuk klarifikasi.","/dashboard")
+            listing=db().execute("SELECT supplier_id,title,status FROM listings WHERE id=?",(report["listing_id"],)).fetchone()
+            if listing and listing["status"]=="approved":
+                disabled=db().execute(
+                    "UPDATE listings SET status='inactive',moderation_note=? WHERE id=? AND status='approved'",
+                    (f"Dinonaktifkan setelah laporan #{report_id}",report["listing_id"])
+                )
+                if disabled.rowcount==1:
+                    notify_user(listing["supplier_id"],"Listing dinonaktifkan setelah peninjauan",f"Listing {listing['title']} dinonaktifkan. Hubungi admin untuk klarifikasi.","/dashboard")
         audit("listing_report_"+status,"listing_report",report_id,note)
         db().commit()
         flash("Keputusan laporan disimpan.")
@@ -1981,7 +2010,7 @@ def dashboard():
     body="""<h1>Dashboard {{u.company}}</h1><p class=muted>Peran: {{u.role}}</p>
     {% if u.role=='admin' %}<p><a class=btn href=/admin/reports>Moderasi laporan listing</a> <a class=btn href=/admin/disputes>Penanganan sengketa</a> <a class=btn href=/admin/billing>Administrasi invoice</a></p><div class=grid><div class=card><small>Total akun</small><h2>{{stats.users}}</h2></div><div class=card><small>Supplier aktif</small><h2>{{stats.suppliers}}</h2></div><div class=card><small>Buyer aktif</small><h2>{{stats.buyers}}</h2></div><div class=card><small>Listing menunggu</small><h2>{{stats.pending_listings}}</h2></div><div class=card><small>RFQ terbuka</small><h2>{{stats.open_rfqs}}</h2></div><div class=card><small>Order berjalan</small><h2>{{stats.active_orders}}</h2></div></div>{% endif %}
     {% if u.role=='supplier' %}<p><a class=btn href=/listing/new>Tambah listing</a> <a class=btn href=/supplier/verification>Verifikasi perusahaan</a> <a class=btn href=/billing/invoices>Invoice perusahaan</a></p><p class=muted>Status dokumen terakhir (pemeriksaan internal AlatHub): {{supplier_doc_status.status if supplier_doc_status else 'Belum dikirim'}}</p><p class=muted>Paket: {{supplier_plan.plan_code if supplier_plan else 'starter'}} · Listing: {{supplier_listing_count}} / {{'∞' if supplier_plan and supplier_plan.plan_code=='enterprise' else 50 if supplier_plan and supplier_plan.plan_code=='growth' else 10}}</p>{% elif u.role=='buyer' %}<p><a class=btn href=/rfq/new>Buat RFQ</a></p>{% endif %}
-    {% if u.role in ['supplier','admin'] %}<h2>Listing</h2><table><tr><th>Nama</th><th>Jenis</th><th>Transaksi</th><th>Status</th><th>Aksi</th></tr>{% for x in listings %}<tr><td>{{x.title}}</td><td>{{x.kind}}</td><td>{{'Sewa' if x.deal_type=='rent' else 'Jual'}}</td><td>{{x.status}}{% if x.moderation_note %}<br><small>Catatan: {{x.moderation_note}}</small>{% endif %}</td><td>{% if u.role=='supplier' %}<a href=/listing/{{x.id}}/edit>Edit listing</a>{% elif u.role=='admin' and x.status=='pending' %}{% for a in ['approved','rejected'] %}<form method=post style=display:inline action=/admin/listing/{{x.id}}/{{a}}><input type=hidden name=_csrf value='{{csrf}}'>{% if a=='rejected' %}<input name=reason placeholder='Alasan penolakan (min. 10 karakter)' required minlength=10>{% endif %}<button>{{a}}</button></form>{% endfor %}{% elif u.role=='admin' and x.status=='approved' %}<form method=post action=/admin/listing/{{x.id}}/inactive><input type=hidden name=_csrf value='{{csrf}}'><button>Nonaktifkan</button></form>{% elif u.role=='admin' and x.status in ['inactive','rejected'] %}<form method=post action=/admin/listing/{{x.id}}/approved><input type=hidden name=_csrf value='{{csrf}}'><button>Aktifkan kembali</button></form>{% endif %}</td></tr>{% endfor %}</table>{% endif %}
+    {% if u.role in ['supplier','admin'] %}<h2>Listing</h2><table><tr><th>Nama</th><th>Jenis</th><th>Transaksi</th><th>Status</th><th>Aksi</th></tr>{% for x in listings %}<tr><td>{{x.title}}</td><td>{{x.kind}}</td><td>{{'Sewa' if x.deal_type=='rent' else 'Jual'}}</td><td>{{x.status}}{% if x.moderation_note %}<br><small>Catatan: {{x.moderation_note}}</small>{% endif %}</td><td>{% if u.role=='supplier' %}<a href=/listing/{{x.id}}/edit>Edit listing</a>{% elif u.role=='admin' and x.status=='pending' %}{% for a in ['approved','rejected'] %}<form method=post style=display:inline action=/admin/listing/{{x.id}}/{{a}}><input type=hidden name=_csrf value='{{csrf}}'>{% if a=='rejected' %}<input name=reason placeholder='Alasan penolakan (min. 10 karakter)' required minlength=10>{% endif %}<button>{{a}}</button></form>{% endfor %}{% elif u.role=='admin' and x.status=='approved' %}<form method=post action=/admin/listing/{{x.id}}/inactive><input type=hidden name=_csrf value='{{csrf}}'><input name=reason required minlength=10 maxlength=500 placeholder="Alasan penonaktifan min. 10 karakter"><button>Nonaktifkan</button></form>{% elif u.role=='admin' and x.status in ['inactive','rejected'] %}<form method=post action=/admin/listing/{{x.id}}/approved><input type=hidden name=_csrf value='{{csrf}}'><button>Aktifkan kembali</button></form>{% endif %}</td></tr>{% endfor %}</table>{% endif %}
     <h2>RFQ</h2><div class=grid>{% for r in rfqs %}<div class=card><b>{{r.title}}</b><p>{{r.category}} · {{r.quantity}} {{r.unit}} · {{r.location}} · {{'Sewa' if r.deal_type=='rent' else 'Jual'}}</p><p>{{r.specification}}</p><small>Dibutuhkan: {{r.needed_by or 'Tanggal belum ditentukan'}} · {{r.status}}</small>{% if u.role=='supplier' %}<p><a class=btn href=/quote/{{r.id}}>Kirim penawaran</a></p>{% elif u.role=='buyer' and r.status=='open' %}<form method=post action=/rfq/{{r.id}}/cancel><input type=hidden name=_csrf value='{{csrf}}'><button>Batalkan RFQ</button></form>{% endif %}</div>{% endfor %}</div>
     <h2>Penawaran</h2><table><tr><th>RFQ</th><th>Pemasok</th><th>Kontak</th><th>Harga</th><th>Basis harga</th><th>Lead time</th><th>Berlaku sampai (WIB)</th><th>Ketentuan komersial</th><th>Catatan</th><th>Status / aksi</th></tr>{% for q in quotes %}<tr><td>{{q.title}}</td><td>{{q.supplier_company if q.supplier_company is defined else q.company if q.company is defined else u.company}}</td><td>{% if u.role=='buyer' and q.status=='accepted' and q.supplier_phone %}{{q.supplier_phone}}{% else %}Tersedia setelah dipilih{% endif %}</td><td>Rp {{'{:,.0f}'.format(q.price)}}</td><td>{{q.price_unit}}</td><td>{{q.lead_time}}</td><td>{{q.valid_until}}</td><td><small>Mobilisasi: Rp {{'{:,.0f}'.format(quote_terms[q.id].get('mobilization_cost',0))}} · Deposit: Rp {{'{:,.0f}'.format(quote_terms[q.id].get('deposit_amount',0))}}<br>Operator: {{'Ya' if quote_terms[q.id].get('operator_included') else 'Tidak'}} · BBM: {{'Ya' if quote_terms[q.id].get('fuel_included') else 'Tidak'}}<br>Pengiriman: {{quote_terms[q.id].get('delivery_estimate','-')}}<br>Garansi: {{quote_terms[q.id].get('warranty_terms','-')}}<br>Retur: {{quote_terms[q.id].get('return_terms','-')}}<br>Pengecualian: {{quote_terms[q.id].get('exclusions','-')}}</small></td><td>{{q.notes}}</td><td>{{q.status}} {% if u.role=='buyer' and q.status=='submitted' and q.rfq_status=='open' %}{% for d in ['accepted','rejected'] %}<form method=post style=display:inline action=/quote/{{q.id}}/decision/{{d}}><input type=hidden name=_csrf value='{{csrf}}'><button>{{d}}</button></form>{% endfor %}{% endif %}</td></tr>{% endfor %}</table>
     <h2>Order</h2><table><tr><th>RFQ</th><th>Status</th><th>Aksi</th></tr>{% for o in orders %}<tr><td>{{o.title}}<br><small>{% if u.role=='buyer' and o.supplier_phone %}Kontak pemasok: {{o.supplier_phone}} · {% elif u.role=='supplier' and o.buyer_phone %}Kontak buyer: {{o.buyer_phone}} · {% endif %}{% for e in order_events if e.order_id==o.id %}{{e.to_status}} · {{e.created_at[:10]}}{% if not loop.last %} → {% endif %}{% endfor %}</small></td><td>{{o.status}}<br><small>Snapshot penawaran saat diterima: Rp {{'{:,.0f}'.format(order_snapshots[o.id].get('price',0))}} / {{order_snapshots[o.id].get('price_unit','-')}} · Lead time {{order_snapshots[o.id].get('lead_time','-')}}<br>Mobilisasi Rp {{'{:,.0f}'.format(order_snapshots[o.id].get('commercial_terms',{}).get('mobilization_cost',0))}} · Deposit Rp {{'{:,.0f}'.format(order_snapshots[o.id].get('commercial_terms',{}).get('deposit_amount',0))}}<br>Operator {{'termasuk' if order_snapshots[o.id].get('commercial_terms',{}).get('operator_included') else 'tidak termasuk'}} · BBM {{'termasuk' if order_snapshots[o.id].get('commercial_terms',{}).get('fuel_included') else 'tidak termasuk'}}<br>Garansi: {{order_snapshots[o.id].get('commercial_terms',{}).get('warranty_terms','-')}} · Pengecualian: {{order_snapshots[o.id].get('commercial_terms',{}).get('exclusions','-')}}</small></td><td>

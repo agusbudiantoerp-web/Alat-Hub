@@ -28,6 +28,7 @@ Action required outside code: inspect repository Actions settings and billing/us
 - [x] Notifications and audit trail
 - [x] Admin roles and access boundaries
 - [x] Reasoned account activation/deactivation with audit trail and affected-user notification
+- [x] Reasoned listing deactivation/rejection and conditional moderation updates for stale admin actions
 
 ### Billing foundation
 - [x] Invoice and billing event schema exists (migration 9)

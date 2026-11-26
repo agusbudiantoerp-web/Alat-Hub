@@ -1355,6 +1355,13 @@ def test_listing_report_and_admin_moderation(client):
         listing=db().execute("SELECT status FROM listings WHERE id=?",(listing_id,)).fetchone()
         assert reportrow["status"]=="actioned" and reportrow["reviewed_by"] is not None
         assert listing["status"]=="inactive"
+    closed_again=client.post("/admin/reports",data={
+        "_csrf":csrf(client),"report_id":"1","status":"dismissed",
+        "admin_note":"Laporan telah ditutup dan tidak dapat diproses ulang."
+    },follow_redirects=True)
+    assert closed_again.status_code==200
+    with flask_app.app_context():
+        assert db().execute("SELECT COUNT(*) FROM audit_logs WHERE action='listing_report_actioned' AND entity_id=1").fetchone()[0]==1
 
 
 @pytest.mark.skipif(os.environ.get("ALATHUB_RUN_POSTGRES_APP_TESTS") == "1", reason="SQLite PRAGMA integrity test")
@@ -2341,3 +2348,46 @@ def test_health_detects_missing_core_schema_table(client):
     assert response.json["status"]=="error"
     assert response.json["schema_status"]=="incomplete"
     assert "notifications" in response.json["missing_tables"]
+
+
+
+def test_admin_listing_deactivation_requires_reason_and_preserves_moderation_note(client):
+    add_admin()
+    register(client,"Listing Moderation Co","listing-moderation@example.com","supplier")
+    listing_id=add_listing("listing-moderation@example.com",status="approved")
+    login(client,"admin@example.com")
+    missing=client.post(
+        f"/admin/listing/{listing_id}/inactive",
+        data={"_csrf":csrf(client)},
+        follow_redirects=True
+    )
+    assert missing.status_code==200
+    with flask_app.app_context():
+        assert db().execute("SELECT status FROM listings WHERE id=?",(listing_id,)).fetchone()["status"]=="approved"
+    reason="Supplier belum memberikan bukti ketersediaan unit terbaru."
+    disabled=client.post(
+        f"/admin/listing/{listing_id}/inactive",
+        data={"_csrf":csrf(client),"reason":reason},
+        follow_redirects=True
+    )
+    assert disabled.status_code==200
+    with flask_app.app_context():
+        row=db().execute("SELECT status,moderation_note FROM listings WHERE id=?",(listing_id,)).fetchone()
+        assert row["status"]=="inactive"
+        assert row["moderation_note"]==reason
+        event=db().execute(
+            "SELECT action,detail FROM audit_logs WHERE entity='listing' AND entity_id=? ORDER BY id DESC LIMIT 1",
+            (listing_id,)
+        ).fetchone()
+        assert event["action"]=="listing_inactive"
+        assert event["detail"]==reason
+    reactivated=client.post(
+        f"/admin/listing/{listing_id}/approved",
+        data={"_csrf":csrf(client)},
+        follow_redirects=True
+    )
+    assert reactivated.status_code==200
+    with flask_app.app_context():
+        row=db().execute("SELECT status,moderation_note FROM listings WHERE id=?",(listing_id,)).fetchone()
+        assert row["status"]=="approved"
+        assert row["moderation_note"]==""
