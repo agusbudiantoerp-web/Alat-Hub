@@ -174,11 +174,11 @@ def test_postgresql_runtime_supports_buyer_supplier_quote_and_order_flow(
         ).fetchone()
         assert order["status"] == "awaiting_supplier_confirmation"
         app_versions = db().execute(
-            "SELECT COUNT(*) FROM schema_migrations"
-        ).fetchone()[0]
+            "SELECT COUNT(*) AS count_value FROM schema_migrations"
+        ).fetchone()["count_value"]
         assert app_versions == 14
         assert db().execute(
-            "SELECT COUNT(*) FROM order_events WHERE order_id=(SELECT id FROM orders WHERE quote_id=?)",
+            "SELECT COUNT(*) AS count_value FROM order_events WHERE order_id=(SELECT id FROM orders WHERE quote_id=?)",
             (quote_id,),
-        ).fetchone()[0] >= 1
+        ).fetchone()["count_value"] >= 1
         db().commit()
