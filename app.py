@@ -61,7 +61,15 @@ def supplier_item_match(rfq_item, listings):
             "listing_ids":[int(row["id"]) for row in chosen]}
 
 def supplier_rfq_match_summary(rfq, listings):
-    results=[supplier_item_match(item,listings) for item in rfq_items_for_row(rfq)]
+    eligible=[]
+    for listing in listings:
+        listing=dict(listing)
+        if listing.get("kind",rfq["kind"])!=rfq["kind"] or listing.get("deal_type",rfq["deal_type"])!=rfq["deal_type"]:
+            continue
+        if listing.get("category") and listing["category"].strip().casefold()!=rfq["category"].strip().casefold():
+            continue
+        eligible.append(listing)
+    results=[supplier_item_match(item,eligible) for item in rfq_items_for_row(rfq)]
     return {"matched_count":sum(1 for result in results if result["matched"]),
             "total_count":len(results),"items":results}
 
@@ -2200,7 +2208,7 @@ def dashboard():
     rfq_items_map={rfq["id"]:rfq_items_for_row(rfq) for rfq in rfqs}
     rfq_match_map={}
     if u["role"]=="supplier":
-        catalog=conn.execute("SELECT id,part_number FROM listings WHERE supplier_id=? AND status='approved'",(u["id"],)).fetchall()
+        catalog=conn.execute("SELECT id,part_number,kind,deal_type,category FROM listings WHERE supplier_id=? AND status='approved'",(u["id"],)).fetchall()
         for rfq in rfqs:
             rfq_match_map[rfq["id"]]=supplier_rfq_match_summary(rfq,catalog)
     quote_terms={q["id"]:json.loads(q["commercial_terms"] or "{}") for q in quotes}
