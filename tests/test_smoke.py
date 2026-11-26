@@ -1031,6 +1031,16 @@ def test_postgres_migration_ddl_conversion():
     assert TABLE_ORDER.index("billing_invoices") < TABLE_ORDER.index("billing_payments")
     assert TABLE_ORDER.index("platform_commission_policies") < TABLE_ORDER.index("order_commission_snapshots")
     assert TABLE_ORDER.index("commission_accruals") < TABLE_ORDER.index("commission_accrual_invoices")
+    from scripts.migrate_sqlite_to_postgres import APPEND_ONLY_GUARDS, postgres_append_only_guard_ddl
+    assert len(APPEND_ONLY_GUARDS) == 7
+    trigger_sql = "\\n".join(postgres_append_only_guard_ddl())
+    for trigger_name, table_name, event, _message in APPEND_ONLY_GUARDS:
+        assert f"CREATE TRIGGER {trigger_name} BEFORE {event} ON {table_name}" in trigger_sql
+        assert f"EXECUTE FUNCTION {trigger_name}_fn()" in trigger_sql
+    assert "payment reversals are append-only" in trigger_sql
+    assert "billing invoice events are append-only" in trigger_sql
+    assert "commission accruals cannot be deleted" in trigger_sql
+    assert "commission invoice links are immutable" in trigger_sql
 
 
 def test_database_path_rejects_postgresql_url():
