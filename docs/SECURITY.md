@@ -49,3 +49,6 @@ Listing approval, rejection, and deactivation now validate the allowed prior sta
 ## Quotation revision and acceptance concurrency
 
 Supplier revisions now update only quotations still in `submitted` state, and concurrent first submissions use the unique RFQ/supplier key as an idempotency boundary. Buyer acceptance/rejection/expiry uses conditional status updates. After acceptance, the order and commission snapshot are built from the accepted quotation row re-read after the status claim, preventing an earlier stale read from becoming the commercial snapshot. A rejected, expired, or accepted quotation cannot be overwritten by a later supplier revision.
+
+
+Expired quotations are terminal: the runtime marks an expired submitted quote as `expired` and blocks supplier revisions from extending its validity. A buyer acceptance attempt and a supplier revision attempt both use conditional status updates to avoid reviving or overwriting a terminal quote.

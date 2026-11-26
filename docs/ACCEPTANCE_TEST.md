@@ -36,7 +36,7 @@ Pengujian penerimaan dilakukan satu putaran setelah implementasi dinyatakan leng
 - [ ] Supplier wajib menjelaskan pengiriman/mobilisasi, garansi, retur/pengembalian, dan pengecualian; opsi 'tidak berlaku' harus dinyatakan secara eksplisit.
 - [ ] Buyer menerima atau menolak quotation.
 - [ ] Saat quotation diterima, RFQ berubah menjadi awarded dan quotation lain ditolak.
-- [ ] Quotation kedaluwarsa tidak dapat diterima.
+- [ ] Quotation kedaluwarsa tidak dapat diterima atau dihidupkan kembali melalui revisi supplier.
 - [ ] Snapshot order dan komisi harus memakai nilai quotation yang benar-benar terkunci saat acceptance; supplier tidak dapat merevisi setelah diterima.
 - [ ] Quotation yang diterima otomatis membuat order.
 - [ ] Nomor kontak pemasok baru terlihat oleh buyer setelah quotation diterima.

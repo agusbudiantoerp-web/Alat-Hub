@@ -461,7 +461,9 @@ def test_expired_quote_cannot_be_accepted(client):
     },follow_redirects=True)
     assert revision.status_code==200
     with flask_app.app_context():
-        assert db().execute("SELECT status,price FROM quotes WHERE id=?",(quote_id,)).fetchone()["status"]=="expired"
+        expired_row=db().execute("SELECT status,price FROM quotes WHERE id=?",(quote_id,)).fetchone()
+        assert expired_row["status"]=="expired"
+        assert expired_row["price"]==1000000
         assert db().execute("SELECT COUNT(*) FROM quotes WHERE rfq_id=?",(rfq_id,)).fetchone()[0]==1
 
 def test_public_information_pages_and_security_headers(client):
