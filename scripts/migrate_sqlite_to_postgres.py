@@ -121,12 +121,42 @@ def validate_foreign_key_table_order(source, table_order):
                 )
 
 
+def copy_table_in_batches(source, target_cursor, sql_module, table_name, batch_size=1000):
+    """Copy one allowlisted SQLite table to PostgreSQL without loading it all in memory."""
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", table_name):
+        raise ValueError("table_name must be a simple SQL identifier")
+    if isinstance(batch_size, bool) or not isinstance(batch_size, int) or batch_size < 1:
+        raise ValueError("batch_size must be a positive integer")
+
+    source_cursor = source.execute(f'SELECT * FROM "{table_name}"')
+    columns = [description[0] for description in source_cursor.description]
+    insert = sql_module.SQL("INSERT INTO {} ({}) VALUES ({})").format(
+        sql_module.Identifier(table_name),
+        sql_module.SQL(",").join(map(sql_module.Identifier, columns)),
+        sql_module.SQL(",").join(sql_module.Placeholder() for _ in columns),
+    )
+    copied = 0
+    try:
+        while True:
+            rows = source_cursor.fetchmany(batch_size)
+            if not rows:
+                break
+            target_cursor.executemany(insert, [tuple(row) for row in rows])
+            copied += len(rows)
+    finally:
+        source_cursor.close()
+    return copied
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", required=True, help="Path to source SQLite database")
     parser.add_argument("--target-url", required=True, help="PostgreSQL connection URL")
     parser.add_argument("--apply", action="store_true", help="Execute migration; default is dry-run")
+    parser.add_argument("--batch-size", type=int, default=1000, help="Rows per insert batch (default: 1000)")
     args = parser.parse_args()
+    if args.batch_size < 1:
+        raise SystemExit("--batch-size must be a positive integer")
     if urlparse(args.target_url).scheme not in ("postgres", "postgresql"):
         raise SystemExit("--target-url must use postgres:// or postgresql://")
     try:
@@ -174,14 +204,13 @@ def main():
                 row = source.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone()
                 cur.execute(convert_table_ddl(row["sql"]))
             for name in TABLE_ORDER:
-                rows = source.execute(f'SELECT * FROM "{name}"').fetchall()
-                if not rows:
-                    continue
-                columns = [d[0] for d in source.execute(f'SELECT * FROM "{name}"').description]
-                insert = sql.SQL("INSERT INTO {} ({}) VALUES ({})").format(
-                    sql.Identifier(name), sql.SQL(",").join(map(sql.Identifier, columns)),
-                    sql.SQL(",").join(sql.Placeholder() for _ in columns))
-                cur.executemany(insert, [tuple(row) for row in rows])
+                copied = copy_table_in_batches(
+                    source, cur, sql, name, batch_size=args.batch_size
+                )
+                if copied != counts[name]:
+                    raise RuntimeError(
+                        f"Copied-row mismatch for {name}: {counts[name]} != {copied}"
+                    )
             indexes = source.execute("SELECT sql FROM sqlite_master WHERE type='index' AND sql IS NOT NULL ORDER BY name").fetchall()
             for index in indexes:
                 cur.execute(index["sql"])
