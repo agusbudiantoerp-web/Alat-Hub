@@ -335,10 +335,11 @@ class CompatibleCursor:
 
 
 class PostgresConnectionFacade:
-    """SQLite-shaped execution facade over a psycopg 3 connection.
+    """Opt-in SQLite-shaped execution facade used by Flask PostgreSQL mode.
 
-    This compatibility layer is deliberately opt-in and is not wired into the
-    Flask application until the route SQL inventory and parity suite pass.
+    SQLite remains the default backend. PostgreSQL mode is selected explicitly
+    through DATABASE_BACKEND and remains gated on the full runtime acceptance
+    suite, operational backup/restore, and production-storage review.
     """
 
     _primary_keys = {
