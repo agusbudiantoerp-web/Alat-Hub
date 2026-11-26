@@ -223,12 +223,20 @@ def test_owner_can_change_member_role_suspend_and_revoke_invitation(client):
     })
     second_token=re.search(rb"/company/invitations/([A-Za-z0-9_-]{32,128})",second.data).group(1).decode("ascii")
     company_page=client.get("/company")
-    invitation_id=int(re.search(rb"/company/invitations/(\d+)/revoke",company_page.data).group(1))
-    revoked=client.post(f"/company/invitations/{invitation_id}/revoke",data={
+    invitation_id=int(re.search(rb"/company/invitations/(\d+)/resend",company_page.data).group(1))
+    resent=client.post(f"/company/invitations/{invitation_id}/resend",data={
+        "_csrf":csrf(client),
+    })
+    new_token=re.search(rb"/company/invitations/([A-Za-z0-9_-]{32,128})",resent.data).group(1).decode("ascii")
+    assert client.get(f"/company/invitations/{second_token}").status_code==404
+    assert client.get(f"/company/invitations/{new_token}").status_code==200
+    company_page=client.get("/company")
+    new_invitation_id=int(re.search(rb"/company/invitations/(\d+)/revoke",company_page.data).group(1))
+    revoked=client.post(f"/company/invitations/{new_invitation_id}/revoke",data={
         "_csrf":csrf(client),
     },follow_redirects=True)
     assert revoked.status_code==200
-    assert client.get(f"/company/invitations/{second_token}").status_code==404
+    assert client.get(f"/company/invitations/{new_token}").status_code==404
 
 
 def test_supplier_company_can_hold_only_one_quote_claim_per_rfq(client):
