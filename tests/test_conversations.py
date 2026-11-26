@@ -163,7 +163,6 @@ def test_active_company_buyer_member_can_access_company_rfq_thread(tmp_path):
         token=match.group(1).decode("ascii")
         owner.post("/logout",data={"_csrf":_csrf(owner,"/company")})
 
-        _register(staff,"buyer-staff@example.com","PT Buyer Team","buyer") if False else None
         staff.get(f"/company/invitations/{token}")
         accepted=staff.post(f"/company/invitations/{token}",data={
             "_csrf":_csrf(staff,f"/company/invitations/{token}"),
