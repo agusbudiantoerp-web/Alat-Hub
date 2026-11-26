@@ -73,6 +73,9 @@ SQLite remains the default runtime and uploads use the configured filesystem. An
 
 ## D. Latest implementation additions
 
+- Admin account activation/deactivation now requires a reason, uses a conditional update to prevent stale concurrent decisions, and records an audit event plus user notification.
+- Backup bundle verification was separated into a reusable function and a Click CLI wrapper so the restore command invokes the verifier directly rather than calling a decorated CLI command.
+
 - Full payment reversal is append-only and surfaced in the supplier invoice history; reversal restores the net outstanding balance and is recorded in audit/event history.
 - Regression test added for supplier visibility of reversed payments and restored balances. It has not run successfully in CI because no GitHub Actions runner was provisioned.
 

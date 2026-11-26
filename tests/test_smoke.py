@@ -2206,3 +2206,16 @@ def test_admin_account_status_change_requires_reason_and_records_audit_and_notif
         ).fetchone()
         assert event["action"]=="account_activated"
         assert event["detail"]==enable_reason
+
+
+
+def test_verify_bundle_command_reports_valid_archive(client,tmp_path):
+    register(client,"Verify Command Supplier","verify-command@example.com","supplier")
+    bundle=tmp_path/"verify-command.zip"
+    runner=flask_app.test_cli_runner()
+    created=runner.invoke(args=["backup-bundle","--output",str(bundle)])
+    assert created.exit_code==0,created.output
+    verified=runner.invoke(args=["verify-bundle",str(bundle)])
+    assert verified.exit_code==0,verified.output
+    assert "Backup bundle VALID." in verified.output
+    assert "Checksum SHA-256 dan integritas database: OK" in verified.output

@@ -2092,9 +2092,7 @@ def backup_bundle(output_path):
             os.remove(temporary_output)
         raise
 
-@app.cli.command("verify-bundle")
-@click.argument("bundle_path",type=click.Path(exists=True,dir_okay=False))
-def verify_bundle(bundle_path):
+def _verify_bundle_file(bundle_path):
     """Verify archive paths, SHA-256 hashes, and embedded SQLite integrity."""
     bundle_path=os.path.abspath(bundle_path)
     try:
@@ -2168,6 +2166,13 @@ def verify_bundle(bundle_path):
         raise click.ClickException("Backup bundle tidak valid atau rusak: "+str(exc))
 
 
+@app.cli.command("verify-bundle")
+@click.argument("bundle_path",type=click.Path(exists=True,dir_okay=False))
+def verify_bundle(bundle_path):
+    """Verify a backup bundle from the command line."""
+    _verify_bundle_file(bundle_path)
+
+
 @app.cli.command("restore-bundle")
 @click.argument("bundle_path",type=click.Path(exists=True,dir_okay=False))
 @click.option("--confirm",is_flag=True,help="Wajib untuk mengganti database dan seluruh file upload aktif.")
@@ -2191,7 +2196,7 @@ def restore_bundle(bundle_path,confirm):
             raise click.ClickException("File bundle harus berada di luar direktori upload aktif.")
     except ValueError:
         pass
-    verify_bundle(bundle_path)
+    _verify_bundle_file(bundle_path)
     parent=os.path.dirname(upload_root)
     os.makedirs(parent,exist_ok=True)
     work=tempfile.mkdtemp(prefix=".alathub-restore-stage-",dir=parent)
