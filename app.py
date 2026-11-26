@@ -818,7 +818,7 @@ def company_member_ids(account_type=None, user_id=None):
     """Active user IDs in the current user's active organization and account type."""
     membership=company_membership_for_user(user_id)
     if not membership:
-        return [int(user_id or current_user()["id"])]
+        return []
     if account_type and membership["account_type"]!=account_type:
         return [int(user_id or current_user()["id"])]
     rows=db().execute(
@@ -835,12 +835,12 @@ def company_member_ids(account_type=None, user_id=None):
 def same_company_member(owner_user_id, actor_user_id=None):
     """Check that actor and legacy record owner share one active organization."""
     actor_id=int(actor_user_id or current_user()["id"])
-    if int(owner_user_id)==actor_id:
-        return True
     row=db().execute(
         """SELECT 1 FROM company_memberships owner_m
            JOIN company_memberships actor_m ON actor_m.company_id=owner_m.company_id
            JOIN companies c ON c.id=owner_m.company_id
+           JOIN users owner_u ON owner_u.id=owner_m.user_id AND owner_u.active=1
+           JOIN users actor_u ON actor_u.id=actor_m.user_id AND actor_u.active=1
            WHERE owner_m.user_id=? AND actor_m.user_id=?
              AND owner_m.status='active' AND actor_m.status='active'
              AND c.status='active' LIMIT 1""",
@@ -1161,13 +1161,13 @@ def company_home():
         abort(403)
     company_id=membership["company_id"]
     members=db().execute(
-        """SELECT m.role,m.status,m.joined_at,u.email,u.company,u.active
+        """SELECT m.user_id,m.role,m.status,m.joined_at,u.email,u.company,u.active
            FROM company_memberships m JOIN users u ON u.id=m.user_id
            WHERE m.company_id=? ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'company_admin' THEN 1 ELSE 2 END,m.id""",
         (company_id,)
     ).fetchall()
     invitations=db().execute(
-        """SELECT email,role,expires_at,created_at FROM company_invitations
+        """SELECT id,email,role,expires_at,created_at FROM company_invitations
            WHERE company_id=? AND accepted_at IS NULL AND revoked_at IS NULL
              AND expires_at>? ORDER BY id DESC""",
         (company_id,datetime.now(timezone.utc).isoformat())
@@ -1178,8 +1178,8 @@ def company_home():
       <p>Jenis akun: {{company.account_type}} · Status organisasi: {{company.company_status}} · Pemeriksaan dokumen: {{company.verification_status}}</p>
       <p class=muted>Persetujuan dokumen adalah pemeriksaan internal AlatHub, bukan verifikasi pemerintah.</p>
       </div>
-      <div class=card><h2>Anggota perusahaan</h2><table><tr><th>Email</th><th>Peran</th><th>Status</th><th>Bergabung</th></tr>
-      {% for m in members %}<tr><td>{{m.email}}</td><td>{{m.role}}</td><td>{{m.status}}</td><td>{{m.joined_at[:10]}}</td></tr>{% else %}<tr><td colspan=4>Belum ada anggota.</td></tr>{% endfor %}</table></div>
+      <div class=card><h2>Anggota perusahaan</h2><table><tr><th>Email</th><th>Peran</th><th>Status</th><th>Bergabung</th><th>Aksi</th></tr>
+      {% for m in members %}<tr><td>{{m.email}}</td><td>{{m.role}}</td><td>{{m.status}}</td><td>{{m.joined_at[:10]}}</td><td>{% if can_manage and m.role!='owner' and m.email!=me.email %}<form method=post action="/company/members/{{m.user_id}}/status"><input type=hidden name=_csrf value="{{csrf}}"><button name=status value="{{'suspended' if m.status=='active' else 'active'}}">{{'Nonaktifkan' if m.status=='active' else 'Aktifkan'}}</button></form>{% else %}—{% endif %}</td></tr>{% else %}<tr><td colspan=5>Belum ada anggota.</td></tr>{% endfor %}</table></div>
       {% if can_manage %}<div class=card><h2>Undang anggota</h2>
       <form method=post action=/company/invitations><input type=hidden name=_csrf value="{{csrf}}">
       <label>Email anggota</label><input type=email name=email required>
@@ -1189,8 +1189,8 @@ def company_home():
       </select><button>Buat undangan</button></form>
       <p class=muted>Undangan berlaku 7 hari. Salin tautan undangan dan kirimkan melalui kanal perusahaan yang Anda pilih.</p>
       </div>
-      <div class=card><h2>Undangan aktif</h2><table><tr><th>Email</th><th>Peran</th><th>Kedaluwarsa</th></tr>
-      {% for inv in invitations %}<tr><td>{{inv.email}}</td><td>{{inv.role}}</td><td>{{inv.expires_at[:10]}}</td></tr>{% else %}<tr><td colspan=3>Tidak ada undangan aktif.</td></tr>{% endfor %}</table></div>{% endif %}
+      <div class=card><h2>Undangan aktif</h2><table><tr><th>Email</th><th>Peran</th><th>Kedaluwarsa</th><th>Aksi</th></tr>
+      {% for inv in invitations %}<tr><td>{{inv.email}}</td><td>{{inv.role}}</td><td>{{inv.expires_at[:10]}}</td><td><form method=post action="/company/invitations/{{inv.id}}/revoke"><input type=hidden name=_csrf value="{{csrf}}"><button class=danger>Cabut</button></form></td></tr>{% else %}<tr><td colspan=4>Tidak ada undangan aktif.</td></tr>{% endfor %}</table></div>{% endif %}
       """,company=membership,members=members,invitations=invitations,can_manage=can_manage)
 
 
@@ -1243,6 +1243,77 @@ def company_create_invitation():
       <a class=btn href=/company>Kembali ke organisasi</a></div>""",
       email=email,expires=expires[:10],invite_url=invite_url)
 
+
+
+
+@app.post("/company/members/<int:member_user_id>/status")
+@login_required
+def company_member_status(member_user_id):
+    actor=current_user()
+    membership=company_membership_for_user()
+    if not membership or membership["role"] not in ("owner","company_admin"):
+        abort(403)
+    target=db().execute(
+        """SELECT m.*,u.email FROM company_memberships m
+           JOIN users u ON u.id=m.user_id
+           WHERE m.company_id=? AND m.user_id=?""",
+        (membership["company_id"],member_user_id)
+    ).fetchone()
+    if not target or target["role"]=="owner" or member_user_id==actor["id"]:
+        abort(404)
+    if target["role"]=="company_admin" and membership["role"]!="owner":
+        abort(403)
+    status=request.form.get("status")
+    if status not in ("active","suspended"):
+        abort(400)
+    now=datetime.now(timezone.utc).isoformat()
+    changed=db().execute(
+        """UPDATE company_memberships SET status=?
+           WHERE id=? AND status<>?""",
+        (status,target["id"],status)
+    )
+    if changed.rowcount!=1:
+        db().rollback()
+        abort(409)
+    db().execute(
+        """INSERT INTO company_audit_events
+           (company_id,actor_user_id,target_user_id,event_type,detail,created_at)
+           VALUES(?,?,?,?,?,?)""",
+        (membership["company_id"],actor["id"],member_user_id,
+         "member_"+status,"Membership status changed to "+status,now)
+    )
+    audit("company_member_"+status,"company",membership["company_id"],target["email"])
+    db().commit()
+    flash("Status anggota perusahaan diperbarui.")
+    return redirect(url_for("company_home"))
+
+
+@app.post("/company/invitations/<int:invitation_id>/revoke")
+@login_required
+def company_revoke_invitation(invitation_id):
+    actor=current_user()
+    membership=company_membership_for_user()
+    if not membership or membership["role"] not in ("owner","company_admin"):
+        abort(403)
+    now=datetime.now(timezone.utc).isoformat()
+    changed=db().execute(
+        """UPDATE company_invitations SET revoked_at=?
+           WHERE id=? AND company_id=? AND accepted_at IS NULL AND revoked_at IS NULL""",
+        (now,invitation_id,membership["company_id"])
+    )
+    if changed.rowcount!=1:
+        db().rollback()
+        abort(404)
+    db().execute(
+        """INSERT INTO company_audit_events
+           (company_id,actor_user_id,event_type,detail,created_at)
+           VALUES(?,?, 'invitation_revoked', ?,?)""",
+        (membership["company_id"],actor["id"],"Invitation #"+str(invitation_id),now)
+    )
+    audit("company_invitation_revoked","company",membership["company_id"],str(invitation_id))
+    db().commit()
+    flash("Undangan berhasil dicabut.")
+    return redirect(url_for("company_home"))
 
 @app.route("/company/invitations/<token>",methods=["GET","POST"])
 def company_accept_invitation(token):
@@ -2824,12 +2895,16 @@ def health():
 @login_required
 def dashboard():
     u=current_user(); conn=db()
+    if not company_membership_for_user():
+        abort(403)
     member_ids=company_member_ids()
+    if not member_ids:
+        abort(403)
     member_marks=",".join("?" for _ in member_ids)
     member_params=tuple(member_ids)
     if u["role"]=="supplier":
         listings=conn.execute("SELECT * FROM listings WHERE supplier_id IN ({}) ORDER BY id DESC".format(member_marks),member_params).fetchall()
-        rfqs=conn.execute("SELECT * FROM rfqs WHERE status='open' AND EXISTS (SELECT 1 FROM listings l WHERE l.supplier_id=? AND l.status='approved' AND l.kind=rfqs.kind AND l.deal_type=rfqs.deal_type AND lower(trim(l.category))=lower(trim(rfqs.category))) AND NOT EXISTS (SELECT 1 FROM quotes q WHERE q.rfq_id=rfqs.id AND q.supplier_id=? AND q.status<>'submitted') ORDER BY id DESC",(u["id"],u["id"])).fetchall()
+        rfqs=conn.execute("SELECT * FROM rfqs WHERE status='open' AND EXISTS (SELECT 1 FROM listings l WHERE l.supplier_id IN ({}) AND l.status='approved' AND l.kind=rfqs.kind AND l.deal_type=rfqs.deal_type AND lower(trim(l.category))=lower(trim(rfqs.category))) AND NOT EXISTS (SELECT 1 FROM quotes q WHERE q.rfq_id=rfqs.id AND q.supplier_id IN ({}) AND q.status<>'submitted') ORDER BY id DESC".format(member_marks,member_marks),member_params+member_params).fetchall()
         quotes=conn.execute("SELECT q.*,r.title FROM quotes q JOIN rfqs r ON r.id=q.rfq_id WHERE q.supplier_id IN ({}) ORDER BY q.id DESC".format(member_marks),member_params).fetchall()
         orders=conn.execute("SELECT o.*,r.title,NULL AS buyer_phone FROM orders o JOIN rfqs r ON r.id=o.rfq_id WHERE o.supplier_id IN ({}) ORDER BY o.id DESC".format(member_marks),member_params).fetchall()
         order_events=conn.execute("SELECT e.*,o.id AS order_id FROM order_events e JOIN orders o ON o.id=e.order_id WHERE o.supplier_id IN ({}) ORDER BY e.id".format(member_marks),member_params).fetchall()
