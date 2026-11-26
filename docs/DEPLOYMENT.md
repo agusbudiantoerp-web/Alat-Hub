@@ -34,7 +34,7 @@ Setelah deployment atau pemulihan backup, jalankan pemeriksaan media:
 flask --app app audit-media
 ```
 
-Perintah ini membandingkan referensi gambar listing dan dokumen verifikasi privat di database dengan file pada persistent upload volume. Mode default adalah dry-run: hanya melaporkan file yang hilang atau yatim dan tidak menghapus apa pun. Setelah hasil ditinjau dan backup tersedia, file yatim dapat dihapus secara eksplisit:
+Perintah ini membandingkan referensi gambar listing dan dokumen verifikasi privat di database dengan file pada persistent upload volume. Mode default adalah dry-run: hanya melaporkan file yang hilang atau yatim dan tidak menghapus apa pun. Opsi penghapusan hanya mempertimbangkan nama UUID dengan ekstensi upload yang dikenali; file lain di direktori upload dibiarkan. Setelah hasil ditinjau dan backup tersedia, file yatim dapat dihapus secara eksplisit:
 
 ```bash
 flask --app app audit-media --delete-orphans
