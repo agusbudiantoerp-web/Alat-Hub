@@ -97,3 +97,13 @@ Belum selesai: real-time transport, lampiran dan pemeriksaan malware, deteksi ob
 - Dokumen verifikasi perusahaan dibatasi pada role supplier yang berwenang.
 
 Batasan: mekanisme ini mengurangi fragmentasi dan mendorong tim tetap bekerja di platform, tetapi tidak dapat menjamin buyer/supplier tidak pernah berkomunikasi atau bertransaksi di luar AlatHub. Pemantauan, moderasi, audit, layanan transaksi, dan manfaat komersial tetap harus menjadi lapisan retensi.
+
+
+## RC14 — bukti pemenuhan order di dalam AlatHub
+- Supplier mencatat pengiriman, ekspedisi/armada, nomor referensi, estimasi tiba, dan perubahan status.
+- Buyer mencatat goods receipt (diterima, sebagian, atau ditolak) beserta alasan/catatan.
+- Riwayat status pengiriman append-only dan dapat dilihat oleh anggota aktif kedua perusahaan.
+- Supplier tidak dapat menandai order selesai sebelum seluruh pengiriman aktif memiliki catatan goods receipt dari buyer.
+- Nomor kontak dan tautan pribadi tidak boleh dimasukkan ke kolom ekspedisi/referensi.
+
+Kontrol ini meningkatkan dokumentasi dan akuntabilitas pemenuhan, tetapi belum memverifikasi status fisik melalui API ekspedisi atau bukti foto/BAST. Pencatatan pengguna tetap memerlukan audit dan mekanisme penyelesaian sengketa.
