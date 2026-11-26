@@ -1,2 +1,2 @@
--r requirements.txt
+# Optional PostgreSQL runtime and migration driver
 psycopg[binary]>=3.2,<4.0
