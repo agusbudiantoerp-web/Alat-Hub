@@ -32,6 +32,17 @@ Dokumen ini adalah urutan implementasi berikutnya pada branch `development`. Ite
 - Define data retention/deletion rules for identity and company documents; add malware scanning before public launch.
 - Complete staging, security review, load test, accessibility review, and rollback instructions.
 
+## Work package 6 — Company accounts and multi-user procurement (RC10)
+- [x] Separate company and membership schema with legacy-account backfill.
+- [x] Create isolated company account on new registration; do not merge by free-text name.
+- [x] Owner/company-admin invitation links with hashed tokens, seven-day expiry, matching email and account type.
+- [x] Organization page, member list, invitation audit trail.
+- [ ] Convert RFQ, quote, order, dispute, invoice, listing, and private-document ownership from user-only to company scope.
+- [ ] Apply a server-side permission matrix to every organization mutation and read path.
+- [ ] Add invitation revoke/resend, member suspension/removal, and owner transfer.
+- [ ] Run cross-company data-isolation and concurrent invitation tests on SQLite and PostgreSQL.
+- [ ] Integrate outbound email and invitation delivery status.
+
 ## Release rule
 Do not advertise AlatHub as production-ready or invite real transactions until CI is reproducibly green, critical workflows pass the consolidated acceptance suite, and the production blockers in `docs/ROADMAP.md` are closed or explicitly accepted with documented risk.
 
