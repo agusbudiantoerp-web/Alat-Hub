@@ -131,22 +131,37 @@ def validate_foreign_key_table_order(source, table_order):
 
 
 def validate_append_only_source_guards(source):
-    """Require the source SQLite DB to contain every reviewed immutable-record trigger."""
-    actual = {
-        row[0]
-        for row in source.execute(
-            "SELECT name FROM sqlite_master WHERE type='trigger'"
-        ).fetchall()
-    }
-    expected = {trigger_name for trigger_name, *_ in APPEND_ONLY_GUARDS}
-    missing = expected - actual
-    unexpected = actual - expected
-    if missing or unexpected:
+    """Require source SQLite triggers to match the reviewed immutable-record guards."""
+    rows = source.execute(
+        "SELECT name, tbl_name, sql FROM sqlite_master WHERE type='trigger'"
+    ).fetchall()
+    actual = {row["name"]: row for row in rows}
+    expected = {trigger_name: (table_name, event, message)
+                for trigger_name, table_name, event, message in APPEND_ONLY_GUARDS}
+    missing = set(expected) - set(actual)
+    unexpected = set(actual) - set(expected)
+    invalid = []
+    for trigger_name in sorted(set(expected) & set(actual)):
+        table_name, event, message = expected[trigger_name]
+        row = actual[trigger_name]
+        definition = (row["sql"] or "").upper()
+        if row["tbl_name"] != table_name:
+            invalid.append(f"{trigger_name}: attached to {row['tbl_name']}, expected {table_name}")
+            continue
+        if not re.search(r"\\bBEFORE\\s+" + re.escape(event) + r"\\b", definition):
+            invalid.append(f"{trigger_name}: expected BEFORE {event}")
+        if not re.search(r"RAISE\\s*\\(\\s*ABORT\\b", definition):
+            invalid.append(f"{trigger_name}: missing SQLite RAISE(ABORT) enforcement")
+        if message.lower() not in (row["sql"] or "").lower():
+            invalid.append(f"{trigger_name}: expected enforcement message is missing")
+    if missing or unexpected or invalid:
         details = []
         if missing:
             details.append("missing: " + ", ".join(sorted(missing)))
         if unexpected:
             details.append("unexpected: " + ", ".join(sorted(unexpected)))
+        if invalid:
+            details.append("invalid: " + "; ".join(invalid))
         raise ValueError(
             "Source append-only trigger schema does not match the reviewed allowlist ("
             + "; ".join(details) + "). Refusing migration."
