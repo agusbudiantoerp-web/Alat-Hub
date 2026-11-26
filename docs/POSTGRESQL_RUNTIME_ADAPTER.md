@@ -276,3 +276,7 @@ The Flask application now has an explicit opt-in `DATABASE_BACKEND=postgresql` p
 The existing 62-test marketplace smoke suite can now be run in a separate PostgreSQL mode using `ALATHUB_RUN_POSTGRES_APP_TESTS=1`; the CI workflow includes that additional run. SQLite-only schema/backup tests are explicitly skipped in this mode, while the core buyer/supplier/RFQ/quote/order and billing routes are included in the shared smoke suite. A dedicated PostgreSQL end-to-end marketplace test also exercises registration, RFQ, quote acceptance, order events, and migration history.
 
 **Runtime code is integrated in development, but not accepted or production-ready yet.** The latest workflow still fails before runner steps are available; the test report has not been generated. Keep SQLite as the production backend until the complete CI suite passes and backup/restore and concurrency gates are rehearsed.
+
+## Import baseline and Flask initialization handoff
+
+On successful import, the importer now writes the reviewed initial-schema checksum into `alathub_schema_migrations` within the same PostgreSQL transaction as the imported schema/data and verification. When Flask starts on that imported schema, its migration initializer validates the checksum, does not replay the initial DDL, and idempotently seeds the legacy application migration history. The live importer acceptance test verifies this handoff before checking the next generated identity value.
