@@ -2235,6 +2235,7 @@ def test_admin_account_status_change_requires_reason_and_records_audit_and_notif
 
 
 
+@pytest.mark.skipif(os.environ.get("ALATHUB_RUN_POSTGRES_APP_TESTS") == "1", reason="SQLite-only backup/restore test")
 def test_verify_bundle_command_reports_valid_archive(client,tmp_path):
     register(client,"Verify Command Supplier","verify-command@example.com","supplier")
     bundle=tmp_path/"verify-command.zip"
@@ -2248,6 +2249,7 @@ def test_verify_bundle_command_reports_valid_archive(client,tmp_path):
 
 
 
+@pytest.mark.skipif(os.environ.get("ALATHUB_RUN_POSTGRES_APP_TESTS") == "1", reason="SQLite-only backup/restore test")
 def test_restore_bundle_rejects_symlink_source_before_touching_live_data(client,tmp_path):
     register(client,"Symlink Guard Supplier","symlink-guard@example.com","supplier")
     upload_root=Path(flask_app.config["UPLOAD_FOLDER"])
