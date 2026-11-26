@@ -68,7 +68,7 @@ Action required outside code: inspect repository Actions settings and billing/us
 
 Commission policies currently default to 0% until an administrator explicitly sets a policy. A policy snapshot records the rate and quote price at acceptance. When an order is marked completed, the app creates an indicative accrual for admin review. Approval is a review status only. An approved accrual can now create one internal draft commission invoice; the draft is not an issued demand, tax invoice, debit to supplier balance, collection, or settlement. Rate approval and the commercial basis (gross/net price, exclusions, tax and cancellation handling) remain business/legal decisions.
 
-The current runtime is SQLite and local filesystem based. PostgreSQL, object storage, automatic commission invoicing, tax invoice issuance, bank/payment-gateway processing, credit notes/partial reversals, and production monitoring are not established as implemented. Manual payment recording is an administrative ledger entry, not verified settlement. The app must be treated as a development/staging MVP, not a production-ready national marketplace.
+SQLite remains the default runtime and uploads use the configured filesystem. An opt-in PostgreSQL runtime and SQLite importer are present on `development`, but full acceptance and production cutover are pending. Shared object storage, automatic commission invoicing, tax invoice issuance, bank/payment-gateway processing, credit notes/partial reversals, and production monitoring are not established as implemented. Manual payment recording is an administrative ledger entry, not verified settlement. The app must be treated as a development/staging MVP, not a production-ready national marketplace.
 
 ## D. Latest implementation additions
 
