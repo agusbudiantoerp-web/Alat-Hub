@@ -128,3 +128,17 @@ The PostgreSQL runtime path is now implemented on `development`, and the test wo
 The latest inspected development-branch workflow is run **493** (head `56066dcd25450a0bdae45e6a335cedea9327b158`). GitHub reports the job completed with failure, but the job record has `runner_id=0`, an empty `steps` array, and no runner name. The preceding run records show the same pre-step failure pattern.
 
 This is runner/provisioning evidence, not a pytest failure report. No source-level pass/fail conclusions can be drawn from these runs. Retry/acceptance is blocked until GitHub provisions a runner and executes the workflow steps; do not label the suite green or diagnose application defects from these empty job records.
+
+## Dedicated PostgreSQL acceptance workflow — 2026-11-26
+
+The CI workflow now has a separate PostgreSQL acceptance step covering:
+- the full `tests/test_smoke.py` marketplace suite with PostgreSQL selected;
+- `tests/test_app_postgres_integration.py`;
+- `tests/test_postgres_migrations_integration.py`;
+- `tests/test_sqlite_to_postgres_importer_integration.py`.
+
+A separate JUnit artifact is configured for the dedicated runtime/migration suite. This makes PostgreSQL test execution explicit and keeps its report distinct from the default SQLite suite.
+
+The workflow change is committed as `be479c7afea56495214e408ef41db6b5043f49bb`. GitHub Actions run 495 was created for that commit but failed before exposing any job steps; the job returned an empty step list and no logs. Consequently the newly added PostgreSQL acceptance commands have **not been demonstrated to execute**. This is an infrastructure blocker, not a test pass or a test failure.
+
+Do not merge, deploy, or declare PostgreSQL cutover complete until a functioning runner executes every workflow step, all JUnit reports are inspected, and the remaining backup/restore and uploaded-file storage gates are signed off.
