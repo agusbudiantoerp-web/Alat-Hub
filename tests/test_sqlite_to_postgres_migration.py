@@ -267,7 +267,7 @@ def test_authoritative_application_schema_respects_foreign_key_creation_order():
     from pathlib import Path
 
     app_source = Path("app.py").read_text(encoding="utf-8")
-    app_match = re.search(r'SCHEMA\\s*=\\s*"""([\\s\\S]*?)"""', app_source)
+    app_match = re.search(r'SCHEMA\s*=\s*"""([\s\S]*?)"""', app_source)
     assert app_match
     connection = sqlite3.connect(":memory:")
     connection.row_factory = sqlite3.Row
