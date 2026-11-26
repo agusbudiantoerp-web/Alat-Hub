@@ -2670,7 +2670,7 @@ def test_supplier_item_match_prefers_exact_part_number_and_falls_back_to_generic
     assert supplier_item_match(item,[other])["matched"] is False
 
 def test_supplier_rfq_match_summary_reports_each_line():
-    rfq={"title":"Multi filter RFQ","specification":"ALATHUB_RFQ_ITEMS_V1:"+json.dumps([
+    rfq={"title":"Multi filter RFQ","kind":"parts","deal_type":"sale","category":"Filter","specification":"ALATHUB_RFQ_ITEMS_V1:"+json.dumps([
         {"name":"Filter A","part_number":"A-1","quantity":2,"unit":"pcs"},
         {"name":"Filter B","part_number":"B-2","quantity":3,"unit":"pcs"}]),
         "quantity":2,"unit":"line items"}
