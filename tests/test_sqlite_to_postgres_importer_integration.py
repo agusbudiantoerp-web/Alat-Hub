@@ -77,7 +77,7 @@ def test_full_sqlite_importer_migrates_and_verifies_a_real_database(tmp_path, mo
             "WHERE table_schema=%s AND table_type='BASE TABLE'",
             (schema_name,),
         ).fetchone()[0]
-        assert table_count == 22
+        assert table_count == 23  # application schema plus migration ledger
         trigger_count = target.execute(
             "SELECT count(*) FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid "
             "JOIN pg_namespace n ON n.oid=c.relnamespace "
@@ -85,6 +85,13 @@ def test_full_sqlite_importer_migrates_and_verifies_a_real_database(tmp_path, mo
             (schema_name,),
         ).fetchone()[0]
         assert trigger_count == 7
+        ledger = target.execute(
+            "SELECT version, checksum FROM alathub_schema_migrations"
+        ).fetchone()
+        expected_checksum = __import__("hashlib").sha256(
+            Path("migrations/postgres/0001_initial_schema.sql").read_bytes()
+        ).hexdigest()
+        assert ledger == (1, expected_checksum)
     finally:
         monkeypatch.setattr(psycopg, "connect", real_connect)
         target.close()
