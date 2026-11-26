@@ -384,27 +384,53 @@ class PostgresConnectionFacade:
         primary_key = cls._primary_keys.get(table, "id")
         return statement.rstrip().rstrip(";") + f" RETURNING {primary_key}", primary_key, True
 
-    def _raise_compatible_integrity_error(self, error: Exception) -> None:
+    def _raise_compatible_integrity_error(
+        self,
+        error: Exception,
+        *,
+        cursor: Any = None,
+        savepoint: str | None = None,
+    ) -> None:
         try:
             import psycopg
         except ImportError:
             raise error
         if isinstance(error, psycopg.IntegrityError):
-            # psycopg marks the active transaction failed after a constraint
-            # error. Roll it back before translating so Flask can safely render
-            # the caught validation/duplicate error response.
-            self.connection.rollback()
+            # Recover only the failed statement when it was protected by a
+            # savepoint. This preserves earlier successful work in the caller's
+            # transaction. Fall back to a full rollback only if recovery fails.
+            if cursor is not None and savepoint is not None:
+                try:
+                    cursor.execute(f"ROLLBACK TO SAVEPOINT {savepoint}")
+                    cursor.execute(f"RELEASE SAVEPOINT {savepoint}")
+                except Exception:
+                    self.connection.rollback()
+            else:
+                self.connection.rollback()
             raise sqlite3.IntegrityError(str(error)) from error
         raise error
+
+    @staticmethod
+    def _statement_savepoint(statement: str) -> str | None:
+        if re.match(r"^\\s*(INSERT|UPDATE|DELETE|MERGE)\\b", statement, re.I):
+            return f"alathub_stmt_{id(statement):x}"
+        return None
 
     def execute(self, statement: str, parameters: tuple[Any, ...] | list[Any] = ()) -> CompatibleCursor:
         prepared, pk, added_returning = self._prepare_insert(statement)
         cursor = self.connection.cursor()
+        savepoint = self._statement_savepoint(prepared)
         try:
+            if savepoint:
+                cursor.execute(f"SAVEPOINT {savepoint}")
             cursor.execute(qmark_to_format(prepared), parameters)
         except Exception as error:
-            cursor.close()
-            self._raise_compatible_integrity_error(error)
+            try:
+                self._raise_compatible_integrity_error(
+                    error, cursor=cursor, savepoint=savepoint
+                )
+            finally:
+                cursor.close()
         generated_id = None
         if added_returning:
             row = cursor.fetchone()
@@ -421,11 +447,18 @@ class PostgresConnectionFacade:
         if added_returning:
             raise ValueError("executemany does not support generated-ID RETURNING; use a batch without lastrowid")
         cursor = self.connection.cursor()
+        savepoint = self._statement_savepoint(prepared)
         try:
+            if savepoint:
+                cursor.execute(f"SAVEPOINT {savepoint}")
             cursor.executemany(qmark_to_format(prepared), parameter_sets)
         except Exception as error:
-            cursor.close()
-            self._raise_compatible_integrity_error(error)
+            try:
+                self._raise_compatible_integrity_error(
+                    error, cursor=cursor, savepoint=savepoint
+                )
+            finally:
+                cursor.close()
         return CompatibleCursor(cursor)
 
     def commit(self) -> None:
