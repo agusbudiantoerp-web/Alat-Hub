@@ -135,3 +135,16 @@ Important boundaries:
 - The runner is separate from the one-time SQLite data importer.
 - The Flask app remains SQLite-only; no route has been switched to PostgreSQL.
 - CI execution must be confirmed from the actual workflow run before claiming tests passed.
+
+
+## Initial AlatHub PostgreSQL schema migration — 2026-11-26
+
+Added `migrations/postgres/0001_initial_schema.sql`, derived from the current `app.py` schema inventory:
+- 22 application tables, in dependency-aware creation order.
+- 17 distinct application indexes (duplicate declarations in `app.py` collapsed).
+- 7 append-only PostgreSQL trigger/function protections.
+- SQLite integer primary keys converted to PostgreSQL BIGINT identity columns.
+
+The migration is executed through the versioned migration ledger, not by the Flask app at startup. A live PostgreSQL integration test now applies this complete migration in a temporary schema, re-runs it to check idempotency, and asserts the expected table and trigger counts. A separate source-level test checks the migration inventory.
+
+This is a schema migration artifact, not proof that the entire SQLite importer or Flask runtime is PostgreSQL-ready. Full data parity, all route query compatibility, and actual CI execution remain outstanding. Do not run it against a non-empty production schema.
