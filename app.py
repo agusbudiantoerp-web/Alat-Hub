@@ -167,10 +167,9 @@ CREATE TABLE IF NOT EXISTS companies (
  account_type TEXT NOT NULL CHECK(account_type IN ('buyer','supplier')),
  status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','suspended')),
  verification_status TEXT NOT NULL DEFAULT 'pending' CHECK(verification_status IN ('pending','under_review','verified','rejected','suspended')),
- created_by INTEGER REFERENCES users(id),
+ created_by INTEGER UNIQUE REFERENCES users(id),
  created_at TEXT NOT NULL,
- updated_at TEXT NOT NULL,
- UNIQUE(normalized_name,account_type)
+ updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_companies_status_type ON companies(status,account_type);
 CREATE TABLE IF NOT EXISTS company_memberships (
@@ -504,36 +503,34 @@ def notify_user(user_id,title,message,link="/dashboard"):
 
 
 def migrate_legacy_company_accounts(conn):
-    """Backfill organization records for existing buyer/supplier accounts.
+    """Give each legacy buyer/supplier account its own organization boundary.
 
-    Existing account IDs, roles, credentials and commercial records are preserved.
-    The legacy user.role remains the runtime authorization source until the
-    organization-aware route migration is completed.
+    Company names are not proof of common ownership. Never merge accounts merely
+    because their free-text company names match; that could expose commercial data.
     """
     rows=conn.execute(
-        "SELECT id,email,role,company,created_at FROM users WHERE role IN ('buyer','supplier') ORDER BY id"
+        """SELECT u.id,u.role,u.company,u.created_at FROM users u
+           WHERE u.role IN ('buyer','supplier')
+             AND NOT EXISTS (SELECT 1 FROM company_memberships m WHERE m.user_id=u.id)
+           ORDER BY u.id"""
     ).fetchall()
     for user in rows:
         legal_name=(user["company"] or "").strip()
-        normalized=" ".join(legal_name.casefold().split())
-        if not normalized:
+        if not legal_name:
             continue
-        account_type=user["role"]
+        normalized=" ".join(legal_name.casefold().split())
         now=datetime.now(timezone.utc).isoformat()
         conn.execute(
-            """INSERT OR IGNORE INTO companies
+            """INSERT INTO companies
                (legal_name,normalized_name,account_type,status,verification_status,created_by,created_at,updated_at)
                VALUES(?,?,?,'active','pending',?,?,?)""",
-            (legal_name,normalized,account_type,user["id"],user["created_at"] or now,now)
+            (legal_name,normalized,user["role"],user["id"],user["created_at"] or now,now)
         )
-        company=conn.execute(
-            "SELECT id FROM companies WHERE normalized_name=? AND account_type=?",
-            (normalized,account_type)
-        ).fetchone()
+        company=conn.execute("SELECT id FROM companies WHERE created_by=?",(user["id"],)).fetchone()
         if not company:
             raise RuntimeError("Gagal membuat company record untuk akun lama.")
         conn.execute(
-            """INSERT OR IGNORE INTO company_memberships
+            """INSERT INTO company_memberships
                (company_id,user_id,role,status,joined_at,created_at)
                VALUES(?,?,'owner','active',?,?)""",
             (company["id"],user["id"],user["created_at"] or now,now)
@@ -769,37 +766,30 @@ def create_company_for_user(user_id,email,account_type,legal_name):
         raise ValueError("Nama perusahaan wajib diisi.")
     now=datetime.now(timezone.utc).isoformat()
     conn=db()
-    conn.execute(
+    # Never auto-merge organizations by a user-entered company name.
+    # An organization is created by an authenticated account owner; invitations
+    # are the only supported path for adding another member.
+    cur=conn.execute(
         """INSERT INTO companies
            (legal_name,normalized_name,account_type,status,verification_status,created_by,created_at,updated_at)
-           VALUES(?,?,?,'active','pending',?,?,?)
-           ON CONFLICT(normalized_name,account_type) DO NOTHING""",
+           VALUES(?,?,?,'active','pending',?,?,?)""",
         (legal_name,normalized,account_type,user_id,now,now)
     )
-    company=conn.execute(
-        "SELECT id FROM companies WHERE normalized_name=? AND account_type=?",
-        (normalized,account_type)
-    ).fetchone()
-    if not company:
-        raise RuntimeError("Company account gagal dibuat.")
+    company_id=cur.lastrowid
     conn.execute(
         """INSERT INTO company_memberships
            (company_id,user_id,role,status,joined_at,created_at)
-           VALUES(?,?,'owner','active',?,?)
-           ON CONFLICT(user_id) DO NOTHING""",
-        (company["id"],user_id,now,now)
+           VALUES(?,?,'owner','active',?,?)""",
+        (company_id,user_id,now,now)
     )
     conn.execute(
         """INSERT INTO company_audit_events
            (company_id,actor_user_id,target_user_id,event_type,detail,created_at)
-           SELECT ?,?,?, 'member_owner_created', ?,?
-           WHERE NOT EXISTS (
-             SELECT 1 FROM company_audit_events
-             WHERE company_id=? AND target_user_id=? AND event_type='member_owner_created'
-           )""",
-        (company["id"],user_id,user_id,"Initial company owner",now,company["id"],user_id)
+           VALUES(?,?,?,'member_owner_created','Initial company owner',?)""",
+        (company_id,user_id,user_id,now)
     )
-    return company["id"]
+    return company_id
+
 
 
 def login_required(fn):
