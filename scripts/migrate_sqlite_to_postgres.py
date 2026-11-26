@@ -72,6 +72,35 @@ def convert_table_ddl(sql: str) -> str:
     sql = re.sub(r"\bAUTOINCREMENT\b", "", sql, flags=re.I)
     return sql
 
+def integer_primary_key_columns(table_info_rows):
+    """Return integer primary-key column names from SQLite PRAGMA table_info rows."""
+    columns = []
+    for row in table_info_rows:
+        # sqlite3.Row supports named access; tuples use PRAGMA's documented positions.
+        name = row["name"] if isinstance(row, sqlite3.Row) else row[1]
+        declared_type = row["type"] if isinstance(row, sqlite3.Row) else row[2]
+        primary_key_position = row["pk"] if isinstance(row, sqlite3.Row) else row[5]
+        if str(declared_type).strip().upper() == "INTEGER" and int(primary_key_position) > 0:
+            columns.append(name)
+    return columns
+
+
+def sync_identity_sequences(source, target_cursor, sql_module):
+    """Advance every imported integer identity, including non-'id' primary keys."""
+    for table_name in TABLE_ORDER:
+        info = source.execute(f'PRAGMA table_info("{table_name}")').fetchall()
+        for column_name in integer_primary_key_columns(info):
+            statement = sql_module.SQL(
+                "SELECT setval(pg_get_serial_sequence(%s, %s), "
+                "COALESCE(MAX({column}), 1), MAX({column}) IS NOT NULL) "
+                "FROM {table}"
+            ).format(
+                column=sql_module.Identifier(column_name),
+                table=sql_module.Identifier(table_name),
+            )
+            target_cursor.execute(statement, (table_name, column_name))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", required=True, help="Path to source SQLite database")
@@ -135,12 +164,7 @@ def main():
             # Preserve append-only protections that are implemented as SQLite triggers.
             for statement in postgres_append_only_guard_ddl():
                 cur.execute(statement)
-            for name in TABLE_ORDER:
-                cols = [r[1] for r in source.execute(f'PRAGMA table_info("{name}")')]
-                if "id" in cols:
-                    cur.execute(
-                        "SELECT setval(pg_get_serial_sequence(%s,'id'), "
-                        "GREATEST(COALESCE((SELECT MAX(id) FROM " + name + "),1),1), true)", (name,))
+            sync_identity_sequences(source, cur, sql)
             for name, expected in counts.items():
                 actual = cur.execute(sql.SQL("SELECT count(*) FROM {}").format(sql.Identifier(name))).fetchone()[0]
                 if actual != expected:
