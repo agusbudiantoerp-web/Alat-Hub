@@ -7,6 +7,7 @@ from __future__ import annotations
 import argparse
 import re
 import sqlite3
+from pathlib import Path
 from urllib.parse import urlparse
 
 # Keep this order aligned with the foreign-key dependencies in app.SCHEMA.
@@ -121,6 +122,15 @@ def validate_foreign_key_table_order(source, table_order):
                 )
 
 
+def open_readonly_source(path):
+    """Open an existing SQLite database read-only using a properly escaped URI."""
+    database_uri = Path(path).resolve().as_uri() + "?mode=ro"
+    connection = sqlite3.connect(database_uri, uri=True)
+    connection.row_factory = sqlite3.Row
+    connection.execute("BEGIN")
+    return connection
+
+
 def copy_table_in_batches(source, target_cursor, sql_module, table_name, batch_size=1000):
     """Copy one allowlisted SQLite table to PostgreSQL without loading it all in memory."""
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", table_name):
@@ -159,14 +169,15 @@ def main():
         raise SystemExit("--batch-size must be a positive integer")
     if urlparse(args.target_url).scheme not in ("postgres", "postgresql"):
         raise SystemExit("--target-url must use postgres:// or postgresql://")
-    try:
-        import psycopg
-        from psycopg import sql
-    except ImportError:
-        raise SystemExit("Install dependencies: pip install -r requirements-postgres.txt")
+    sql = None
+    if args.apply:
+        try:
+            import psycopg
+            from psycopg import sql
+        except ImportError:
+            raise SystemExit("Install dependencies: pip install -r requirements-postgres.txt")
 
-    source = sqlite3.connect(args.source)
-    source.row_factory = sqlite3.Row
+    source = open_readonly_source(args.source)
     integrity = source.execute("PRAGMA integrity_check").fetchone()[0]
     fk_errors = source.execute("PRAGMA foreign_key_check").fetchall()
     if integrity != "ok" or fk_errors:
