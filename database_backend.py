@@ -339,9 +339,9 @@ class PostgresConnectionFacade:
         self.connection = connection
 
     @classmethod
-    def _prepare_insert(cls, statement: str) -> tuple[str, str | None, bool]:
-        ignore = bool(re.search(r"^\\s*INSERT\\s+OR\\s+IGNORE\\s+INTO\\s+", statement, re.I))
-        replace = bool(re.search(r"^\\s*INSERT\\s+OR\\s+REPLACE\\s+INTO\\s+", statement, re.I))
+    def _prepare_insert(cls, statement: str, *, append_returning: bool = True) -> tuple[str, str | None, bool]:
+        ignore = bool(re.search(r"^\s*INSERT\s+OR\s+IGNORE\s+INTO\s+", statement, re.I))
+        replace = bool(re.search(r"^\s*INSERT\s+OR\s+REPLACE\s+INTO\s+", statement, re.I))
         if replace:
             raise RuntimeError(
                 "SQLite INSERT OR REPLACE is not portable; rewrite this operation "
@@ -349,21 +349,21 @@ class PostgresConnectionFacade:
             )
         if ignore:
             statement = re.sub(
-                r"^\\s*INSERT\\s+OR\\s+IGNORE\\s+INTO\\s+",
+                r"^\s*INSERT\s+OR\s+IGNORE\s+INTO\s+",
                 "INSERT INTO ",
                 statement,
                 count=1,
                 flags=re.I,
             )
-            if not re.search(r"\\bON\\s+CONFLICT\\b", statement, re.I):
+            if not re.search(r"\bON\s+CONFLICT\b", statement, re.I):
                 statement = statement.rstrip().rstrip(";") + " ON CONFLICT DO NOTHING"
 
         match = re.match(
-            r"^\\s*INSERT\\s+INTO\\s+([A-Za-z_][A-Za-z0-9_]*)",
+            r"^\s*INSERT\s+INTO\s+([A-Za-z_][A-Za-z0-9_]*)",
             statement,
             flags=re.I,
         )
-        if not match or re.search(r"\\bRETURNING\\b", statement, re.I):
+        if not match or re.search(r"\bRETURNING\b", statement, re.I):
             return statement, None, False
         table = match.group(1).lower()
         primary_key = cls._primary_keys.get(table, "id")
@@ -385,7 +385,7 @@ class PostgresConnectionFacade:
         statement: str,
         parameter_sets: Iterable[tuple[Any, ...] | list[Any]],
     ) -> CompatibleCursor:
-        prepared, _, added_returning = self._prepare_insert(statement)
+        prepared, _, added_returning = self._prepare_insert(statement, append_returning=False)
         if added_returning:
             raise ValueError("executemany does not support generated-ID RETURNING; use a batch without lastrowid")
         cursor = self.connection.cursor()
