@@ -292,7 +292,10 @@ class FakeSQLExpression:
         value = self.value
         for argument in args:
             value = value.replace("{}", str(argument), 1)
-        return value
+        return FakeSQLExpression(value)
+
+    def join(self, items):
+        return FakeSQLExpression(self.value.join(str(item) for item in items))
 
     def __str__(self):
         return self.value
