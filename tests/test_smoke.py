@@ -5,6 +5,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import pytest
 import json
 import sqlite3
+from datetime import datetime, timedelta, timezone
 from io import BytesIO
 from PIL import Image
 from werkzeug.security import generate_password_hash
@@ -1620,3 +1621,31 @@ def test_commission_accrual_rejects_duplicate_review_and_non_admin(client):
     response=client.post("/admin/commission/accruals",data={"_csrf":csrf(client),"accrual_id":"999",
         "action":"approve","review_note":"Pemeriksaan harus gagal karena data tidak ada."})
     assert response.status_code==404
+
+
+def test_login_attempt_expired_window_uses_portable_upsert(client):
+    token=csrf(client)
+    payload={"_csrf":token,"email":"missing@example.com","password":"WrongPass123!"}
+    client.post("/login",data=payload,follow_redirects=True)
+    with flask_app.app_context():
+        conn=db()
+        first=conn.execute(
+            "SELECT attempts FROM login_attempts WHERE ip=?",
+            ("127.0.0.1",),
+        ).fetchone()
+        assert first["attempts"] == 1
+        conn.execute(
+            "UPDATE login_attempts SET attempts=5,window_started=?,locked_until=NULL WHERE ip=?",
+            ((datetime.now(timezone.utc)-timedelta(minutes=20)).isoformat(),"127.0.0.1"),
+        )
+        conn.commit()
+
+    client.post("/login",data=payload,follow_redirects=True)
+    with flask_app.app_context():
+        rows=db().execute(
+            "SELECT attempts,locked_until FROM login_attempts WHERE ip=?",
+            ("127.0.0.1",),
+        ).fetchall()
+        assert len(rows) == 1
+        assert rows[0]["attempts"] == 1
+        assert rows[0]["locked_until"] is None
