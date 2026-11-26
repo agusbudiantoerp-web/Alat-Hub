@@ -2266,3 +2266,44 @@ def test_restore_bundle_rejects_symlink_source_before_touching_live_data(client,
         assert db().execute(
             "SELECT COUNT(*) FROM users WHERE email='symlink-guard@example.com'"
         ).fetchone()[0]==1
+
+
+
+def test_spare_part_listing_requires_part_number_condition_stock_and_warranty(client):
+    register(client,"Parts Supplier","parts-validation@example.com","supplier")
+    login(client,"parts-validation@example.com")
+    base={
+        "_csrf":csrf(client),"kind":"parts","deal_type":"sale",
+        "title":"Hydraulic Filter","description":"Filter hydraulic untuk unit alat berat",
+        "category":"Filter","location":"Bekasi, Jawa Barat",
+        "price":"250000","price_unit":"per pcs","availability":"available"
+    }
+    incomplete=client.post("/listing/new",data=base,follow_redirects=True)
+    assert incomplete.status_code==200
+    with flask_app.app_context():
+        assert db().execute(
+            "SELECT COUNT(*) FROM listings WHERE supplier_id=(SELECT id FROM users WHERE email='parts-validation@example.com')"
+        ).fetchone()[0]==0
+
+    zero_stock={**base,"_csrf":csrf(client),"condition":"Baru","part_number":"HF-001",
+                "stock":"0","warranty":"Tidak ada garansi"}
+    contradictory=client.post("/listing/new",data=zero_stock,follow_redirects=True)
+    assert contradictory.status_code==200
+    with flask_app.app_context():
+        assert db().execute(
+            "SELECT COUNT(*) FROM listings WHERE supplier_id=(SELECT id FROM users WHERE email='parts-validation@example.com')"
+        ).fetchone()[0]==0
+
+    valid={**base,"_csrf":csrf(client),"condition":"Baru","part_number":"HF-001",
+           "stock":"12","warranty":"Garansi 30 hari"}
+    created=client.post("/listing/new",data=valid,follow_redirects=True)
+    assert created.status_code==200
+    with flask_app.app_context():
+        listing=db().execute(
+            "SELECT part_number,stock,warranty,condition,status FROM listings WHERE supplier_id=(SELECT id FROM users WHERE email='parts-validation@example.com')"
+        ).fetchone()
+        assert listing["part_number"]=="HF-001"
+        assert listing["stock"]==12
+        assert listing["warranty"]=="Garansi 30 hari"
+        assert listing["condition"]=="Baru"
+        assert listing["status"]=="pending"
