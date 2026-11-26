@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from io import BytesIO
 from PIL import Image
 from werkzeug.security import generate_password_hash
-from app import app as flask_app, db, init_db, validate_database_path
+from app import app as flask_app, db, init_db, validate_database_path, rfq_items_for_row
 
 @pytest.fixture()
 def client(tmp_path):
