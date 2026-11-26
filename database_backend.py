@@ -42,6 +42,11 @@ def connect_database(
     if backend == "postgresql":
         if not database.startswith(("postgres://", "postgresql://")):
             raise ValueError("PostgreSQL backend requires a postgres:// or postgresql:// URL.")
+        connection_options = {}
+        if postgres_schema is not None:
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", postgres_schema):
+                raise ValueError("PostgreSQL schema must be a simple SQL identifier.")
+            connection_options["options"] = f"-c search_path={postgres_schema}"
         try:
             import psycopg
             from psycopg.rows import dict_row
@@ -49,11 +54,6 @@ def connect_database(
             raise RuntimeError(
                 "PostgreSQL driver is missing. Install requirements-postgres.txt."
             ) from exc
-        connection_options = {}
-        if postgres_schema is not None:
-            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", postgres_schema):
-                raise ValueError("PostgreSQL schema must be a simple SQL identifier.")
-            connection_options["options"] = f"-c search_path={postgres_schema}"
         return psycopg.connect(database, row_factory=dict_row, **connection_options)
 
     raise ValueError(f"Unsupported database backend: {backend!r}")
