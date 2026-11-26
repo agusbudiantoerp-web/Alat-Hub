@@ -2,7 +2,7 @@ import sqlite3
 
 import pytest
 
-from database_backend import close_database, connect_database, qmark_to_format, transaction
+from database_backend import (\n    DatabaseSession, close_database, connect_database,\n    open_database_session, qmark_to_format, transaction,\n)
 
 
 def test_sqlite_connection_uses_mapping_rows_and_foreign_keys(tmp_path):
@@ -81,3 +81,96 @@ def test_qmark_to_format_preserves_quoted_text_and_comments(source, expected):
 def test_qmark_to_format_rejects_non_string():
     with pytest.raises(TypeError, match="SQL statement must be a string"):
         qmark_to_format(None)
+
+
+
+def test_sqlite_session_execute_and_result_facade(tmp_path):
+    session = open_database_session("sqlite", str(tmp_path / "session.sqlite3"))
+    try:
+        session.execute("CREATE TABLE item (id INTEGER PRIMARY KEY, name TEXT NOT NULL)")
+        result = session.execute_insert("INSERT INTO item(name) VALUES (?)", ("bucket",))
+        assert result.lastrowid == 1
+        assert result.rowcount == 1
+        row = session.execute("SELECT id, name FROM item WHERE id=?", (1,)).fetchone()
+        assert row["name"] == "bucket"
+        assert row["id"] == 1
+        assert session.execute("SELECT id FROM item").fetchall()[0]["id"] == 1
+    finally:
+        session.close()
+
+
+def test_execute_insert_rejects_unsafe_identifier(tmp_path):
+    session = open_database_session("sqlite", str(tmp_path / "identifier.sqlite3"))
+    try:
+        with pytest.raises(ValueError, match="simple SQL identifier"):
+            session.execute_insert(
+                "INSERT INTO item(name) VALUES (?)",
+                ("x",),
+                id_column="id; DROP TABLE item",
+            )
+    finally:
+        session.close()
+
+
+def test_postgresql_session_translates_and_appends_returning():
+    class FakeCursor:
+        rowcount = 1
+
+        def __init__(self):
+            self.statement = None
+            self.parameters = None
+            self._row = {"id": 73}
+
+        def execute(self, statement, parameters):
+            self.statement = statement
+            self.parameters = parameters
+
+        def fetchone(self):
+            row, self._row = self._row, None
+            return row
+
+        def fetchall(self):
+            return []
+
+    class FakeConnection:
+        def __init__(self):
+            self.cursor_instance = FakeCursor()
+
+        def cursor(self):
+            return self.cursor_instance
+
+        def close(self):
+            self.closed = True
+
+    conn = FakeConnection()
+    session = DatabaseSession(conn, "postgresql")
+    result = session.execute_insert(
+        "INSERT INTO equipment(name) VALUES (?)",
+        ("Excavator",),
+    )
+    assert conn.cursor_instance.statement == (
+        "INSERT INTO equipment(name) VALUES (%s) RETURNING id"
+    )
+    assert conn.cursor_instance.parameters == ("Excavator",)
+    assert result.lastrowid == 73
+    assert result.rowcount == 1
+
+
+def test_postgresql_execute_rejects_existing_returning_clause():
+    class FakeCursor:
+        rowcount = 1
+
+        def execute(self, statement, parameters):
+            self.statement = statement
+
+    class FakeConnection:
+        def cursor(self):
+            self.cursor_instance = FakeCursor()
+            return self.cursor_instance
+
+    session = DatabaseSession(FakeConnection(), "postgresql")
+    with pytest.raises(ValueError, match="do not supply it in SQL"):
+        session.execute_insert(
+            "INSERT INTO equipment(name) VALUES (?) RETURNING id",
+            ("Excavator",),
+        )
