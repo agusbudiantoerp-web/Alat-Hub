@@ -180,6 +180,11 @@ def test_supplier_matching_and_quote_decision(client):
     assert b"total" in decision.data
     assert b"Termasuk mobilisasi dan operator" in decision.data
     assert b"2,400,000" in decision.data
+    # A competing quotation cannot be accepted after the RFQ was awarded.
+    competing=buyer.post("/quote/2/decision/accepted",data={"_csrf":csrf(buyer)})
+    assert competing.status_code==403
+    with flask_app.app_context():
+        assert db().execute("SELECT COUNT(*) FROM orders WHERE rfq_id=?",(rfq_id,)).fetchone()[0]==1
 
     with flask_app.app_context():
         rfq=db().execute("SELECT status FROM rfqs WHERE id=?",(rfq_id,)).fetchone()
