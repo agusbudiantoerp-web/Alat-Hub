@@ -495,7 +495,8 @@ def create_app(test_config=None):
             return page("Dashboard Supplier", """<h1>Dashboard Supplier</h1><p>Status perusahaan: {{ company.verification_status }}</p>
             <a class="btn" href="/supplier/listing/new">Tambah listing</a><h2>RFQ yang cocok</h2>
             {% for r in rfqs %}<article class="item"><h3>{{ r.title }}</h3><p>{{ r.category }} · {{ r.quantity }} {{ r.unit }} · {{ r.city }}</p><a href="/supplier/rfq/{{ r.id }}">Buat penawaran</a> · <a href="/rfq/{{ r.id }}/messages">Kanal komunikasi</a></article>{% else %}<p>Belum ada RFQ yang cocok dengan kategori dan provinsi perusahaan.</p>{% endfor %}
-            <h2>Listing saya</h2>{% for x in listings %}<p>{{ x.title }} — {{ x.status }}</p>{% endfor %}""", rfqs=rfqs, listings=listings, company=company)
+            <h2>Listing saya</h2>{% for x in listings %}<article class="item"><b>{{ x.title }}</b> — {{ x.status }}
+            {% if x.status == 'published' %}<form method="post" action="/supplier/listing/{{ x.id }}/status"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button name="action" value="pause">Jeda listing</button></form>{% elif x.status == 'paused' %}<form method="post" action="/supplier/listing/{{ x.id }}/status"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button name="action" value="resubmit">Ajukan publikasi ulang</button></form>{% endif %}</article>{% endfor %}""", rfqs=rfqs, listings=listings, company=company)
         return page("Dashboard", "<h1>Dashboard</h1><p>Peran tidak dikenal.</p>")
 
     @app.route("/supplier/listing/new", methods=["GET", "POST"])
@@ -543,6 +544,29 @@ def create_app(test_config=None):
         <label>Nama listing</label><input name="title" required><label>Jenis</label><select name="listing_type"><option value="equipment">Jual alat berat</option><option value="rental">Rental alat berat</option><option value="truck">Dump truck</option><option value="part">Spare part</option></select>
         <label>Kategori</label><input name="category" required><label>Brand</label><input name="brand"><label>Model</label><input name="model"><label>Kapasitas</label><input name="capacity"><label>Kondisi</label><input name="condition"><label>Harga indikatif (IDR, opsional)</label><input name="price_amount" type="number" min="0" step="0.01"><label>Satuan harga (contoh: per hari, per unit, per pcs)</label><input name="price_unit"><label>Jumlah unit / stok tersedia</label><input name="stock_qty" type="number" min="1" max="10000000" value="1" required><label>Deskripsi</label><textarea name="description" required></textarea><button>Kirim untuk review</button></form></div>"""
         return page("Tambah listing", body)
+
+    @app.post("/supplier/listing/<int:listing_id>/status")
+    @role_required("supplier")
+    def update_supplier_listing_status(listing_id):
+        listing = db.get_or_404(Listing, listing_id)
+        if listing.company_id != current_user.company_id:
+            abort(404)
+        action = request.form.get("action", "")
+        if action == "pause" and listing.status == "published":
+            listing.status = "paused"
+            event = "LISTING_PAUSED"
+        elif action == "resubmit" and listing.status == "paused":
+            if current_user.company.verification_status != "verified":
+                abort(403, description="Perusahaan harus terverifikasi untuk mengajukan publikasi.")
+            listing.status = "pending_review"
+            event = "LISTING_RESUBMITTED"
+        else:
+            abort(409, description="Perubahan status listing tidak diizinkan.")
+        db.session.add(AuditLog(actor_user_id=current_user.id, event=event,
+            object_type="listing", object_id=listing.id))
+        db.session.commit()
+        flash("Status listing diperbarui.")
+        return redirect(url_for("dashboard"))
 
     @app.route("/buyer/rfq/new", methods=["GET", "POST"])
     @role_required("buyer")
