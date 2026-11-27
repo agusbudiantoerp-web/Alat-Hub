@@ -969,7 +969,8 @@ def create_app(test_config=None):
         disputes = Dispute.query.filter(Dispute.status.in_(("open", "under_review"))).order_by(Dispute.created_at.asc()).all()
         return page("Admin", """<h1>Admin Control Center</h1><p><a class="btn" href="/admin/audit">Lihat audit trail</a></p><h2>Perusahaan</h2>{% for c in companies %}
         <article class="item"><b>{{ c.name }}</b> — {{ c.verification_status }} · {{ c.city }}, {{ c.province }}
-        {% if c.verification_status == 'pending' %}<form method="post" action="/admin/company/{{ c.id }}/verify"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Verifikasi</button></form>{% endif %}
+        {% if c.verification_status == 'pending' %}<form method="post" action="/admin/company/{{ c.id }}/verify"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Verifikasi</button></form>
+        <form method="post" action="/admin/company/{{ c.id }}/reject"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input name="reason" maxlength="400" placeholder="Alasan penolakan" required><button>Tolak perusahaan</button></form>{% endif %}
         {% if c.verification_status != 'suspended' %}<form method="post" action="/admin/company/{{ c.id }}/suspend"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input name="reason" maxlength="400" placeholder="Alasan penangguhan" required><button>Nonaktifkan perusahaan</button></form>{% else %}<form method="post" action="/admin/company/{{ c.id }}/restore"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Aktifkan kembali</button></form>{% endif %}</article>{% endfor %}
         <h2>Listing</h2>{% for x in listings %}<article class="item">{{ x.title }} — {{ x.status }}
         {% if x.status == 'pending_review' %}<form method="post" action="/admin/listing/{{ x.id }}/publish"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Setujui</button></form>
@@ -987,6 +988,25 @@ def create_app(test_config=None):
             abort(409, description="Hanya perusahaan berstatus menunggu verifikasi yang dapat diverifikasi.")
         company.verification_status = "verified"
         db.session.add(AuditLog(actor_user_id=current_user.id, event="COMPANY_VERIFIED", object_type="company", object_id=company.id))
+        db.session.commit()
+        return redirect(url_for("admin_dashboard"))
+
+    @app.post("/admin/company/<int:company_id>/reject")
+    @role_required("admin")
+    def reject_company(company_id):
+        company = db.get_or_404(Company, company_id)
+        if company.verification_status != "pending":
+            abort(409, description="Hanya perusahaan yang menunggu verifikasi dapat ditolak.")
+        if any(member.role == "admin" for member in company.users):
+            abort(409, description="Akun administrator tidak dapat ditolak melalui alur ini.")
+        reason = request.form.get("reason", "").strip()
+        if not reason or len(reason) > 400:
+            abort(400, description="Alasan penolakan wajib diisi (maksimal 400 karakter).")
+        company.verification_status = "rejected"
+        for member in company.users:
+            member.is_active = False
+        db.session.add(AuditLog(actor_user_id=current_user.id, event="COMPANY_REJECTED",
+            object_type="company", object_id=company.id, details=reason))
         db.session.commit()
         return redirect(url_for("admin_dashboard"))
 
