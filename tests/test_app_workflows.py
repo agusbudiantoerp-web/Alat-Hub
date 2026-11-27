@@ -1360,6 +1360,16 @@ def test_buyer_payment_submission_and_admin_manual_review(client, app):
         with pytest.raises(IntegrityError):
             db.session.commit()
         db.session.rollback()
+        duplicate_order_payment = PaymentRecord(
+            order_id=order_id,
+            submitted_by_user_id=payment.submitted_by_user_id,
+            amount=payment.amount,
+            transaction_reference="TRX-ALATHUB-0002",
+        )
+        db.session.add(duplicate_order_payment)
+        with pytest.raises(IntegrityError):
+            db.session.commit()
+        db.session.rollback()
         assert PaymentRecord.query.filter_by(order_id=order_id).count() == 1
 
     admin_client = app.test_client()
