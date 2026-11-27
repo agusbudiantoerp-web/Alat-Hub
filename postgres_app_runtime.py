@@ -94,7 +94,13 @@ def initialize_postgres_database(
         "order-scoped append-only messaging",
         order_messages_path.read_text(encoding="utf-8"),
     )
-    applied = apply_migrations(connection, [migration, active_disputes_migration, quote_history_migration, order_messages_migration])
+    message_reports_path=Path(__file__).resolve().parent / "migrations" / "postgres" / "0005_order_message_reports.sql"
+    message_reports_migration=Migration(
+        5,
+        "order message abuse reports and admin moderation",
+        message_reports_path.read_text(encoding="utf-8"),
+    )
+    applied = apply_migrations(connection, [migration, active_disputes_migration, quote_history_migration, order_messages_migration, message_reports_migration])
 
     timestamp = datetime.now(timezone.utc).isoformat()
     with connection.transaction():
