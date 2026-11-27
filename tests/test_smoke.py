@@ -2785,8 +2785,9 @@ def test_order_message_reporting_and_admin_moderation(client):
     with flask_app.app_context():
         rows=db().execute("SELECT * FROM order_message_reports WHERE message_id=?",(message_id,)).fetchall()
         assert len(rows)==1 and rows[0]["status"]=="pending"
-        assert db().execute("SELECT COUNT(*) FROM notifications WHERE title='Laporan pesan order baru'").fetchone()[0]>=0
-    add_admin()
+        assert db().execute("SELECT COUNT(*) FROM notifications WHERE title='Laporan pesan order baru'").fetchone()[0]>=1
+    assert buyer.get("/admin/message-reports").status_code==403
+    assert outsider.get("/admin/message-reports").status_code==403
     login(client,"admin@example.com")
     assert client.get("/admin/message-reports").status_code==200
     decision=client.post("/admin/message-reports",data={
