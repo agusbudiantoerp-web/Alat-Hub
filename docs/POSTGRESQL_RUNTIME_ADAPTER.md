@@ -305,3 +305,16 @@ This is an implementation snapshot, not a completion certificate. The applicatio
 ## Flask runtime integration status
 
 The development branch now wires the opt-in PostgreSQL backend into Flask through `PostgresConnectionFacade`. SQLite remains the default. This is implementation status only; PostgreSQL production acceptance remains blocked on executable CI, full route-level compatibility tests, concurrency and rollback rehearsal, backup/restore verification, and durable private upload storage.
+
+
+## Current schema parity update — RC19/RC20/RC21
+
+The earlier dated notes above describe intermediate states and are superseded by the current branch inventory:
+- The SQLite application schema plus the two feature schema modules now contains 43 application tables.
+- PostgreSQL migrations 0012 and 0013 add transaction evidence and contact moderation appeals; the runtime application migration history is seeded through version 25.
+- The SQLite-to-PostgreSQL importer allowlist is now 43 tables in foreign-key dependency order, plus the PostgreSQL migration ledger on target.
+- Importer append-only protection inventory now matches all 23 SQLite triggers, including organization/site-visit/delivery/warranty/commercial-invoice history, private transaction evidence, and moderation appeal events.
+- Source-level parity tests now compare the complete 43-table schema, all explicit indexes, and all 23 append-only guards across the application schema modules and PostgreSQL migrations.
+- The live importer integration test is updated to expect 43 application tables, 44 base tables after adding the migration ledger, and 23 user-defined triggers. It has not been successfully executed because the current GitHub Actions job has been failing before runner allocation.
+
+These are implementation and source-inspection facts, not a passing CI or production-readiness claim. PostgreSQL remains opt-in and requires a real live integration run, backup/restore rehearsal, route parity, concurrency review, and storage strategy before cutover.
