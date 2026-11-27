@@ -2189,3 +2189,46 @@ def test_authenticated_pages_are_marked_private_and_not_cacheable(client):
     assert dashboard.headers["Cache-Control"] == "no-store, private"
     assert dashboard.headers["Pragma"] == "no-cache"
 
+
+def test_awarded_rfq_messages_are_restricted_to_winning_supplier(client, app):
+    register(client, "buyer", "rfq-award-chat@company.test", "PT RFQ Award Chat Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="rfq-award-chat@company.test").one()
+        winning_supplier = Company(name="PT Supplier Pemenang", province="Kalimantan Timur",
+            city="Balikpapan", verification_status="verified")
+        losing_supplier = Company(name="PT Supplier Kalah", province="Kalimantan Timur",
+            city="Samarinda", verification_status="verified")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Pengadaan dump truck",
+            category="Dump Truck", description="Kebutuhan armada proyek", quantity=2, unit="unit",
+            province="Kalimantan Timur", city="Balikpapan")
+        db.session.add_all([winning_supplier, losing_supplier, rfq])
+        db.session.flush()
+        winning_quote = Quote(rfq_id=rfq.id, supplier_company_id=winning_supplier.id,
+            unit_price=500000000, lead_time="14 hari", valid_until=date.today()+timedelta(days=7))
+        losing_quote = Quote(rfq_id=rfq.id, supplier_company_id=losing_supplier.id,
+            unit_price=510000000, lead_time="10 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add_all([winning_quote, losing_quote])
+        db.session.commit()
+        rfq_id, winner_id, loser_id = rfq.id, winning_supplier.id, losing_supplier.id
+        winning_quote_id = winning_quote.id
+
+    accepted = client.post(f"/buyer/quote/{winning_quote_id}/accept")
+    assert accepted.status_code == 302
+
+    blocked = client.post(f"/rfq/{rfq_id}/messages", data={
+        "recipient_company_id": str(loser_id),
+        "body": "Mohon update penawaran.",
+    }, follow_redirects=True)
+    assert blocked.status_code == 200
+    assert "komunikasi hanya tersedia untuk supplier pemenang".encode() in blocked.data
+
+    allowed = client.post(f"/rfq/{rfq_id}/messages", data={
+        "recipient_company_id": str(winner_id),
+        "body": "Mohon konfirmasi jadwal mobilisasi melalui AlatHub.",
+    }, follow_redirects=True)
+    assert allowed.status_code == 200
+    with app.app_context():
+        from app import RFQMessage
+        messages = RFQMessage.query.filter_by(rfq_id=rfq_id).all()
+        assert len(messages) == 1
+        assert messages[0].recipient_company_id == winner_id
