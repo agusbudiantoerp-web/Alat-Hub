@@ -77,3 +77,17 @@ def test_contact_guard_normalizes_common_evasion_formats(message, category):
     assert result.blocked is True
     assert category in result.categories
     assert "[kontak disembunyikan]" in result.masked_text
+
+
+def test_free_text_limit_is_enforced_before_contact_scan():
+    from services.contact_guard import MAX_SAFE_TEXT_LENGTH
+
+    with pytest.raises(ValueError, match="terlalu panjang"):
+        require_platform_safe_text("x" * (MAX_SAFE_TEXT_LENGTH + 1))
+
+
+def test_free_text_at_limit_is_allowed():
+    from services.contact_guard import MAX_SAFE_TEXT_LENGTH
+
+    value = "x" * MAX_SAFE_TEXT_LENGTH
+    assert require_platform_safe_text(value) == value
