@@ -315,6 +315,20 @@ CREATE TRIGGER IF NOT EXISTS order_milestones_no_update BEFORE UPDATE ON order_m
 CREATE TRIGGER IF NOT EXISTS order_milestones_no_delete BEFORE DELETE ON order_milestones BEGIN SELECT RAISE(ABORT, 'order milestone evidence is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS order_milestone_ack_no_update BEFORE UPDATE ON order_milestone_acknowledgements BEGIN SELECT RAISE(ABORT, 'order milestone acknowledgements are append-only'); END;
 CREATE TRIGGER IF NOT EXISTS order_milestone_ack_no_delete BEFORE DELETE ON order_milestone_acknowledgements BEGIN SELECT RAISE(ABORT, 'order milestone acknowledgements are append-only'); END;
+CREATE TABLE IF NOT EXISTS order_milestone_attachments (
+ id INTEGER PRIMARY KEY,
+ milestone_id INTEGER NOT NULL REFERENCES order_milestones(id),
+ order_id INTEGER NOT NULL REFERENCES orders(id),
+ uploaded_by INTEGER NOT NULL REFERENCES users(id),
+ stored_filename TEXT NOT NULL UNIQUE,
+ original_filename TEXT NOT NULL,
+ mime_type TEXT NOT NULL CHECK(mime_type IN ('application/pdf','image/jpeg','image/png')),
+ size_bytes INTEGER NOT NULL CHECK(size_bytes BETWEEN 1 AND 5242880),
+ created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_order_milestone_attachments_order ON order_milestone_attachments(order_id,milestone_id);
+CREATE TRIGGER IF NOT EXISTS order_milestone_attachments_no_update BEFORE UPDATE ON order_milestone_attachments BEGIN SELECT RAISE(ABORT, 'order milestone attachments are append-only'); END;
+CREATE TRIGGER IF NOT EXISTS order_milestone_attachments_no_delete BEFORE DELETE ON order_milestone_attachments BEGIN SELECT RAISE(ABORT, 'order milestone attachments are append-only'); END;
 CREATE TABLE IF NOT EXISTS order_reviews (
  id INTEGER PRIMARY KEY,
  order_id INTEGER NOT NULL REFERENCES orders(id),
@@ -589,6 +603,7 @@ def init_db():
         (17,"order message abuse reports and admin moderation"),
         (18,"completed-order mutual ratings"),
         (19,"order milestone evidence and buyer acknowledgement"),
+        (20,"private order milestone evidence attachments"),
     ]
     for version,name in migration_rows:
         conn.execute(
@@ -2142,6 +2157,90 @@ def create_order_milestone(order_id):
     return redirect(url_for("dashboard"))
 
 
+@app.route("/order/<int:order_id>/milestones/<int:milestone_id>/attachments",methods=["POST"])
+@login_required
+def upload_order_milestone_attachment(order_id,milestone_id):
+    actor=current_user()
+    order=db().execute("SELECT * FROM orders WHERE id=?",(order_id,)).fetchone()
+    if not order: abort(404)
+    if actor["role"]!="supplier" or actor["id"]!=order["supplier_id"]: abort(403)
+    if order["status"] not in ("confirmed","in_progress"): abort(409)
+    milestone=db().execute("SELECT id FROM order_milestones WHERE id=? AND order_id=?",(milestone_id,order_id)).fetchone()
+    if not milestone: abort(404)
+    upload=request.files.get("document")
+    if not upload or not upload.filename:
+        flash("Pilih dokumen bukti yang akan diunggah.")
+        return redirect(url_for("dashboard"))
+    original=os.path.basename(upload.filename).strip()[:180]
+    extension=os.path.splitext(original)[1].lower()
+    allowed={".pdf":"application/pdf",".jpg":"image/jpeg",".jpeg":"image/jpeg",".png":"image/png"}
+    if extension not in allowed:
+        flash("Bukti hanya menerima PDF, JPG, atau PNG.")
+        return redirect(url_for("dashboard"))
+    raw=upload.stream.read(5*1024*1024+1)
+    if not raw or len(raw)>5*1024*1024:
+        flash("Ukuran dokumen wajib 1 byte sampai 5 MB.")
+        return redirect(url_for("dashboard"))
+    mime=allowed[extension]
+    if mime=="application/pdf":
+        if not raw.startswith(b"%PDF-"):
+            flash("File PDF tidak valid.")
+            return redirect(url_for("dashboard"))
+    else:
+        try:
+            img=Image.open(__import__("io").BytesIO(raw))
+            expected="JPEG" if mime=="image/jpeg" else "PNG"
+            if img.format!=expected or img.width*img.height>25000000: raise ValueError()
+            img.verify()
+        except Exception:
+            flash("File gambar tidak valid.")
+            return redirect(url_for("dashboard"))
+    stored=uuid.uuid4().hex+extension
+    folder=os.path.join(app.config["UPLOAD_FOLDER"],"private","order-evidence")
+    os.makedirs(folder,exist_ok=True)
+    target=os.path.join(folder,stored)
+    with open(target,"xb") as stream: stream.write(raw)
+    try:
+        db().execute("""INSERT INTO order_milestone_attachments
+            (milestone_id,order_id,uploaded_by,stored_filename,original_filename,mime_type,size_bytes,created_at)
+            VALUES(?,?,?,?,?,?,?,?)""",
+            (milestone_id,order_id,actor["id"],stored,original,mime,len(raw),datetime.now(timezone.utc).isoformat()))
+        notify_user(order["buyer_id"],"Dokumen bukti transaksi baru",f"Supplier mengunggah dokumen untuk order #{order_id}.","/dashboard")
+        audit("order_milestone_attachment_uploaded","order_milestone_attachment",None,str(milestone_id))
+        db().commit()
+    except Exception:
+        db().rollback()
+        try: os.remove(target)
+        except FileNotFoundError: pass
+        raise
+    flash("Dokumen bukti berhasil diunggah secara privat.")
+    return redirect(url_for("dashboard"))
+
+
+@app.get("/order/<int:order_id>/milestones/attachments/<int:attachment_id>")
+@login_required
+def download_order_milestone_attachment(order_id,attachment_id):
+    actor=current_user()
+    order=db().execute("SELECT buyer_id,supplier_id FROM orders WHERE id=?",(order_id,)).fetchone()
+    if not order: abort(404)
+    if actor["role"]!="admin" and actor["id"] not in (order["buyer_id"],order["supplier_id"]): abort(403)
+    doc=db().execute("SELECT * FROM order_milestone_attachments WHERE id=? AND order_id=?",(attachment_id,order_id)).fetchone()
+    if not doc: abort(404)
+    stored=doc["stored_filename"] or ""
+    if not re.fullmatch(r"[0-9a-f]{32}[.](?:pdf|jpg|jpeg|png)",stored): abort(404)
+    folder=os.path.realpath(os.path.join(app.config["UPLOAD_FOLDER"],"private","order-evidence"))
+    path=os.path.realpath(os.path.join(folder,stored))
+    if os.path.commonpath((folder,path))!=folder or not os.path.isfile(path): abort(404)
+    expected_mime={".pdf":"application/pdf",".jpg":"image/jpeg",".jpeg":"image/jpeg",".png":"image/png"}.get(os.path.splitext(stored)[1])
+    if expected_mime!=doc["mime_type"]: abort(404)
+    response=send_file(path,mimetype=doc["mime_type"],as_attachment=True,download_name=doc["original_filename"],conditional=True)
+    response.headers["Cache-Control"]="private, no-store, max-age=0"
+    response.headers["Pragma"]="no-cache"
+    response.headers["X-Content-Type-Options"]="nosniff"
+    response.headers["Content-Security-Policy"]="sandbox"
+    return response
+
+
 @app.route("/order/<int:order_id>/milestones/<int:milestone_id>/acknowledge",methods=["POST"])
 @login_required
 def acknowledge_order_milestone(order_id,milestone_id):
@@ -2469,7 +2568,7 @@ def health():
             "company_verification_documents","listing_reports","order_disputes",
             "billing_invoices","billing_invoice_events","billing_payments",
             "billing_payment_reversals","platform_commission_policies",
-            "commission_accruals","commission_accrual_invoices","quote_revision_history","order_messages","order_message_reports","order_reviews","order_milestones","order_milestone_acknowledgements",
+            "commission_accruals","commission_accrual_invoices","quote_revision_history","order_messages","order_message_reports","order_reviews","order_milestones","order_milestone_acknowledgements","order_milestone_attachments",
         }
         missing=sorted(required-available)
         if missing:
@@ -2544,11 +2643,14 @@ def dashboard():
         catalog=conn.execute("SELECT id,part_number,kind,deal_type,category FROM listings WHERE supplier_id=? AND status='approved'",(u["id"],)).fetchall()
         for rfq in rfqs:
             rfq_match_map[rfq["id"]]=supplier_rfq_match_summary(rfq,catalog)
+    order_milestone_attachments_map={}
     order_milestones_map={}
     for order_row in orders:
         order_milestones_map[order_row["id"]]=conn.execute("""SELECT m.*,a.decision AS buyer_decision,a.note AS buyer_note,a.created_at AS acknowledged_at
             FROM order_milestones m LEFT JOIN order_milestone_acknowledgements a ON a.milestone_id=m.id
             WHERE m.order_id=? ORDER BY m.id""",(order_row["id"],)).fetchall()
+        order_milestone_attachments_map[order_row["id"]]=conn.execute("""SELECT a.* FROM order_milestone_attachments a
+            WHERE a.order_id=? ORDER BY a.id""",(order_row["id"],)).fetchall()
     quote_terms={q["id"]:json.loads(q["commercial_terms"] or "{}") for q in quotes}
     revision_terms={rev["id"]:json.loads(rev["commercial_terms"] or "{}") for rev in quote_revision_history}
     order_snapshots={o["id"]:json.loads(o["accepted_snapshot"] or "{}") for o in orders}
@@ -2602,7 +2704,7 @@ def dashboard():
     </td></tr>{% endfor %}</table>
     {% if u.role in ['buyer','supplier'] %}<h2>Sengketa order</h2>{% for d in disputes %}<div class=card><b>Sengketa #{{d.id}} · Order #{{d.order_id}}</b><p>{{d.category}} · {{d.status}}</p><p>{{d.description}}</p>{% if d.resolution %}<p>Catatan admin: {{d.resolution}}</p>{% endif %}</div>{% else %}<p class=muted>Belum ada sengketa.</p>{% endfor %}{% endif %}
     {% if u.role=='admin' %}<h2 id=company-verification>Pemeriksaan dokumen perusahaan supplier</h2><p class=muted>Pemeriksaan ini adalah review internal AlatHub. Status disetujui tidak berarti legalitas telah diverifikasi ke instansi pemerintah.</p><table><tr><th>Perusahaan</th><th>Dokumen</th><th>File</th><th>Aksi</th></tr>{% for d in company_docs %}<tr><td>{{d.company}}<br><small>{{d.email}}</small></td><td>{{d.document_type|upper}}</td><td><a href="{{url_for('company_document_download',document_id=d.id)}}">{{d.original_filename}}</a></td><td><form method=post action=/admin/company-document/{{d.id}}/approved><input type=hidden name=_csrf value='{{csrf}}'><button>Setujui dokumen (review internal)</button></form><form method=post action=/admin/company-document/{{d.id}}/rejected><input type=hidden name=_csrf value='{{csrf}}'><input name=reason placeholder='Alasan penolakan min. 10 karakter' required minlength=10><button>Tolak</button></form></td></tr>{% else %}<tr><td colspan=4>Tidak ada dokumen menunggu pemeriksaan.</td></tr>{% endfor %}</table><h2>Pengguna</h2><table><tr><th>Perusahaan</th><th>Email</th><th>Role</th><th>Status</th><th>Aksi</th></tr>{% for x in users %}<tr><td>{{x.company}}</td><td>{{x.email}}</td><td>{{x.role}}</td><td>{{'Aktif' if x.active else 'Nonaktif'}}</td><td>{% if x.role=='supplier' %}<form method=post action=/admin/supplier-plan/{{x.id}}><input type=hidden name=_csrf value='{{csrf}}'><select name=plan_code><option value=starter {% if x.plan_code=='starter' %}selected{% endif %}>Starter (10 listing)</option><option value=growth {% if x.plan_code=='growth' %}selected{% endif %}>Growth (50 listing)</option><option value=enterprise {% if x.plan_code=='enterprise' %}selected{% endif %}>Enterprise (tanpa batas)</option></select><input name=note required minlength=10 maxlength=300 placeholder='Alasan perubahan paket (min. 10 karakter)'><button>Simpan paket</button></form>{% endif %}{% if x.role!='admin' %}<form method=post action=/admin/user/{{x.id}}/toggle><input type=hidden name=_csrf value='{{csrf}}'><input name=reason required minlength=10 maxlength=500 placeholder="Alasan perubahan status akun (min. 10 karakter)"><button>{{'Aktifkan kembali' if not x.active else 'Nonaktifkan akun'}}</button></form>{% endif %}</td></tr>{% endfor %}</table><h2>Riwayat perubahan status akun</h2><table><tr><th>Perusahaan</th><th>Perubahan</th><th>Alasan</th><th>Admin</th><th>Waktu (UTC)</th></tr>{% for e in account_status_events %}<tr><td>{{e.target_company or 'Akun dihapus'}}</td><td>{{'Dinonaktifkan' if e.action=='account_deactivated' else 'Diaktifkan kembali'}}</td><td>{{e.detail}}</td><td>{{e.actor_company or 'Admin'}}</td><td>{{e.created_at[:19]}}</td></tr>{% else %}<tr><td colspan=5>Belum ada perubahan status akun.</td></tr>{% endfor %}</table>{% endif %}"""
-    return page("Dashboard",body,u=u,listings=listings,rfqs=rfqs,quotes=quotes,orders=orders,order_events=order_events,users=users,stats=stats,company_docs=company_docs,supplier_doc_status=supplier_doc_status,supplier_plan=supplier_plan,supplier_listing_count=supplier_listing_count,supplier_plans=supplier_plans,account_status_events=account_status_events,quote_revision_history=quote_revision_history,revision_terms=revision_terms,rfq_items_map=rfq_items_map,rfq_match_map=rfq_match_map,reviewed_order_ids=reviewed_order_ids,rating_summary=rating_summary,order_milestones_map=order_milestones_map)
+    return page("Dashboard",body,u=u,listings=listings,rfqs=rfqs,quotes=quotes,orders=orders,order_events=order_events,users=users,stats=stats,company_docs=company_docs,supplier_doc_status=supplier_doc_status,supplier_plan=supplier_plan,supplier_listing_count=supplier_listing_count,supplier_plans=supplier_plans,account_status_events=account_status_events,quote_revision_history=quote_revision_history,revision_terms=revision_terms,rfq_items_map=rfq_items_map,rfq_match_map=rfq_match_map,reviewed_order_ids=reviewed_order_ids,rating_summary=rating_summary,order_milestones_map=order_milestones_map,order_milestone_attachments_map=order_milestone_attachments_map)
 
 @app.cli.command("audit-media")
 @click.option("--delete-orphans",is_flag=True,
