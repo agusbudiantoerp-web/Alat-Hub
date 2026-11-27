@@ -189,6 +189,18 @@ class RFQ(db.Model):
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
 
 
+class RFQInvitation(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    rfq_id = db.Column(db.Integer, db.ForeignKey("rfq.id"), nullable=False, index=True)
+    supplier_company_id = db.Column(db.Integer, db.ForeignKey("company.id"), nullable=False, index=True)
+    invited_by_user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    status = db.Column(db.String(24), nullable=False, default="invited")
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+    __table_args__ = (
+        db.UniqueConstraint("rfq_id", "supplier_company_id", name="uq_rfq_invitation_supplier"),
+    )
+
+
 class Quote(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     rfq_id = db.Column(db.Integer, db.ForeignKey("rfq.id"), nullable=False, index=True)
@@ -1026,9 +1038,35 @@ def create_app(test_config=None):
             q.valid_until,
         ))
         today = __import__("datetime").date.today()
+        eligible_supplier_ids = db.session.query(Listing.company_id).join(
+            Company, Company.id == Listing.company_id
+        ).filter(
+            Listing.category == rfq.category,
+            Listing.status == "published",
+            Company.verification_status == "verified",
+            Company.id != rfq.buyer_company_id,
+        ).distinct().all()
+        eligible_suppliers = []
+        if rfq.status == "open":
+            for (supplier_id,) in eligible_supplier_ids:
+                supplier_company = db.session.get(Company, supplier_id)
+                if supplier_company and supplier_covers_province(
+                    supplier_company.id, supplier_company.province, rfq.province
+                ):
+                    invitation = RFQInvitation.query.filter_by(
+                        rfq_id=rfq.id, supplier_company_id=supplier_company.id
+                    ).first()
+                    eligible_suppliers.append((supplier_company, invitation))
         return page("Penawaran RFQ", """<h1>{{ rfq.title }}</h1><p>{{ rfq.category }} · {{ rfq.quantity }} {{ rfq.unit }} · Tanggal kebutuhan: {{ rfq.needed_date or "Belum ditentukan" }}</p>
         {% if rfq.status == 'open' %}<form method="post" action="/buyer/rfq/{{ rfq.id }}/close"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button name="confirm" value="yes">Tutup RFQ dan hentikan penawaran</button></form>{% else %}<p class="pill">RFQ tidak lagi menerima penawaran baru</p>{% endif %}
         <p>Penawaran diurutkan berdasarkan estimasi total biaya (harga × jumlah + pajak + pengiriman/mobilisasi). Perbandingan ini membantu evaluasi; pastikan spesifikasi dan ruang lingkup setara sebelum memilih.</p>
+        {% if eligible_suppliers %}<section class="panel"><h2>Undang supplier yang sesuai</h2>
+        <p>Undangan dikirim melalui notifikasi internal. Kontak langsung buyer tidak dibagikan.</p>
+        {% for supplier, invitation in eligible_suppliers %}<article class="item"><b>{{ supplier.name }}</b>
+        <p>{{ supplier.city }}, {{ supplier.province }} · Profil perusahaan terverifikasi</p>
+        {% if invitation %}<span class="pill">{% if invitation.status == 'quoted' %}Penawaran diterima{% else %}Undangan terkirim{% endif %}</span>
+        {% else %}<form method="post" action="/buyer/rfq/{{ rfq.id }}/invite/{{ supplier.id }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Kirim undangan RFQ</button></form>{% endif %}
+        </article>{% endfor %}</section>{% endif %}
         {% if quotes %}<div class="panel"><h2>Perbandingan penawaran</h2><div style="overflow-x:auto"><table><thead><tr><th>Supplier</th><th>Verifikasi</th><th>Harga satuan</th><th>Pajak</th><th>Pengiriman/mobilisasi</th><th>Estimasi total</th><th>Lead time</th><th>Berlaku sampai</th><th>Status</th></tr></thead><tbody>
         {% for q in quotes %}<tr><td><a href="/supplier/company/{{ q.supplier_company_id }}">{{ q.supplier_company.name }}</a></td><td>{% if q.supplier_company.verification_status == 'verified' %}Terverifikasi{% else %}Belum terverifikasi{% endif %}</td><td>Rp {{ q.unit_price }}</td><td>Rp {{ q.tax_amount or 0 }}</td><td>Rp {{ q.delivery_charge or 0 }}</td><td><strong>Rp {{ q.unit_price * rfq.quantity + (q.tax_amount or 0) + (q.delivery_charge or 0) }}</strong></td><td>{{ q.lead_time }}</td><td>{{ q.valid_until }}</td><td>{% if q.valid_until < today and q.status in ['submitted','revised'] %}Kedaluwarsa{% else %}{{ q.status }}{% endif %}</td></tr>{% endfor %}
         </tbody></table></div><p class="muted">Profil supplier hanya menampilkan informasi perusahaan dan rekam jejak transaksi AlatHub; nomor telepon dan email langsung tidak ditampilkan. Lanjutkan klarifikasi melalui kanal pesan AlatHub.</p></div>{% endif %}
@@ -1042,7 +1080,49 @@ def create_app(test_config=None):
         <form method="post" action="/buyer/quote/{{ q.id }}/decision"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button name="decision" value="revision_requested">Minta revisi</button></form>
         <form method="post" action="/buyer/quote/{{ q.id }}/decision"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button name="decision" value="declined">Tolak penawaran</button></form>
         </div>{% endif %}</article>
-        {% else %}<p>Belum ada penawaran.</p>{% endfor %}""", rfq=rfq, quotes=quotes)
+        {% else %}<p>Belum ada penawaran.</p>{% endfor %}""", rfq=rfq, quotes=quotes,
+            eligible_suppliers=eligible_suppliers)
+
+    @app.post("/buyer/rfq/<int:rfq_id>/invite/<int:supplier_company_id>")
+    @role_required("buyer")
+    @limiter.limit("30 per hour")
+    def invite_supplier_to_rfq(rfq_id, supplier_company_id):
+        rfq = RFQ.query.filter_by(id=rfq_id).with_for_update().populate_existing().first_or_404()
+        if rfq.buyer_company_id != current_user.company_id:
+            abort(404)
+        if rfq.status != "open" or Order.query.filter_by(rfq_id=rfq.id).first():
+            abort(409, description="Undangan hanya dapat dikirim selama RFQ masih terbuka.")
+        supplier = db.get_or_404(Company, supplier_company_id)
+        eligible_listing = Listing.query.filter_by(
+            company_id=supplier.id, category=rfq.category, status="published"
+        ).first()
+        if (supplier.id == rfq.buyer_company_id or supplier.verification_status != "verified"
+            or not eligible_listing or not supplier_covers_province(
+                supplier.id, supplier.province, rfq.province
+            )):
+            abort(404)
+        if Quote.query.filter_by(rfq_id=rfq.id, supplier_company_id=supplier.id).first():
+            abort(409, description="Supplier ini sudah mengirim penawaran untuk RFQ.")
+        if RFQInvitation.query.filter_by(rfq_id=rfq.id, supplier_company_id=supplier.id).first():
+            abort(409, description="Undangan untuk supplier ini sudah pernah dikirim.")
+        invitation = RFQInvitation(
+            rfq_id=rfq.id, supplier_company_id=supplier.id,
+            invited_by_user_id=current_user.id, status="invited",
+        )
+        db.session.add(invitation)
+        db.session.add(AuditLog(actor_user_id=current_user.id, event="RFQ_SUPPLIER_INVITED",
+            object_type="rfq", object_id=rfq.id,
+            details=f"Undangan RFQ dikirim kepada perusahaan supplier #{supplier.id}."))
+        notify_company(supplier.id, "Undangan RFQ khusus",
+            f"Buyer mengundang perusahaan Anda untuk meninjau RFQ kategori {rfq.category}. Buka detail RFQ melalui AlatHub.",
+            url_for("supplier_rfq", rfq_id=rfq.id))
+        try:
+            db.session.commit()
+        except IntegrityError:
+            db.session.rollback()
+            abort(409, description="Undangan supplier sudah tercatat.")
+        flash("Undangan RFQ dikirim melalui AlatHub.")
+        return redirect(url_for("buyer_rfq", rfq_id=rfq.id))
 
     @app.route("/supplier/rfq/<int:rfq_id>", methods=["GET", "POST"])
     @role_required("supplier")
@@ -1100,6 +1180,11 @@ def create_app(test_config=None):
                     db.session.add(quote)
                     db.session.flush()
                     event_name = "QUOTE_SUBMITTED"
+                invitation = RFQInvitation.query.filter_by(
+                    rfq_id=rfq.id, supplier_company_id=company.id
+                ).first()
+                if invitation:
+                    invitation.status = "quoted"
                 db.session.add(AuditLog(actor_user_id=current_user.id, event=event_name, object_type="quote", object_id=quote.id))
                 notify_company(rfq.buyer_company_id, "Penawaran baru" if not existing_quote else "Revisi penawaran",
                     f"Supplier mengirim penawaran untuk RFQ: {rfq.title}", url_for("buyer_rfq", rfq_id=rfq.id))
