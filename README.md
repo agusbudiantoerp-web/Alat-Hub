@@ -12,7 +12,7 @@ verification, qualified RFQs, supplier quotations, and platform-recorded orders.
 - Listings remain private until an administrator approves them and the company is verified; suppliers can set optional indicative IDR pricing, price units, available stock/unit counts, pause published listings, and resubmit paused listings for admin review.
 - Public marketplace only displays approved listings from verified companies, with keyword/type/category/province filters and optional indicative pricing/stock display.
 - Buyer RFQs with optional target-needed dates and category/province-based supplier matching; buyer companies must be verified before publishing an RFQ, and supplier feeds only expose RFQs from verified buyers. Company registration is restricted to canonical Indonesian province names.
-- Supplier quotations with unit price, tax, delivery charge, lead time, and validity date.
+- Supplier quotations with unit price, tax, delivery charge, lead time, and validity date. Supplier must explicitly record warranty / after-sales terms (or state that no warranty applies); accepted terms remain on the order record.
 - Buyer can compare quotations by estimated total cost (unit price × quantity + tax + delivery), request a revision, decline, or accept; supplier revisions update the quotation revision counter and audit trail.
 - Buyer quote acceptance creates an order record and audit event.
 - Buyer/supplier can open an order dispute inside AlatHub; admin can move it to review, resolve, or reject it with an audited resolution note.
