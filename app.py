@@ -1921,7 +1921,9 @@ def listing_new(listing_id):
         condition=f.get("condition","").strip()
         part_number=f.get("part_number","").strip()
         warranty=f.get("warranty","").strip()
-        if any(contact_sharing_reason(value) for value in (title,desc,category,loc,condition,warranty)):
+        blocked_reason=first_contact_reason((title,desc,category,loc,condition,warranty))
+        if blocked_reason:
+            record_contact_moderation("listing",listing_id or None,blocked_reason)
             flash("Informasi kontak pribadi atau tautan eksternal tidak boleh dimasukkan ke listing. Gunakan kanal transaksi AlatHub.")
             return redirect(url_for("listing_new",listing_id=listing_id))
         if kind=="parts":
@@ -2113,7 +2115,9 @@ def render_conversation(scope_type,scope_id,other_user_id):
             if not scheduled or scheduled<=datetime.now(APP_TZ) or not 5<=len(location)<=250 or not 20<=len(purpose)<=500:
                 flash("Lokasi, agenda minimal 20 karakter, dan jadwal kunjungan mendatang wajib diisi dengan benar.")
                 return redirect(request.url)
-            if contact_sharing_reason(location) or contact_sharing_reason(purpose):
+            blocked_reason=first_contact_reason((location,purpose))
+            if blocked_reason:
+                record_contact_moderation(scope_type,scope_id,blocked_reason)
                 flash("Informasi kontak pribadi atau tautan eksternal tidak boleh dimasukkan ke jadwal kunjungan.")
                 return redirect(request.url)
             cur=db().execute(
@@ -2243,7 +2247,9 @@ def rfq_new():
         deal_type=f.get("deal_type","sale")
         if not title or f.get("kind") not in ("equipment","parts") or deal_type not in ("sale","rent") or (f.get("kind")=="parts" and deal_type!="sale") or not math.isfinite(qty) or qty<=0 or not unit or not location or not category or (needed_by and (needed_date is None or needed_date<today_local())):
             flash("Lengkapi data RFQ, pastikan jumlah valid, dan tanggal kebutuhan tidak keliru."); return redirect(url_for("rfq_new"))
-        if any(contact_sharing_reason(value) for value in (title,specification,category,location)):
+        blocked_reason=first_contact_reason((title,specification,category,location))
+        if blocked_reason:
+            record_contact_moderation("rfq",None,blocked_reason)
             flash("Informasi kontak pribadi atau tautan eksternal tidak boleh dimasukkan ke RFQ. Gunakan komunikasi internal AlatHub.")
             return redirect(url_for("rfq_new"))
         cur=db().execute("""INSERT INTO rfqs(buyer_id,title,kind,deal_type,category,specification,quantity,unit,location,needed_by,created_at)
@@ -2379,7 +2385,9 @@ def quote_new(rfq_id):
         exclusions=f.get("exclusions","").strip()
         part_number=f.get("part_number","").strip()
         item_condition=f.get("item_condition","").strip()
-        if any(contact_sharing_reason(value) for value in (f.get("notes",""),delivery_estimate,warranty_terms,return_terms,exclusions)):
+        blocked_reason=first_contact_reason((f.get("notes",""),delivery_estimate,warranty_terms,return_terms,exclusions))
+        if blocked_reason:
+            record_contact_moderation("quotation",rfq_id,blocked_reason)
             flash("Informasi kontak pribadi atau tautan eksternal tidak boleh dimasukkan ke quotation. Gunakan komunikasi internal AlatHub.")
             return redirect(url_for("quote_new",rfq_id=rfq_id))
         if not delivery_estimate or not warranty_terms or not return_terms or not exclusions:
@@ -2528,7 +2536,9 @@ def open_order_dispute(order_id):
     if category not in ("delivery","quality","payment_terms","cancellation","other") or len(description)<30 or len(description)>3000:
         flash("Kategori dan uraian sengketa minimal 30 karakter wajib diisi.")
         return redirect(url_for("dashboard"))
-    if contact_sharing_reason(description):
+    blocked_reason=contact_sharing_reason(description)
+    if blocked_reason:
+        record_contact_moderation("order_dispute",order_id,blocked_reason)
         flash("Informasi kontak pribadi atau tautan eksternal tidak boleh dimasukkan ke sengketa.")
         return redirect(url_for("dashboard"))
     active=db().execute("SELECT id FROM order_disputes WHERE order_id=? AND status IN ('open','investigating')",(order_id,)).fetchone()
@@ -2706,7 +2716,9 @@ def admin_disputes():
         if d["status"] not in ("open","investigating"): abort(409)
         if status in ("resolved","rejected") and len(resolution)<20:
             flash("Catatan penyelesaian minimal 20 karakter."); return redirect(url_for("admin_disputes"))
-        if contact_sharing_reason(resolution):
+        blocked_reason=contact_sharing_reason(resolution)
+        if blocked_reason:
+            record_contact_moderation("order_dispute",dispute_id,blocked_reason)
             flash("Informasi kontak pribadi atau tautan eksternal tidak boleh dimasukkan ke catatan sengketa.")
             return redirect(url_for("admin_disputes"))
         now=datetime.now(timezone.utc).isoformat()
@@ -2845,7 +2857,9 @@ def order_commercial_invoices(order_id):
             if decision not in ("acknowledged","disputed") or (decision=="disputed" and len(note)<20) or len(note)>2000:
                 flash("Pilih keputusan invoice yang valid. Alasan sengketa minimal 20 karakter.")
                 return redirect(request.url)
-            if contact_sharing_reason(note):
+            blocked_reason=contact_sharing_reason(note)
+            if blocked_reason:
+                record_contact_moderation("commercial_invoice",invoice_id,blocked_reason)
                 flash("Informasi kontak pribadi atau tautan eksternal tidak boleh dimasukkan ke catatan invoice.")
                 return redirect(request.url)
             if decision=="acknowledged" and not note:
@@ -2877,7 +2891,9 @@ def order_commercial_invoices(order_id):
             if len(note)<10 or len(note)>500:
                 flash("Alasan pembatalan invoice minimal 10 karakter.")
                 return redirect(request.url)
-            if contact_sharing_reason(note):
+            blocked_reason=contact_sharing_reason(note)
+            if blocked_reason:
+                record_contact_moderation("commercial_invoice",invoice_id,blocked_reason)
                 flash("Informasi kontak pribadi atau tautan eksternal tidak boleh dimasukkan ke alasan pembatalan invoice.")
                 return redirect(request.url)
             changed=db().execute(
@@ -2972,7 +2988,9 @@ def order_warranty_workspace(order_id):
             if category not in ("defect","performance","missing_parts","other") or len(description)<30 or len(description)>3000:
                 flash("Kategori dan uraian klaim garansi minimal 30 karakter wajib diisi.")
                 return redirect(request.url)
-            if contact_sharing_reason(description):
+            blocked_reason=contact_sharing_reason(description)
+            if blocked_reason:
+                record_contact_moderation("warranty_claim",order_id,blocked_reason)
                 flash("Informasi kontak pribadi atau tautan eksternal tidak boleh dimasukkan ke klaim garansi.")
                 return redirect(request.url)
             cur=db().execute(
@@ -3016,7 +3034,9 @@ def order_warranty_workspace(order_id):
             if len(note)<10 or len(note)>2000 or (new_status in ("approved","rejected","resolved") and len(note)<20):
                 flash("Catatan supplier minimal 10 karakter; keputusan final minimal 20 karakter.")
                 return redirect(request.url)
-            if contact_sharing_reason(note):
+            blocked_reason=contact_sharing_reason(note)
+            if blocked_reason:
+                record_contact_moderation("warranty_response",claim_id,blocked_reason)
                 flash("Informasi kontak pribadi atau tautan eksternal tidak boleh dimasukkan ke tanggapan klaim garansi.")
                 return redirect(request.url)
             changed=db().execute(
@@ -3149,7 +3169,9 @@ def order_delivery_workspace(order_id):
             if old!=required_old:
                 abort(409)
             note=request.form.get("note","").strip()[:500]
-            if contact_sharing_reason(note):
+            blocked_reason=contact_sharing_reason(note)
+            if blocked_reason:
+                record_contact_moderation("order_delivery",delivery_id,blocked_reason)
                 flash("Informasi kontak pribadi atau tautan eksternal tidak boleh dimasukkan ke catatan pengiriman.")
                 return redirect(request.url)
             changed=db().execute(
@@ -3258,7 +3280,9 @@ def order_transition(order_id,action):
     if new=="cancelled" and len(transition_note)<20:
         flash("Alasan pembatalan minimal 20 karakter.")
         return redirect(url_for("dashboard"))
-    if transition_note and contact_sharing_reason(transition_note):
+    blocked_reason=contact_sharing_reason(transition_note) if transition_note else None
+    if blocked_reason:
+        record_contact_moderation("order",order_id,blocked_reason)
         flash("Informasi kontak pribadi atau tautan eksternal tidak boleh dimasukkan ke catatan perubahan order.")
         return redirect(url_for("dashboard"))
     if new=="completed":
