@@ -57,3 +57,7 @@ Expired quotations are terminal: the runtime marks an expired submitted quote as
 
 ## Moderation appeals and review fairness
 Users can appeal a contact-filter event from their own account. The appeal stores the moderation event reference, reason category already recorded by the filter, the user's explanation, and the review decision; it never restores or stores the original blocked input. Admin decisions are conditional, append-only in the event history, and notify the appellant. An accepted appeal is case-specific and does not create a global allow-list. Explanations and decisions are filtered for contact details before storage. Human review remains necessary because pattern filters can produce false positives and false negatives.
+
+
+## Company invitation email
+Company invitations can be sent through optional SMTP configured with SMTP_HOST/PORT/SECURITY/USERNAME/PASSWORD/FROM environment secrets. Only STARTTLS or implicit SSL is supported; plaintext SMTP is rejected. If delivery is unavailable, the invitation remains valid and the one-time link is shown to the company owner/admin for private manual delivery. SMTP secrets and raw invitation tokens are never written to the repository or application logs. The sender must verify the configured mailbox and domain policy before production use.
