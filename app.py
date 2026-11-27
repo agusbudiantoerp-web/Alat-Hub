@@ -470,6 +470,28 @@ def create_app(test_config=None):
     def not_found(error):
         return page("Tidak ditemukan", "<div class='panel'><h1>Halaman tidak ditemukan</h1></div>"), 404
 
+    @app.cli.command("create-admin")
+    @__import__("click").option("--email", prompt=True)
+    @__import__("click").option("--company", prompt="Nama perusahaan admin")
+    @__import__("click").option("--province", prompt="Provinsi")
+    @__import__("click").option("--city", prompt="Kota/Kabupaten")
+    def create_admin_command(email, company, province, city):
+        """Create an administrator interactively; no default credentials are shipped."""
+        import click
+        email = email.strip().lower()
+        if User.query.filter_by(email=email).first():
+            raise click.ClickException("Email sudah terdaftar.")
+        password = click.prompt("Password admin (minimal 16 karakter)", hide_input=True, confirmation_prompt=True)
+        if len(password) < 16:
+            raise click.ClickException("Password admin minimal 16 karakter.")
+        organization = Company(name=company.strip(), province=province.strip(), city=city.strip(),
+                               verification_status="verified")
+        administrator = User(email=email, role="admin", company=organization)
+        administrator.set_password(password)
+        db.session.add_all([organization, administrator])
+        db.session.commit()
+        click.echo("Akun administrator berhasil dibuat.")
+
     @app.cli.command("init-db")
     def init_db_command():
         """Create the initial schema for a fresh database only."""
