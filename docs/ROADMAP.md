@@ -93,3 +93,10 @@ operasional dan legal selesai diverifikasi.
 - Supplier names link to verified public company profiles. Profiles do not expose direct phone/email; buyer clarification remains in AlatHub messaging.
 - Verification status is shown explicitly so a pending supplier is not mistaken for a verified company.
 - Automated regression coverage added for comparison values, profile links, pending verification labels, and contact privacy.
+
+
+## Quote validity safeguards (implemented)
+- Buyer RFQ comparison and quote cards visibly label submitted/revised offers past their validity date as expired.
+- Expired offers no longer show accept, decline, or revision-request actions in the buyer interface.
+- Server-side decision endpoints reject expired offers with HTTP 409, including direct POST attempts, so hiding buttons is not the only safeguard.
+- Regression coverage verifies expired offers cannot create an order or change RFQ/quote status.
