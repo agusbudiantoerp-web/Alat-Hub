@@ -99,7 +99,7 @@ coverage, and auditable contact disclosure after order award.
 
 ## Current limitations — not yet production-ready
 
-- Payment gateway collection, escrow, payouts, refunds, and automated commission settlement are not implemented; buyer payments and supplier commission receipts are recorded through manual admin verification. Supplier commission statements are printable from the authenticated order/commission route.
+- Payment gateway collection, escrow, payouts, and automated commission settlement are not implemented. Buyer payments and supplier commission receipts are recorded through manual admin verification. Admin can record partial/full refunds only after the bank transfer has actually occurred; refund records are audited and visible to both parties, but the app does not transfer or independently verify funds. Supplier commission statements are printable from the authenticated order/commission route.
 - Order lifecycle supports supplier confirmation, in-progress, buyer completion, and limited pre-progress cancellation. Supplier work start and buyer completion are blocked until an admin verifies a buyer payment matching the proforma total. In-platform dispute intake/admin resolution, buyer-supplier order chat with contact filtering, fulfillment milestones, private order documents, proforma invoices, and manual payment verification are implemented; SLA handling and richer status history views remain incomplete.
 - Multi-line RFQs and external email/SMS/push notification delivery remain incomplete. Private order attachments are supported through local development storage or configured S3-compatible private object storage.
 - Admin company rejection/suspension/restoration and listing rejection with mandatory audited reasons are implemented. Company-level suspension deactivates company users; active sessions are forced to log out. Admin can also suspend/restore an individual non-admin member of a verified company with an audited reason; the affected session is forced to log out on its next request. Company restoration preserves any explicit individual suspension recorded before the company-level suspension. Administrator accounts are protected from this ordinary moderation route. Complaint SLA management remains incomplete. The audit interface currently shows the latest 200 events with event-type filtering; date ranges, export, and deeper search remain incomplete.
@@ -212,3 +212,8 @@ Order tidak dapat ditandai selesai selama masih memiliki sengketa berstatus **op
 
 - Jika refund telah mulai dicatat, order tidak dapat dilanjutkan ke pelaksanaan/penyelesaian sampai admin menyelesaikan penanganan kasus.
 - Order dengan pembayaran terverifikasi baru dapat dibatalkan setelah total refund yang tercatat untuk setiap pembayaran terverifikasi mencapai penuh nominal pembayaran. Pembayaran awal tetap tersimpan sebagai verified dan seluruh refund tampil pada detail order.
+
+
+### Penguncian milestone saat refund
+
+Jika admin mulai mencatat refund pada pembayaran order, endpoint server menolak milestone pelaksanaan/serah terima baru. Form milestone juga disembunyikan pada detail order. Para pihak tetap dapat melihat riwayat, mengirim bukti/dokumen yang diperlukan, berkomunikasi, dan mengajukan sengketa melalui AlatHub untuk penyelesaian kasus. Penguncian ini tidak menggantikan pemeriksaan mutasi bank.
