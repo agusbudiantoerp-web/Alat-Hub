@@ -220,6 +220,14 @@ def test_order_status_transitions_are_role_authorized(client, app):
     })
     assert supplier_client.post(f"/orders/{order_id}/status",
         data={"status": "supplier_confirmed"}).status_code == 302
+    # Supplier cannot start work until admin has reconciled the buyer payment.
+    assert supplier_client.post(f"/orders/{order_id}/status",
+        data={"status": "in_progress"}).status_code == 409
+    with app.app_context():
+        buyer = User.query.filter_by(email="buyer@company.test").one()
+        db.session.add(PaymentRecord(order_id=order_id, submitted_by_user_id=buyer.id,
+            amount=1000000, transaction_reference="TRX-VERIFIED-ORDER", status="verified"))
+        db.session.commit()
     assert supplier_client.post(f"/orders/{order_id}/status",
         data={"status": "in_progress"}).status_code == 302
 
@@ -1091,6 +1099,12 @@ def test_buyer_payment_submission_and_admin_manual_review(client, app):
         assert payment.reviewed_by_user_id is not None
         assert AuditLog.query.filter_by(event="PAYMENT_VERIFIED",
             object_type="order", object_id=order_id).count() == 1
+
+    # A verified order payment cannot be submitted or verified a second time.
+    duplicate_submission = client.post(f"/orders/{order_id}/payments", data={
+        "transaction_reference": "TRX-SECOND-PAYMENT"
+    })
+    assert duplicate_submission.status_code == 409
 
 
 def test_payment_review_rejects_duplicate_review_and_non_admin(client, app):
