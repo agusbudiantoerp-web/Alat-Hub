@@ -22,6 +22,7 @@ from sqlalchemy import func, text
 from sqlalchemy.exc import IntegrityError
 from flask_wtf.csrf import CSRFProtect
 from werkzeug.security import check_password_hash, generate_password_hash
+from email_validator import EmailNotValidError, validate_email
 
 from services.contact_guard import require_platform_safe_text
 from services.private_storage import read_private_file, save_private_file
@@ -653,8 +654,17 @@ def create_app(test_config=None):
     @limiter.limit("5 per hour", methods=["POST"])
     def register():
         if request.method == "POST":
-            email = request.form.get("email", "").strip().lower()
+            email_input = request.form.get("email", "").strip()
             password = request.form.get("password", "")
+            try:
+                if len(email_input) > 254:
+                    raise ValueError("Email maksimal 254 karakter.")
+                email = validate_email(email_input, check_deliverability=False).normalized.lower()
+            except EmailNotValidError:
+                email = ""
+            except ValueError as exc:
+                flash(str(exc))
+                return redirect(url_for("register"))
             try:
                 company_name = bounded_platform_text(request.form.get("company_name"), "Nama perusahaan", 180, required=True)
                 province_input = require_platform_safe_text(request.form.get("province", "").strip())
@@ -697,7 +707,10 @@ def create_app(test_config=None):
     @limiter.limit("10 per 15 minutes", methods=["POST"])
     def login():
         if request.method == "POST":
-            user = User.query.filter_by(email=request.form.get("email", "").strip().lower(), is_active=True).first()
+            login_email = request.form.get("email", "").strip().lower()
+            user = None
+            if len(login_email) <= 254:
+                user = User.query.filter_by(email=login_email, is_active=True).first()
             if user and user.check_password(request.form.get("password", "")):
                 login_user(user)
                 return redirect(url_for("dashboard"))
