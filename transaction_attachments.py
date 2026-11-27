@@ -131,7 +131,7 @@ def register_transaction_attachment_routes(
             return redirect(url_for("login"))
         order, buyer_side, supplier_side, actor = load_order_access(order_id)
         membership = company_membership_for_user()
-        if not membership:
+        if not membership and actor["role"] != "admin":
             abort(403)
 
         deliveries = db().execute(
