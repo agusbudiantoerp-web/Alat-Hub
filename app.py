@@ -159,7 +159,7 @@ small,.muted{color:#667586}.flash{background:#fff3cd;padding:10px;border-radius:
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
 label{font-weight:600}.pill{font-size:12px;background:#eaf2fa;padding:4px 8px;border-radius:20px}
 </style></head><body><header><a class="brand" href="/">AlatHub</a><a href="/marketplace">Marketplace</a>
-{% if current_user.is_authenticated %}<a href="/dashboard">Dashboard</a><a href="/logout">Keluar</a>{% else %}<a href="/login">Masuk</a><a href="/register">Daftar</a>{% endif %}</header>
+{% if current_user.is_authenticated %}<a href="/dashboard">Dashboard</a><form method="post" action="/logout" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Keluar</button></form>{% else %}<a href="/login">Masuk</a><a href="/register">Daftar</a>{% endif %}</header>
 <main>{% for message in get_flashed_messages() %}<div class="flash">{{ message }}</div>{% endfor %}{{ body|safe }}</main></body></html>
 """
 
@@ -262,7 +262,7 @@ def create_app(test_config=None):
         <label>Email</label><input name="email" type="email" required><label>Password</label><input name="password" type="password" required>
         <button>Masuk</button></form></div>""")
 
-    @app.get("/logout")
+    @app.post("/logout")
     @login_required
     def logout():
         logout_user()
@@ -380,7 +380,7 @@ def create_app(test_config=None):
     def supplier_rfq(rfq_id):
         rfq = db.get_or_404(RFQ, rfq_id)
         company = current_user.company
-        eligible = Listing.query.filter_by(company_id=company.id, category=rfq.category).first()
+        eligible = Listing.query.filter_by(company_id=company.id, category=rfq.category, status="published").first()
         if not eligible or company.province != rfq.province or rfq.status != "open" or company.verification_status != "verified":
             abort(404)
         if request.method == "POST":
@@ -393,6 +393,8 @@ def create_app(test_config=None):
                 notes = require_platform_safe_text(request.form.get("notes", "").strip())
                 from datetime import date
                 valid_until = date.fromisoformat(request.form.get("valid_until", ""))
+                if valid_until < date.today():
+                    raise ValueError("Masa berlaku penawaran harus hari ini atau setelahnya.")
                 quote = Quote(rfq_id=rfq.id, supplier_company_id=company.id, unit_price=price,
                     lead_time=request.form.get("lead_time", "").strip(), valid_until=valid_until, notes=notes)
                 db.session.add(quote)
@@ -409,6 +411,22 @@ def create_app(test_config=None):
         <label>Lead time / ketersediaan</label><input name="lead_time" required><label>Berlaku sampai</label><input name="valid_until" type="date" required>
         <label>Catatan penawaran</label><textarea name="notes"></textarea><button>Kirim penawaran</button></form></div>""", rfq=rfq)
 
+    @app.get("/orders/<int:order_id>")
+    @login_required
+    def order_detail(order_id):
+        order = db.get_or_404(Order, order_id)
+        if current_user.company_id not in (order.buyer_company_id, order.supplier_company_id) and current_user.role != "admin":
+            abort(404)
+        quote = db.session.get(Quote, order.quote_id)
+        body = """
+        <div class="panel"><h1>Order #{{ order.id }}</h1>
+        <p>Status: {{ order.status }}</p><p>RFQ: {{ quote.rfq.title }}</p>
+        <p>Nilai penawaran: Rp {{ quote.unit_price }} per {{ quote.rfq.unit }}</p>
+        <p>Supplier: {{ quote.supplier_company.name }}</p><p>Buyer: {{ quote.rfq.buyer_company.name }}</p>
+        <p class="muted">Konfirmasi pemenuhan, perubahan status, dan sengketa akan ditambahkan pada tahap berikutnya.</p></div>
+        """
+        return page("Detail Order", body, order=order, quote=quote)
+
     @app.post("/buyer/quote/<int:quote_id>/accept")
     @role_required("buyer")
     def accept_quote(quote_id):
@@ -418,6 +436,9 @@ def create_app(test_config=None):
             abort(403)
         if Order.query.filter_by(rfq_id=rfq.id).first():
             abort(409)
+        from datetime import date
+        if quote.valid_until < date.today():
+            abort(409, description="Masa berlaku penawaran telah berakhir.")
         quote.status = "accepted"
         rfq.status = "awarded"
         order = Order(rfq_id=rfq.id, quote_id=quote.id, buyer_company_id=rfq.buyer_company_id,
