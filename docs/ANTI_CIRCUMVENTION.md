@@ -27,8 +27,9 @@ move a transaction off-platform.
 
 - `services/contact_guard.py` detects common email, phone, URL, social-handle, and
   simple obfuscated-contact patterns in plain text. Before scanning it normalizes Unicode
-  compatibility forms, removes zero-width formatting characters, and recognizes common
-  bracketed `[at]` / `[dot]` email separators. This raises the cost of casual evasion but
+  compatibility forms, removes zero-width formatting characters, recognizes common
+  bracketed `[at]` / `[dot]` email separators, and flags spaced obfuscations such as
+  `procurement at example dot co dot id`. These patterns are covered by regression tests. This raises the cost of casual evasion but
   does not defeat deliberate encoding, spacing, screenshots, or human-assisted exchange.
   Current server-side checks cover
   company registration fields, listing text fields, RFQ text fields, quotation notes
