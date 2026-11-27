@@ -97,6 +97,8 @@ def register_transaction_attachment_routes(
             abort(404)
         buyer_side = same_company_member(order["buyer_id"], actor["id"])
         supplier_side = same_company_member(order["supplier_id"], actor["id"])
+        if actor["role"] == "admin":
+            buyer_side = supplier_side = True
         if not (buyer_side or supplier_side):
             abort(404)
         return order, buyer_side, supplier_side, actor
