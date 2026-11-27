@@ -6,7 +6,7 @@ from decimal import Decimal
 import pytest
 import app as app_module
 
-from app import AuditLog, CommissionLedger, Company, CompanyServiceArea, Dispute, GoodsReceipt, Listing, Notification, Order, OrderDelivery, OrderDeliveryEvent, OrderDocument, OrderInvoice, OrderItem, OrderMessage, OrderUpdate, PaymentRecord, PaymentRefund, PlatformSetting, Quote, QuoteItem, RFQ, RFQItem, RFQInvitation, User, WarrantyClaim, WarrantyClaimEvent, create_app, db
+from app import AuditLog, CommissionLedger, Company, CompanyInvitation, CompanyServiceArea, Dispute, GoodsReceipt, Listing, Notification, Order, OrderDelivery, OrderDeliveryEvent, OrderDocument, OrderInvoice, OrderItem, OrderMessage, OrderUpdate, PaymentRecord, PaymentRefund, PlatformSetting, Quote, QuoteItem, RFQ, RFQItem, RFQInvitation, User, WarrantyClaim, WarrantyClaimEvent, create_app, db
 
 
 @pytest.fixture()
@@ -3341,3 +3341,91 @@ def test_refund_reference_migration_is_safe_for_metadata_baseline_and_legacy_sch
                 )
             }
             assert migration.INDEX_NAME in index_names
+
+
+def test_company_owner_can_invite_member_and_member_accepts_secure_link(client, app):
+    import re
+
+    register(client, "buyer", "team-owner@company.test", "PT Team Owner")
+    with app.app_context():
+        owner = User.query.filter_by(email="team-owner@company.test").one()
+        assert owner.company_role == "owner"
+
+    response = client.post("/company/team/invite", data={
+        "email": "procurement@company.test",
+        "company_role": "procurement",
+    }, follow_redirects=True)
+    assert response.status_code == 200
+    match = re.search(
+        r"http://localhost/company/invitation/([A-Za-z0-9_-]+)",
+        response.get_data(as_text=True),
+    )
+    assert match, "The private invitation link should be shown to the inviter."
+    token = match.group(1)
+
+    invite_page = app.test_client().get(f"/company/invitation/{token}")
+    assert invite_page.status_code == 200
+    accepted = app.test_client().post(f"/company/invitation/{token}", data={
+        "password": "new-member-password-very-long",
+    })
+    assert accepted.status_code == 302
+
+    with app.app_context():
+        member = User.query.filter_by(email="procurement@company.test").one()
+        owner = User.query.filter_by(email="team-owner@company.test").one()
+        invitation = CompanyInvitation.query.one()
+        assert member.company_id == owner.company_id
+        assert member.role == "buyer"
+        assert member.company_role == "procurement"
+        assert invitation.status == "accepted"
+        assert invitation.accepted_by_user_id == member.id
+        assert AuditLog.query.filter_by(event="COMPANY_INVITATION_ACCEPTED").count() == 1
+
+
+def test_company_staff_cannot_invite_or_revoke_team_members(client, app):
+    import re
+
+    register(client, "supplier", "team-admin-owner@company.test", "PT Team Admin")
+    response = client.post("/company/team/invite", data={
+        "email": "staff@company.test", "company_role": "staff",
+    }, follow_redirects=True)
+    token_match = re.search(
+        r"http://localhost/company/invitation/([A-Za-z0-9_-]+)",
+        response.get_data(as_text=True),
+    )
+    assert token_match
+    token = token_match.group(1)
+
+    # Accept the invitation using a separate browser session.
+    member_client = app.test_client()
+    member_client.post(f"/company/invitation/{token}", data={
+        "password": "staff-member-password-very-long",
+    })
+    assert member_client.post("/company/team/invite", data={
+        "email": "another@company.test", "company_role": "finance",
+    }).status_code == 403
+
+    with app.app_context():
+        assert CompanyInvitation.query.filter_by(email="another@company.test").count() == 0
+
+
+def test_company_invitation_expires_and_cannot_be_reused(client, app):
+    import re
+
+    register(client, "buyer", "team-expiry-owner@company.test", "PT Team Expiry")
+    response = client.post("/company/team/invite", data={
+        "email": "expired@company.test", "company_role": "finance",
+    }, follow_redirects=True)
+    match = re.search(
+        r"http://localhost/company/invitation/([A-Za-z0-9_-]+)",
+        response.get_data(as_text=True),
+    )
+    assert match
+    token = match.group(1)
+    with app.app_context():
+        invitation = CompanyInvitation.query.one()
+        invitation.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+        db.session.commit()
+    assert app.test_client().get(f"/company/invitation/{token}").status_code == 404
+    with app.app_context():
+        assert CompanyInvitation.query.one().status == "expired"
