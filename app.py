@@ -563,7 +563,34 @@ def create_app(test_config=None):
         <div class="grid">{% for x in listings %}<article class="item"><span class="pill">{{ x.listing_type }}</span><h3>{{ x.title }}</h3>
         <p>{{ x.description }}</p><p>{{ x.category }} · {{ x.city }}, {{ x.province }}</p>
         {% if x.price_amount is not none %}<p><b>Harga indikatif: Rp {{ x.price_amount }}{% if x.price_unit %} / {{ x.price_unit }}{% endif %}</b></p>{% else %}<p><b>Harga melalui permintaan penawaran (RFQ)</b></p>{% endif %}
-        <small>{{ x.company.name }} · {{ x.condition or '—' }} · Stok/unit: {{ x.stock_qty }}</small></article>{% else %}<p>Belum ada listing tersedia.</p>{% endfor %}</div>""", listings=listings, kind=kind, category=category, province=province, search_text=search_text)
+        <small><a href="/supplier/company/{{ x.company_id }}">{{ x.company.name }} · Profil supplier</a> · {{ x.condition or '—' }} · Stok/unit: {{ x.stock_qty }}</small></article>{% else %}<p>Belum ada listing tersedia.</p>{% endfor %}</div>""", listings=listings, kind=kind, category=category, province=province, search_text=search_text)
+
+    @app.get("/supplier/company/<int:company_id>")
+    def supplier_company_profile(company_id):
+        company = db.get_or_404(Company, company_id)
+        if company.verification_status != "verified":
+            abort(404)
+        active_listings = Listing.query.filter_by(company_id=company.id, status="published").order_by(Listing.created_at.desc()).limit(60).all()
+        completed_orders = Order.query.filter_by(supplier_company_id=company.id, status="completed").count()
+        service_areas = [row.province for row in CompanyServiceArea.query.filter_by(company_id=company.id).order_by(CompanyServiceArea.province.asc()).all()]
+        if not service_areas:
+            service_areas = [company.province]
+        body = """<h1>Profil Supplier</h1>
+        <article class="panel"><h2>{{ company.name }}</h2>
+        <p><span class="pill">Perusahaan terverifikasi</span></p>
+        <p>Lokasi kantor: {{ company.city }}, {{ company.province }}</p>
+        <p>Cakupan layanan: {{ service_areas|join(", ") }}</p>
+        <p>Katalog aktif: <b>{{ active_listings|length }}</b> (maksimal 60 ditampilkan)</p>
+        <p>Order selesai di AlatHub: <b>{{ completed_orders }}</b></p>
+        <p class="muted">Angka order hanya mencakup transaksi yang tercatat dan selesai melalui platform. Bukan audit independen atau jaminan mutu.</p></article>
+        <h2>Listing aktif</h2><div class="grid">
+        {% for x in active_listings %}<article class="item"><h3>{{ x.title }}</h3><p>{{ x.listing_type }} · {{ x.category }}</p><p>{{ x.city }}, {{ x.province }} · {{ x.condition or "—" }}</p>
+        {% if x.price_amount is not none %}<p>Harga indikatif Rp {{ x.price_amount }}{% if x.price_unit %} / {{ x.price_unit }}{% endif %}</p>{% else %}<p>Harga melalui RFQ</p>{% endif %}
+        <p>{{ x.description }}</p></article>{% else %}<p>Belum ada listing aktif.</p>{% endfor %}
+        </div><p><a href="/marketplace">Kembali ke marketplace</a></p>
+        <p>Untuk menjaga transaksi dan perlindungan kedua pihak, permintaan penawaran serta komunikasi dilanjutkan melalui AlatHub.</p>"""
+        return page("Profil Supplier", body, company=company, active_listings=active_listings,
+            completed_orders=completed_orders, service_areas=service_areas)
 
     @app.get("/notifications")
     @login_required
