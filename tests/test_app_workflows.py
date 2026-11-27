@@ -2061,6 +2061,9 @@ def test_admin_can_record_bounded_audited_refund_only_for_verified_payment(clien
     assert admin.post(f"/orders/{order_id}/status", data={
         "status": "in_progress", "reason": "Mencoba lanjut setelah refund sebagian"
     }).status_code == 409
+    assert client.post(f"/orders/{order_id}/updates", data={
+        "milestone": "received", "description": "Penerimaan barang"
+    }).status_code == 409
     second = admin.post(f"/admin/payments/{payment_id}/refund", data={
         "amount": "600000.00", "transaction_reference": "REFUND-PART-2",
         "admin_note": "Sisa pengembalian dana telah ditransfer"
