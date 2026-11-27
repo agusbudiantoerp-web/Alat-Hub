@@ -1441,7 +1441,7 @@ def test_postgres_migration_ddl_conversion():
     assert TABLE_ORDER[0] == "schema_migrations"
     assert TABLE_ORDER.index("users") < TABLE_ORDER.index("listings")
     assert TABLE_ORDER.index("orders") < TABLE_ORDER.index("order_disputes")
-    assert len(TABLE_ORDER) == 28
+    assert len(TABLE_ORDER) == 29
     assert {
         "billing_invoices", "billing_invoice_events", "billing_payments",
         "billing_payment_reversals", "platform_commission_policies",
@@ -1456,7 +1456,7 @@ def test_postgres_migration_ddl_conversion():
     assert TABLE_ORDER.index("platform_commission_policies") < TABLE_ORDER.index("order_commission_snapshots")
     assert TABLE_ORDER.index("commission_accruals") < TABLE_ORDER.index("commission_accrual_invoices")
     from scripts.migrate_sqlite_to_postgres import APPEND_ONLY_GUARDS, postgres_append_only_guard_ddl
-    assert len(APPEND_ONLY_GUARDS) == 13
+    assert len(APPEND_ONLY_GUARDS) == 15
     trigger_sql = "\\n".join(postgres_append_only_guard_ddl())
     assert "LANGUAGE plpgsql AS $alathub_guard$ BEGIN" in trigger_sql
     assert "END; $alathub_guard$" in trigger_sql
@@ -1471,6 +1471,7 @@ def test_postgres_migration_ddl_conversion():
     assert "commission invoice links are immutable" in trigger_sql
     assert "order milestone evidence is append-only" in trigger_sql
     assert "order milestone acknowledgements are append-only" in trigger_sql
+    assert "order milestone attachments are append-only" in trigger_sql
 
 
 def test_database_path_rejects_postgresql_url():
@@ -2893,6 +2894,16 @@ def test_order_milestone_evidence_buyer_acknowledgement_and_dispute(client):
     assert supplier.post(endpoint,data=payload,follow_redirects=True).status_code==200
     with flask_app.app_context():
         milestone_id=db().execute("SELECT id FROM order_milestones WHERE order_id=?",(order_id,)).fetchone()["id"]
+    from io import BytesIO
+    upload_url=f"/order/{order_id}/milestones/{milestone_id}/attachments"
+    pdf=b"%PDF-1.4\\n% AlatHub private evidence\\n"
+    uploaded=supplier.post(upload_url,data={"_csrf":csrf(supplier),"document":(BytesIO(pdf),"surat-jalan.pdf")},content_type="multipart/form-data",follow_redirects=True)
+    assert uploaded.status_code==200
+    with flask_app.app_context():
+        attachment_id=db().execute("SELECT id FROM order_milestone_attachments WHERE milestone_id=?",(milestone_id,)).fetchone()["id"]
+    download_url=f"/order/{order_id}/milestones/attachments/{attachment_id}"
+    assert buyer.get(download_url).status_code==200
+    assert outsider.get(download_url).status_code==403
     ack=f"/order/{order_id}/milestones/{milestone_id}/acknowledge"
     buyer_payload={"_csrf":csrf(buyer),"decision":"accepted","note":"Bukti pengiriman telah diperiksa dan diterima."}
     assert outsider.post(ack,data=buyer_payload).status_code==403
@@ -2901,6 +2912,9 @@ def test_order_milestone_evidence_buyer_acknowledgement_and_dispute(client):
     with flask_app.app_context():
         with pytest.raises(sqlite3.IntegrityError):
             db().execute("UPDATE order_milestones SET note='tampered' WHERE id=?",(milestone_id,))
+        db().rollback()
+        with pytest.raises(sqlite3.IntegrityError):
+            db().execute("UPDATE order_milestone_attachments SET original_filename='changed.pdf' WHERE id=?",(attachment_id,))
         db().rollback()
     second={**payload,"_csrf":csrf(supplier),"stage":"arrival","reference_code":"BA-ALH-002"}
     assert supplier.post(endpoint,data=second,follow_redirects=True).status_code==200
