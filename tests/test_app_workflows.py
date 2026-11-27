@@ -511,6 +511,7 @@ def test_buyer_can_request_quote_revision_and_supplier_can_resubmit(client, app)
         "lead_time": "2 hari",
         "valid_until": (date.today()+timedelta(days=10)).isoformat(),
         "notes": "Harga revisi dengan jadwal mobilisasi lebih cepat.",
+        "warranty_terms": "Garansi 90 hari untuk cacat manufaktur.",
     })
     assert revised.status_code == 302
     with app.app_context():
@@ -1986,6 +1987,7 @@ def test_supplier_can_renew_expired_quote_without_buyer_revision_request(client,
         "lead_time": "2 hari",
         "valid_until": (date.today()+timedelta(days=7)).isoformat(),
         "notes": "Penawaran baru dengan masa berlaku diperpanjang.",
+        "warranty_terms": "Garansi 90 hari untuk cacat manufaktur.",
     })
     assert renewed.status_code == 302
     with app.app_context():
@@ -2308,3 +2310,67 @@ def test_order_delivery_and_buyer_goods_receipt_are_tracked(client, app):
         data={"receipt_status": "partial", "notes": "Penerimaan kedua tidak boleh dibuat."},
     )
     assert duplicate.status_code == 409
+
+def test_warranty_claim_requires_buyer_supplier_workflow_and_records_history(client, app):
+    register(client, "buyer", "warranty-buyer@company.test", "PT Warranty Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="warranty-buyer@company.test").one()
+        supplier_company = Company(name="PT Warranty Supplier", province="Kalimantan Timur",
+            city="Balikpapan", verification_status="verified")
+        supplier = User(email="warranty-supplier@company.test", role="supplier",
+            company=supplier_company)
+        supplier.set_password("correct-horse-battery-staple")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Pengadaan seal hydraulic",
+            category="Spare Part", description="Seal hydraulic untuk excavator",
+            quantity=2, unit="pcs", province="Kalimantan Timur", city="Balikpapan")
+        db.session.add_all([supplier_company, supplier, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=350000, lead_time="5 hari", valid_until=date.today()+timedelta(days=7),
+            warranty_terms="Garansi 90 hari untuk cacat manufaktur.")
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer.company_id, supplier_company_id=supplier_company.id,
+            status="completed")
+        db.session.add(order)
+        db.session.commit()
+        order_id = order.id
+
+    opened = client.post(f"/orders/{order_id}/warranty", data={
+        "action": "open_claim", "category": "defect",
+        "description": "Seal hydraulic mengalami kebocoran setelah pemasangan.",
+    })
+    assert opened.status_code == 302
+    with app.app_context():
+        claim = WarrantyClaim.query.filter_by(order_id=order_id).one()
+        claim_id = claim.id
+        assert claim.status == "open"
+
+    supplier_client = app.test_client()
+    supplier_client.post("/login", data={
+        "email": "warranty-supplier@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    reviewing = supplier_client.post(f"/orders/{order_id}/warranty", data={
+        "action": "supplier_response", "claim_id": str(claim_id),
+        "status": "under_review", "resolution": "Supplier memulai pemeriksaan klaim.",
+    })
+    assert reviewing.status_code == 302
+    approved = supplier_client.post(f"/orders/{order_id}/warranty", data={
+        "action": "supplier_response", "claim_id": str(claim_id),
+        "status": "approved", "resolution": "Klaim disetujui; penggantian seal disiapkan.",
+    })
+    assert approved.status_code == 302
+
+    resolved = client.post(f"/orders/{order_id}/warranty", data={
+        "action": "buyer_confirm_resolution", "claim_id": str(claim_id),
+        "resolution": "Buyer mengonfirmasi penggantian seal telah diterima.",
+    })
+    assert resolved.status_code == 302
+    with app.app_context():
+        claim = db.session.get(WarrantyClaim, claim_id)
+        assert claim.status == "resolved"
+        assert claim.resolved_by_user_id == User.query.filter_by(
+            email="warranty-buyer@company.test").one().id
+        assert WarrantyClaimEvent.query.filter_by(claim_id=claim_id).count() == 4
