@@ -38,3 +38,16 @@ def test_s3_backend_requires_bucket(tmp_path, monkeypatch):
     monkeypatch.delenv("PRIVATE_STORAGE_BUCKET", raising=False)
     with pytest.raises(RuntimeError, match="PRIVATE_STORAGE_BUCKET"):
         put_private_object(FILENAME, b"%PDF-", "application/pdf", root=str(tmp_path))
+
+def test_company_documents_use_separate_private_namespace(tmp_path, monkeypatch):
+    monkeypatch.setenv("PRIVATE_STORAGE_BACKEND", "local")
+    payload = b"%PDF-1.7\\nprivate-company-document"
+    put_private_object(FILENAME, payload, "application/pdf", root=str(tmp_path), namespace="company-documents")
+    company_path = tmp_path / "private" / "company-documents" / FILENAME
+    order_path = tmp_path / "private" / "order-evidence" / FILENAME
+    assert company_path.exists()
+    assert not order_path.exists()
+    assert get_private_object(FILENAME, root=str(tmp_path), namespace="company-documents") == payload
+    with pytest.raises(FileNotFoundError):
+        get_private_object(FILENAME, root=str(tmp_path), namespace="order-evidence")
+    delete_private_object(FILENAME, root=str(tmp_path), namespace="company-documents")
