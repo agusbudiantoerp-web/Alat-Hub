@@ -2672,6 +2672,195 @@ def admin_disputes():
 
 
 
+
+
+@app.route("/order/<int:order_id>/invoices",methods=["GET","POST"])
+@login_required
+def order_commercial_invoices(order_id):
+    order=db().execute("SELECT * FROM orders WHERE id=?",(order_id,)).fetchone()
+    actor=current_user()
+    if not order:
+        abort(404)
+    buyer_side=same_company_member(order["buyer_id"],actor["id"])
+    supplier_side=same_company_member(order["supplier_id"],actor["id"])
+    if not (buyer_side or supplier_side):
+        abort(404)
+    can_issue=supplier_side and company_permission("issue_invoice","supplier")
+    can_acknowledge=buyer_side and company_permission("acknowledge_invoice","buyer")
+    membership=company_membership_for_user()
+    invoices=db().execute(
+        """SELECT i.*,issuer.company AS issuer_company FROM order_commercial_invoices i
+           JOIN users issuer ON issuer.id=i.issued_by
+           WHERE i.order_id=? ORDER BY i.id DESC""",
+        (order_id,)
+    ).fetchall()
+    events=db().execute(
+        """SELECT e.*,u.company AS actor_company FROM order_commercial_invoice_events e
+           JOIN order_commercial_invoices i ON i.id=e.invoice_id
+           JOIN users u ON u.id=e.actor_id
+           WHERE i.order_id=? ORDER BY e.id""",
+        (order_id,)
+    ).fetchall()
+    try:
+        accepted_snapshot=json.loads(order["accepted_snapshot"] or "{}")
+        order_total=Decimal(str(accepted_snapshot.get("price",0)))
+    except Exception:
+        order_total=Decimal("0")
+    if request.method=="POST":
+        action=request.form.get("action","")
+        now=datetime.now(timezone.utc).isoformat()
+        if action=="issue_invoice":
+            if not can_issue or order["status"] in ("cancelled","declined"):
+                abort(403)
+            from decimal import InvalidOperation
+            invoice_number=request.form.get("invoice_number","").strip()
+            due_raw=request.form.get("due_at","").strip()
+            try:
+                subtotal=Decimal(request.form.get("subtotal_amount",""))
+                tax=Decimal(request.form.get("tax_amount","0") or "0")
+                due_date=date.fromisoformat(due_raw)
+            except (InvalidOperation,ValueError,TypeError):
+                flash("Nomor invoice, subtotal, pajak, atau tanggal jatuh tempo tidak valid.")
+                return redirect(request.url)
+            total=subtotal+tax
+            if (not 3<=len(invoice_number)<=80 or contact_sharing_reason(invoice_number)
+                    or not subtotal.is_finite() or not tax.is_finite()
+                    or subtotal<=0 or tax<0 or total<=0 or total>Decimal("1e15")
+                    or due_date<today_local() or due_date>(today_local()+timedelta(days=365))
+                    or order_total<=0):
+                flash("Periksa nomor invoice, nilai, dan jatuh tempo (maksimal 365 hari).")
+                return redirect(request.url)
+            conn=db()
+            if app.config.get("DATABASE_BACKEND")=="postgresql":
+                conn.execute("SELECT id FROM orders WHERE id=? FOR UPDATE",(order_id,)).fetchone()
+            elif not conn.in_transaction:
+                conn.execute("BEGIN IMMEDIATE")
+            locked=conn.execute("SELECT accepted_snapshot FROM orders WHERE id=?",(order_id,)).fetchone()
+            try:
+                locked_total=Decimal(str(json.loads(locked["accepted_snapshot"] or "{}").get("price",0)))
+            except Exception:
+                locked_total=Decimal("0")
+            already=conn.execute(
+                "SELECT COALESCE(SUM(total_amount),0) FROM order_commercial_invoices WHERE order_id=? AND status<>'void'",
+                (order_id,)
+            ).fetchone()[0]
+            remaining=locked_total-Decimal(str(already or 0))
+            if total>remaining:
+                conn.rollback()
+                flash("Nilai invoice melebihi sisa nilai PO/quotation yang diterima.")
+                return redirect(request.url)
+            try:
+                cur=conn.execute(
+                    """INSERT INTO order_commercial_invoices
+                       (order_id,company_id,buyer_id,supplier_id,issued_by,invoice_number,currency,
+                        subtotal_amount,tax_amount,total_amount,due_at,status,created_at,updated_at)
+                       VALUES(?,?,?,?,?,?,'IDR',?,?,?,?,'issued',?,?)""",
+                    (order_id,membership["company_id"],order["buyer_id"],order["supplier_id"],
+                     actor["id"],invoice_number,float(subtotal),float(tax),float(total),due_date.isoformat(),now,now)
+                )
+            except Exception:
+                conn.rollback()
+                flash("Nomor invoice sudah digunakan atau terjadi konflik. Periksa kembali daftar invoice.")
+                return redirect(request.url)
+            conn.execute(
+                """INSERT INTO order_commercial_invoice_events
+                   (invoice_id,actor_id,event_type,from_status,to_status,note,created_at)
+                   VALUES(?,?,'invoice_issued',NULL,'issued',?,?)""",
+                (cur.lastrowid,actor["id"],"Invoice diterbitkan supplier",now)
+            )
+            notify_company_members(order["buyer_id"],"Invoice supplier diterbitkan",
+                f"Supplier menerbitkan invoice {invoice_number} untuk order #{order_id}.","/order/"+str(order_id)+"/invoices")
+            audit("commercial_invoice_issued","commercial_invoice",cur.lastrowid,invoice_number)
+            conn.commit()
+            flash("Invoice komersial berhasil diterbitkan di AlatHub.")
+            return redirect(request.url)
+        invoice_id=request.form.get("invoice_id",type=int)
+        invoice=db().execute(
+            "SELECT * FROM order_commercial_invoices WHERE id=? AND order_id=?",
+            (invoice_id,order_id)
+        ).fetchone() if invoice_id else None
+        if not invoice:
+            abort(404)
+        if action=="buyer_decision":
+            if not can_acknowledge or invoice["status"]!="issued":
+                abort(403)
+            decision=request.form.get("decision","")
+            note=request.form.get("buyer_note","").strip()
+            if decision not in ("acknowledged","disputed") or (decision=="disputed" and len(note)<20) or len(note)>2000:
+                flash("Pilih keputusan invoice yang valid. Alasan sengketa minimal 20 karakter.")
+                return redirect(request.url)
+            if decision=="acknowledged" and not note:
+                note="Buyer mengakui rincian invoice."
+            changed=db().execute(
+                """UPDATE order_commercial_invoices SET status=?,buyer_note=?,updated_at=?
+                   WHERE id=? AND status='issued'""",
+                (decision,note,now,invoice_id)
+            )
+            if changed.rowcount!=1:
+                db().rollback()
+                abort(409)
+            db().execute(
+                """INSERT INTO order_commercial_invoice_events
+                   (invoice_id,actor_id,event_type,from_status,to_status,note,created_at)
+                   VALUES(?,?,?,?,?,?,?)""",
+                (invoice_id,actor["id"],"buyer_"+decision,"issued",decision,note,now)
+            )
+            notify_company_members(order["supplier_id"],"Keputusan invoice buyer",
+                f"Buyer memperbarui invoice {invoice['invoice_number']}: {decision}.","/order/"+str(order_id)+"/invoices")
+            audit("commercial_invoice_"+decision,"commercial_invoice",invoice_id,note)
+            db().commit()
+            flash("Keputusan invoice berhasil dicatat.")
+            return redirect(request.url)
+        if action=="void_invoice":
+            if not can_issue or invoice["status"] not in ("issued","disputed"):
+                abort(403)
+            note=request.form.get("void_note","").strip()
+            if len(note)<10 or len(note)>500:
+                flash("Alasan pembatalan invoice minimal 10 karakter.")
+                return redirect(request.url)
+            changed=db().execute(
+                """UPDATE order_commercial_invoices SET status='void',updated_at=?
+                   WHERE id=? AND status IN ('issued','disputed')""",
+                (now,invoice_id)
+            )
+            if changed.rowcount!=1:
+                db().rollback()
+                abort(409)
+            db().execute(
+                """INSERT INTO order_commercial_invoice_events
+                   (invoice_id,actor_id,event_type,from_status,to_status,note,created_at)
+                   VALUES(?,?,'supplier_void',?, 'void',?,?)""",
+                (invoice_id,actor["id"],invoice["status"],note,now)
+            )
+            notify_company_members(order["buyer_id"],"Invoice supplier dibatalkan",
+                f"Invoice {invoice['invoice_number']} untuk order #{order_id} dibatalkan supplier: {note}",
+                "/order/"+str(order_id)+"/invoices")
+            audit("commercial_invoice_void","commercial_invoice",invoice_id,note)
+            db().commit()
+            flash("Invoice dibatalkan dengan catatan audit.")
+            return redirect(request.url)
+        abort(400)
+    body="""<div class=card><h1>Invoice komersial order</h1>
+    <p>Order #{{order.id}} · Status {{order.status}} · Nilai quotation/PO IDR {{'{:,.0f}'.format(order_total)}}</p>
+    <p>Invoice ini diterbitkan supplier kepada buyer. AlatHub mencatat dan memfasilitasi pengakuan/sengketa invoice; pembayaran tetap melalui kanal pembayaran yang sah dan bukan dana titipan AlatHub.</p>
+    {% if can_issue %}<h2>Terbitkan invoice</h2><form method=post><input type=hidden name=_csrf value="{{csrf}}"><input type=hidden name=action value=issue_invoice>
+    <label>Nomor invoice supplier</label><input name=invoice_number minlength=3 maxlength=80 required>
+    <label>Subtotal (IDR)</label><input name=subtotal_amount type=number min=1 step=0.01 required>
+    <label>Pajak (IDR)</label><input name=tax_amount type=number min=0 step=0.01 value=0 required>
+    <label>Jatuh tempo</label><input name=due_at type=date required>
+    <button>Terbitkan invoice</button></form>{% endif %}
+    <h2>Daftar invoice</h2>{% for i in invoices %}<div class=card><b>{{i.invoice_number}} · {{i.status|upper}}</b>
+    <p>Subtotal IDR {{'{:,.0f}'.format(i.subtotal_amount)}} · Pajak IDR {{'{:,.0f}'.format(i.tax_amount)}} · <b>Total IDR {{'{:,.0f}'.format(i.total_amount)}}</b></p>
+    <p>Jatuh tempo {{i.due_at}} · Diterbitkan {{i.created_at[:16]}} oleh {{i.issuer_company}}</p>
+    {% if i.buyer_note %}<p>Catatan buyer: {{i.buyer_note}}</p>{% endif %}
+    {% if can_acknowledge and i.status=='issued' %}<form method=post><input type=hidden name=_csrf value="{{csrf}}"><input type=hidden name=action value=buyer_decision><input type=hidden name=invoice_id value="{{i.id}}"><label>Catatan / alasan sengketa</label><textarea name=buyer_note maxlength=2000></textarea><button name=decision value=acknowledged>Akui invoice</button><button name=decision value=disputed class=danger>Sengketakan invoice</button></form>{% endif %}
+    {% if can_issue and i.status in ['issued','disputed'] %}<form method=post><input type=hidden name=_csrf value="{{csrf}}"><input type=hidden name=action value=void_invoice><input type=hidden name=invoice_id value="{{i.id}}"><label>Alasan pembatalan invoice</label><input name=void_note minlength=10 maxlength=500 required><button class=danger>Batalkan invoice</button></form>{% endif %}
+    </div>{% else %}<p>Belum ada invoice komersial.</p>{% endfor %}
+    <h2>Riwayat invoice</h2><table><tr><th>Waktu</th><th>Perubahan</th><th>Pelaku</th><th>Catatan</th></tr>{% for e in events %}<tr><td>{{e.created_at[:16]}}</td><td>{{e.from_status or '—'}} → {{e.to_status or '—'}}</td><td>{{e.actor_company}}</td><td>{{e.note}}</td></tr>{% else %}<tr><td colspan=4>Belum ada aktivitas.</td></tr>{% endfor %}</table>
+    <p><a href=/dashboard>Kembali ke dashboard</a></p></div>"""
+    return page("Invoice komersial",body,order=order,invoices=invoices,events=events,
+                can_issue=can_issue,can_acknowledge=can_acknowledge,order_total=float(order_total))
+
 @app.route("/order/<int:order_id>/warranty",methods=["GET","POST"])
 @login_required
 def order_warranty_workspace(order_id):
