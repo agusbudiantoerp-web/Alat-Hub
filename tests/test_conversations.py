@@ -119,6 +119,12 @@ def test_rfq_conversation_is_scoped_and_blocked_contact_is_not_stored(tmp_path):
             assert len(messages) == 1
             assert "0812-3456-7890" not in messages[0]["body"]
             assert [row["reason_code"] for row in moderation] == ["phone_number"]
+            moderation_audit = db().execute(
+                "SELECT context_type,reason_code FROM contact_moderation_events WHERE context_type='conversation' AND context_id=?",
+                (rfq_id,),
+            ).fetchall()
+            assert len(moderation_audit) == 1
+            assert moderation_audit[0]["reason_code"] == "phone_number"
             visits = db().execute(
                 "SELECT location,status,purpose FROM site_visits WHERE scope_type='rfq' AND scope_id=?",
                 (rfq_id,),
