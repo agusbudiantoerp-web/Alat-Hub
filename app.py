@@ -385,8 +385,8 @@ def create_app(test_config=None):
             query = query.filter(func.lower(Listing.province) == province.lower())
         if search_text:
             pattern = "%" + search_text.replace("%", "\\%").replace("_", "\\_") + "%"
-            query = query.filter(db.or_(Listing.title.ilike(pattern, escape="\\\\"), Listing.description.ilike(pattern, escape="\\\\"),
-                Listing.brand.ilike(pattern, escape="\\\\"), Listing.model.ilike(pattern, escape="\\\\")))
+            query = query.filter(db.or_(Listing.title.ilike(pattern, escape="\\"), Listing.description.ilike(pattern, escape="\\"),
+                Listing.brand.ilike(pattern, escape="\\"), Listing.model.ilike(pattern, escape="\\")))
         listings = query.order_by(Listing.created_at.desc()).limit(100).all()
         return page("Marketplace", """<h1>Marketplace</h1><p>Hanya listing aktif dari perusahaan terverifikasi yang ditampilkan.</p>
         <form method="get" class="panel"><label>Kata kunci</label><input name="q" value="{{ search_text }}" placeholder="Excavator, hydraulic filter, dump truck">
