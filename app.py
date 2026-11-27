@@ -1,4 +1,4 @@
-import os, sqlite3, secrets, math, uuid, json, hashlib, zipfile, tempfile, shutil, stat, logging, time
+import os, sqlite3, secrets, math, uuid, json, hashlib, zipfile, tempfile, shutil, stat, logging, time, unicodedata
 from pathlib import Path
 import click
 from datetime import datetime, date, timezone, timedelta
@@ -2078,7 +2078,16 @@ def order_messages(order_id):
             r"(?<!\d)(?:\+?62|0)[ .()-]*\d(?:[ .()-]*\d){7,}(?!\d)",
             r"(?i)\b(?:rekening|no\.?\s*rek|nomor\s*rekening|transfer\s*langsung|bayar\s*langsung|whatsapp|wa\s*di)\b",
         ]
-        if any(re.search(pattern,body) for pattern in contact_patterns):
+        # Normalize compatibility characters and invisible formatting marks before scanning.
+        normalized=unicodedata.normalize("NFKC",body)
+        normalized="".join(ch for ch in normalized if unicodedata.category(ch)!="Cf")
+        compact=re.sub(r"[^a-z0-9]+","",normalized.casefold())
+        digit_sequence=re.sub(r"\\D","",normalized)
+        obfuscated_bypass_terms=("whatsapp","nomorrekening","transferlangsung","bayarlangsung","hubungisaya","kontakpribadi")
+        contact_detected=(any(re.search(pattern,normalized) for pattern in contact_patterns)
+            or any(term in compact for term in obfuscated_bypass_terms)
+            or (10<=len(digit_sequence)<=15 and len(digit_sequence)==sum(ch.isdigit() for ch in normalized)))
+        if contact_detected:
             flash("Pesan terdeteksi berisi kontak, tautan, atau instruksi pembayaran di luar platform. Hapus informasi tersebut dan gunakan alur transaksi AlatHub.")
             return redirect(url_for("order_messages",order_id=order_id))
         now=datetime.now(timezone.utc)
