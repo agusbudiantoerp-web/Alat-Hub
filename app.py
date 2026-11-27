@@ -1199,6 +1199,12 @@ def create_app(test_config=None):
             abort(400, description=str(exc))
         if not reference or len(reference) > 120:
             abort(400, description="Nomor referensi transfer wajib diisi (maksimal 120 karakter).")
+        reference = " ".join(reference.split())
+        duplicate_reference = PaymentRecord.query.filter(
+            func.lower(func.trim(PaymentRecord.transaction_reference)) == reference.casefold()
+        ).first()
+        if duplicate_reference:
+            abort(409, description="Referensi transfer ini sudah pernah digunakan pada pengajuan pembayaran AlatHub.")
         proof = OrderDocument.query.filter_by(
             order_id=order.id, uploaded_by_company_id=current_user.company_id
         ).filter(func.lower(OrderDocument.document_type) == "bukti transfer").first()
@@ -1407,6 +1413,14 @@ def create_app(test_config=None):
             invoice = ensure_order_invoice(db.session.get(Order, payment.order_id), current_user.id)
             if invoice is None or Decimal(str(payment.amount)) != Decimal(str(invoice.total_amount)):
                 abort(409, description="Nominal pembayaran tidak sama dengan total proforma invoice.")
+            duplicate_reference = PaymentRecord.query.filter(
+                func.lower(func.trim(PaymentRecord.transaction_reference)) ==
+                    payment.transaction_reference.strip().casefold(),
+                PaymentRecord.id != payment.id,
+                PaymentRecord.status == "verified",
+            ).first()
+            if duplicate_reference:
+                abort(409, description="Referensi transfer yang sama sudah diverifikasi pada pembayaran lain.")
             if PaymentRecord.query.filter(
                 PaymentRecord.order_id == payment.order_id,
                 PaymentRecord.status == "verified",
