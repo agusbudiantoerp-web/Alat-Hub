@@ -114,3 +114,9 @@ operasional dan legal selesai diverifikasi.
 - [x] Pemeriksaan dilakukan di server untuk buyer dan admin; tidak bergantung pada tombol UI.
 - [x] Penyelesaian sengketa harus tercatat sebagai resolved atau rejected beserta catatan admin sebelum order dapat diselesaikan.
 - [x] Regression test mencakup sengketa open, under_review, dan penyelesaian setelah sengketa ditutup.
+
+
+## Referensi pembayaran lintas order (implemented)
+- [x] Menolak referensi transfer yang sudah pernah dipakai pada pengajuan pembayaran lain setelah normalisasi spasi dan kapitalisasi.
+- [x] Memeriksa ulang referensi sebelum admin mengesahkan pembayaran untuk mencegah satu referensi bank disahkan pada dua order.
+- [x] Regression test untuk referensi yang sama dengan variasi huruf besar/kecil dan spasi.
