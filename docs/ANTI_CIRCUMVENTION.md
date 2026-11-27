@@ -25,7 +25,7 @@ move a transaction off-platform.
 
 ## Technical controls (layered)
 
-- `services/contact_guard.py` detects common email, phone, URL, social-handle, and
+- `services/contact_guard.py` applies a shared 10,000-character maximum to every free-text value passed through its validation helper, before contact-pattern scanning, and detects common email, phone, URL, social-handle, and
   simple obfuscated-contact patterns in plain text. URL checks include HTTP(S), FTP, `www.` and common `hxxp(s)://` disguises, including whitespace around URL separators. Before scanning it normalizes Unicode
   compatibility forms, removes zero-width formatting characters, recognizes common
   bracketed `[at]` / `[dot]` email separators, and flags spaced obfuscations such as
