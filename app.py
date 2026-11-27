@@ -119,6 +119,16 @@ class Order(db.Model):
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
 
 
+class RFQMessage(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    rfq_id = db.Column(db.Integer, db.ForeignKey("rfq.id"), nullable=False, index=True)
+    sender_user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    sender_company_id = db.Column(db.Integer, db.ForeignKey("company.id"), nullable=False)
+    recipient_company_id = db.Column(db.Integer, db.ForeignKey("company.id"), nullable=False)
+    body = db.Column(db.Text, nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+
+
 class AuditLog(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     actor_user_id = db.Column(db.Integer, db.ForeignKey("user.id"))
@@ -291,7 +301,7 @@ def create_app(test_config=None):
             rfqs = RFQ.query.filter_by(buyer_company_id=current_user.company_id).order_by(RFQ.created_at.desc()).all()
             return page("Dashboard Buyer", """<h1>Dashboard Buyer</h1><a class="btn" href="/buyer/rfq/new">Buat RFQ</a>
             {% for r in rfqs %}<article class="item"><h3>{{ r.title }}</h3><p>{{ r.category }} · {{ r.quantity }} {{ r.unit }} · {{ r.city }}</p>
-            <p>Status: {{ r.status }} · {{ r.quotes|length }} penawaran</p><a href="/buyer/rfq/{{ r.id }}">Lihat penawaran</a></article>{% else %}<p>Belum ada RFQ.</p>{% endfor %}""", rfqs=rfqs)
+            <p>Status: {{ r.status }} · {{ r.quotes|length }} penawaran</p><a href="/buyer/rfq/{{ r.id }}">Lihat penawaran</a> · <a href="/rfq/{{ r.id }}/messages">Pesan di AlatHub</a></article>{% else %}<p>Belum ada RFQ.</p>{% endfor %}""", rfqs=rfqs)
         if current_user.role == "supplier":
             company = current_user.company
             rfqs = RFQ.query.filter(RFQ.status == "open", RFQ.category.in_(
@@ -300,7 +310,7 @@ def create_app(test_config=None):
             listings = Listing.query.filter_by(company_id=company.id).all()
             return page("Dashboard Supplier", """<h1>Dashboard Supplier</h1><p>Status perusahaan: {{ company.verification_status }}</p>
             <a class="btn" href="/supplier/listing/new">Tambah listing</a><h2>RFQ yang cocok</h2>
-            {% for r in rfqs %}<article class="item"><h3>{{ r.title }}</h3><p>{{ r.category }} · {{ r.quantity }} {{ r.unit }} · {{ r.city }}</p><a href="/supplier/rfq/{{ r.id }}">Buat penawaran</a></article>{% else %}<p>Belum ada RFQ yang cocok dengan kategori dan provinsi perusahaan.</p>{% endfor %}
+            {% for r in rfqs %}<article class="item"><h3>{{ r.title }}</h3><p>{{ r.category }} · {{ r.quantity }} {{ r.unit }} · {{ r.city }}</p><a href="/supplier/rfq/{{ r.id }}">Buat penawaran</a> · <a href="/rfq/{{ r.id }}/messages">Kanal komunikasi</a></article>{% else %}<p>Belum ada RFQ yang cocok dengan kategori dan provinsi perusahaan.</p>{% endfor %}
             <h2>Listing saya</h2>{% for x in listings %}<p>{{ x.title }} — {{ x.status }}</p>{% endfor %}""", rfqs=rfqs, listings=listings, company=company)
         return page("Dashboard", "<h1>Dashboard</h1><p>Peran tidak dikenal.</p>")
 
@@ -424,6 +434,75 @@ def create_app(test_config=None):
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Harga satuan (IDR)</label><input name="unit_price" type="number" min="1" required>
         <label>Pajak (IDR)</label><input name="tax_amount" type="number" min="0" step="0.01" value="0"><label>Biaya pengiriman / mobilisasi (IDR)</label><input name="delivery_charge" type="number" min="0" step="0.01" value="0"><label>Lead time / ketersediaan</label><input name="lead_time" required><label>Berlaku sampai</label><input name="valid_until" type="date" required>
         <label>Catatan penawaran</label><textarea name="notes"></textarea><button>Kirim penawaran</button></form></div>""", rfq=rfq)
+
+    @app.route("/rfq/<int:rfq_id>/messages", methods=["GET", "POST"])
+    @login_required
+    def rfq_messages(rfq_id):
+        rfq = db.get_or_404(RFQ, rfq_id)
+        is_buyer = current_user.company_id == rfq.buyer_company_id
+        is_awarded_supplier = Order.query.filter_by(
+            rfq_id=rfq.id, supplier_company_id=current_user.company_id
+        ).first() is not None
+        eligible_listing = Listing.query.filter_by(
+            company_id=current_user.company_id, category=rfq.category, status="published"
+        ).first()
+        is_eligible_supplier = (
+            current_user.role == "supplier"
+            and current_user.company.verification_status == "verified"
+            and current_user.company.province == rfq.province
+            and eligible_listing is not None
+            and rfq.status == "open"
+        )
+        if not (is_buyer or is_awarded_supplier or is_eligible_supplier):
+            abort(404)
+        if request.method == "POST":
+            try:
+                body = require_platform_safe_text(request.form.get("body", "").strip())
+                if not body:
+                    raise ValueError("Pesan tidak boleh kosong.")
+                recipient_company_id = (
+                    rfq.buyer_company_id if not is_buyer else
+                    request.form.get("recipient_company_id", type=int)
+                )
+                if is_buyer:
+                    allowed_suppliers = {
+                        q.supplier_company_id for q in Quote.query.filter_by(rfq_id=rfq.id).all()
+                    }
+                    if recipient_company_id not in allowed_suppliers:
+                        raise ValueError("Penerima pesan bukan supplier yang terdaftar pada RFQ ini.")
+                else:
+                    recipient_company_id = rfq.buyer_company_id
+                message = RFQMessage(
+                    rfq_id=rfq.id, sender_user_id=current_user.id,
+                    sender_company_id=current_user.company_id,
+                    recipient_company_id=recipient_company_id, body=body,
+                )
+                db.session.add(message)
+                db.session.flush()
+                db.session.add(AuditLog(actor_user_id=current_user.id, event="RFQ_MESSAGE_SENT",
+                    object_type="rfq_message", object_id=message.id))
+                db.session.commit()
+                flash("Pesan tersimpan di kanal komunikasi AlatHub.")
+                return redirect(url_for("rfq_messages", rfq_id=rfq.id))
+            except ValueError as exc:
+                db.session.rollback()
+                flash(str(exc))
+        messages = RFQMessage.query.filter(
+            RFQMessage.rfq_id == rfq.id,
+            db.or_(
+                RFQMessage.sender_company_id == current_user.company_id,
+                RFQMessage.recipient_company_id == current_user.company_id,
+            ),
+        ).order_by(RFQMessage.created_at.asc()).all()
+        return page("Pesan RFQ", """
+        <div class="panel"><h1>Kanal komunikasi RFQ #{{ rfq.id }}</h1>
+        <p>{{ rfq.title }} · Pesan hanya dapat dikirim kepada pihak yang berhak.</p>
+        {% for m in messages %}<article class="item"><small>{{ m.created_at }} · Perusahaan #{{ m.sender_company_id }}</small><p>{{ m.body }}</p></article>{% else %}<p>Belum ada pesan.</p>{% endfor %}
+        <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% if is_buyer %}<label>Supplier penerima</label><select name="recipient_company_id" required>{% for q in rfq.quotes %}<option value="{{ q.supplier_company_id }}">{{ q.supplier_company.name }}</option>{% endfor %}</select>{% endif %}
+        <label>Pesan (kontak pribadi dan tautan eksternal tidak diperbolehkan)</label><textarea name="body" required maxlength="5000"></textarea>
+        <button>Kirim pesan melalui AlatHub</button></form></div>
+        """, rfq=rfq, messages=messages, is_buyer=is_buyer)
 
     @app.get("/orders/<int:order_id>")
     @login_required
