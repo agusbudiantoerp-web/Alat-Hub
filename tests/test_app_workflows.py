@@ -2,7 +2,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from app import Company, Listing, Notification, Order, Quote, RFQ, User, create_app, db
+from app import Company, CompanyServiceArea, Listing, Notification, Order, Quote, RFQ, User, create_app, db
 
 
 @pytest.fixture()
@@ -383,3 +383,37 @@ def test_health_checks_database_and_security_headers(client):
     assert response.headers["X-Content-Type-Options"] == "nosniff"
     assert response.headers["X-Frame-Options"] == "DENY"
     assert "frame-ancestors 'none'" in response.headers["Content-Security-Policy"]
+
+
+
+def test_supplier_service_area_matches_rfqs_outside_home_province(client, app):
+    register(client, "supplier", "supplier@company.test", "PT Supplier")
+    with app.app_context():
+        supplier = User.query.filter_by(email="supplier@company.test").one()
+        supplier.company.verification_status = "verified"
+        db.session.add(Listing(company_id=supplier.company_id, listing_type="rental",
+            title="Excavator 20 ton", category="Excavator", description="Rental excavator",
+            province="Kalimantan Timur", city="Balikpapan", status="published"))
+        buyer_company = Company(name="PT Buyer", province="DKI Jakarta",
+            city="Jakarta Selatan", verification_status="verified")
+        rfq = RFQ(buyer_company=buyer_company, title="Rental excavator Jakarta",
+            category="Excavator", description="Kebutuhan proyek Jakarta", quantity=1,
+            unit="unit", province="DKI Jakarta", city="Jakarta Selatan")
+        db.session.add_all([buyer_company, rfq])
+        db.session.commit()
+        rfq_id = rfq.id
+
+    saved = client.post("/supplier/service-areas", data={
+        "provinces": "DKI Jakarta\nJawa Barat",
+    }, follow_redirects=True)
+    assert saved.status_code == 200
+    assert b"Cakupan layanan supplier diperbarui" in saved.data
+    dashboard = client.get("/dashboard")
+    assert dashboard.status_code == 200
+    assert b"Rental excavator Jakarta" in dashboard.data
+    assert client.get(f"/supplier/rfq/{rfq_id}").status_code == 200
+    with app.app_context():
+        assert CompanyServiceArea.query.filter_by(
+            company_id=User.query.filter_by(email="supplier@company.test").one().company_id,
+            province="DKI Jakarta",
+        ).count() == 1
