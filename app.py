@@ -380,7 +380,8 @@ def create_app(test_config=None):
         return page("Marketplace", """<h1>Marketplace</h1><p>Hanya listing aktif dari perusahaan terverifikasi yang ditampilkan.</p>
         <div class="grid">{% for x in listings %}<article class="item"><span class="pill">{{ x.listing_type }}</span><h3>{{ x.title }}</h3>
         <p>{{ x.description }}</p><p>{{ x.category }} · {{ x.city }}, {{ x.province }}</p>
-        <small>{{ x.company.name }} · {{ x.condition or '—' }}</small></article>{% else %}<p>Belum ada listing tersedia.</p>{% endfor %}</div>""", listings=listings)
+        {% if x.price_amount is not none %}<p><b>Harga indikatif: Rp {{ x.price_amount }}{% if x.price_unit %} / {{ x.price_unit }}{% endif %}</b></p>{% else %}<p><b>Harga melalui permintaan penawaran (RFQ)</b></p>{% endif %}
+        <small>{{ x.company.name }} · {{ x.condition or '—' }} · Stok/unit: {{ x.stock_qty }}</small></article>{% else %}<p>Belum ada listing tersedia.</p>{% endfor %}</div>""", listings=listings)
 
     @app.get("/notifications")
     @login_required
@@ -492,10 +493,19 @@ def create_app(test_config=None):
                 kind = request.form.get("listing_type")
                 if kind not in ("equipment", "rental", "truck", "part"):
                     raise ValueError("Jenis listing tidak valid.")
+                price_raw = request.form.get("price_amount", "").strip()
+                price_amount = None if not price_raw else float(price_raw)
+                stock_qty = int(request.form.get("stock_qty", "1"))
+                price_unit = require_platform_safe_text(request.form.get("price_unit", "").strip())
+                if price_amount is not None and (not math.isfinite(price_amount) or price_amount < 0 or price_amount > 1_000_000_000_000):
+                    raise ValueError("Harga indikatif harus berupa angka valid dan tidak negatif.")
+                if stock_qty < 1 or stock_qty > 10_000_000:
+                    raise ValueError("Jumlah unit/stok harus antara 1 dan 10.000.000.")
                 item = Listing(company_id=current_user.company_id, title=title, description=description,
                     listing_type=kind, category=category,
                     province=current_user.company.province, city=current_user.company.city,
-                    brand=brand, model=model, capacity=capacity, condition=condition)
+                    brand=brand, model=model, capacity=capacity, condition=condition,
+                    price_amount=price_amount, price_unit=price_unit or None, stock_qty=stock_qty)
                 if not item.category:
                     raise ValueError("Kategori wajib diisi.")
                 db.session.add(item)
@@ -509,7 +519,7 @@ def create_app(test_config=None):
                 flash(str(exc))
         body = """<div class="panel"><h1>Tambah listing</h1><form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>Nama listing</label><input name="title" required><label>Jenis</label><select name="listing_type"><option value="equipment">Jual alat berat</option><option value="rental">Rental alat berat</option><option value="truck">Dump truck</option><option value="part">Spare part</option></select>
-        <label>Kategori</label><input name="category" required><label>Brand</label><input name="brand"><label>Model</label><input name="model"><label>Kapasitas</label><input name="capacity"><label>Kondisi</label><input name="condition"><label>Deskripsi</label><textarea name="description" required></textarea><button>Kirim untuk review</button></form></div>"""
+        <label>Kategori</label><input name="category" required><label>Brand</label><input name="brand"><label>Model</label><input name="model"><label>Kapasitas</label><input name="capacity"><label>Kondisi</label><input name="condition"><label>Harga indikatif (IDR, opsional)</label><input name="price_amount" type="number" min="0" step="0.01"><label>Satuan harga (contoh: per hari, per unit, per pcs)</label><input name="price_unit"><label>Jumlah unit / stok tersedia</label><input name="stock_qty" type="number" min="1" max="10000000" value="1" required><label>Deskripsi</label><textarea name="description" required></textarea><button>Kirim untuk review</button></form></div>"""
         return page("Tambah listing", body)
 
     @app.route("/buyer/rfq/new", methods=["GET", "POST"])
