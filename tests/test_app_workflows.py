@@ -259,3 +259,52 @@ def test_buyer_can_request_quote_revision_and_supplier_can_resubmit(client, app)
         assert updated.revision == 2
         assert updated.status == "revised"
         assert float(updated.unit_price) == 950000
+
+
+
+def test_order_dispute_is_recorded_and_admin_can_resolve(client, app):
+    register(client, "buyer", "buyer@company.test", "PT Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="buyer@company.test").one()
+        supplier_company = Company(name="PT Supplier", province="Kalimantan Timur",
+            city="Balikpapan", verification_status="verified")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Rental excavator",
+            category="Excavator", description="Rental unit", quantity=1, unit="unit",
+            province="Kalimantan Timur", city="Balikpapan")
+        db.session.add_all([supplier_company, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=1000000, lead_time="3 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id, buyer_company_id=buyer.company_id,
+            supplier_company_id=supplier_company.id, status="in_progress")
+        db.session.add(order)
+        db.session.commit()
+        order_id = order.id
+
+    opened = client.post(f"/orders/{order_id}/dispute", data={
+        "category": "delivery",
+        "description": "Unit belum tiba sesuai jadwal mobilisasi yang disepakati.",
+    }, follow_redirects=True)
+    assert opened.status_code == 200
+    assert b"Kendala tercatat" in opened.data
+
+    admin = app.test_client()
+    admin.post("/login", data={
+        "email": "admin@alathub.test",
+        "password": "admin-password-very-long",
+    })
+    with app.app_context():
+        from app import Dispute
+        dispute_id = Dispute.query.one().id
+    resolved = admin.post(f"/admin/dispute/{dispute_id}/resolve", data={
+        "status": "resolved",
+        "resolution_note": "Tim operasional mengonfirmasi jadwal pengiriman pengganti.",
+    })
+    assert resolved.status_code == 302
+    with app.app_context():
+        from app import Dispute
+        dispute = db.session.get(Dispute, dispute_id)
+        assert dispute.status == "resolved"
+        assert dispute.resolved_by_user_id is not None
