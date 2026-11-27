@@ -85,3 +85,11 @@ operasional dan legal selesai diverifikasi.
 - [x] Laporan operasional CSV khusus admin untuk order, pembayaran, komisi, dan sengketa dengan filter tanggal UTC dan perlindungan formula spreadsheet.
 
 - [x] Profil supplier publik untuk perusahaan terverifikasi: lokasi dan area layanan, katalog aktif, jumlah order selesai; tidak menampilkan kontak langsung dan menyaring listing non-publik.
+
+
+## Buyer quote comparison (implemented)
+- Buyer RFQ detail now includes a side-by-side comparison of supplier verification status, unit price, tax, delivery/mobilization, estimated total, lead time, validity date, and quote status.
+- Estimated totals use the same calculation as quote ranking and proforma order pricing: unit price × RFQ quantity + tax + delivery/mobilization.
+- Supplier names link to verified public company profiles. Profiles do not expose direct phone/email; buyer clarification remains in AlatHub messaging.
+- Verification status is shown explicitly so a pending supplier is not mistaken for a verified company.
+- Automated regression coverage added for comparison values, profile links, pending verification labels, and contact privacy.
