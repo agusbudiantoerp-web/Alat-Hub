@@ -81,8 +81,7 @@ and a rollback plan.
 AlatHub is designed to reduce off-platform leakage by keeping RFQs, supplier discovery,
 quotations, revisions, acceptance, and order history inside the platform. Contact
 details are not intentionally exposed in public listing pages or supplier RFQ feeds.
-The current text detector is heuristic: it can miss obfuscated or image-based contact
-details and may produce false positives. Current checks cover registration, listing,
+The current text detector is heuristic: it detects email addresses, phone numbers, social handles, full external URLs, and standalone external domains (including common Indonesian domains and short-link domains). It can still miss obfuscated or image-based contact details and may produce false positives. Current checks cover registration, listing,
 RFQ, quotation, order-note, and RFQ-message fields. Internal RFQ messages are limited
 to the buyer and eligible/awarded suppliers, with server-side contact screening.
 Attachments, OCR, and any new free-text fields still need separate scanning and
