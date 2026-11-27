@@ -230,6 +230,9 @@ class CommissionLedger(db.Model):
     admin_note = db.Column(db.String(500), default="")
     waived_by_user_id = db.Column(db.Integer, db.ForeignKey("user.id"))
     waived_at = db.Column(db.DateTime(timezone=True))
+    payment_reference = db.Column(db.String(120), default="")
+    paid_by_user_id = db.Column(db.Integer, db.ForeignKey("user.id"))
+    paid_at = db.Column(db.DateTime(timezone=True))
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
 
 
@@ -1159,8 +1162,12 @@ def create_app(test_config=None):
         <p>Komisi dibekukan sebagai snapshot saat order dibuat; perubahan tarif hanya berlaku untuk order baru. Komisi belum otomatis dipotong atau ditagih.</p>
         {% for row in ledger %}<article class="item"><b><a href="/orders/{{ row.order_id }}">Order #{{ row.order_id }}</a></b>
         <p>Supplier ID {{ row.supplier_company_id }} · Tarif {{ '%.2f'|format(row.rate_bps / 100) }}% · Dasar Rp {{ row.basis_amount }} · Komisi Rp {{ row.commission_amount }}</p>
-        <p>Status: {{ row.status }} · {{ row.created_at }}</p>
-        {% if row.status in ['due','pending_completion'] %}<form method="post" action="/admin/commission/{{ row.id }}/waive">
+        <p>Status: {{ row.status }} · {{ row.created_at }}</p>{% if row.payment_reference %}<p>Referensi pembayaran: {{ row.payment_reference }} · Diterima {{ row.paid_at }}</p>{% endif %}
+        {% if row.status == 'due' %}<form method="post" action="/admin/commission/{{ row.id }}/mark-paid" class="item">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<input name="payment_reference" maxlength="120" placeholder="Referensi transfer komisi supplier" required>
+<button>Catat komisi diterima</button></form>{% endif %}
+{% if row.status in ['due','pending_completion'] %}<form method="post" action="/admin/commission/{{ row.id }}/waive">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input name="reason" maxlength="500" placeholder="Alasan pembebasan komisi" required>
         <button>Waive komisi (catat alasan)</button></form>{% endif %}
@@ -1195,6 +1202,28 @@ def create_app(test_config=None):
         flash("Tarif komisi tersimpan dan hanya berlaku untuk order baru.")
         return redirect(url_for("admin_commission"))
 
+    @app.post("/admin/commission/<int:ledger_id>/mark-paid")
+    @role_required("admin")
+    def mark_commission_paid(ledger_id):
+        ledger = db.get_or_404(CommissionLedger, ledger_id)
+        if ledger.status != "due":
+            abort(409, description="Hanya komisi jatuh tempo yang dapat dicatat lunas.")
+        try:
+            reference = require_platform_safe_text(request.form.get("payment_reference", "").strip())
+        except ValueError as exc:
+            abort(400, description=str(exc))
+        if not reference or len(reference) > 120:
+            abort(400, description="Referensi pembayaran komisi wajib diisi.")
+        ledger.status = "paid"
+        ledger.payment_reference = reference
+        ledger.paid_by_user_id = current_user.id
+        ledger.paid_at = utcnow()
+        db.session.add(AuditLog(actor_user_id=current_user.id, event="COMMISSION_MARKED_PAID",
+            object_type="order", object_id=ledger.order_id,
+            details=f"Komisi Rp {ledger.commission_amount} diterima; referensi {reference}"))
+        db.session.commit()
+        flash("Penerimaan komisi dicatat. Pastikan transfer benar-benar sudah masuk.")
+        return redirect(url_for("admin_commission"))
     @app.post("/admin/commission/<int:ledger_id>/waive")
     @role_required("admin")
     def waive_commission(ledger_id):
