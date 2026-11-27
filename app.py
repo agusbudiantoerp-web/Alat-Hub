@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import math
 from datetime import datetime, timezone
 from functools import wraps
 
@@ -428,8 +429,8 @@ def create_app(test_config=None):
                 title = require_platform_safe_text(request.form.get("title", "").strip())
                 description = require_platform_safe_text(request.form.get("description", "").strip())
                 quantity = float(request.form.get("quantity", "0"))
-                if quantity <= 0:
-                    raise ValueError("Kuantitas harus lebih besar dari nol.")
+                if not math.isfinite(quantity) or quantity <= 0 or quantity > 1_000_000_000:
+                    raise ValueError("Kuantitas harus berupa angka positif yang valid.")
                 rfq = RFQ(buyer_company_id=current_user.company_id, title=title, description=description,
                     category=require_platform_safe_text(request.form.get("category", "").strip()), quantity=quantity,
                     unit=require_platform_safe_text(request.form.get("unit", "unit").strip()), province=current_user.company.province,
@@ -482,8 +483,10 @@ def create_app(test_config=None):
                 price = float(request.form.get("unit_price", "0"))
                 tax_amount = float(request.form.get("tax_amount", "0") or 0)
                 delivery_charge = float(request.form.get("delivery_charge", "0") or 0)
-                if price <= 0 or tax_amount < 0 or delivery_charge < 0:
-                    raise ValueError("Harga satuan harus lebih besar dari nol.")
+                if (not all(math.isfinite(value) for value in (price, tax_amount, delivery_charge))
+                    or price <= 0 or tax_amount < 0 or delivery_charge < 0
+                    or max(price, tax_amount, delivery_charge) > 1_000_000_000_000):
+                    raise ValueError("Harga dan biaya harus berupa angka positif yang valid.")
                 notes = require_platform_safe_text(request.form.get("notes", "").strip())
                 from datetime import date
                 valid_until = date.fromisoformat(request.form.get("valid_until", ""))
