@@ -82,3 +82,14 @@ Contact masking is implemented as a friction and privacy control, not a guarante
 - [x] Evidence and acknowledgements are append-only in SQLite and PostgreSQL; outsiders cannot submit or acknowledge evidence.
 - [x] PostgreSQL migration 0007 and application migration ledger version 19 are registered. SQLite-to-PostgreSQL importer now includes all 28 schema tables and carries the milestone append-only guards.
 - [ ] Run the milestone, migration, and full acceptance tests on an allocated GitHub Actions runner.
+
+
+## 2026-11-27 — Private evidence file uploads
+
+- [x] Supplier can attach PDF/JPG/PNG evidence to an order milestone (1 byte–5 MiB) after order confirmation.
+- [x] Uploads are stored under a private storage directory with UUID filenames; original filenames are metadata only. File signature/image decoding is checked before persistence.
+- [x] Downloads require login and order-party membership (or admin role), use attachment disposition, and send private/no-store, nosniff, sandbox headers.
+- [x] Attachment metadata is append-only in SQLite and PostgreSQL; failed database writes remove the just-written file.
+- [x] PostgreSQL migration 0008 is registered as app migration version 20; SQLite-to-PostgreSQL importer includes all 29 tables and 15 append-only guards.
+- [ ] Configure durable private object storage for production deployment. Local filesystem uploads are not guaranteed to survive ephemeral hosting restarts/redeployments.
+- [ ] Execute upload/download authorization and full test suite on a GitHub Actions runner.
