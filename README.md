@@ -8,7 +8,7 @@ verification, qualified RFQs, supplier quotations, and platform-recorded orders.
 
 - Flask application factory and SQLAlchemy data models.
 - Buyer and supplier registration, password hashing, login, logout, and role checks.
-- Company verification status and admin verification workflow.
+- Company verification status, admin verification workflow, audited company suspension/restoration, and forced logout for suspended active sessions.
 - Listings remain private until an administrator approves them and the company is verified; suppliers can set optional indicative IDR pricing, price units, and available stock/unit counts.
 - Public marketplace only displays approved listings from verified companies, with keyword/type/category/province filters and optional indicative pricing/stock display.
 - Buyer RFQs with optional target-needed dates and category/province-based supplier matching; company registration is restricted to canonical Indonesian province names.
@@ -97,7 +97,7 @@ coverage, and auditable contact disclosure after order award.
 - Payment collection, escrow, payouts, and commission settlement are not implemented.
 - Order lifecycle supports supplier confirmation, in-progress, buyer completion, and limited pre-progress cancellation. In-platform dispute intake and admin resolution are implemented; delivery evidence, SLA handling, and richer status history views remain incomplete.
 - Multi-line RFQs, quotation comparison tools, attachments, and external notification delivery remain incomplete.
-- Admin suspension, rejection reasons, and complaint handling remain incomplete. The audit interface currently shows the latest 200 events with event-type filtering; date ranges, export, and deeper search remain incomplete.
+- Admin company suspension/restoration and listing rejection with mandatory audited reasons are implemented. Company-level suspension deactivates company users; active sessions are forced to log out. Dedicated account-level suspension and complaint SLA management remain incomplete. The audit interface currently shows the latest 200 events with event-type filtering; date ranges, export, and deeper search remain incomplete.
 - Database migrations and comprehensive PostgreSQL integration tests are still required.
 - Uploaded document/image scanning and object storage are not implemented.
 - Privacy policy, terms, supplier/buyer agreements, and operational support procedures
