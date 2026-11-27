@@ -1244,11 +1244,12 @@ def create_app(test_config=None):
                 if (rfq.status != "open" or company.verification_status != "verified"
                     or not supplier_covers_province(company.id, company.province, rfq.province)
                     or not Listing.query.filter_by(company_id=company.id, category=rfq.category,
-                        status="published").first()):
+                        status="published").populate_existing().first()):
                     abort(409, description="RFQ sudah ditutup atau perusahaan tidak lagi memenuhi syarat untuk mengirim penawaran.")
                 fresh_invitation = RFQInvitation.query.filter_by(
                     rfq_id=rfq.id, supplier_company_id=company.id
-                ).first()
+                ).populate_existing().first()
+                invitation = fresh_invitation
                 if fresh_invitation and fresh_invitation.status in ("withdrawn", "declined", "expired"):
                     abort(409, description="Undangan RFQ tidak lagi aktif.")
                 existing_quote = Quote.query.filter_by(rfq_id=rfq.id, supplier_company_id=company.id).first()
