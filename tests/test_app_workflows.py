@@ -3,6 +3,7 @@ from io import BytesIO
 from decimal import Decimal
 
 import pytest
+import app as app_module
 
 from app import AuditLog, CommissionLedger, Company, CompanyServiceArea, Dispute, Listing, Notification, Order, OrderDocument, OrderInvoice, OrderMessage, OrderUpdate, PaymentRecord, PaymentRefund, PlatformSetting, Quote, RFQ, User, create_app, db
 
@@ -1126,7 +1127,7 @@ def test_order_documents_are_private_and_participant_scoped(client, app, tmp_pat
     assert outsider_client.get(f"/orders/{order_id}/documents/{document_id}").status_code == 404
 
 
-def test_order_document_rejects_fake_pdf_and_external_contact(client, app, tmp_path):
+def test_order_document_rejects_fake_pdf_and_external_contact(client, app, tmp_path, monkeypatch):
     app.config["PRIVATE_UPLOAD_DIR"] = str(tmp_path / "private-order-files")
     register(client, "buyer", "docs-invalid-buyer@company.test", "PT Docs Invalid Buyer")
     with app.app_context():
@@ -1160,8 +1161,28 @@ def test_order_document_rejects_fake_pdf_and_external_contact(client, app, tmp_p
         "document": (BytesIO(b"%PDF-1.7\\nvalid signature"), "invoice.pdf"),
     }, content_type="multipart/form-data")
     assert contact.status_code == 400
+
+    def scanner_unavailable(*args, **kwargs):
+        raise RuntimeError("scanner unavailable")
+    monkeypatch.setattr(app_module, "scan_upload", scanner_unavailable)
+    unavailable = client.post(f"/orders/{order_id}/documents", data={
+        "document_type": "Invoice",
+        "document": (BytesIO(b"%PDF-1.7\\nvalid signature"), "invoice.pdf"),
+    }, content_type="multipart/form-data")
+    assert unavailable.status_code == 503
+
+    def malware_detected(*args, **kwargs):
+        raise ValueError("malware detected")
+    monkeypatch.setattr(app_module, "scan_upload", malware_detected)
+    rejected = client.post(f"/orders/{order_id}/documents", data={
+        "document_type": "Invoice",
+        "document": (BytesIO(b"%PDF-1.7\\nmalware signature"), "invoice.pdf"),
+    }, content_type="multipart/form-data")
+    assert rejected.status_code == 400
     with app.app_context():
         assert OrderDocument.query.filter_by(order_id=order_id).count() == 0
+        assert AuditLog.query.filter_by(event="ORDER_DOCUMENT_MALWARE_REJECTED",
+            object_type="order", object_id=order_id).count() == 1
 
 
 def test_buyer_payment_submission_and_admin_manual_review(client, app):
