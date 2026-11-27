@@ -1618,3 +1618,54 @@ def test_supplier_performance_dashboard_uses_only_company_transaction_metrics(cl
     buyer_client = app.test_client()
     register(buyer_client, "buyer", "performance-buyer@company.test", "PT Performance Buyer Login")
     assert buyer_client.get("/supplier/performance").status_code == 403
+
+
+def test_public_supplier_profile_exposes_trust_data_without_direct_contact(client, app):
+    with app.app_context():
+        company = Company(name="PT Verified Public Profile", province="Kalimantan Timur",
+            city="Balikpapan", verification_status="verified")
+        buyer_company = Company(name="PT Profile Buyer", province="Kalimantan Timur",
+            city="Balikpapan", verification_status="verified")
+        db.session.add_all([company, buyer_company])
+        db.session.flush()
+        db.session.add(CompanyServiceArea(company_id=company.id, province="Kalimantan Timur"))
+        listing = Listing(company_id=company.id, listing_type="rental", title="Excavator Profile Listing",
+            category="Excavator", description="Unit tersedia untuk RFQ melalui platform",
+            province="Kalimantan Timur", city="Balikpapan", status="published",
+            price_amount=2500000, price_unit="per hari", stock_qty=2)
+        hidden_listing = Listing(company_id=company.id, listing_type="part", title="Hidden Draft Profile Listing",
+            category="Spare Part", description="Not public", province="Kalimantan Timur",
+            city="Balikpapan", status="pending_review")
+        unverified = Company(name="PT Unverified Profile", province="Kalimantan Timur",
+            city="Samarinda", verification_status="pending")
+        db.session.add_all([listing, hidden_listing, unverified])
+        db.session.flush()
+        rfq = RFQ(buyer_company_id=buyer_company.id, title="Profile completed RFQ",
+            category="Excavator", description="Profile stats fixture", quantity=1, unit="unit",
+            province="Kalimantan Timur", city="Balikpapan")
+        db.session.add(rfq)
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=company.id, unit_price=2500000,
+            lead_time="1 hari", valid_until=date.today()+timedelta(days=3), status="accepted")
+        db.session.add(quote)
+        db.session.flush()
+        db.session.add(Order(rfq_id=rfq.id, quote_id=quote.id, buyer_company_id=buyer_company.id,
+            supplier_company_id=company.id, status="completed"))
+        db.session.commit()
+        company_id, unverified_id = company.id, unverified.id
+
+    profile = client.get(f"/supplier/company/{company_id}")
+    assert profile.status_code == 200
+    assert b"PT Verified Public Profile" in profile.data
+    assert b"Perusahaan terverifikasi" in profile.data
+    assert b"Kalimantan Timur" in profile.data
+    assert b"Order selesai di AlatHub: <b>1</b>" in profile.data
+    assert b"Excavator Profile Listing" in profile.data
+    assert b"Hidden Draft Profile Listing" not in profile.data
+    assert b"email" not in profile.data.lower()
+    assert b"telepon" not in profile.data.lower()
+    assert client.get(f"/supplier/company/{unverified_id}").status_code == 404
+
+    marketplace = client.get("/marketplace")
+    assert marketplace.status_code == 200
+    assert f"/supplier/company/{company_id}".encode() in marketplace.data
