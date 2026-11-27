@@ -2412,6 +2412,15 @@ def create_app(test_config=None):
             PaymentRecord.status == "submitted"))
         disputes_open = count(db.session.query(func.count(Dispute.id)).filter(
             Dispute.status.in_(("open", "under_review"))))
+        deliveries_in_transit = count(db.session.query(func.count(OrderDelivery.id)).filter(
+            OrderDelivery.status == "in_transit"))
+        deliveries_awaiting_receipt = count(
+            db.session.query(func.count(OrderDelivery.id))
+            .outerjoin(GoodsReceipt, GoodsReceipt.delivery_id == OrderDelivery.id)
+            .filter(OrderDelivery.status == "delivered", GoodsReceipt.id.is_(None))
+        )
+        warranty_claims_open = count(db.session.query(func.count(WarrantyClaim.id)).filter(
+            WarrantyClaim.status.in_(("open", "under_review"))))
         disputes_oldest = Dispute.query.filter(
             Dispute.status.in_(("open", "under_review"))
         ).order_by(Dispute.created_at.asc()).first()
@@ -2428,6 +2437,7 @@ def create_app(test_config=None):
           <article class="item"><h2>Antrean verifikasi</h2><p>Perusahaan: <b>{{ company_pending }}</b></p><p>Listing: <b>{{ listing_pending }}</b></p></article>
           <article class="item"><h2>Pengadaan</h2><p>RFQ terbuka: <b>{{ rfq_open }}</b></p><p>Order aktif: <b>{{ orders_active }}</b></p><p>Order selesai (30 hari): <b>{{ orders_completed }}</b></p></article>
           <article class="item"><h2>Penawaran (30 hari)</h2><p>Penawaran: <b>{{ quote_recent }}</b></p><p>Diterima: <b>{{ quote_accepted }}</b></p><p>Rasio penerimaan: <b>{{ '%.1f'|format(quote_conversion) }}%</b></p></article>
+          <article class="item"><h2>Pengiriman & garansi</h2><p>Pengiriman dalam perjalanan: <b>{{ deliveries_in_transit }}</b></p><p>Menunggu konfirmasi penerimaan: <b>{{ deliveries_awaiting_receipt }}</b></p><p>Klaim garansi aktif: <b>{{ warranty_claims_open }}</b></p></article>
           <article class="item"><h2>Pembayaran & sengketa</h2><p>Pembayaran menunggu review: <b>{{ payments_pending }}</b></p><p>Sengketa terbuka: <b>{{ disputes_open }}</b></p>{% if oldest_hours is not none %}<p>Sengketa tertua: <b>{{ oldest_hours }} jam</b></p>{% endif %}</article>
         </div>
         <p><a class="btn" href="/admin/payments">Review pembayaran</a> · <a class="btn" href="/admin/commission">Komisi</a> · <a class="btn" href="/admin/audit">Audit trail</a> · <a class="btn" href="/admin/reports">Laporan CSV</a></p>
@@ -2437,7 +2447,10 @@ def create_app(test_config=None):
             company_pending=company_pending, listing_pending=listing_pending, rfq_open=rfq_open,
             quote_recent=quote_recent, quote_accepted=quote_accepted, quote_conversion=quote_conversion,
             orders_active=orders_active, orders_completed=orders_completed,
-            payments_pending=payments_pending, disputes_open=disputes_open, oldest_hours=oldest_hours)
+            payments_pending=payments_pending, disputes_open=disputes_open, oldest_hours=oldest_hours,
+            deliveries_in_transit=deliveries_in_transit,
+            deliveries_awaiting_receipt=deliveries_awaiting_receipt,
+            warranty_claims_open=warranty_claims_open)
 
     @app.get("/admin/disputes")
     @role_required("admin")
