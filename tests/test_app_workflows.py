@@ -2817,3 +2817,34 @@ def test_supplier_listing_rejects_title_longer_than_database_limit(client, app):
     assert b"Nama listing maksimal 180 karakter" in response.data
     with app.app_context():
         assert Listing.query.filter_by(company_id=supplier.company_id).count() == 0
+
+
+
+def test_quote_cannot_be_awarded_after_supplier_verification_is_revoked(client, app):
+    register(client, "buyer", "revoked-quote@company.test", "PT Revoked Quote Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="revoked-quote@company.test").one()
+        supplier = Company(name="PT Supplier Verification Revoked",
+            province="Kalimantan Timur", city="Balikpapan", verification_status="verified")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Sewa excavator",
+            category="Excavator", description="Kebutuhan proyek", quantity=1, unit="unit",
+            province="Kalimantan Timur", city="Balikpapan")
+        db.session.add_all([supplier, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.id,
+            unit_price=1000000, lead_time="3 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.commit()
+        quote_id, supplier_id = quote.id, supplier.id
+
+    with app.app_context():
+        supplier = db.session.get(Company, supplier_id)
+        supplier.verification_status = "suspended"
+        db.session.commit()
+
+    response = client.post(f"/buyer/quote/{quote_id}/accept")
+    assert response.status_code == 409
+    with app.app_context():
+        assert Order.query.count() == 0
+        assert RFQ.query.one().status == "open"
+        assert Quote.query.one().status == "submitted"
