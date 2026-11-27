@@ -12,7 +12,7 @@ Status repository: 27 November 2026. Ini adalah ringkasan implementasi yang terl
 - Pembayaran manual: buyer submit referensi dan bukti, admin mencocokkan mutasi lalu verifikasi/menolak. Refund manual dicatat setelah transfer aktual; order/milestone dikunci setelah refund dimulai. Tidak ada gateway, escrow, payout, atau transfer otomatis.
 - Ledger komisi supplier dengan snapshot tarif, status due, waiver, dan pencatatan pembayaran manual.
 - Admin dashboard, antrean verifikasi/listing/sengketa, laporan CSV terbatas, dan dashboard kinerja supplier berbasis transaksi platform.
-- Dokumen PDF/JPG/PNG dibatasi 8 MB, signature-check, ClamAV INSTREAM sebelum storage, private object storage S3-compatible, dan kontrol akses participant.
+- Dokumen PDF/JPG/PNG dibatasi 8 MB, signature-check, contact guard pada nama file/keterangan, ClamAV INSTREAM sebelum storage, private object storage S3-compatible, kontrol akses participant, unduhan attachment, dan no-store cache untuk sesi terautentikasi.
 - Production config guard untuk PostgreSQL terkelola, shared Redis rate-limit, bucket privat, credentials, HTTPS custom storage endpoint, dan ClamAV host. Render blueprint menjalankan Alembic sebelum Gunicorn.
 
 ## Kontrol bypass transaksi dan batasnya
