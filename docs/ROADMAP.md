@@ -18,6 +18,7 @@ bukan pernyataan bahwa aplikasi telah lolos uji produksi.
 - [x] Pesan RFQ dalam platform, pembatasan pihak yang dapat berkomunikasi, dan penyaringan teks kontak/tautan termasuk normalisasi Unicode dan format email bertanda [at]/[dot].
 - [x] Notifikasi dalam aplikasi yang dibatasi per penerima.
 - [x] Pengajuan sengketa oleh buyer/supplier dan tindak lanjut admin.
+- [x] Halaman audit trail khusus admin dengan filter jenis aktivitas dan tampilan maksimal 200 aktivitas terbaru.
 - [x] Rate limit dasar, CSRF, header keamanan, pemeriksaan koneksi database pada /health, serta kewajiban SECRET_KEY di production.
 - [x] Perintah CLI untuk inisialisasi database dan pembuatan admin pertama.
 - [x] Workflow GitHub Actions untuk compile dan pytest; eksekusi CI masih belum berhasil mendapatkan runner.
