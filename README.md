@@ -174,3 +174,8 @@ Penawaran yang melewati tanggal berlaku ditandai sebagai **Kedaluwarsa** dan tid
 ### Pembaruan penawaran supplier yang kedaluwarsa
 
 Jika penawaran supplier melewati tanggal berlaku sementara RFQ masih terbuka, supplier yang sama dapat memperbarui harga, pajak, biaya mobilisasi, lead time, dan masa berlaku melalui AlatHub tanpa menunggu buyer meminta revisi. Pembaruan menaikkan nomor revisi dan tercatat sebagai audit event tersendiri. Penawaran kedaluwarsa sebelumnya tetap tidak dapat diterima atau diputuskan buyer; buyer hanya dapat mengambil keputusan setelah penawaran baru dikirim.
+
+
+### Penyelesaian order saat sengketa
+
+Order tidak dapat ditandai selesai selama masih memiliki sengketa berstatus **open** atau **under_review**, termasuk melalui tindakan admin. Tim AlatHub harus lebih dahulu mencatat hasil penanganan sengketa sebagai **resolved** atau **rejected** dengan catatan penyelesaian. Setelah itu, pihak yang berwenang dapat melanjutkan penyelesaian order sesuai aturan pembayaran dan serah terima yang berlaku.
