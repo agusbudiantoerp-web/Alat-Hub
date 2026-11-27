@@ -1240,6 +1240,7 @@ def create_app(test_config=None):
                 # serializes quote submission and revision against RFQ closure and
                 # award on PostgreSQL, then refreshes state after the lock is held.
                 rfq = RFQ.query.filter_by(id=rfq.id).with_for_update().populate_existing().first_or_404()
+                company = Company.query.filter_by(id=current_user.company_id).with_for_update().populate_existing().first_or_404()
                 if (rfq.status != "open" or company.verification_status != "verified"
                     or not supplier_covers_province(company.id, company.province, rfq.province)
                     or not Listing.query.filter_by(company_id=company.id, category=rfq.category,
