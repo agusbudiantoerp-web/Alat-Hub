@@ -265,6 +265,16 @@ def ensure_order_invoice(order, actor_user_id=None):
     return invoice
 
 
+class OrderMessage(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    order_id = db.Column(db.Integer, db.ForeignKey("order.id"), nullable=False, index=True)
+    sender_user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    sender_company_id = db.Column(db.Integer, db.ForeignKey("company.id"), nullable=False)
+    recipient_company_id = db.Column(db.Integer, db.ForeignKey("company.id"), nullable=False)
+    body = db.Column(db.String(2000), nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+
+
 class RFQMessage(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     rfq_id = db.Column(db.Integer, db.ForeignKey("rfq.id"), nullable=False, index=True)
@@ -874,6 +884,7 @@ def create_app(test_config=None):
         ).all()
         updates = OrderUpdate.query.filter_by(order_id=order.id).order_by(OrderUpdate.created_at.desc()).all()
         documents = OrderDocument.query.filter_by(order_id=order.id).order_by(OrderDocument.created_at.desc()).all()
+        messages = OrderMessage.query.filter_by(order_id=order.id).order_by(OrderMessage.created_at.asc()).all()
         body = """
         <div class="panel"><h1>Order #{{ order.id }}</h1>
         <p>Status: {{ order.status }}</p><p>RFQ: {{ quote.rfq.title }}</p>
@@ -889,6 +900,13 @@ def create_app(test_config=None):
         <p>Estimasi total penawaran termasuk pajak dan mobilisasi: Rp {{ (quote.unit_price * quote.rfq.quantity) + quote.tax_amount + quote.delivery_charge }}</p>
         <p>Pajak: Rp {{ quote.tax_amount }} · Mobilisasi/pengiriman: Rp {{ quote.delivery_charge }}</p>
         <p>Supplier: {{ quote.supplier_company.name }}</p><p>Buyer: {{ quote.rfq.buyer_company.name }}</p>
+        <h2>Percakapan order di AlatHub</h2>
+        {% for message in messages %}<article class="item"><b>{{ message.sender_company_id == current_user.company_id and 'Anda' or 'Mitra transaksi' }}</b>
+        <p>{{ message.body }}</p><small>{{ message.created_at }}</small></article>{% else %}<p>Belum ada percakapan order.</p>{% endfor %}
+        <form method="post" action="/orders/{{ order.id }}/messages" class="item">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>Kirim pesan kepada mitra transaksi (kontak eksternal dan tautan dibatasi)</label>
+        <textarea name="body" maxlength="2000" required></textarea><button>Kirim pesan melalui AlatHub</button></form>
         <h2>Riwayat aktivitas order</h2>{% for event in timeline %}<article class="item"><b>{{ event.event }}</b><p>{{ event.details or 'Aktivitas tercatat di AlatHub.' }}</p><small>{{ event.created_at }}</small></article>{% else %}<p>Belum ada aktivitas.</p>{% endfor %}
         <h2>Dokumen order (akses terbatas)</h2>
         {% for doc in documents %}<article class="item"><b>{{ doc.original_name }}</b> · {{ doc.document_type }} · {{ doc.size_bytes }} byte
@@ -916,7 +934,7 @@ def create_app(test_config=None):
         {% if order.status in ['created','supplier_confirmed'] %}<button name="status" value="cancelled">Batalkan order</button>{% endif %}
         </form>{% endif %}</div>
         """
-        return page("Detail Order", body, order=order, quote=quote, timeline=timeline, updates=updates, documents=documents, payment=PaymentRecord.query.filter_by(order_id=order.id).order_by(PaymentRecord.created_at.desc()).first(), pending_payment=PaymentRecord.query.filter_by(order_id=order.id, status="submitted").first())
+        return page("Detail Order", body, order=order, quote=quote, timeline=timeline, updates=updates, documents=documents, messages=messages, payment=PaymentRecord.query.filter_by(order_id=order.id).order_by(PaymentRecord.created_at.desc()).first(), pending_payment=PaymentRecord.query.filter_by(order_id=order.id, status="submitted").first())
 
     @app.post("/buyer/quote/<int:quote_id>/decision")
     @role_required("buyer")
@@ -964,6 +982,39 @@ def create_app(test_config=None):
         db.session.commit()
         flash("Order dan proforma invoice tercatat. Pembayaran masih diverifikasi manual; payment gateway dan escrow belum aktif.")
         return redirect(url_for("dashboard"))
+
+    @app.post("/orders/<int:order_id>/messages")
+    @login_required
+    @limiter.limit("30 per hour")
+    def send_order_message(order_id):
+        order = db.get_or_404(Order, order_id)
+        if current_user.role not in ("buyer", "supplier") or current_user.company_id not in (
+            order.buyer_company_id, order.supplier_company_id
+        ):
+            abort(404)
+        try:
+            body = require_platform_safe_text(request.form.get("body", "").strip())
+        except ValueError as exc:
+            abort(400, description=str(exc))
+        if not body or len(body) > 2000:
+            abort(400, description="Pesan wajib diisi (maksimal 2.000 karakter).")
+        recipient_company_id = (
+            order.supplier_company_id if current_user.company_id == order.buyer_company_id
+            else order.buyer_company_id
+        )
+        message = OrderMessage(order_id=order.id, sender_user_id=current_user.id,
+            sender_company_id=current_user.company_id, recipient_company_id=recipient_company_id,
+            body=body)
+        db.session.add(message)
+        db.session.flush()
+        db.session.add(AuditLog(actor_user_id=current_user.id, event="ORDER_MESSAGE_SENT",
+            object_type="order_message", object_id=message.id, details=f"Pesan untuk order #{order.id}"))
+        notify_company(recipient_company_id, "Pesan order baru",
+            f"Anda menerima pesan baru pada order #{order.id}.",
+            url_for("order_detail", order_id=order.id), exclude_user_id=current_user.id)
+        db.session.commit()
+        flash("Pesan tersimpan pada percakapan order AlatHub.")
+        return redirect(url_for("order_detail", order_id=order.id))
 
     @app.get("/orders/<int:order_id>/invoice")
     @login_required
