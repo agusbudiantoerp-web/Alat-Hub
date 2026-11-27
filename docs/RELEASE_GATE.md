@@ -320,3 +320,6 @@ Implemented one-time mutual ratings for buyer and supplier after an order reache
 
 
 The review comment scanner's regular-expression escapes were corrected in [6b288af](https://github.com/agusbudiantoerp-web/Alat-Hub/commit/6b288af3f972d06ae87daa35e01298847c170c0f). Latest Actions run [45929254879](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/45929254879) still terminated before runner allocation (runner_id=0, empty runner name, zero steps); the suite has not executed.
+
+
+Reputation is now shown to counterparties at the point of decision: buyers see supplier average and rating count in quotation comparisons; suppliers see buyer reputation in matching RFQs. These scores are based only on one-time reviews attached to completed orders. Commits: [4fc8417](https://github.com/agusbudiantoerp-web/Alat-Hub/commit/4fc8417c35f6dbe56cc6a066cb3c907b926be356), [4afd07d](https://github.com/agusbudiantoerp-web/Alat-Hub/commit/4afd07d0fd0cacbee08efb6b06450de1f2aa8e49). The latest workflow run [45929343255](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/45929343255) still ends before any job step because GitHub did not allocate a runner.
