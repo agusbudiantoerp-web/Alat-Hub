@@ -1546,6 +1546,16 @@ def test_order_document_rejects_fake_pdf_and_external_contact(client, app, tmp_p
         "document": (BytesIO(b"%PDF-1.7\\nvalid signature"), "invoice.pdf"),
     }, content_type="multipart/form-data")
     assert contact.status_code == 400
+    filename_contact = client.post(f"/orders/{order_id}/documents", data={
+        "document_type": "Invoice",
+        "document": (BytesIO(b"%PDF-1.7\nvalid signature"), "WA-0812-3456-7890.pdf"),
+    }, content_type="multipart/form-data")
+    assert filename_contact.status_code == 400
+    domain_filename = client.post(f"/orders/{order_id}/documents", data={
+        "document_type": "Invoice",
+        "document": (BytesIO(b"%PDF-1.7\nvalid signature"), "catalog-alatberat.co.id.pdf"),
+    }, content_type="multipart/form-data")
+    assert domain_filename.status_code == 400
 
     def scanner_unavailable(*args, **kwargs):
         raise RuntimeError("scanner unavailable")
