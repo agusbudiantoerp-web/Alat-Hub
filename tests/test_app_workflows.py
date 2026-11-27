@@ -2974,3 +2974,39 @@ def test_admin_moderation_reason_is_bounded_before_audit_write(client, app):
         assert AuditLog.query.filter_by(
             event="COMPANY_REJECTED", object_id=company_id
         ).count() == 0
+
+
+
+@pytest.mark.parametrize("email", [
+    "not-an-email",
+    "buyer@",
+    "@company.test",
+    "buyer company.test",
+    "x" * 250 + "@example.test",
+])
+def test_registration_rejects_invalid_or_oversized_email(client, app, email):
+    response = client.post("/register", data={
+        "company_name": "PT Invalid Email",
+        "email": email,
+        "password": "correct-horse-battery-staple",
+        "role": "buyer",
+        "province": "Kalimantan Timur",
+        "city": "Balikpapan",
+    }, follow_redirects=True)
+    assert response.status_code == 200
+    with app.app_context():
+        assert User.query.filter(User.email.like("%invalid%")).count() == 0
+        assert User.query.filter_by(email=email.lower()).first() is None
+
+
+def test_registration_normalizes_email_for_case_insensitive_login(client, app):
+    response = register(client, "buyer", "BUYER@COMPANY.TEST", "PT Case Normalization")
+    assert response.status_code == 200
+    client.post("/logout")
+    login = client.post("/login", data={
+        "email": "buyer@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    assert login.status_code == 302
+    with app.app_context():
+        assert User.query.filter_by(email="buyer@company.test").count() == 1
