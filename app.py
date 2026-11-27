@@ -40,6 +40,14 @@ def utcnow():
     return datetime.now(timezone.utc)
 
 
+def is_future_utc(value):
+    if value is None:
+        return False
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value > utcnow()
+
+
 def safe_form_text(field: str, default: str = "", maximum: int = 400) -> str:
     """Read, contact-screen, and bound moderation text before audit persistence."""
     value = request.form.get(field, default).strip()
@@ -1014,7 +1022,7 @@ def create_app(test_config=None):
             pending = CompanyInvitation.query.filter_by(
                 company_id=current_user.company_id, email=email, status="pending"
             ).first()
-            if pending and pending.expires_at > utcnow():
+            if pending and is_future_utc(pending.expires_at):
                 raise ValueError("Undangan untuk email tersebut masih aktif.")
             if pending:
                 pending.status = "expired"
@@ -1059,7 +1067,7 @@ def create_app(test_config=None):
     def accept_company_invitation(token):
         token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
         invitation = CompanyInvitation.query.filter_by(token_hash=token_hash).first()
-        if not invitation or invitation.status != "pending" or invitation.expires_at <= utcnow():
+        if not invitation or invitation.status != "pending" or not is_future_utc(invitation.expires_at):
             if invitation and invitation.status == "pending":
                 invitation.status = "expired"
                 db.session.commit()
