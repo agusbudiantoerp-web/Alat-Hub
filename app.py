@@ -907,13 +907,33 @@ def create_app(test_config=None):
         db.session.commit()
         return redirect(url_for("admin_dashboard"))
 
+    @app.get("/admin/audit")
+    @role_required("admin")
+    def admin_audit():
+        event_filter = request.args.get("event", "").strip()[:80]
+        query = AuditLog.query
+        if event_filter:
+            query = query.filter(AuditLog.event == event_filter)
+        events = query.order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).limit(200).all()
+        event_types = [row[0] for row in db.session.query(AuditLog.event).distinct().order_by(AuditLog.event).all()]
+        return page("Audit Trail", """
+        <div class="panel"><h1>Audit trail</h1>
+        <p>Menampilkan maksimal 200 aktivitas terbaru. Riwayat ini bersifat internal untuk administrator.</p>
+        <form method="get"><label>Filter jenis aktivitas</label><select name="event">
+        <option value="">Semua aktivitas</option>{% for item in event_types %}<option value="{{ item }}" {% if item == event_filter %}selected{% endif %}>{{ item }}</option>{% endfor %}
+        </select><button>Filter</button> <a href="/admin/audit">Reset</a></form>
+        {% for event in events %}<article class="item"><b>{{ event.event }}</b>
+        <p>{{ event.object_type }} #{{ event.object_id or "—" }} · Pengguna #{{ event.actor_user_id or "system" }}</p>
+        {% if event.details %}<p>{{ event.details }}</p>{% endif %}<small>{{ event.created_at }}</small></article>
+        {% else %}<p>Belum ada aktivitas yang tercatat.</p>{% endfor %}</div>
+        """, events=events, event_types=event_types, event_filter=event_filter)
     @app.get("/admin")
     @role_required("admin")
     def admin_dashboard():
         companies = Company.query.order_by(Company.created_at.desc()).all()
         listings = Listing.query.order_by(Listing.created_at.desc()).all()
         disputes = Dispute.query.filter(Dispute.status.in_(("open", "under_review"))).order_by(Dispute.created_at.asc()).all()
-        return page("Admin", """<h1>Admin Control Center</h1><h2>Perusahaan</h2>{% for c in companies %}
+        return page("Admin", """<h1>Admin Control Center</h1><p><a class="btn" href="/admin/audit">Lihat audit trail</a></p><h2>Perusahaan</h2>{% for c in companies %}
         <article class="item"><b>{{ c.name }}</b> — {{ c.verification_status }} · {{ c.city }}, {{ c.province }}
         {% if c.verification_status == 'pending' %}<form method="post" action="/admin/company/{{ c.id }}/verify"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Verifikasi</button></form>{% endif %}</article>{% endfor %}
         <h2>Listing</h2>{% for x in listings %}<article class="item">{{ x.title }} — {{ x.status }}
