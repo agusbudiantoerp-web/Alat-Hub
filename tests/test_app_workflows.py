@@ -3,7 +3,7 @@ from io import BytesIO
 
 import pytest
 
-from app import AuditLog, Company, CompanyServiceArea, Listing, Notification, Order, OrderDocument, OrderInvoice, OrderUpdate, PaymentRecord, Quote, RFQ, User, create_app, db
+from app import AuditLog, Company, CompanyServiceArea, Listing, Notification, Order, OrderDocument, OrderInvoice, OrderMessage, OrderUpdate, PaymentRecord, Quote, RFQ, User, create_app, db
 
 
 @pytest.fixture()
@@ -1128,3 +1128,39 @@ def test_payment_review_rejects_duplicate_review_and_non_admin(client, app):
         "decision": "verified", "admin_note": "Percobaan perubahan status"
     })
     assert second.status_code == 409
+
+
+def test_order_chat_keeps_negotiation_on_platform_and_blocks_contact_details(client, app):
+    register(client, "buyer", "chat-buyer@company.test", "PT Chat Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="chat-buyer@company.test").one()
+        supplier_company = Company(name="PT Chat Supplier", province="Kalimantan Timur",
+            city="Balikpapan", verification_status="verified")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Excavator 20 ton",
+            category="Excavator", description="Rental excavator", quantity=1, unit="unit",
+            province="Kalimantan Timur", city="Balikpapan")
+        db.session.add_all([supplier_company, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=1000000, lead_time="3 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer.company_id, supplier_company_id=supplier_company.id)
+        db.session.add(order)
+        db.session.commit()
+        order_id = order.id
+
+    sent = client.post(f"/orders/{order_id}/messages", data={
+        "body": "Mohon konfirmasi jadwal mobilisasi melalui ruang order ini."
+    }, follow_redirects=True)
+    assert sent.status_code == 200
+    blocked = client.post(f"/orders/{order_id}/messages", data={
+        "body": "Hubungi saya di 0812-3456-7890"
+    })
+    assert blocked.status_code == 400
+    with app.app_context():
+        assert OrderMessage.query.filter_by(order_id=order_id).count() == 1
+        assert AuditLog.query.filter_by(event="ORDER_MESSAGE_SENT",
+            object_type="order_message").count() == 1
+        assert Notification.query.filter_by(title="Pesan order baru").count() == 1
