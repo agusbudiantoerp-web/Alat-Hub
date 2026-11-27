@@ -865,9 +865,15 @@ def create_app(test_config=None):
             abort(404)
         if request.method == "POST":
             try:
+                from datetime import date
                 existing_quote = Quote.query.filter_by(rfq_id=rfq.id, supplier_company_id=company.id).first()
-                if existing_quote and existing_quote.status != "revision_requested":
-                    raise ValueError("Penawaran sudah ada dan belum diminta untuk direvisi oleh buyer.")
+                expired_existing_quote = bool(
+                    existing_quote
+                    and existing_quote.status in ("submitted", "revised")
+                    and existing_quote.valid_until < date.today()
+                )
+                if existing_quote and existing_quote.status != "revision_requested" and not expired_existing_quote:
+                    raise ValueError("Penawaran sudah ada dan masih berlaku; tunggu keputusan atau permintaan revisi buyer.")
                 price = float(request.form.get("unit_price", "0"))
                 tax_amount = float(request.form.get("tax_amount", "0") or 0)
                 delivery_charge = float(request.form.get("delivery_charge", "0") or 0)
@@ -876,7 +882,6 @@ def create_app(test_config=None):
                     or max(price, tax_amount, delivery_charge) > 1_000_000_000_000):
                     raise ValueError("Harga dan biaya harus berupa angka positif yang valid.")
                 notes = require_platform_safe_text(request.form.get("notes", "").strip())
-                from datetime import date
                 valid_until = date.fromisoformat(request.form.get("valid_until", ""))
                 if valid_until < date.today():
                     raise ValueError("Masa berlaku penawaran harus hari ini atau setelahnya.")
@@ -893,7 +898,7 @@ def create_app(test_config=None):
                     existing_quote.revision += 1
                     existing_quote.status = "revised"
                     quote = existing_quote
-                    event_name = "QUOTE_REVISED"
+                    event_name = "QUOTE_RENEWED" if expired_existing_quote else "QUOTE_REVISED"
                 else:
                     quote = Quote(rfq_id=rfq.id, supplier_company_id=company.id, unit_price=price,
                         tax_amount=tax_amount, delivery_charge=delivery_charge,
@@ -905,16 +910,18 @@ def create_app(test_config=None):
                 notify_company(rfq.buyer_company_id, "Penawaran baru" if not existing_quote else "Revisi penawaran",
                     f"Supplier mengirim penawaran untuk RFQ: {rfq.title}", url_for("buyer_rfq", rfq_id=rfq.id))
                 db.session.commit()
-                flash("Revisi penawaran tersimpan di AlatHub." if existing_quote else "Penawaran terkirim melalui AlatHub.")
+                flash(("Penawaran kedaluwarsa berhasil diperbarui di AlatHub." if expired_existing_quote else "Revisi penawaran tersimpan di AlatHub.") if existing_quote else "Penawaran terkirim melalui AlatHub.")
                 return redirect(url_for("dashboard"))
             except (ValueError, TypeError) as exc:
                 db.session.rollback()
                 flash(str(exc))
         existing_quote = Quote.query.filter_by(rfq_id=rfq.id, supplier_company_id=company.id).first()
-        return page("Kirim penawaran", """<div class="panel"><h1>{{ rfq.title }}</h1><p>{{ rfq.description }}</p><p>Tanggal kebutuhan buyer: {{ rfq.needed_date or "Belum ditentukan" }}</p>{% if existing_quote %}<p>Revisi ke-{{ existing_quote.revision + 1 }} diminta buyer.</p>{% endif %}<form method="post">
+        from datetime import date
+        expired_existing_quote = bool(existing_quote and existing_quote.status in ("submitted", "revised") and existing_quote.valid_until < date.today())
+        return page("Kirim penawaran", """<div class="panel"><h1>{{ rfq.title }}</h1><p>{{ rfq.description }}</p><p>Tanggal kebutuhan buyer: {{ rfq.needed_date or "Belum ditentukan" }}</p>{% if expired_existing_quote %}<p class="notice">Penawaran sebelumnya telah kedaluwarsa. Perbarui harga, biaya, lead time, dan masa berlaku untuk mengirim penawaran baru kepada buyer.</p>{% elif existing_quote %}<p>Revisi ke-{{ existing_quote.revision + 1 }} diminta buyer.</p>{% endif %}<form method="post">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Harga satuan (IDR)</label><input name="unit_price" type="number" min="1" value="{{ existing_quote.unit_price if existing_quote else '' }}" required>
         <label>Pajak (IDR)</label><input name="tax_amount" type="number" min="0" step="0.01" value="0"><label>Biaya pengiriman / mobilisasi (IDR)</label><input name="delivery_charge" type="number" min="0" step="0.01" value="0"><label>Lead time / ketersediaan</label><input name="lead_time" required><label>Berlaku sampai</label><input name="valid_until" type="date" required>
-        <label>Catatan penawaran</label><textarea name="notes">{{ existing_quote.notes if existing_quote else '' }}</textarea><button>{{ 'Kirim revisi' if existing_quote else 'Kirim penawaran' }}</button></form></div>""", rfq=rfq, existing_quote=existing_quote)
+        <label>Catatan penawaran</label><textarea name="notes">{{ existing_quote.notes if existing_quote else '' }}</textarea><button>{{ 'Perbarui penawaran kedaluwarsa' if expired_existing_quote else ('Kirim revisi' if existing_quote else 'Kirim penawaran') }}</button></form></div>""", rfq=rfq, existing_quote=existing_quote, expired_existing_quote=expired_existing_quote)
 
     @app.route("/rfq/<int:rfq_id>/messages", methods=["GET", "POST"])
     @login_required
