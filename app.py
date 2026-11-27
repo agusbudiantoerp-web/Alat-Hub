@@ -937,6 +937,111 @@ def create_app(test_config=None):
         flash("Order dan proforma invoice tercatat. Pembayaran masih diverifikasi manual; payment gateway dan escrow belum aktif.")
         return redirect(url_for("dashboard"))
 
+    @app.get("/orders/<int:order_id>/invoice")
+    @login_required
+    def order_invoice(order_id):
+        order = db.get_or_404(Order, order_id)
+        if current_user.role != "admin" and current_user.company_id not in (order.buyer_company_id, order.supplier_company_id):
+            abort(404)
+        invoice = OrderInvoice.query.filter_by(order_id=order.id).first()
+        if invoice is None:
+            abort(404, description="Proforma invoice belum tersedia.")
+        body = """
+        <section class="panel"><h1>PROFORMA INVOICE</h1><p><b>{{ invoice.invoice_number }}</b></p>
+        <p>Tanggal: {{ invoice.created_at }}</p>
+        <div class="grid"><article class="item"><b>Buyer</b><p>{{ invoice.buyer_name }}</p></article>
+        <article class="item"><b>Supplier</b><p>{{ invoice.supplier_name }}</p></article></div>
+        <p>Deskripsi: {{ invoice.description }}</p><p>Jumlah: {{ invoice.quantity }} {{ invoice.unit }}</p>
+        <p>Harga satuan: Rp {{ invoice.unit_price }}</p><p>Subtotal: Rp {{ invoice.subtotal }}</p>
+        <p>Pajak: Rp {{ invoice.tax_amount }}</p><p>Mobilisasi/pengiriman: Rp {{ invoice.delivery_charge }}</p>
+        <h2>Total: Rp {{ invoice.total_amount }}</h2>
+        <p class="muted">Proforma invoice ini adalah ringkasan komersial, bukan faktur pajak dan bukan bukti pembayaran.</p>
+        <button onclick="window.print()">Cetak / Simpan PDF</button> <a href="/orders/{{ order.id }}">Kembali ke order</a></section>"""
+        return page("Proforma Invoice", body, invoice=invoice, order=order)
+
+    @app.post("/orders/<int:order_id>/payments")
+    @login_required
+    @limiter.limit("5 per hour")
+    def submit_payment(order_id):
+        order = db.get_or_404(Order, order_id)
+        if current_user.role != "buyer" or current_user.company_id != order.buyer_company_id:
+            abort(404)
+        if order.status == "cancelled":
+            abort(409)
+        invoice = OrderInvoice.query.filter_by(order_id=order.id).first()
+        if invoice is None:
+            abort(409, description="Proforma invoice belum tersedia.")
+        reference = request.form.get("transaction_reference", "").strip()
+        try:
+            reference = require_platform_safe_text(reference)
+        except ValueError as exc:
+            abort(400, description=str(exc))
+        if not reference or len(reference) > 120:
+            abort(400, description="Nomor referensi transfer wajib diisi (maksimal 120 karakter).")
+        if PaymentRecord.query.filter_by(order_id=order.id, status="submitted").first():
+            abort(409, description="Konfirmasi pembayaran masih menunggu pemeriksaan.")
+        payment = PaymentRecord(order_id=order.id, submitted_by_user_id=current_user.id,
+            amount=invoice.total_amount, transaction_reference=reference)
+        db.session.add(payment)
+        db.session.flush()
+        db.session.add(AuditLog(actor_user_id=current_user.id, event="PAYMENT_SUBMITTED_FOR_REVIEW",
+            object_type="order", object_id=order.id, details=f"Pembayaran #{payment.id} diajukan untuk verifikasi manual."))
+        notify_admins("Konfirmasi pembayaran baru",
+            f"Buyer mengirim konfirmasi pembayaran order #{order.id}.", url_for("admin_payments"))
+        notify_company(order.supplier_company_id, "Konfirmasi pembayaran dikirim",
+            f"Pembayaran order #{order.id} menunggu verifikasi admin.", url_for("order_detail", order_id=order.id))
+        db.session.commit()
+        flash("Konfirmasi pembayaran dikirim. Belum berstatus lunas sampai diverifikasi admin.")
+        return redirect(url_for("order_detail", order_id=order.id))
+
+    @app.get("/admin/payments")
+    @role_required("admin")
+    def admin_payments():
+        payments = PaymentRecord.query.order_by(PaymentRecord.created_at.desc()).limit(200).all()
+        body = """
+        <section class="panel"><h1>Verifikasi pembayaran manual</h1>
+        <p>Admin wajib mencocokkan mutasi bank dan bukti transfer. Aplikasi belum memproses transfer atau escrow otomatis.</p>
+        {% for p in payments %}<article class="item"><b>Order #{{ p.order_id }} · Rp {{ p.amount }}</b>
+        <p>Referensi: {{ p.transaction_reference }} · Status: {{ p.status }}</p><small>{{ p.created_at }}</small>
+        {% if p.status == 'submitted' %}<form method="post" action="/admin/payments/{{ p.id }}/review">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input name="admin_note" maxlength="500" placeholder="Catatan verifikasi wajib diisi" required>
+        <button name="decision" value="verified">Verifikasi diterima</button>
+        <button name="decision" value="rejected">Tolak / tidak cocok</button></form>
+        {% else %}<p>{{ p.admin_note }}</p>{% endif %}</article>{% else %}<p>Belum ada pengajuan pembayaran.</p>{% endfor %}</section>"""
+        return page("Verifikasi Pembayaran", body, payments=payments)
+
+    @app.post("/admin/payments/<int:payment_id>/review")
+    @role_required("admin")
+    def review_payment(payment_id):
+        payment = db.get_or_404(PaymentRecord, payment_id)
+        if payment.status != "submitted":
+            abort(409, description="Pembayaran sudah pernah ditinjau.")
+        decision = request.form.get("decision")
+        note = request.form.get("admin_note", "").strip()
+        try:
+            note = require_platform_safe_text(note)
+        except ValueError as exc:
+            abort(400, description=str(exc))
+        if decision not in ("verified", "rejected") or not note or len(note) > 500:
+            abort(400, description="Keputusan dan catatan verifikasi wajib diisi.")
+        payment.status = decision
+        payment.admin_note = note
+        payment.reviewed_by_user_id = current_user.id
+        payment.reviewed_at = utcnow()
+        db.session.add(AuditLog(actor_user_id=current_user.id,
+            event="PAYMENT_VERIFIED" if decision == "verified" else "PAYMENT_REJECTED",
+            object_type="order", object_id=payment.order_id,
+            details=f"Pembayaran #{payment.id}: {decision}; {note}"[:500]))
+        order = db.session.get(Order, payment.order_id)
+        notify_company(order.buyer_company_id, "Hasil verifikasi pembayaran",
+            f"Pembayaran order #{order.id}: {decision}. Catatan: {note}", url_for("order_detail", order_id=order.id))
+        notify_company(order.supplier_company_id, "Hasil verifikasi pembayaran",
+            f"Pembayaran order #{order.id}: {decision}.", url_for("order_detail", order_id=order.id))
+        db.session.commit()
+        flash("Hasil pemeriksaan pembayaran tersimpan.")
+        return redirect(url_for("admin_payments"))
+
     @app.post("/orders/<int:order_id>/status")
     @login_required
     def update_order_status(order_id):
