@@ -325,6 +325,7 @@ def test_supplier_can_decline_invitation_and_buyer_is_notified(client, app):
             rfq_id=rfq_id, supplier_company_id=supplier_company_id
         ).one()
         assert invitation.status == "declined"
+        assert invitation.status_changed_at is not None
         assert AuditLog.query.filter_by(event="RFQ_INVITATION_DECLINED", object_id=rfq_id).count() == 1
         notice = Notification.query.filter_by(
             recipient_user_id=User.query.filter_by(email="decline-buyer@company.test").one().id,
@@ -377,6 +378,7 @@ def test_buyer_can_withdraw_unanswered_rfq_invitation(client, app):
             rfq_id=rfq_id, supplier_company_id=supplier_company_id
         ).one()
         assert invitation.status == "withdrawn"
+        assert invitation.status_changed_at is not None
         assert AuditLog.query.filter_by(event="RFQ_INVITATION_WITHDRAWN", object_id=rfq_id).count() == 1
         assert Notification.query.filter_by(
             title="Undangan RFQ dibatalkan"
@@ -478,6 +480,7 @@ def test_buyer_can_close_only_own_open_rfq_and_stop_supplier_quotes(client, app)
         rfq = db.session.get(RFQ, rfq_id)
         assert rfq.status == "closed"
         assert db.session.get(RFQInvitation, invitation_id).status == "expired"
+        assert db.session.get(RFQInvitation, invitation_id).status_changed_at is not None
         assert AuditLog.query.filter_by(event="RFQ_CLOSED", object_id=rfq_id).count() == 1
         supplier_user = User.query.filter_by(email="rfq-close-supplier@company.test").one()
         notification = Notification.query.filter_by(recipient_user_id=supplier_user.id,
