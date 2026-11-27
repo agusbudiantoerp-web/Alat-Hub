@@ -462,8 +462,8 @@ def create_app(test_config=None):
             company = current_user.company
             rfqs = RFQ.query.filter(RFQ.status == "open", RFQ.category.in_(
                 db.session.query(Listing.category).filter_by(company_id=company.id, status="published")
-            ), db.or_(RFQ.province == company.province, RFQ.province.in_(
-                db.session.query(CompanyServiceArea.province).filter_by(company_id=company.id)
+            ), db.or_(func.lower(RFQ.province) == company.province.strip().lower(), func.lower(RFQ.province).in_(
+                db.session.query(func.lower(CompanyServiceArea.province)).filter_by(company_id=company.id)
             )), company.verification_status == "verified").order_by(RFQ.created_at.desc()).all()
             listings = Listing.query.filter_by(company_id=company.id).all()
             return page("Dashboard Supplier", """<h1>Dashboard Supplier</h1><p>Status perusahaan: {{ company.verification_status }}</p>
