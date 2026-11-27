@@ -357,3 +357,6 @@ Company verification files and order milestone evidence now use separate private
 
 
 Buyer companies may also submit NIB through the shared company verification workflow. This is voluntary and shown to suppliers as a trust signal on RFQs. The latest NIB submission controls the status; a newer pending/rejected document temporarily removes the verified state until an admin reviews it.
+
+
+CI check terbaru pada branch development: run 45936589182 gagal sebelum runner menjalankan step; job tidak menyediakan daftar steps (null). Retry kedua juga gagal sebelum step. Dengan demikian tidak ada hasil pytest untuk commit tersebut; jangan menyebut test suite lulus.
