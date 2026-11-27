@@ -1409,7 +1409,7 @@ def test_admin_operational_csv_report_is_private_filtered_and_formula_safe(clien
     assert exported.status_code == 200
     assert "text/csv" in exported.content_type
     content = exported.get_data(as_text=True)
-    assert content.startswith("\\ufeffrecord_type")
+    assert content.startswith("\ufeffrecord_type")
     assert "order" in content and "payment" in content and "commission" in content and "dispute" in content
     assert "'=2+2" in content
     assert "PRIVATE_DISPUTE_DESCRIPTION_MUST_NOT_EXPORT" not in content
