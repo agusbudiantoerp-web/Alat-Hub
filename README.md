@@ -160,5 +160,11 @@ Moderation yang memblokir input juga mencatat metadata konteks, akun pelaku, dan
 Admin AlatHub juga memiliki antrean mediasi untuk klaim garansi dan sengketa invoice komersial. Keputusan mediasi disimpan dalam riwayat invoice/klaim dan notifikasi dikirim ke kedua organisasi.
 
 
+## Bukti transaksi privat — RC19
+Setiap order memiliki workspace bukti transaksi yang dapat dibuka dari halaman pengiriman, klaim garansi, atau invoice. Buyer dan supplier yang menjadi pihak order dapat mengunggah foto bukti sesuai izin organisasinya; anggota aktif kedua organisasi dan admin dapat melihat lampiran tersebut. Bukti dikaitkan ke record pengiriman, klaim garansi, atau invoice, diberi nama acak, hash SHA-256, dan disimpan pada direktori privat. Unduhan memakai cache-control private/no-store.
+
+Untuk mengurangi risiko file berbahaya dan kebocoran metadata, workflow ini hanya menerima JPG/PNG/WEBP, melakukan decode dan re-encode gambar, serta membuang EXIF/GPS dan metadata tertanam. PDF, dokumen Office, dan file arsip belum diterima sebagai bukti transaksi. OCR belum tersedia sehingga teks nomor telepon, email, QR kontak, atau tautan yang terlihat di dalam foto tetap harus dihindari. Fitur ini tidak mengklaim deteksi bypass 100%.
+
+
 ## Pembayaran marketplace — status integrasi
 Pembayaran live belum diaktifkan. AlatHub tidak menahan dana sendiri. Kandidat arsitektur dan prasyarat onboarding provider, sub-account supplier, KYC, split rules, webhook, settlement, refund, dan chargeback dijelaskan di [PAYMENT_PROVIDER_READINESS.md](docs/PAYMENT_PROVIDER_READINESS.md). Nilai API key, webhook token, dan ID split rule tidak boleh ditebak atau disimpan di repository.
