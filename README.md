@@ -9,7 +9,7 @@ verification, qualified RFQs, supplier quotations, and platform-recorded orders.
 - Flask application factory and SQLAlchemy data models.
 - Buyer and supplier registration, password hashing, login, logout, and role checks.
 - Company verification status, admin verification workflow, audited company rejection and suspension/restoration, forced logout for rejected/suspended accounts, and guarded moderation state transitions.
-- Listings remain private until an administrator approves them and the company is verified; suppliers can set optional indicative IDR pricing, price units, and available stock/unit counts.
+- Listings remain private until an administrator approves them and the company is verified; suppliers can set optional indicative IDR pricing, price units, available stock/unit counts, pause published listings, and resubmit paused listings for admin review.
 - Public marketplace only displays approved listings from verified companies, with keyword/type/category/province filters and optional indicative pricing/stock display.
 - Buyer RFQs with optional target-needed dates and category/province-based supplier matching; buyer companies must be verified before publishing an RFQ, and supplier feeds only expose RFQs from verified buyers. Company registration is restricted to canonical Indonesian province names.
 - Supplier quotations with unit price, tax, delivery charge, lead time, and validity date.
