@@ -2799,3 +2799,52 @@ def test_order_message_reporting_and_admin_moderation(client):
         row=db().execute("SELECT status,reviewed_by FROM order_message_reports WHERE id=1").fetchone()
         assert row["status"]=="actioned" and row["reviewed_by"] is not None
         assert db().execute("SELECT COUNT(*) FROM audit_logs WHERE action='order_message_report_actioned' AND entity_id=1").fetchone()[0]==1
+
+
+def test_completed_order_mutual_reviews_are_private_and_one_time(client):
+    register(client,"Review Supplier","review-supplier@example.com","supplier")
+    supplier_id=flask_app.test_client()
+    login(supplier_id,"review-supplier@example.com")
+    with flask_app.app_context():
+        supplier_user_id=db().execute("SELECT id FROM users WHERE email='review-supplier@example.com'").fetchone()["id"]
+    buyer=flask_app.test_client()
+    register(buyer,"Review Buyer","review-buyer@example.com","buyer")
+    outsider=flask_app.test_client()
+    register(outsider,"Review Outsider","review-outsider@example.com","buyer")
+    with flask_app.app_context():
+        buyer_id=db().execute("SELECT id FROM users WHERE email='review-buyer@example.com'").fetchone()["id"]
+        now="2026-11-27T00:00:00+00:00"
+        rfq=db().execute("""INSERT INTO rfqs
+            (buyer_id,kind,deal_type,title,category,quantity,unit,location,specification,status,created_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+            (buyer_id,"equipment","sale","Completed review RFQ","Excavator",1,"unit","Bekasi","test","awarded",now))
+        quote=db().execute("""INSERT INTO quotes
+            (rfq_id,supplier_id,price,currency,price_unit,lead_time,valid_until,notes,status,created_at,updated_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+            (rfq.lastrowid,supplier_user_id,"1000000","IDR","total","3 days","2099-12-31","", "accepted",now,now))
+        order=db().execute("""INSERT INTO orders
+            (rfq_id,quote_id,buyer_id,supplier_id,status,created_at,updated_at)
+            VALUES(?,?,?,?,?,?,?)""",
+            (rfq.lastrowid,quote.lastrowid,buyer_id,supplier_user_id,"completed",now,now))
+        order_id=order.lastrowid
+        db().commit()
+    login(buyer,"review-buyer@example.com")
+    login(outsider,"review-outsider@example.com")
+    endpoint=f"/order/{order_id}/review"
+    payload={"_csrf":csrf(buyer),"punctuality":"5","quality":"4","communication":"5","comment":"Unit diterima sesuai spesifikasi dan jadwal."}
+    assert outsider.post(endpoint,data=payload).status_code==403
+    assert buyer.post(endpoint,data=payload,follow_redirects=True).status_code==200
+    duplicate=buyer.post(endpoint,data=payload,follow_redirects=True)
+    assert b"sudah memberikan penilaian" in duplicate.data
+    blocked=buyer.post(endpoint,data={**payload,"comment":"Hubungi saya via WA di 081234567890"},follow_redirects=True)
+    assert b"tidak boleh memuat nomor kontak" in blocked.data
+    with flask_app.app_context():
+        rows=db().execute("SELECT * FROM order_reviews WHERE order_id=?",(order_id,)).fetchall()
+        assert len(rows)==1
+        assert rows[0]["reviewer_id"]==buyer_id and rows[0]["reviewee_id"]==supplier_user_id
+    supplier=flask_app.test_client()
+    login(supplier,"review-supplier@example.com")
+    supplier_payload={"_csrf":csrf(supplier),"punctuality":"4","quality":"5","communication":"4","comment":"Pembayaran dan koordinasi berjalan baik."}
+    assert supplier.post(endpoint,data=supplier_payload,follow_redirects=True).status_code==200
+    with flask_app.app_context():
+        assert db().execute("SELECT COUNT(*) FROM order_reviews WHERE order_id=?",(order_id,)).fetchone()[0]==2
