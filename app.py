@@ -560,7 +560,7 @@ def create_app(test_config=None):
             q.unit_price * rfq.quantity + (q.tax_amount or 0) + (q.delivery_charge or 0),
             q.valid_until,
         ))
-        return page("Penawaran RFQ", """<h1>{{ rfq.title }}</h1><p>{{ rfq.category }} · {{ rfq.quantity }} {{ rfq.unit }}</p>
+        return page("Penawaran RFQ", """<h1>{{ rfq.title }}</h1><p>{{ rfq.category }} · {{ rfq.quantity }} {{ rfq.unit }} · Tanggal kebutuhan: {{ rfq.needed_date or "Belum ditentukan" }}</p>
         <p>Penawaran diurutkan berdasarkan estimasi total biaya (harga × jumlah + pajak + pengiriman/mobilisasi).</p>
         {% for q in quotes %}<article class="item"><h3>{{ loop.index }}. {{ q.supplier_company.name }}</h3>
         <p>Harga satuan Rp {{ q.unit_price }} / {{ rfq.unit }} · pajak Rp {{ q.tax_amount }} · pengiriman Rp {{ q.delivery_charge }}</p>
