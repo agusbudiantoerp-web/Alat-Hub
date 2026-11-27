@@ -61,6 +61,7 @@ def test_require_platform_safe_text_accepts_normal_message():
         ("Email procurement [at] example [dot] co [dot] id", "email"),
         ("Hubungi ０８１２-３４５６-７８９０", "phone"),
         ("WA 08\u200b12-3456-7890", "phone"),
+        ("procurement at example dot co dot id", "obfuscated_contact"),
     ],
 )
 def test_contact_guard_normalizes_common_evasion_formats(message, category):
