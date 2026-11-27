@@ -43,10 +43,6 @@ def upgrade():
             sa.Column("accepted_by_user_id", sa.Integer(), sa.ForeignKey("user.id"), nullable=True),
             sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
             sa.UniqueConstraint("token_hash", name="uq_company_invitation_token_hash"),
-            sa.UniqueConstraint(
-                "company_id", "email", "status",
-                name="uq_company_invitation_email_status",
-            ),
         )
 
     inspector = sa.inspect(bind)
@@ -57,6 +53,15 @@ def upgrade():
     ):
         if name not in indexes:
             op.create_index(name, "company_invitation", [column])
+    if "uq_company_invitation_pending_email" not in indexes:
+        op.create_index(
+            "uq_company_invitation_pending_email",
+            "company_invitation",
+            ["company_id", "email"],
+            unique=True,
+            sqlite_where=sa.text("status = 'pending'"),
+            postgresql_where=sa.text("status = 'pending'"),
+        )
 
 
 def downgrade():
@@ -64,7 +69,11 @@ def downgrade():
     inspector = sa.inspect(bind)
     if inspector.has_table("company_invitation"):
         indexes = {item["name"] for item in inspector.get_indexes("company_invitation")}
-        for name in ("ix_company_invitation_email", "ix_company_invitation_company_id"):
+        for name in (
+            "uq_company_invitation_pending_email",
+            "ix_company_invitation_email",
+            "ix_company_invitation_company_id",
+        ):
             if name in indexes:
                 op.drop_index(name, table_name="company_invitation")
         op.drop_table("company_invitation")
