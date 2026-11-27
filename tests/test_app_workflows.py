@@ -200,8 +200,14 @@ def test_order_status_transitions_are_role_authorized(client, app):
         order = Order(rfq_id=rfq.id, quote_id=quote.id,
             buyer_company_id=buyer.company_id, supplier_company_id=supplier_company.id)
         db.session.add(order)
+        db.session.flush()
+        ledger = CommissionLedger(order_id=order.id, supplier_company_id=supplier_company.id,
+            rate_bps=250, basis_amount=1000000, commission_amount=25000,
+            status="pending_completion")
+        db.session.add(ledger)
         db.session.commit()
         order_id = order.id
+        ledger_id = ledger.id
 
     # Buyer cannot perform a supplier-only confirmation.
     denied = client.post(f"/orders/{order_id}/status", data={"status": "supplier_confirmed"})
@@ -221,6 +227,7 @@ def test_order_status_transitions_are_role_authorized(client, app):
         data={"status": "completed"}).status_code == 302
     with app.app_context():
         assert db.session.get(Order, order_id).status == "completed"
+        assert db.session.get(CommissionLedger, ledger_id).status == "due"
         transitions = AuditLog.query.filter_by(object_type="order", object_id=order_id).all()
         assert any("created -> supplier_confirmed" in event.details for event in transitions)
         assert any("in_progress -> completed" in event.details for event in transitions)
