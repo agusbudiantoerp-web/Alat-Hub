@@ -22,6 +22,7 @@ bukan pernyataan bahwa aplikasi telah lolos uji produksi.
 - [x] Pengajuan sengketa oleh buyer/supplier dan tindak lanjut admin.
 - [x] Halaman audit trail khusus admin dengan filter jenis aktivitas dan tampilan maksimal 200 aktivitas terbaru.
 - [x] Ekspor audit CSV khusus admin dengan filter event/rentang tanggal UTC, batas 10.000 baris, proteksi formula spreadsheet, dan respons no-store.
+- [x] Dashboard ringkasan operasional admin: antrean verifikasi/listing, RFQ, order aktif/selesai, konversi penawaran, pembayaran menunggu review, serta sengketa tertua; akses admin-only tanpa menambah skema database.
 - [x] Rate limit dasar, CSRF, header keamanan, pemeriksaan koneksi database pada /health, serta kewajiban SECRET_KEY di production.
 - [x] Perintah CLI untuk inisialisasi database dan pembuatan admin pertama.
 - [x] Workflow GitHub Actions untuk compile dan pytest; eksekusi CI masih belum berhasil mendapatkan runner.
@@ -35,7 +36,7 @@ bukan pernyataan bahwa aplikasi telah lolos uji produksi.
 4. **Dokumen dan bukti transaksi:** implementasikan penyimpanan privat, batas ukuran/jenis file, pemeriksaan konten, akses berdasarkan peserta order, serta OCR sebelum menerima lampiran.
 5. **RFQ dan katalog:** multi-line RFQ, spesifikasi spare part/kompatibilitas, filter/pencarian/paginasi, undangan supplier, dan perbandingan penawaran.
 6. **Operasional order:** pemindaian malware untuk lampiran bukti order (adapter S3-compatible privat sudah tersedia; kredensial bucket produksi dan pemindaian malware masih perlu dikonfigurasi), SLA, pembatalan yang lebih lengkap, riwayat status yang mudah diaudit, dan proses komplain.
-7. **Admin:** antrean moderasi, pencarian audit lanjutan, laporan operasional, dan penolakan perusahaan saat registrasi.
+7. **Admin:** antrean moderasi, pencarian audit lanjutan, laporan operasional, dan penolakan perusahaan saat registrasi; dashboard KPI operasional dasar sudah tersedia.
 8. **Komersial:** paket langganan supplier, aturan komisi transparan, invoice dan status pembayaran. Payment gateway, escrow, dan payout tidak boleh diklaim tersedia sebelum integrasi dan review hukum/operasional selesai.
 9. **Production readiness:** PostgreSQL, backup/restore, penyimpanan rate-limit bersama untuk multi-worker, monitoring, kebijakan privasi/syarat layanan, uji beban, security review, deployment dan rollback.
 
