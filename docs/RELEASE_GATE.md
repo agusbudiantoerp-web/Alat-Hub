@@ -354,3 +354,6 @@ Release blockers:
 An admin-approved NIB is now the prerequisite for public supplier discovery and quotation submission. Unverified suppliers may upload documents and preview their own draft listings, but their listings are not published to buyers, RFQ matching/notifications exclude them, and quote submission is denied. Admins cannot approve a listing before NIB approval. Supplier NIB review is an internal AlatHub document check, not an authoritative government validation.
 
 Company verification files and order milestone evidence now use separate private object-storage prefixes. Existing local files for both tables must be migrated and SHA-256 verified before switching production to S3-compatible storage.
+
+
+Buyer companies may also submit NIB through the shared company verification workflow. This is voluntary and shown to suppliers as a trust signal on RFQs. The latest NIB submission controls the status; a newer pending/rejected document temporarily removes the verified state until an admin reviews it.
