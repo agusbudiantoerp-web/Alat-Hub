@@ -1149,7 +1149,6 @@ def test_supplier_company_document_private_upload_and_admin_review(client):
         login(other_client,"other@example.com")
         forbidden=other_client.get(f"/company-document/{document_id}")
         assert forbidden.status_code==403
-    add_admin()
     login(client,"admin@example.com")
     dashboard=client.get("/dashboard")
     assert dashboard.status_code==200
@@ -1382,7 +1381,7 @@ def test_listing_report_and_admin_moderation(client):
     with flask_app.app_context():
         row=db().execute("SELECT status,reporter_id FROM listing_reports").fetchone()
         assert row["status"]=="pending"
-        assert db().execute("SELECT COUNT(*) FROM notifications WHERE title='Laporan listing baru'").fetchone()[0]>=0
+        assert db().execute("SELECT COUNT(*) FROM notifications WHERE title='Laporan listing baru'").fetchone()[0]>=1
     duplicate=client.post(f"/listing/{listing_id}/report",data={
         "_csrf":csrf(client),"category":"other","description":"Laporan kedua untuk listing yang sama dan masih pending."
     },follow_redirects=True)
@@ -2758,6 +2757,7 @@ def test_order_message_reporting_and_admin_moderation(client):
             (rfq.lastrowid,quote.lastrowid,buyer_id,supplier_id,"confirmed",now,now))
         order_id=order.lastrowid
         db().commit()
+    add_admin()
     login(buyer,"buyer-abuse@example.com")
     login(client,"supplier-abuse@example.com")
     login(outsider,"outsider-abuse@example.com")
