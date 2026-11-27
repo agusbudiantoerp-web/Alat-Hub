@@ -139,3 +139,11 @@ Atur environment variable berikut pada hosting untuk menggunakan bucket S3-compa
 - `OBJECT_STORAGE_REGION` (default `us-east-1`)
 
 Bucket harus privat, tanpa public access. AlatHub tidak membuat URL publik atau presigned URL untuk dokumen order; unduhan melewati route aplikasi dengan pemeriksaan keanggotaan order. Jika hanya sebagian credential diisi, adapter menolak operasi penyimpanan. Jika seluruh credential kosong, aplikasi memakai direktori lokal yang hanya cocok untuk development/persistent volume, bukan disk ephemeral.
+
+
+### Komisi platform AlatHub
+
+- Admin dapat menetapkan tarif komisi supplier dari menu **Komisi AlatHub** (0–20%, maksimal dua desimal).
+- Ketika order baru dibuat, AlatHub menyimpan snapshot tarif, nilai dasar (harga satuan × kuantitas), dan nominal komisi dalam ledger unik per order. Perubahan tarif tidak mengubah order yang sudah terbentuk.
+- Komisi berubah menjadi **due** ketika buyer menyelesaikan order. Admin dapat membebaskan komisi dengan alasan wajib; semua perubahan masuk audit trail.
+- Tarif awal default 0% kecuali admin mengaturnya. Komisi tidak otomatis dipotong dari pembayaran buyer atau dibayarkan oleh supplier. Penagihan, invoice komisi, rekonsiliasi, dan settlement masih memerlukan proses serta integrasi pembayaran yang sah.
