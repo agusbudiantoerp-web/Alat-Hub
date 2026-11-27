@@ -8,3 +8,6 @@ Review every generated migration before deploying it. Never assume autogenerate 
 The baseline revision creates missing tables for fresh databases but deliberately does not
 alter existing tables or columns. Existing installations must be schema-audited and brought
 forward with explicit reviewed migrations before relying on migrations for upgrades.
+
+
+The current migration chain includes `0005_unique_payment_reference`. It creates a unique expression index on `lower(trim(payment_record.transaction_reference))` so payment references cannot be reused with different letter casing or surrounding spaces. Before applying it to an existing database, the migration checks for duplicate normalized references and stops with examples if any are found. Reconcile those records manually; do not delete or rewrite financial evidence merely to force the migration through.
