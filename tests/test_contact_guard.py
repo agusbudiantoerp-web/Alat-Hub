@@ -65,6 +65,11 @@ def test_require_platform_safe_text_accepts_normal_message():
         ("Hubungi ０８１２-３４５６-７８９０", "phone"),
         ("WA 08\u200b12-3456-7890", "phone"),
         ("procurement at example dot co dot id", "obfuscated_contact"),
+    ("Kirim pesan ke wa dot me slash 6281234567890", "obfuscated_contact"),
+    ("Kontak via telegram dot me slash supplier alat", "obfuscated_contact"),
+    ("Buka t dot me slash supplier", "obfuscated_contact"),
+    ("Alamat: user＠example.co.id", "email"),
+    ("Nomor ０８１２-３４５６-７８９０", "phone"),
     ],
 )
 def test_contact_guard_normalizes_common_evasion_formats(message, category):
