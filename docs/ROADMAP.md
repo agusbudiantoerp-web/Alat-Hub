@@ -147,3 +147,5 @@ operasional dan legal selesai diverifikasi.
 - [x] Order diblokir dari pelaksanaan/penyelesaian setelah refund mulai dicatat sampai admin menyelesaikan penanganan.
 - [x] Pembatalan order dengan pembayaran verified hanya diizinkan setelah refund penuh seluruh pembayaran verified tercatat; pembayaran asli tetap utuh dalam audit.
 - [x] Riwayat refund ditampilkan kepada buyer dan supplier pada detail order.
+- [x] Endpoint server membekukan milestone pelaksanaan/serah terima setelah refund mulai dicatat; form milestone disembunyikan pada detail order.
+- [x] Regression test memastikan buyer tidak dapat menambahkan milestone penerimaan setelah refund sebagian dicatat.
