@@ -1054,6 +1054,12 @@ def test_buyer_payment_submission_and_admin_manual_review(client, app):
         db.session.commit()
         order_id = order.id
 
+    proof = client.post(f"/orders/{order_id}/documents", data={
+        "document_type": "Bukti transfer",
+        "document": (BytesIO(b"%PDF-1.7\\ntransfer receipt"), "bukti-transfer.pdf"),
+    }, content_type="multipart/form-data")
+    assert proof.status_code == 302
+
     submitted = client.post(f"/orders/{order_id}/payments", data={
         "transaction_reference": "TRX-ALATHUB-0001"
     }, follow_redirects=True)
