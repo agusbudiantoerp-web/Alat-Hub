@@ -41,6 +41,7 @@ move a transaction off-platform.
 - Order PDF/JPG/PNG uploads are signature-checked and scanned with ClamAV INSTREAM before private storage. Scanner outage or invalid response fails closed; malware rejections create an audit event without storing the file. Production startup requires a configured ClamAV host.
 - OCR, QR extraction, image-based contact detection, and document content moderation are not implemented; text scanning does not inspect embedded images or contact details inside attachments.
 - Block or review external links in listing descriptions and uploaded documents.
+- Screen carrier names, internal delivery references, and buyer goods-receipt notes with the same server-side contact filter; keep tracking references internal to authenticated order participants.
 - Keep company verification, listing approval, supplier invitation, RFQ visibility,
   and quotation/order authorization enforced server-side.
 - Do not reveal buyer/supplier contact details merely because a user is logged in.
