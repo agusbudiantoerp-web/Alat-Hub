@@ -470,3 +470,34 @@ def test_registration_requires_canonical_indonesian_province(client, app):
     with app.app_context():
         user = User.query.filter_by(email="valid-province@company.test").one()
         assert user.company.province == "Kalimantan Timur"
+
+
+def test_buyer_quote_comparison_orders_by_estimated_total(client, app):
+    register(client, "buyer", "buyer@company.test", "PT Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="buyer@company.test").one()
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Pengadaan excavator",
+            category="Excavator", description="Kebutuhan proyek", quantity=2, unit="unit",
+            province="Kalimantan Timur", city="Balikpapan")
+        suppliers = [
+            Company(name="PT Supplier Mahal", province="Kalimantan Timur",
+                city="Balikpapan", verification_status="verified"),
+            Company(name="PT Supplier Hemat", province="Kalimantan Timur",
+                city="Samarinda", verification_status="verified"),
+        ]
+        db.session.add_all([rfq, *suppliers])
+        db.session.flush()
+        db.session.add_all([
+            Quote(rfq_id=rfq.id, supplier_company_id=suppliers[0].id,
+                unit_price=900000, tax_amount=100000, delivery_charge=50000,
+                lead_time="3 hari", valid_until=date.today()+timedelta(days=7)),
+            Quote(rfq_id=rfq.id, supplier_company_id=suppliers[1].id,
+                unit_price=800000, tax_amount=50000, delivery_charge=250000,
+                lead_time="4 hari", valid_until=date.today()+timedelta(days=7)),
+        ])
+        rfq_id = rfq.id
+    response = client.get(f"/buyer/rfq/{rfq_id}")
+    assert response.status_code == 200
+    html = response.data.decode()
+    assert html.index("PT Supplier Hemat") < html.index("PT Supplier Mahal")
+    assert "Estimasi total: Rp 1900000.00" in html
