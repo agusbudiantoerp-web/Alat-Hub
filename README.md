@@ -252,6 +252,6 @@ AlatHub mendukung beberapa akun dalam satu perusahaan. Jabatan internal perusaha
 - **Finance**: dapat mengirim pengajuan pembayaran dan mengakses alur keuangan sesuai peran bisnisnya.
 - **Staff**: dapat melihat workspace tim dan membantu pencatatan fulfillment; tidak dapat mengelola anggota, RFQ, listing, atau penawaran.
 
-Owner/Admin membuat undangan melalui **Dashboard → Tim perusahaan**. Undangan berlaku 3 hari, menggunakan token acak yang hanya disimpan dalam bentuk hash, dan dapat dibatalkan sebelum diterima. Anggota menetapkan password sendiri saat menerima tautan. Pembuatan, penerimaan, dan pembatalan undangan dicatat pada audit trail.
+Owner/Admin membuat undangan melalui **Dashboard → Tim perusahaan**. Undangan berlaku 3 hari, menggunakan token acak yang hanya disimpan dalam bentuk hash, dan dapat dibatalkan sebelum diterima. Anggota menetapkan password sendiri saat menerima tautan. Pembuatan, penerimaan, dan pembatalan undangan dicatat pada audit trail. Untuk saat ini tautan undangan ditampilkan kepada pengundang agar dibagikan secara privat; pengiriman email otomatis belum dikonfigurasi.
 
 Role ini merupakan fondasi kontrol akses perusahaan. Cakupan otorisasi untuk seluruh endpoint pasca-award, dokumen, pesan, dan laporan masih harus dilengkapi serta diuji secara menyeluruh sebelum production release.
