@@ -14,8 +14,22 @@ branch_labels = None
 depends_on = None
 
 
+def _ensure_table(name, *columns):
+    if not sa.inspect(op.get_bind()).has_table(name):
+        op.create_table(name, *columns)
+
+
+def _ensure_index(name, table, columns):
+    indexes = {item["name"] for item in sa.inspect(op.get_bind()).get_indexes(table)}
+    if name not in indexes:
+        op.create_index(name, table, columns)
+
+
 def upgrade():
-    op.create_table(
+    # The 0001 baseline uses current metadata.create_all(). On a fresh database
+    # that may already create these current-model tables and indexes. Legacy
+    # databases may instead need the tables added here. Support both paths.
+    _ensure_table(
         "rfq_item",
         sa.Column("id", sa.Integer(), primary_key=True),
         sa.Column("rfq_id", sa.Integer(), sa.ForeignKey("rfq.id"), nullable=False),
@@ -26,8 +40,9 @@ def upgrade():
         sa.CheckConstraint("quantity > 0", name="ck_rfq_item_quantity_positive"),
         sa.UniqueConstraint("rfq_id", "position", name="uq_rfq_item_position"),
     )
-    op.create_index("ix_rfq_item_rfq_id", "rfq_item", ["rfq_id"])
-    op.create_table(
+    _ensure_index("ix_rfq_item_rfq_id", "rfq_item", ["rfq_id"])
+
+    _ensure_table(
         "quote_item",
         sa.Column("id", sa.Integer(), primary_key=True),
         sa.Column("quote_id", sa.Integer(), sa.ForeignKey("quote.id"), nullable=False),
@@ -44,9 +59,10 @@ def upgrade():
         sa.UniqueConstraint("quote_id", "rfq_item_id", name="uq_quote_item_rfq_item"),
         sa.UniqueConstraint("quote_id", "position", name="uq_quote_item_position"),
     )
-    op.create_index("ix_quote_item_quote_id", "quote_item", ["quote_id"])
-    op.create_index("ix_quote_item_rfq_item_id", "quote_item", ["rfq_item_id"])
-    op.create_table(
+    _ensure_index("ix_quote_item_quote_id", "quote_item", ["quote_id"])
+    _ensure_index("ix_quote_item_rfq_item_id", "quote_item", ["rfq_item_id"])
+
+    _ensure_table(
         "order_item",
         sa.Column("id", sa.Integer(), primary_key=True),
         sa.Column("order_id", sa.Integer(), sa.ForeignKey("order.id"), nullable=False),
@@ -61,14 +77,18 @@ def upgrade():
         sa.CheckConstraint("line_total > 0", name="ck_order_item_total_positive"),
         sa.UniqueConstraint("order_id", "position", name="uq_order_item_position"),
     )
-    op.create_index("ix_order_item_order_id", "order_item", ["order_id"])
+    _ensure_index("ix_order_item_order_id", "order_item", ["order_id"])
 
-    # Preserve every existing RFQ as a one-line request.
+    # Idempotent backfill: preserve legacy one-line RFQs without duplicating
+    # rows when the baseline has already created the new tables.
     op.execute(sa.text("""
         INSERT INTO rfq_item (rfq_id, position, description, quantity, unit)
-        SELECT id, 1, title, quantity, unit FROM rfq
+        SELECT r.id, 1, r.title, r.quantity, r.unit
+        FROM rfq r
+        WHERE NOT EXISTS (
+            SELECT 1 FROM rfq_item ri WHERE ri.rfq_id = r.id
+        )
     """))
-    # Preserve the exact legacy supplier price against that line.
     op.execute(sa.text("""
         INSERT INTO quote_item
             (quote_id, rfq_item_id, position, description, quantity, unit, unit_price, line_total)
@@ -76,8 +96,11 @@ def upgrade():
                q.unit_price, (q.unit_price * ri.quantity)
         FROM quote q
         JOIN rfq_item ri ON ri.rfq_id = q.rfq_id
+        WHERE NOT EXISTS (
+            SELECT 1 FROM quote_item qi
+            WHERE qi.quote_id = q.id AND qi.rfq_item_id = ri.id
+        )
     """))
-    # Freeze the awarded commercial lines on existing orders.
     op.execute(sa.text("""
         INSERT INTO order_item
             (order_id, position, description, quantity, unit, unit_price, line_total)
@@ -85,14 +108,27 @@ def upgrade():
                qi.unit_price, qi.line_total
         FROM "order" o
         JOIN quote_item qi ON qi.quote_id = o.quote_id
+        WHERE NOT EXISTS (
+            SELECT 1 FROM order_item oi WHERE oi.order_id = o.id
+        )
     """))
 
 
 def downgrade():
-    op.drop_index("ix_order_item_order_id", table_name="order_item")
-    op.drop_table("order_item")
-    op.drop_index("ix_quote_item_rfq_item_id", table_name="quote_item")
-    op.drop_index("ix_quote_item_quote_id", table_name="quote_item")
-    op.drop_table("quote_item")
-    op.drop_index("ix_rfq_item_rfq_id", table_name="rfq_item")
-    op.drop_table("rfq_item")
+    inspector = sa.inspect(op.get_bind())
+    if inspector.has_table("order_item"):
+        indexes = {item["name"] for item in inspector.get_indexes("order_item")}
+        if "ix_order_item_order_id" in indexes:
+            op.drop_index("ix_order_item_order_id", table_name="order_item")
+        op.drop_table("order_item")
+    if inspector.has_table("quote_item"):
+        indexes = {item["name"] for item in inspector.get_indexes("quote_item")}
+        for name in ("ix_quote_item_rfq_item_id", "ix_quote_item_quote_id"):
+            if name in indexes:
+                op.drop_index(name, table_name="quote_item")
+        op.drop_table("quote_item")
+    if inspector.has_table("rfq_item"):
+        indexes = {item["name"] for item in inspector.get_indexes("rfq_item")}
+        if "ix_rfq_item_rfq_id" in indexes:
+            op.drop_index("ix_rfq_item_rfq_id", table_name="rfq_item")
+        op.drop_table("rfq_item")
