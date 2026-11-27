@@ -331,9 +331,11 @@ def test_notifications_are_created_and_scoped_to_recipient(client, app):
         db.session.add(supplier)
         db.session.commit()
         supplier_id = supplier.id
-        buyer_notification_count = Notification.query.filter_by(recipient_user_id=buyer.id).count()
+        buyer_id = buyer.id
+        quote_id = quote.id
+        buyer_notification_count = Notification.query.filter_by(recipient_user_id=buyer_id).count()
 
-    accepted = client.post(f"/buyer/quote/{quote.id}/accept")
+    accepted = client.post(f"/buyer/quote/{quote_id}/accept")
     assert accepted.status_code == 302
     supplier_client = app.test_client()
     supplier_client.post("/login", data={
@@ -347,7 +349,7 @@ def test_notifications_are_created_and_scoped_to_recipient(client, app):
         from app import Notification
         item = Notification.query.filter_by(recipient_user_id=supplier_id).one()
         assert item.is_read is False
-        assert Notification.query.filter_by(recipient_user_id=buyer.id).count() == buyer_notification_count
+        assert Notification.query.filter_by(recipient_user_id=buyer_id).count() == buyer_notification_count
         notification_id = item.id
 
     assert client.post(f"/notifications/{notification_id}/read").status_code == 404
