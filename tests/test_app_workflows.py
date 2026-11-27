@@ -1423,3 +1423,36 @@ def test_admin_operational_csv_report_is_private_filtered_and_formula_safe(clien
     })
     assert buyer_client.get("/admin/reports").status_code == 403
     assert buyer_client.get("/admin/reports/export.csv").status_code == 403
+
+
+def test_admin_audit_csv_export_is_private_filterable_and_formula_safe(client, app):
+    with app.app_context():
+        db.session.add_all([
+            AuditLog(actor_user_id=None, event="AUDIT_EXPORT_CHECK", object_type="test",
+                object_id=1, details="=HYPERLINK(\"https://example.invalid\",\"x\")"),
+            AuditLog(actor_user_id=None, event="AUDIT_EXPORT_OTHER", object_type="test",
+                object_id=2, details="ordinary detail"),
+        ])
+        db.session.commit()
+
+    admin_client = app.test_client()
+    admin_client.post("/login", data={
+        "email": "admin@alathub.test", "password": "admin-password-very-long"
+    })
+    response = admin_client.get("/admin/audit/export.csv?event=AUDIT_EXPORT_CHECK")
+    assert response.status_code == 200
+    content = response.get_data(as_text=True)
+    assert content.startswith("\ufeffaudit_id")
+    assert "AUDIT_EXPORT_CHECK" in content
+    assert "AUDIT_EXPORT_OTHER" not in content
+    assert "'=HYPERLINK" in content
+    assert response.headers.get("Cache-Control") == "no-store"
+
+    invalid = admin_client.get("/admin/audit/export.csv?date_from=2026-12-03&date_to=2026-12-01")
+    assert invalid.status_code == 400
+
+    buyer_client = app.test_client()
+    buyer_client.post("/login", data={
+        "email": "buyer@company.test", "password": "correct-horse-battery-staple"
+    })
+    assert buyer_client.get("/admin/audit/export.csv").status_code == 403
