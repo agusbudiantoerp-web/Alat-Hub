@@ -1,7 +1,9 @@
 """Heuristic guard against exchanging contact details outside AlatHub."""
 from __future__ import annotations
+import html
 import re
 import unicodedata
+from urllib.parse import unquote
 from dataclasses import dataclass
 
 MAX_SAFE_TEXT_LENGTH = 10_000
@@ -25,6 +27,15 @@ class ContactScan:
 def _normalize_for_contact_scan(value: str | None) -> str:
     """Normalize common Unicode and bracketed-contact evasions before scanning."""
     normalized = unicodedata.normalize("NFKC", value or "")
+    # Decode common presentation-layer evasions before applying contact rules.
+    # A small fixed number of passes handles nested entities/percent escapes
+    # without permitting unbounded decoding work on user-controlled input.
+    for _ in range(2):
+        decoded = html.unescape(unquote(normalized))
+        if decoded == normalized:
+            break
+        normalized = decoded
+    normalized = unicodedata.normalize("NFKC", normalized)
     normalized = "".join(
         char for char in normalized
         if unicodedata.category(char) != "Cf"
