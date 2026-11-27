@@ -100,3 +100,10 @@ operasional dan legal selesai diverifikasi.
 - Expired offers no longer show accept, decline, or revision-request actions in the buyer interface.
 - Server-side decision endpoints reject expired offers with HTTP 409, including direct POST attempts, so hiding buttons is not the only safeguard.
 - Regression coverage verifies expired offers cannot create an order or change RFQ/quote status.
+
+
+## Renewal penawaran kedaluwarsa (implemented)
+- [x] Supplier dapat memperbarui penawaran yang kedaluwarsa selama RFQ masih terbuka, tanpa harus menunggu buyer meminta revisi.
+- [x] Pembaruan harga, pajak, mobilisasi, lead time, dan masa berlaku menaikkan nomor revisi serta menghasilkan audit event `QUOTE_RENEWED`.
+- [x] Penawaran kedaluwarsa tetap tidak dapat diterima/ditolak/diminta revisi buyer; RFQ tidak berubah status dan tidak membuat order hanya karena supplier memperbarui penawaran.
+- [x] Regression test mencakup akses form, pembaruan, audit event, dan status RFQ/order.
