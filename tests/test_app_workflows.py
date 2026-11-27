@@ -2063,3 +2063,8 @@ def test_admin_can_record_bounded_audited_refund_only_for_verified_payment(clien
         assert db.session.get(Order, order_id).status == "created"
         assert AuditLog.query.filter_by(event="PAYMENT_REFUND_RECORDED",
             object_type="order", object_id=order_id).count() == 1
+
+    order_page = client.get(f"/orders/{order_id}")
+    assert order_page.status_code == 200
+    assert b"Riwayat refund tercatat" in order_page.data
+    assert b"REFUND-PART-1" in order_page.data
