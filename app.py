@@ -4,6 +4,7 @@ import os
 import math
 import secrets
 from pathlib import Path
+from io import BytesIO
 from datetime import datetime, timezone
 from functools import wraps
 
@@ -19,6 +20,7 @@ from flask_wtf.csrf import CSRFProtect
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from services.contact_guard import require_platform_safe_text
+from services.private_storage import read_private_file, save_private_file
 
 db = SQLAlchemy()
 login_manager = LoginManager()
@@ -330,6 +332,11 @@ def create_app(test_config=None):
         SESSION_COOKIE_SECURE=os.getenv("FLASK_ENV") == "production",
         MAX_CONTENT_LENGTH=8 * 1024 * 1024,
         PRIVATE_UPLOAD_DIR=os.getenv("PRIVATE_UPLOAD_DIR", os.path.join(app.instance_path, "private_uploads")),
+        OBJECT_STORAGE_BUCKET=os.getenv("OBJECT_STORAGE_BUCKET"),
+        OBJECT_STORAGE_ACCESS_KEY=os.getenv("OBJECT_STORAGE_ACCESS_KEY"),
+        OBJECT_STORAGE_SECRET_KEY=os.getenv("OBJECT_STORAGE_SECRET_KEY"),
+        OBJECT_STORAGE_ENDPOINT_URL=os.getenv("OBJECT_STORAGE_ENDPOINT_URL"),
+        OBJECT_STORAGE_REGION=os.getenv("OBJECT_STORAGE_REGION", "us-east-1"),
         RATELIMIT_STORAGE_URI=os.getenv("RATELIMIT_STORAGE_URI", "memory://"),
     )
     if test_config:
@@ -1125,11 +1132,7 @@ def create_app(test_config=None):
         except ValueError as exc:
             abort(400, description=str(exc))
         storage_name = secrets.token_hex(24) + extension
-        directory = Path(app.config["PRIVATE_UPLOAD_DIR"])
-        directory.mkdir(parents=True, exist_ok=True)
-        destination = directory / storage_name
-        with destination.open("xb") as target:
-            target.write(raw)
+        save_private_file(storage_name, raw, app.config)
         doc = OrderDocument(order_id=order.id, uploaded_by_user_id=current_user.id,
             uploaded_by_company_id=current_user.company_id, original_name=original_name,
             storage_name=storage_name, document_type=document_type, size_bytes=len(raw))
@@ -1156,13 +1159,14 @@ def create_app(test_config=None):
         doc = db.get_or_404(OrderDocument, document_id)
         if doc.order_id != order.id:
             abort(404)
-        path = Path(app.config["PRIVATE_UPLOAD_DIR"]) / doc.storage_name
-        if not path.is_file():
+        try:
+            raw = read_private_file(doc.storage_name, app.config)
+        except FileNotFoundError:
             abort(404, description="File tidak tersedia pada penyimpanan saat ini.")
         mimetype = {"pdf": "application/pdf", "jpg": "image/jpeg",
-            "jpeg": "image/jpeg", "png": "image/png"}.get(path.suffix.lower().lstrip("."), "application/octet-stream")
-        return send_file(path, mimetype=mimetype, as_attachment=True,
-            download_name=doc.original_name, conditional=True)
+            "jpeg": "image/jpeg", "png": "image/png"}.get(Path(doc.original_name).suffix.lower().lstrip("."), "application/octet-stream")
+        return send_file(BytesIO(raw), mimetype=mimetype, as_attachment=True,
+            download_name=doc.original_name, max_age=0)
 
     @app.post("/orders/<int:order_id>/updates")
     @login_required
