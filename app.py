@@ -487,6 +487,11 @@ def create_app(test_config=None):
                     allowed_suppliers = {
                         q.supplier_company_id for q in Quote.query.filter_by(rfq_id=rfq.id).all()
                     }
+                    allowed_suppliers.update(
+                        m.sender_company_id for m in RFQMessage.query.filter_by(
+                            rfq_id=rfq.id, recipient_company_id=rfq.buyer_company_id
+                        ).all()
+                    )
                     if recipient_company_id not in allowed_suppliers:
                         raise ValueError("Penerima pesan bukan supplier yang terdaftar pada RFQ ini.")
                 else:
@@ -513,15 +518,20 @@ def create_app(test_config=None):
                 RFQMessage.recipient_company_id == current_user.company_id,
             ),
         ).order_by(RFQMessage.created_at.asc()).all()
+        supplier_ids = {q.supplier_company_id for q in Quote.query.filter_by(rfq_id=rfq.id).all()}
+        supplier_ids.update(m.sender_company_id for m in RFQMessage.query.filter_by(
+            rfq_id=rfq.id, recipient_company_id=rfq.buyer_company_id
+        ).all())
+        supplier_companies = Company.query.filter(Company.id.in_(supplier_ids)).order_by(Company.name.asc()).all()
         return page("Pesan RFQ", """
         <div class="panel"><h1>Kanal komunikasi RFQ #{{ rfq.id }}</h1>
         <p>{{ rfq.title }} · Pesan hanya dapat dikirim kepada pihak yang berhak.</p>
         {% for m in messages %}<article class="item"><small>{{ m.created_at }} · Perusahaan #{{ m.sender_company_id }}</small><p>{{ m.body }}</p></article>{% else %}<p>Belum ada pesan.</p>{% endfor %}
         <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        {% if is_buyer %}<label>Supplier penerima</label><select name="recipient_company_id" required>{% for q in rfq.quotes %}<option value="{{ q.supplier_company_id }}">{{ q.supplier_company.name }}</option>{% endfor %}</select>{% endif %}
+        {% if is_buyer %}<label>Supplier penerima</label><select name="recipient_company_id" required>{% for supplier in supplier_companies %}<option value="{{ supplier.id }}">{{ supplier.name }}</option>{% endfor %}</select>{% endif %}
         <label>Pesan (kontak pribadi dan tautan eksternal tidak diperbolehkan)</label><textarea name="body" required maxlength="5000"></textarea>
         <button>Kirim pesan melalui AlatHub</button></form></div>
-        """, rfq=rfq, messages=messages, is_buyer=is_buyer)
+        """, rfq=rfq, messages=messages, is_buyer=is_buyer, supplier_companies=supplier_companies)
 
     @app.get("/orders/<int:order_id>")
     @login_required
