@@ -703,3 +703,39 @@ def test_buyer_rfq_can_set_needed_date_and_reject_past_date(client, app):
     assert accepted.status_code == 200
     with app.app_context():
         assert RFQ.query.one().needed_date == date.fromisoformat(needed)
+
+def test_admin_dashboard_filters_companies_and_listings(client, app):
+    register(client, "supplier", "filter-supplier@company.test", "PT Filter Supplier")
+    with app.app_context():
+        supplier = User.query.filter_by(email="filter-supplier@company.test").one()
+        supplier.company.verification_status = "verified"
+        db.session.add_all([
+            Listing(company_id=supplier.company_id, listing_type="part",
+                title="Hydraulic Filter 320", category="Spare Part",
+                description="Filter excavator", province="Kalimantan Timur",
+                city="Balikpapan", status="published"),
+            Listing(company_id=supplier.company_id, listing_type="part",
+                title="Oil Pump 320", category="Spare Part",
+                description="Oil pump excavator", province="Kalimantan Timur",
+                city="Balikpapan", status="pending_review"),
+        ])
+        db.session.add(Company(name="PT Other Company", province="DKI Jakarta",
+            city="Jakarta", verification_status="pending"))
+        db.session.commit()
+
+    admin = app.test_client()
+    admin.post("/login", data={
+        "email": "admin@alathub.test",
+        "password": "admin-password-very-long",
+    })
+    response = admin.get("/admin?q=Hydraulic&listing_status=published")
+    assert response.status_code == 200
+    html = response.data.decode()
+    assert "Hydraulic Filter 320" in html
+    assert "Oil Pump 320" not in html
+    assert "PT Other Company" not in html
+
+    pending_companies = admin.get("/admin?company_status=pending")
+    assert pending_companies.status_code == 200
+    assert "PT Other Company" in pending_companies.data.decode()
+
