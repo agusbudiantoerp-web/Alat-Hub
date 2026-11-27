@@ -815,6 +815,8 @@ def init_db():
         (21,"warranty claims and append-only claim event history"),
         (22,"supplier commercial invoices and buyer acknowledgement events"),
         (23,"cross-workflow contact moderation metadata audit"),
+        (24,"private immutable transaction evidence attachments"),
+        (25,"contact moderation appeals and append-only review decisions"),
     ]
     for version,name in migration_rows:
         conn.execute(
