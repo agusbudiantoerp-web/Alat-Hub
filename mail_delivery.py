@@ -2,7 +2,9 @@
 import os
 import smtplib
 import ssl
+import re
 from email.message import EmailMessage
+from email.utils import parseaddr
 
 
 def send_company_invitation(*, recipient, company_name, role, invitation_url, expires_at):
@@ -21,16 +23,25 @@ def send_company_invitation(*, recipient, company_name, role, invitation_url, ex
         return False, "invalid_configuration"
     if not all((host, username, password, sender)) or security not in ("starttls", "ssl"):
         return False, "not_configured"
-    if not (1 <= port <= 65535):
+    if not (1 <= port <= 65535) or any(ch.isspace() for ch in host):
         return False, "invalid_configuration"
+    sender_address = parseaddr(sender)[1]
+    recipient_address = parseaddr(recipient)[1]
+    email_pattern = re.compile(r"^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
+    if (not email_pattern.fullmatch(sender_address) or
+            not email_pattern.fullmatch(recipient_address) or
+            any(ch in sender + recipient for ch in "\\r\\n")):
+        return False, "invalid_address"
+    safe_company = " ".join((company_name or "AlatHub").split())[:120]
+    safe_role = " ".join((role or "anggota").split())[:80]
 
     message = EmailMessage()
-    message["Subject"] = "Undangan bergabung ke organisasi " + company_name
+    message["Subject"] = "Undangan bergabung ke organisasi " + safe_company
     message["From"] = sender
     message["To"] = recipient
     message.set_content(
-        "Anda diundang bergabung ke organisasi " + company_name + " di AlatHub.\n\n"
-        "Peran: " + role + "\n"
+        "Anda diundang bergabung ke organisasi " + safe_company + " di AlatHub.\n\n"
+        "Peran: " + safe_role + "\n"
         "Tautan aktivasi (berlaku sampai " + expires_at + " UTC):\n"
         + invitation_url + "\n\n"
         "Tautan ini bersifat pribadi dan hanya dapat digunakan satu kali. "
@@ -50,5 +61,5 @@ def send_company_invitation(*, recipient, company_name, role, invitation_url, ex
                 client.login(username, password)
                 client.send_message(message)
         return True, "sent"
-    except (OSError, smtplib.SMTPException, ssl.SSLError):
+    except (OSError, smtplib.SMTPException, ssl.SSLError, ValueError, TypeError):
         return False, "delivery_failed"
