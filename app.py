@@ -1642,7 +1642,7 @@ def create_app(test_config=None):
 
         def safe_audit_cell(value):
             value = "" if value is None else str(value)
-            if value.lstrip().startswith(("=", "+", "-", "@")) or value.startswith(("\\t", "\\r")):
+            if value.lstrip().startswith(("=", "+", "-", "@")) or value.startswith(("\t", "\r")):
                 return "'" + value
             return value
 
@@ -1653,7 +1653,7 @@ def create_app(test_config=None):
             writer.writerow([row.id, row.created_at.isoformat(), row.actor_user_id or "system",
                 safe_audit_cell(row.event), safe_audit_cell(row.object_type), row.object_id,
                 safe_audit_cell(row.details)])
-        response = Response("\\ufeff" + output.getvalue(), mimetype="text/csv; charset=utf-8")
+        response = Response("\ufeff" + output.getvalue(), mimetype="text/csv; charset=utf-8")
         response.headers["Content-Disposition"] = f'attachment; filename="alathub-audit-{start_text or "all"}-{end_text or "all"}.csv"'
         response.headers["Cache-Control"] = "no-store"
         return response
