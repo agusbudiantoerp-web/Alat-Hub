@@ -105,3 +105,20 @@ Contact masking is implemented as a friction and privacy control, not a guarante
 - [ ] Konfigurasikan bucket privat, kredensial least-privilege, backup/lifecycle, dan jalankan migrasi pada staging.
 - [ ] Jalankan acceptance tests setelah GitHub Actions runner tersedia; run terakhir gagal sebelum step/job runner dimulai (steps kosong).
 - Catatan: bucket dan kredensial belum dikonfigurasi oleh proyek; fitur S3 baru siap dikonfigurasi, bukan berarti objek sudah dipindahkan atau deployment sudah aktif.
+
+
+## 2026-11-27 — Supplier NIB verification enforcement
+
+- [x] Reuse the existing private company-document review workflow; no duplicate verification table was introduced.
+- [x] Treat an admin-approved NIB as the operational supplier-verification prerequisite.
+- [x] Hide listings from public marketplace, home page, sitemap, listing detail, and public media until the supplier has an approved NIB; owners/admin retain authorized preview.
+- [x] Do not publish pending listings from unverified suppliers; admin moderation checks NIB approval.
+- [x] Exclude unverified suppliers from RFQ inbox and RFQ notifications; quote route independently rejects unverified suppliers.
+- [x] Show supplier NIB verification status in the admin user table and supplier dashboard.
+- [x] Route company verification documents through the same private local/S3 storage adapter as order evidence, under a separate object prefix.
+- [x] Extend the SHA-256 migration utility to include both company documents and order milestone evidence.
+- [x] Add regression coverage for verification gating and isolated object-storage namespaces.
+- [ ] Execute full SQLite/PostgreSQL acceptance suite when GitHub Actions runner can start.
+- [ ] Configure private object bucket and migrate all existing private files before production cutover.
+
+Definition: “Verified” here means internal AlatHub document review of the submitted NIB only. It is not a government registry lookup, legal opinion, or certification of company legitimacy.
