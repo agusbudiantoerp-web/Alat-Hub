@@ -54,3 +54,11 @@ deployment smoke test.
 AlatHub belum boleh disebut production-ready sampai migrasi database, pengujian
 keamanan dan alur bisnis, backup/restore, deployment smoke test, serta prosedur
 operasional dan legal selesai diverifikasi.
+
+
+## Invoice dan pembayaran
+- [x] Proforma invoice otomatis dengan snapshot harga/kuantitas/pajak/mobilisasi dan akses peserta order.
+- [x] Pengajuan referensi transfer manual oleh buyer, status pending, verifikasi admin, audit trail, notifikasi.
+- [ ] Integrasi payment gateway berizin (virtual account/QRIS) dan webhook idempotent.
+- [ ] Escrow/penahanan dana, settlement supplier, refund, dan rekonsiliasi setelah kajian legal, komersial, dan kemitraan penyedia pembayaran.
+- [ ] Faktur pajak resmi melalui integrasi penyedia/otoritas yang sesuai; proforma saat ini bukan faktur pajak.
