@@ -251,3 +251,7 @@ SQLite backup creation now checks both `PRAGMA integrity_check` and `PRAGMA fore
 ## Quotation revision history completion — 2026-11-26
 
 Every pre-acceptance supplier revision now archives the previous submitted values with a monotonically increasing revision number before updating the current quote. The history table rejects UPDATE and DELETE, and dashboard queries scope history to the RFQ buyer, the submitting supplier, or admin. Regression coverage verifies the archived price/revision number and append-only protections. The test is committed but has not yet been executed successfully because GitHub Actions runner provisioning remains blocked; implementation is present, acceptance is pending.
+
+
+## PostgreSQL importer parity — RC22
+The importer allowlist now contains all 43 current application tables, including transaction attachments and contact moderation appeals. Parent-before-child ordering and all 23 append-only guards are compared against the SQLite application schema modules and PostgreSQL migration set. The live integration test expects 44 base tables after the PostgreSQL migration ledger and 23 non-internal triggers. Do not use the importer for production cutover until the updated source-parity tests, live PostgreSQL importer integration test, application PostgreSQL suite, and backup/restore rehearsal all pass.
