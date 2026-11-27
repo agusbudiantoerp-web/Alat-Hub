@@ -110,7 +110,7 @@ def test_pending_listing_is_not_public(client):
 
 def test_supplier_requires_admin_approved_nib_before_marketplace_and_quotes(client):
     register(client,"Unverified Supplier","unverified@example.com","supplier")
-    listing_id=add_listing("unverified@example.com",category="Excavator",status="approved")
+    listing_id=add_listing("unverified@example.com",category="Excavator",status="pending")
     with flask_app.app_context():
         supplier=db().execute("SELECT id FROM users WHERE email='unverified@example.com'").fetchone()
         db().execute("DELETE FROM company_verification_documents WHERE user_id=?",(supplier["id"],))
@@ -131,14 +131,15 @@ def test_supplier_requires_admin_approved_nib_before_marketplace_and_quotes(clie
     login(admin,"admin@example.com")
     response=admin.post(f"/admin/listing/{listing_id}/approved",data={"_csrf":csrf(admin)},follow_redirects=True)
     assert response.status_code==200
-    assert client.get(f"/listing/{listing_id}").status_code==404
     with flask_app.app_context():
+        assert db().execute("SELECT status FROM listings WHERE id=?",(listing_id,)).fetchone()["status"]=="pending"
         supplier=db().execute("SELECT id FROM users WHERE email='unverified@example.com'").fetchone()
         db().execute("""INSERT INTO company_verification_documents
             (user_id,document_type,stored_filename,original_filename,mime_type,status,uploaded_at)
             VALUES(?,'nib',?,?,?,'approved',?)""",
             (supplier["id"],uuid.uuid4().hex+".pdf","nib.pdf","application/pdf","2026-01-01T00:00:00Z"))
         db().commit()
+    admin.post(f"/admin/listing/{listing_id}/approved",data={"_csrf":csrf(admin)},follow_redirects=True)
     assert client.get(f"/listing/{listing_id}").status_code==200
 
 
