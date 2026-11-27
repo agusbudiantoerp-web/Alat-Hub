@@ -30,14 +30,14 @@ def test_full_sqlite_importer_migrates_and_verifies_a_real_database(tmp_path, mo
     source.executescript(schema_match.group(1))
     transaction_source = Path("transaction_attachments.py").read_text(encoding="utf-8")
     transaction_match = re.search(
-        r'TRANSACTION_ATTACHMENT_SCHEMA\\s*=\\s*"""([\\s\\S]*?)"""',
+        r'TRANSACTION_ATTACHMENT_SCHEMA\s*=\s*"""([\s\S]*?)"""',
         transaction_source,
     )
     assert transaction_match
     source.executescript(transaction_match.group(1))
     appeals_source = Path("contact_moderation_appeals.py").read_text(encoding="utf-8")
     appeals_match = re.search(
-        r'CONTACT_APPEALS_SCHEMA\\s*=\\s*"""([\\s\\S]*?)"""',
+        r'CONTACT_APPEALS_SCHEMA\s*=\s*"""([\s\S]*?)"""',
         appeals_source,
     )
     assert appeals_match
