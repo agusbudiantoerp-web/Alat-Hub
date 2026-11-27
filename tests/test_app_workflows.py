@@ -234,11 +234,23 @@ def test_buyer_can_invite_only_eligible_supplier_to_rfq_inside_platform(client, 
         supplier_company_id = supplier.company_id
         supplier_user_id = supplier.id
 
+    with app.app_context():
+        unlisted = Company(
+            name="PT Unlisted Supplier", province="Kalimantan Timur",
+            city="Balikpapan", verification_status="verified",
+        )
+        db.session.add(unlisted)
+        db.session.commit()
+        unlisted_company_id = unlisted.id
+
     login = client.post("/login", data={
         "email": "invite-buyer@company.test",
         "password": "correct-horse-battery-staple",
     })
     assert login.status_code == 302
+
+    rejected = client.post(f"/buyer/rfq/{rfq_id}/invite/{unlisted_company_id}")
+    assert rejected.status_code == 404
 
     invited = client.post(f"/buyer/rfq/{rfq_id}/invite/{supplier_company_id}")
     assert invited.status_code == 302
