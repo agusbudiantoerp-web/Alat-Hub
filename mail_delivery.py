@@ -23,6 +23,8 @@ def send_company_invitation(*, recipient, company_name, role, invitation_url, ex
         return False, "invalid_configuration"
     if not all((host, username, password, sender)) or security not in ("starttls", "ssl"):
         return False, "not_configured"
+    if not (invitation_url or "").startswith("https://"):
+        return False, "insecure_invitation_url"
     if not (1 <= port <= 65535) or any(ch.isspace() for ch in host):
         return False, "invalid_configuration"
     sender_address = parseaddr(sender)[1]
