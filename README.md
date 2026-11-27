@@ -1,43 +1,109 @@
 # AlatHub
 
-B2B marketplace for heavy equipment and spare parts in Indonesia.
+AlatHub is an Indonesia-focused B2B marketplace for heavy equipment, dump trucks,
+equipment rental, and spare parts. Its commercial workflow is designed around company
+verification, qualified RFQs, supplier quotations, and platform-recorded orders.
 
-## Product direction
+## Implemented application foundation
 
-AlatHub connects contractors, mining companies, construction and infrastructure businesses with equipment owners, dealers, distributors, and spare-parts suppliers.
+- Flask application factory and SQLAlchemy data models.
+- Buyer and supplier registration, password hashing, login, logout, and role checks.
+- Company verification status and admin verification workflow.
+- Listings remain private until an administrator approves them and the company is verified.
+- Public marketplace only displays approved listings from verified companies.
+- Buyer RFQs and category/province-based supplier matching.
+- Supplier quotations with unit price, tax, delivery charge, lead time, and validity date.
+- Buyer quote acceptance creates an order record and audit event.
+- CSRF protection, login rate limits, secure cookie settings, and production SECRET_KEY enforcement.
+- Heuristic contact-detail detection on listing, RFQ, and quotation text.
+- Render deployment blueprint and automated test workflow.
 
-The initial product workflow is:
+## Local setup
 
-1. Buyers browse equipment and spare-parts listings.
-2. Buyers submit a Request for Quotation (RFQ).
-3. Relevant suppliers review the RFQ and submit quotations.
-4. Buyers compare quotations and decide whether to accept or decline.
-5. The platform records order and status history.
-6. Administrators verify companies and listings and monitor platform activity.
+Python 3.11+ is recommended.
 
-The initial commercial model is marketplace + RFQ + supplier quotations. Escrow/payment processing is not a launch prerequisite.
+```bash
+python -m venv .venv
+# Windows:
+.venv\Scripts\activate
+# macOS/Linux:
+source .venv/bin/activate
 
-## Technology direction
+pip install -r requirements.txt
+```
 
-- Backend: Python / Flask (retain the existing MVP foundation).
-- Development database: SQLite.
-- Production database: PostgreSQL.
-- Deployment target: Render, subject to production-readiness checks.
+Set environment variables before starting:
 
-## Repository status
+```bash
+# Windows PowerShell
+$env:SECRET_KEY = "use-a-long-random-secret"
+$env:DATABASE_URL = "sqlite:///alathub.db"
+$env:FLASK_ENV = "development"
+```
 
-This repository is the source-control home for the AlatHub project. The first commit establishes product scope and engineering documentation. It does **not** represent a completed application or a production-ready release.
+Initialize a new local database and create the first administrator:
 
-The existing local MVP is the baseline to be migrated into this repository after its source files and database are reviewed. Do not commit .env files, credentials, production secrets, virtual environments, or private customer data.
+```bash
+flask --app wsgi init-db
+flask --app wsgi create-admin
+flask --app wsgi run
+```
 
-## Planned engineering work
+Open http://127.0.0.1:5000.
 
-See the implementation roadmap in docs/ROADMAP.md and the target architecture in docs/ARCHITECTURE.md.
+The create-admin command prompts interactively for the company details and a password.
+There are no built-in administrator credentials or production demo accounts.
 
-## Local development (planned)
+## Render deployment
 
-The exact setup instructions will be added after the application source and dependency versions are committed and verified.
+The repository includes `render.yaml` for a Render web service and PostgreSQL
+instance. Review the plan and expected monthly cost before provisioning. Render
+generates the production SECRET_KEY. The start command initializes missing tables
+with SQLAlchemy `create_all` before starting Gunicorn.
+
+**Important:** `create_all` is an initial bootstrap, not a schema migration system.
+Before frequent production schema changes or a public launch, add and verify Alembic
+migrations, backup/restore procedures, persistent rate-limit storage, monitoring,
+and a rollback plan.
+
+## Anti-circumvention and privacy
+
+AlatHub is designed to reduce off-platform leakage by keeping RFQs, supplier discovery,
+quotations, revisions, acceptance, and order history inside the platform. Contact
+details are not intentionally exposed in public listing pages or supplier RFQ feeds.
+The current text detector is heuristic: it can miss obfuscated or image-based contact
+details and may produce false positives. It is currently applied to listing, RFQ, and
+quotation text only. Attachments, OCR, messages, and every future free-text field need
+separate scanning and authorization before release.
+
+Supplier RFQ visibility is currently matched by listing category and province. A
+future release should add explicit supplier invitations, more granular service
+coverage, and auditable contact disclosure after order award.
+
+## Current limitations — not yet production-ready
+
+- Payment collection, escrow, payouts, and commission settlement are not implemented.
+- Order lifecycle beyond initial creation, supplier confirmation, delivery, completion,
+  cancellation, and disputes needs to be completed.
+- Quote revisions, decline, expiry enforcement, multi-line RFQs, attachments, and
+  notifications need to be completed.
+- Admin suspension, rejection reasons, complaint handling, and full audit UI need work.
+- Database migrations and comprehensive PostgreSQL integration tests are still required.
+- Uploaded document/image scanning and object storage are not implemented.
+- Privacy policy, terms, supplier/buyer agreements, and operational support procedures
+  must be reviewed before public launch.
+
+## Tests
+
+```bash
+pip install -r requirements.txt
+pytest -q
+```
+
+The CI workflow runs the automated suite on pushes and pull requests to `main`.
 
 ## Security
 
-Report security concerns privately to the repository owner. Never publish credentials, API keys, database dumps containing personal data, or production configuration in issues or commits.
+Never commit `.env`, secrets, database files, private customer data, uploaded
+documents, or virtual environments. Report security issues privately to the repository
+owner.
