@@ -522,10 +522,17 @@ def create_app(test_config=None):
                 quantity = float(request.form.get("quantity", "0"))
                 if not math.isfinite(quantity) or quantity <= 0 or quantity > 1_000_000_000:
                     raise ValueError("Kuantitas harus berupa angka positif yang valid.")
+                needed_date_raw = request.form.get("needed_date", "").strip()
+                needed_date = None
+                if needed_date_raw:
+                    from datetime import date
+                    needed_date = date.fromisoformat(needed_date_raw)
+                    if needed_date < date.today():
+                        raise ValueError("Tanggal kebutuhan tidak boleh berada di masa lalu.")
                 rfq = RFQ(buyer_company_id=current_user.company_id, title=title, description=description,
                     category=require_platform_safe_text(request.form.get("category", "").strip()), quantity=quantity,
                     unit=require_platform_safe_text(request.form.get("unit", "unit").strip()), province=current_user.company.province,
-                    city=current_user.company.city)
+                    city=current_user.company.city, needed_date=needed_date)
                 if not rfq.category or not rfq.unit:
                     raise ValueError("Kategori dan satuan wajib diisi.")
                 db.session.add(rfq)
@@ -540,7 +547,8 @@ def create_app(test_config=None):
         return page("Buat RFQ", """<div class="panel"><h1>Buat RFQ</h1><form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>Kebutuhan</label><input name="title" required><label>Kategori (samakan dengan kategori supplier)</label><input name="category" required>
         <label>Jumlah</label><input name="quantity" type="number" min="0.01" step="0.01" required><label>Satuan</label><input name="unit" value="unit" required>
-        <label>Spesifikasi / ruang lingkup</label><textarea name="description" required></textarea><button>Publikasikan RFQ</button></form></div>""")
+        <label>Tanggal kebutuhan (opsional)</label><input name="needed_date" type="date" min="{{ today }}">
+        <label>Spesifikasi / ruang lingkup</label><textarea name="description" required></textarea><button>Publikasikan RFQ</button></form></div>""", today=__import__("datetime").date.today().isoformat())
 
     @app.get("/buyer/rfq/<int:rfq_id>")
     @role_required("buyer")
@@ -621,7 +629,7 @@ def create_app(test_config=None):
                 db.session.rollback()
                 flash(str(exc))
         existing_quote = Quote.query.filter_by(rfq_id=rfq.id, supplier_company_id=company.id).first()
-        return page("Kirim penawaran", """<div class="panel"><h1>{{ rfq.title }}</h1><p>{{ rfq.description }}</p>{% if existing_quote %}<p>Revisi ke-{{ existing_quote.revision + 1 }} diminta buyer.</p>{% endif %}<form method="post">
+        return page("Kirim penawaran", """<div class="panel"><h1>{{ rfq.title }}</h1><p>{{ rfq.description }}</p><p>Tanggal kebutuhan buyer: {{ rfq.needed_date or "Belum ditentukan" }}</p>{% if existing_quote %}<p>Revisi ke-{{ existing_quote.revision + 1 }} diminta buyer.</p>{% endif %}<form method="post">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Harga satuan (IDR)</label><input name="unit_price" type="number" min="1" value="{{ existing_quote.unit_price if existing_quote else '' }}" required>
         <label>Pajak (IDR)</label><input name="tax_amount" type="number" min="0" step="0.01" value="0"><label>Biaya pengiriman / mobilisasi (IDR)</label><input name="delivery_charge" type="number" min="0" step="0.01" value="0"><label>Lead time / ketersediaan</label><input name="lead_time" required><label>Berlaku sampai</label><input name="valid_until" type="date" required>
         <label>Catatan penawaran</label><textarea name="notes">{{ existing_quote.notes if existing_quote else '' }}</textarea><button>{{ 'Kirim revisi' if existing_quote else 'Kirim penawaran' }}</button></form></div>""", rfq=rfq, existing_quote=existing_quote)
