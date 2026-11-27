@@ -78,6 +78,10 @@ def add_listing(email, category="Excavator", kind="equipment", status="approved"
     with flask_app.app_context():
         conn=db()
         user=conn.execute("SELECT id FROM users WHERE email=?",(email,)).fetchone()
+        conn.execute("""INSERT INTO company_verification_documents
+            (user_id,document_type,stored_filename,original_filename,mime_type,status,uploaded_at)
+            VALUES(?,'nib',?,?,?,'approved',?)""",
+            (user["id"],uuid.uuid4().hex+".pdf","test-nib.pdf","application/pdf","2026-01-01T00:00:00Z"))
         cur=conn.execute("""INSERT INTO listings
             (supplier_id,kind,deal_type,title,description,category,brand,model,location,price,price_unit,status,created_at)
             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
@@ -102,6 +106,41 @@ def test_pending_listing_is_not_public(client):
     listing_id=add_listing("supplier@example.com",status="pending")
     assert client.get(f"/listing/{listing_id}").status_code == 404
     assert b"Listing Excavator" not in client.get("/marketplace").data
+
+
+def test_supplier_requires_admin_approved_nib_before_marketplace_and_quotes(client):
+    register(client,"Unverified Supplier","unverified@example.com","supplier")
+    listing_id=add_listing("unverified@example.com",category="Excavator",status="approved")
+    with flask_app.app_context():
+        supplier=db().execute("SELECT id FROM users WHERE email='unverified@example.com'").fetchone()
+        db().execute("DELETE FROM company_verification_documents WHERE user_id=?",(supplier["id"],))
+        buyer=db().execute("INSERT INTO users(email,password_hash,role,company,created_at) VALUES(?,?,?,?,?)",
+            ("nib-gate-buyer@example.com",generate_password_hash("StrongPass123!"),"buyer","Buyer Co","2026-01-01T00:00:00Z"))
+        db().execute("INSERT INTO rfqs(buyer_id,title,kind,deal_type,category,specification,quantity,unit,location,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (buyer.lastrowid,"NIB gate RFQ","equipment","sale","Excavator","20 ton",1,"unit","Bekasi","2026-01-01T00:00:00Z"))
+        db().commit()
+        rfq_id=db().execute("SELECT id FROM rfqs WHERE title='NIB gate RFQ'").fetchone()["id"]
+    login(client,"unverified@example.com")
+    assert b"NIB" in client.get("/dashboard").data
+    assert b"NIB gate RFQ" not in client.get("/dashboard").data
+    assert client.get(f"/quote/{rfq_id}").status_code==403
+    assert client.get("/marketplace").status_code==200
+    assert f"/listing/{listing_id}".encode() not in client.get("/marketplace").data
+    add_admin()
+    admin=flask_app.test_client()
+    login(admin,"admin@example.com")
+    response=admin.post(f"/admin/listing/{listing_id}/approved",data={"_csrf":csrf(admin)},follow_redirects=True)
+    assert response.status_code==200
+    assert client.get(f"/listing/{listing_id}").status_code==404
+    with flask_app.app_context():
+        supplier=db().execute("SELECT id FROM users WHERE email='unverified@example.com'").fetchone()
+        db().execute("""INSERT INTO company_verification_documents
+            (user_id,document_type,stored_filename,original_filename,mime_type,status,uploaded_at)
+            VALUES(?,'nib',?,?,?,'approved',?)""",
+            (supplier["id"],uuid.uuid4().hex+".pdf","nib.pdf","application/pdf","2026-01-01T00:00:00Z"))
+        db().commit()
+    assert client.get(f"/listing/{listing_id}").status_code==200
+
 
 def test_supplier_matching_and_quote_decision(client):
     # Supplier 1 and the alternative supplier offer sale; supplier 2 has a different category.
