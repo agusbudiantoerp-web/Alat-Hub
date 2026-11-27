@@ -155,6 +155,7 @@ Pemeriksaan awal informasi kontak kini diterapkan pada listing, RFQ, quotation, 
 
 
 Moderation yang memblokir input juga mencatat metadata konteks, akun pelaku, dan kategori deteksi tanpa menyimpan isi yang ditolak. Catatan ini dapat digunakan untuk audit pola penyalahgunaan dan evaluasi false positive.
+Pengguna kini dapat mengajukan banding atas event miliknya melalui menu Banding moderasi. Admin meninjau penjelasan, memberi keputusan dengan alasan, dan sistem mengirim notifikasi. Input asli yang diblokir tetap tidak disimpan; banding yang diterima hanya berlaku untuk kasus tersebut dan tidak otomatis menjadi whitelist.
 
 
 Admin AlatHub juga memiliki antrean mediasi untuk klaim garansi dan sengketa invoice komersial. Keputusan mediasi disimpan dalam riwayat invoice/klaim dan notifikasi dikirim ke kedua organisasi.
