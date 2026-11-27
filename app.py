@@ -935,7 +935,8 @@ def create_app(test_config=None):
     @app.post("/buyer/rfq/<int:rfq_id>/close")
     @role_required("buyer")
     def close_rfq(rfq_id):
-        rfq = db.get_or_404(RFQ, rfq_id)
+        # Serialize closure with quote acceptance on the same RFQ row.
+        rfq = RFQ.query.filter_by(id=rfq_id).with_for_update().populate_existing().first_or_404()
         if rfq.buyer_company_id != current_user.company_id:
             abort(404)
         if rfq.status != "open":
