@@ -1253,6 +1253,7 @@ def create_app(test_config=None):
         {% endif %}
         <h3>Riwayat klaim</h3>{% for event in event_map[claim.id] %}
           <p>{{ event.event_type }} · {{ event.from_status or '—' }} → {{ event.to_status }} · {{ event.created_at }}</p>
+          <p>{{ event.note }}</p>
         {% endfor %}</article>
         {% else %}<p>Belum ada klaim garansi.</p>{% endfor %}
         {% if is_buyer and can_open_claim and has_warranty %}
