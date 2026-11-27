@@ -91,3 +91,16 @@ Perintah di atas hanya menampilkan kandidat dan tidak menghapus file. Setelah da
 ## Structured access logs
 
 The application emits one JSON access event per handled request to standard output. Fields are limited to UTC timestamp, severity, logger, event name, generated request ID, HTTP method, Flask endpoint, status code, and duration in milliseconds. The request ID is returned in the `X-Request-ID` response header. Do not add request bodies, query strings, authentication headers, IP addresses, or user contact data to this logger. Configure platform-level log retention and access controls separately.
+
+## Private evidence object storage
+
+Dokumen bukti progres order disimpan melalui backend privat. Default `PRIVATE_STORAGE_BACKEND=local` menggunakan direktori `UPLOAD_FOLDER/private/order-evidence` untuk pengembangan lokal. Untuk hosting multi-instance atau filesystem ephemeral, gunakan bucket S3-compatible (misalnya AWS S3, Cloudflare R2, atau MinIO) dan atur:
+
+- `PRIVATE_STORAGE_BACKEND=s3`
+- `PRIVATE_STORAGE_BUCKET` (wajib)
+- `PRIVATE_STORAGE_REGION` (default `auto`)
+- `PRIVATE_STORAGE_ENDPOINT` (opsional; isi endpoint provider S3-compatible)
+- `PRIVATE_STORAGE_ACCESS_KEY` dan `PRIVATE_STORAGE_SECRET_KEY`
+- `PRIVATE_STORAGE_SESSION_TOKEN` (opsional)
+
+Bucket wajib private: jangan aktifkan public access, website hosting, atau public ACL. Aplikasi tidak membuat URL publik maupun presigned URL; unduhan selalu melewati route AlatHub yang memeriksa keanggotaan order. Gunakan kredensial berhak minimum untuk GetObject, PutObject, dan DeleteObject hanya pada prefix `private/order-evidence/*`. Server-side encryption AES-256 diminta saat upload. Atur lifecycle/backup bucket dan retensi sesuai kebijakan perusahaan. Jangan menyimpan credential di GitHub atau file .env yang di-commit.
