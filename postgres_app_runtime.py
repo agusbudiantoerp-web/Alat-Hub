@@ -25,6 +25,7 @@ APPLICATION_MIGRATIONS = (
     (14, "commission accrual invoice issuance links"),
     (15, "append-only quotation revision history"),
     (16, "order-scoped append-only platform messaging"),
+    (17, "order message abuse reports and admin moderation"),
 )
 
 
