@@ -27,6 +27,7 @@ Implemented in this increment:
 - [x] Contact-text screening integrated into registration, listing, RFQ, quotation, order-note, and RFQ-message text inputs.
 - [x] In-platform RFQ messaging with buyer/supplier eligibility checks and server-side contact screening.
 - [x] Database-backed, user-scoped notifications for quote, message, order, and dispute events.
+- [x] Supplier-managed additional service-area provinces for cross-province RFQ matching.
 - [x] Initial automated tests, CI workflow, and Render deployment blueprint.
 - [x] Interactive CLI for first administrator provisioning; no default admin credentials.
 
