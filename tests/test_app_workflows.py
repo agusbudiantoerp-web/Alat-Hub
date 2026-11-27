@@ -196,8 +196,13 @@ def test_buyer_can_close_only_own_open_rfq_and_stop_supplier_quotes(client, app)
             title="Rental Excavator", category="Excavator", description="Unit siap kerja",
             province="Kalimantan Timur", city="Balikpapan", status="published")
         db.session.add(listing)
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=1500000, lead_time="3 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
         db.session.commit()
         rfq_id = rfq.id
+        quote_id = quote.id
 
     assert client.post(f"/buyer/rfq/{rfq_id}/close").status_code == 302
     with app.app_context():
@@ -217,6 +222,8 @@ def test_buyer_can_close_only_own_open_rfq_and_stop_supplier_quotes(client, app)
     })
     # A supplier cannot quote against a closed RFQ, even if its listing and coverage match.
     assert supplier_client.get(f"/supplier/rfq/{rfq_id}").status_code == 404
+    # Existing quotations cannot be accepted after the buyer closes the RFQ.
+    assert client.post(f"/buyer/quote/{quote_id}/accept").status_code == 403
     assert client.post(f"/buyer/rfq/{rfq_id}/close").status_code == 409
 
 
