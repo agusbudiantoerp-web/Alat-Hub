@@ -132,3 +132,7 @@ Ini menjaga dokumen tagihan dan keputusan komersial tetap tercatat. Pembayaran b
 Filter awal diterapkan pada input listing, RFQ, quotation, percakapan, jadwal kunjungan, pengiriman, sengketa, klaim garansi, dan catatan invoice. Isi yang terdeteksi tidak disimpan pada alur tersebut. Filter menggunakan pola untuk email, nomor telepon Indonesia, beberapa handle sosial, dan URL/short-link.
 
 **Batasan penting:** ini bukan jaminan anti-bypass. Angka teknis/part number dapat menghasilkan false positive; kontak yang disamarkan atau ditulis dalam bentuk yang tidak dikenal dapat lolos. Dokumen dan gambar belum dipindai dengan OCR, malware scanning, atau human moderation. Jangan mengklaim bahwa semua informasi kontak atau transaksi luar platform dapat dicegah.
+
+
+### Audit atas upaya berbagi kontak
+Ketika filter menolak konten, AlatHub menyimpan konteks alur, ID pelaku, kode alasan, dan waktu tanpa menyimpan teks yang ditolak. Metadata ini membantu audit dan evaluasi filter. Metadata moderasi tetap merupakan data aktivitas akun dan harus dilindungi dengan akses admin yang terbatas.
