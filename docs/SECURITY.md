@@ -10,7 +10,7 @@
 - Admin account activation/deactivation requires a minimum-length reason, uses a conditional update to prevent stale concurrent decisions, records the reason in the audit log, and notifies the affected account.
 - Public listings require approved status and an active supplier account.
 - RFQs are visible to suppliers with an approved listing matching kind and category; buyer identity is not broadcast in the supplier RFQ dashboard.
-- Buyer/supplier phone numbers are collected at registration, editable from profile, and only exposed to the counterparty after quotation acceptance creates an order.
+- Buyer/supplier phone numbers are collected for account operations and editable from profile, but are not selected into buyer/supplier quotation or order dashboard queries and are never rendered to the counterparty. Use RFQ, quotation notes, order status, in-app notifications, and dispute workflows for platform-recorded coordination. Contact masking reduces bypass opportunities but cannot guarantee that parties will not identify one another externally.
 - Quotation acceptance checks buyer ownership, RFQ state, and expiry date.
 - Order transitions check the acting buyer/supplier and current state.
 - In-app notifications are scoped to the recipient user; only that user can mark them as read.
