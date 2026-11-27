@@ -8,6 +8,19 @@ from dataclasses import dataclass
 
 MAX_SAFE_TEXT_LENGTH = 10_000
 
+SPOKEN_DIGITS = {
+    "nol": "0", "kosong": "0", "zero": "0",
+    "satu": "1", "one": "1", "dua": "2", "two": "2",
+    "tiga": "3", "three": "3", "empat": "4", "four": "4",
+    "lima": "5", "five": "5", "enam": "6", "six": "6",
+    "tujuh": "7", "seven": "7", "delapan": "8", "eight": "8",
+    "sembilan": "9", "nine": "9",
+}
+SPOKEN_NUMBER_PATTERN = re.compile(
+    r"(?i)\\b(?:" + "|".join(SPOKEN_DIGITS) +
+    r")(?:[\\s,;:/-]+(?:" + "|".join(SPOKEN_DIGITS) + r")){7,15}\\b"
+)
+
 PATTERNS = (
     ("email", re.compile(r"(?i)(?<![\w.+-])[\w.+-]{1,64}@[\w-]+(?:\.[\w-]+)+(?![\w.-])")),
     ("phone", re.compile(r"(?<![A-Za-z0-9])(?:\+?\d[\d .()\-]{7,}\d)(?![A-Za-z0-9])")),
@@ -50,6 +63,14 @@ def scan_contact_text(value: str | None) -> ContactScan:
     normalized = _normalize_for_contact_scan(original)
     found = []
     masked = normalized
+    # Detect long phone numbers spelled out as Indonesian/English digit words.
+    # Require a plausible Indonesian/international prefix to reduce false positives.
+    for match in SPOKEN_NUMBER_PATTERN.finditer(normalized):
+        tokens = re.findall(r"(?i)\\b(?:" + "|".join(SPOKEN_DIGITS) + r")\\b", match.group())
+        digits = "".join(SPOKEN_DIGITS[token.casefold()] for token in tokens)
+        if digits.startswith(("0", "62")) and len(digits) >= 8:
+            found.append("phone")
+            masked = masked.replace(match.group(), "[kontak disembunyikan]")
     for category, pattern in PATTERNS:
         if pattern.search(normalized):
             found.append(category)
