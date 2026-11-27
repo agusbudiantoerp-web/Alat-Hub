@@ -2073,10 +2073,10 @@ def order_messages(order_id):
             return redirect(url_for("order_messages",order_id=order_id))
         # Keep the platform thread useful while discouraging direct-contact/payment bypass.
         contact_patterns=[
-            r"(?i)\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b",
-            r"(?i)\\b(?:https?://|www\\.)[^\\s]+",
-            r"(?<!\\d)(?:\\+?62|0)[ .()-]*\\d(?:[ .()-]*\\d){7,}(?!\\d)",
-            r"(?i)\\b(?:rekening|no\\.?\\s*rek|nomor\\s*rekening|transfer\\s*langsung|bayar\\s*langsung|whatsapp|wa\\s*di)\\b",
+            r"(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b",
+            r"(?i)\b(?:https?://|www\.)[^\s]+",
+            r"(?<!\d)(?:\+?62|0)[ .()-]*\d(?:[ .()-]*\d){7,}(?!\d)",
+            r"(?i)\b(?:rekening|no\.?\s*rek|nomor\s*rekening|transfer\s*langsung|bayar\s*langsung|whatsapp|wa\s*di)\b",
         ]
         if any(re.search(pattern,body) for pattern in contact_patterns):
             flash("Pesan terdeteksi berisi kontak, tautan, atau instruksi pembayaran di luar platform. Hapus informasi tersebut dan gunakan alur transaksi AlatHub.")
