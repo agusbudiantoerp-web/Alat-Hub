@@ -1090,6 +1090,13 @@ def test_health_checks_database_and_security_headers(client):
     assert "frame-ancestors 'none'" in response.headers["Content-Security-Policy"]
 
 
+def test_authenticated_workspace_responses_are_not_cached(client):
+    register(client, "buyer", "private-cache-buyer@company.test", "PT Private Cache Buyer")
+    response = client.get("/dashboard")
+    assert response.status_code == 200
+    assert response.headers.get("Cache-Control") == "no-store, private"
+    assert response.headers.get("Pragma") == "no-cache"
+
 
 def test_supplier_service_area_matches_rfqs_outside_home_province(client, app):
     register(client, "supplier", "supplier@company.test", "PT Supplier")
@@ -1503,6 +1510,10 @@ def test_order_documents_are_private_and_participant_scoped(client, app, tmp_pat
     download = supplier_client.get(f"/orders/{order_id}/documents/{document_id}")
     assert download.status_code == 200
     assert download.data.startswith(b"%PDF-")
+    assert download.headers.get("Cache-Control") == "no-store, private"
+    assert download.headers.get("X-Content-Type-Options") == "nosniff"
+    assert download.headers.get("X-Frame-Options") == "DENY"
+    assert download.headers.get("Content-Disposition", "").startswith("attachment;")
 
     outsider_client = app.test_client()
     outsider_client.post("/login", data={
