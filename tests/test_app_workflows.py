@@ -2789,3 +2789,31 @@ def test_warranty_claim_requires_buyer_supplier_workflow_and_records_history(cli
         assert claim.resolved_by_user_id == User.query.filter_by(
             email="warranty-buyer@company.test").one().id
         assert WarrantyClaimEvent.query.filter_by(claim_id=claim_id).count() == 4
+
+
+def test_registration_rejects_city_longer_than_database_limit(client, app):
+    response = client.post("/register", data={
+        "company_name": "PT Long City", "email": "long-city@company.test",
+        "password": "correct-horse-battery-staple", "role": "buyer",
+        "province": "Kalimantan Timur", "city": "K" * 101,
+    }, follow_redirects=True)
+    assert response.status_code == 200
+    assert b"Kota/Kabupaten maksimal 100 karakter" in response.data
+    with app.app_context():
+        assert User.query.filter_by(email="long-city@company.test").count() == 0
+
+
+def test_supplier_listing_rejects_title_longer_than_database_limit(client, app):
+    register(client, "supplier", "long-title@company.test", "PT Long Title")
+    with app.app_context():
+        supplier = User.query.filter_by(email="long-title@company.test").one()
+        supplier.company.verification_status = "verified"
+        db.session.commit()
+    response = client.post("/supplier/listing/new", data={
+        "title": "X" * 181, "listing_type": "part", "category": "Filter",
+        "description": "Filter spare part.", "stock_qty": "1",
+    }, follow_redirects=True)
+    assert response.status_code == 200
+    assert b"Nama listing maksimal 180 karakter" in response.data
+    with app.app_context():
+        assert Listing.query.filter_by(company_id=supplier.company_id).count() == 0
