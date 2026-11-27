@@ -1550,15 +1550,24 @@ def create_app(test_config=None):
             verified_payment = PaymentRecord.query.filter_by(order_id=order.id, status="verified").first()
             if verified_payment is None:
                 abort(409, description="Pelaksanaan dan penyelesaian order memerlukan pembayaran terverifikasi admin terlebih dahulu. Hak admin tidak menggantikan verifikasi dana.")
+            any_refund = PaymentRefund.query.join(PaymentRecord).filter(
+                PaymentRecord.order_id == order.id
+            ).first()
+            if any_refund is not None:
+                abort(409, description="Order tidak dapat dilanjutkan setelah refund mulai dicatat. Admin harus menyelesaikan penanganan sengketa dan status pembayaran terlebih dahulu.")
         if target == "cancelled" and order.status == "in_progress" and current_user.role != "admin":
             abort(403, description="Order yang sudah berjalan harus melalui proses sengketa/admin.")
         if target == "cancelled":
-            unresolved_payment = PaymentRecord.query.filter(
-                PaymentRecord.order_id == order.id,
-                PaymentRecord.status.in_(("submitted", "verified")),
-            ).first()
-            if unresolved_payment is not None:
-                abort(409, description="Order tidak dapat dibatalkan selama pembayaran masih menunggu verifikasi atau sudah diverifikasi. Pembayaran pending harus ditolak admin terlebih dahulu; pembayaran terverifikasi harus ditangani melalui proses sengketa dan penyelesaian/refund yang tercatat.")
+            pending_payment = PaymentRecord.query.filter_by(order_id=order.id, status="submitted").first()
+            if pending_payment is not None:
+                abort(409, description="Order tidak dapat dibatalkan selama pembayaran masih menunggu verifikasi. Admin harus menolak pembayaran terlebih dahulu.")
+            verified_payments = PaymentRecord.query.filter_by(order_id=order.id, status="verified").all()
+            for verified_payment in verified_payments:
+                refunded_total = db.session.query(func.coalesce(func.sum(PaymentRefund.amount), 0)).filter_by(
+                    payment_id=verified_payment.id
+                ).scalar()
+                if Decimal(str(refunded_total)) < Decimal(str(verified_payment.amount)):
+                    abort(409, description="Order dengan pembayaran terverifikasi hanya dapat dibatalkan setelah seluruh nominal pembayaran dikembalikan dan refund tercatat lengkap oleh admin.")
         previous = order.status
         order.status = target
         if target == "completed":
