@@ -369,6 +369,16 @@ CREATE TABLE IF NOT EXISTS conversation_messages (
 );
 CREATE INDEX IF NOT EXISTS idx_conversation_thread
  ON conversation_messages(scope_type,scope_id,buyer_id,supplier_id,id);
+CREATE TABLE IF NOT EXISTS contact_moderation_events (
+ id INTEGER PRIMARY KEY,
+ context_type TEXT NOT NULL,
+ context_id INTEGER,
+ actor_id INTEGER NOT NULL REFERENCES users(id),
+ reason_code TEXT NOT NULL,
+ created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_contact_moderation_context
+ ON contact_moderation_events(context_type,context_id,created_at);
 CREATE TABLE IF NOT EXISTS conversation_moderation_events (
  id INTEGER PRIMARY KEY,
  scope_type TEXT NOT NULL,
@@ -799,6 +809,7 @@ def init_db():
         (20,"order delivery tracking, append-only events and goods receipts"),
         (21,"warranty claims and append-only claim event history"),
         (22,"supplier commercial invoices and buyer acknowledgement events"),
+        (23,"cross-workflow contact moderation metadata audit"),
     ]
     for version,name in migration_rows:
         conn.execute(
@@ -1984,6 +1995,28 @@ def contact_sharing_reason(text_value):
     if re.search(r"(?<![a-z0-9])(?:\+62|62|0)[\s().-]*(?:8[0-9][\s().-]*){3,}[0-9\s().-]{3,}(?![a-z0-9])", value):
         return "phone_number"
     return None
+
+def record_contact_moderation(context_type,context_id,reason_code):
+    """Record moderation metadata only; never persist rejected user-submitted content."""
+    actor=current_user()
+    now=datetime.now(timezone.utc).isoformat()
+    db().execute(
+        """INSERT INTO contact_moderation_events
+           (context_type,context_id,actor_id,reason_code,created_at)
+           VALUES(?,?,?,?,?)""",
+        (context_type,context_id,actor["id"],reason_code,now)
+    )
+    audit("contact_sharing_blocked",context_type,context_id,reason_code)
+    db().commit()
+
+
+def first_contact_reason(values):
+    for value in values:
+        reason=contact_sharing_reason(value)
+        if reason:
+            return reason
+    return None
+
 
 def conversation_pair(scope_type, scope_id, other_user_id, actor_id):
     """Resolve a canonical buyer/supplier pair and authorize any active member of either company."""
