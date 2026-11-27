@@ -125,3 +125,11 @@ operasional dan legal selesai diverifikasi.
 ## Gerbang pembayaran order (implemented)
 - [x] Admin tidak dapat melewati verifikasi pembayaran untuk memulai atau menyelesaikan order.
 - [x] Regression test memastikan transisi `in_progress` dan `completed` ditolak bila tidak ada pembayaran terverifikasi.
+
+
+## Pengamanan pembatalan order setelah pengajuan pembayaran (implemented)
+- [x] Mencegah buyer, supplier, dan admin membatalkan order ketika pembayaran masih submitted atau sudah verified.
+- [x] Pembayaran submitted harus ditolak admin terlebih dahulu sebelum pembatalan order diizinkan.
+- [x] Pembayaran verified tidak dapat dihapus jejaknya melalui pembatalan order; kasus harus melalui sengketa dan penyelesaian/refund yang tercatat.
+- [x] Regression test mencakup pembayaran pending, verified, serta pembatalan setelah pembayaran ditolak.
+- [ ] Workflow refund manual terstruktur dan bukti pengembalian dana; refund otomatis/payment gateway belum tersedia.
