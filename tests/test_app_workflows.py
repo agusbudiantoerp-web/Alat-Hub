@@ -1711,6 +1711,61 @@ def test_buyer_rfq_quote_comparison_links_verified_supplier_profile_without_cont
     assert b"nomor telepon dan email langsung tidak ditampilkan" in response.data
 
 
+
+
+def test_supplier_can_renew_expired_quote_without_buyer_revision_request(client, app):
+    register(client, "buyer", "renew-expired-buyer@company.test", "PT Renew Expired Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="renew-expired-buyer@company.test").one()
+        supplier_company = Company(name="PT Renew Expired Supplier", province="Kalimantan Timur",
+            city="Balikpapan", verification_status="verified")
+        supplier = User(email="renew-expired-supplier@company.test", role="supplier", company=supplier_company)
+        supplier.set_password("correct-horse-battery-staple")
+        listing = Listing(company=supplier_company, listing_type="equipment", title="Excavator Renewal",
+            category="Excavator", description="Excavator 20 ton", province="Kalimantan Timur",
+            city="Balikpapan", status="published")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="RFQ renewal excavator",
+            category="Excavator", description="Renewal test", quantity=2, unit="unit",
+            province="Kalimantan Timur", city="Balikpapan", status="open")
+        db.session.add_all([supplier_company, supplier, listing, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=1000000, lead_time="3 hari", valid_until=date.today()-timedelta(days=1),
+            status="submitted")
+        db.session.add(quote)
+        db.session.commit()
+        rfq_id, quote_id = rfq.id, quote.id
+
+    supplier_client = app.test_client()
+    login = supplier_client.post("/login", data={
+        "email": "renew-expired-supplier@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    assert login.status_code in (200, 302)
+    form = supplier_client.get(f"/supplier/rfq/{rfq_id}")
+    assert form.status_code == 200
+    assert b"Penawaran sebelumnya telah kedaluwarsa" in form.data
+    renewed = supplier_client.post(f"/supplier/rfq/{rfq_id}", data={
+        "unit_price": "975000",
+        "tax_amount": "25000",
+        "delivery_charge": "50000",
+        "lead_time": "2 hari",
+        "valid_until": (date.today()+timedelta(days=7)).isoformat(),
+        "notes": "Penawaran baru dengan masa berlaku diperpanjang.",
+    })
+    assert renewed.status_code == 302
+    with app.app_context():
+        quote = db.session.get(Quote, quote_id)
+        assert quote.revision == 2
+        assert quote.status == "revised"
+        assert float(quote.unit_price) == 975000
+        assert quote.valid_until >= date.today()
+        assert db.session.get(RFQ, rfq_id).status == "open"
+        assert Order.query.count() == 0
+        renewal_audit = AuditLog.query.filter_by(event="QUOTE_RENEWED", object_type="quote", object_id=quote_id).first()
+        assert renewal_audit is not None
+
+
 def test_expired_quote_is_marked_and_cannot_be_accepted_or_decided(client, app):
     register(client, "buyer", "expired-quote-buyer@company.test", "PT Expired Quote Buyer")
     with app.app_context():
