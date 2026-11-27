@@ -215,7 +215,7 @@ def test_all_application_tables_and_columns_exist_in_postgres_schema():
     for path in application_paths:
         source = path.read_text(encoding="utf-8")
         for match in re.finditer(
-            r"CREATE TABLE IF NOT EXISTS\\s+(\\w+)\\s*\\(([\\s\\S]*?)\\n\\);",
+            r"CREATE TABLE IF NOT EXISTS\s+(\w+)\s*\(([\s\S]*?)\n\);",
             source,
         ):
             app_tables[match.group(1)] = match.group(2)
@@ -254,7 +254,7 @@ def test_postgres_append_only_guards_match_all_sqlite_financial_triggers():
         Path("contact_moderation_appeals.py"),
     ):
         sqlite_names.update(re.findall(
-            r"CREATE TRIGGER IF NOT EXISTS\\s+(\\w+)",
+            r"CREATE TRIGGER IF NOT EXISTS\s+(\w+)",
             path.read_text(encoding="utf-8"),
         ))
     postgres_names = {guard[0] for guard in APPEND_ONLY_GUARDS}
@@ -272,7 +272,7 @@ def test_postgres_indexes_match_all_explicit_application_indexes():
         Path("contact_moderation_appeals.py"),
     ):
         sqlite_indexes.update(re.findall(
-            r"CREATE INDEX IF NOT EXISTS\\s+(\\w+)",
+            r"CREATE INDEX IF NOT EXISTS\s+(\w+)",
             path.read_text(encoding="utf-8"),
         ))
     postgres_indexes = set()
