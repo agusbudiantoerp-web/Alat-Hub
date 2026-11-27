@@ -11,10 +11,10 @@ Gunakan checklist ini bersama pemilik deployment dan operator. Jangan menandai i
 - [ ] Dependensi ditinjau dan vulnerability scan dilakukan.
 
 ## B. Infrastruktur dan konfigurasi
-- [ ] PostgreSQL production dibuat; koneksi dan migration graph diverifikasi.
+- [ ] PostgreSQL production dibuat; koneksi dan migration graph diverifikasi. Aplikasi menolak SQLite saat berjalan dalam mode production.
 - [ ] Skema database existing diaudit sebelum migration; jangan menganggap baseline mengubah kolom.
 - [ ] Redis shared tersedia dan `RATELIMIT_STORAGE_URI` memakai Redis/TLS yang benar.
-- [ ] Private S3-compatible bucket dibuat; public access diblokir, lifecycle/retention dan backup ditetapkan.
+- [ ] Private S3-compatible bucket dibuat; public access diblokir, lifecycle/retention dan backup ditetapkan. Custom endpoint wajib HTTPS.
 - [ ] Access key disimpan di secret manager/hosting env, tidak di repository atau log.
 - [ ] ClamAV daemon reachable dari web service dan scan test clean/EICAR dilakukan dalam lingkungan terkendali.
 - [ ] `SECRET_KEY` kuat dan unik; HTTPS, secure cookies, domain, email/support ownership ditetapkan.
