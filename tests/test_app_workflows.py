@@ -6,7 +6,7 @@ from decimal import Decimal
 import pytest
 import app as app_module
 
-from app import AuditLog, CommissionLedger, Company, CompanyServiceArea, Dispute, GoodsReceipt, Listing, Notification, Order, OrderDelivery, OrderDeliveryEvent, OrderDocument, OrderInvoice, OrderMessage, OrderUpdate, PaymentRecord, PaymentRefund, PlatformSetting, Quote, RFQ, RFQInvitation, User, WarrantyClaim, WarrantyClaimEvent, create_app, db
+from app import AuditLog, CommissionLedger, Company, CompanyServiceArea, Dispute, GoodsReceipt, Listing, Notification, Order, OrderDelivery, OrderDeliveryEvent, OrderDocument, OrderInvoice, OrderItem, OrderMessage, OrderUpdate, PaymentRecord, PaymentRefund, PlatformSetting, Quote, QuoteItem, RFQ, RFQItem, RFQInvitation, User, WarrantyClaim, WarrantyClaimEvent, create_app, db
 
 
 @pytest.fixture()
@@ -3184,3 +3184,72 @@ def test_quote_award_refreshes_supplier_compliance_state(client, app):
         assert Order.query.count() == 0
         assert RFQ.query.one().status == "open"
         assert Quote.query.one().status == "submitted"
+
+
+def test_multi_item_rfq_quote_award_preserves_line_totals_in_order_and_invoice(app):
+    buyer_company = Company(name="PT Multi Item Buyer", province="Kalimantan Timur",
+        city="Balikpapan", verification_status="verified")
+    supplier_company = Company(name="PT Multi Item Supplier", province="Kalimantan Timur",
+        city="Balikpapan", verification_status="verified")
+    buyer = User(email="multi-item-buyer@company.test", role="buyer", company=buyer_company)
+    buyer.set_password("correct-horse-battery-staple")
+    supplier = User(email="multi-item-supplier@company.test", role="supplier", company=supplier_company)
+    supplier.set_password("correct-horse-battery-staple")
+    with app.app_context():
+        db.session.add_all([buyer_company, supplier_company, buyer, supplier])
+        db.session.flush()
+        db.session.add(Listing(company_id=supplier_company.id, listing_type="part",
+            title="Filter hydraulic", category="Sparepart", description="Filter excavator",
+            province="Kalimantan Timur", city="Balikpapan", status="published"))
+        rfq = RFQ(buyer_company_id=buyer_company.id, title="Paket sparepart excavator",
+            category="Sparepart", description="Pengadaan beberapa item",
+            quantity=5, unit="unit", province="Kalimantan Timur", city="Balikpapan")
+        db.session.add(rfq)
+        db.session.flush()
+        db.session.add_all([
+            RFQItem(rfq_id=rfq.id, position=1, description="Hydraulic filter",
+                quantity=2, unit="pcs"),
+            RFQItem(rfq_id=rfq.id, position=2, description="Fuel filter",
+                quantity=3, unit="pcs"),
+        ])
+        rfq_id = rfq.id
+        buyer_email, supplier_email = buyer.email, supplier.email
+        db.session.commit()
+
+    supplier_client = app.test_client()
+    supplier_client.post("/login", data={
+        "email": supplier_email, "password": "correct-horse-battery-staple",
+    })
+    rfq_page = supplier_client.get(f"/supplier/rfq/{rfq_id}")
+    assert rfq_page.status_code == 200
+    submitted = supplier_client.post(f"/supplier/rfq/{rfq_id}", data={
+        "item_price_1": "100", "item_price_2": "50",
+        "tax_amount": "35", "delivery_charge": "20",
+        "lead_time": "5 hari", "valid_until": (date.today()+timedelta(days=7)).isoformat(),
+        "warranty_terms": "Garansi 30 hari",
+    })
+    assert submitted.status_code == 302
+
+    buyer_client = app.test_client()
+    buyer_client.post("/login", data={
+        "email": buyer_email, "password": "correct-horse-battery-staple",
+    })
+    with app.app_context():
+        quote = Quote.query.filter_by(rfq_id=rfq_id).one()
+        assert sum((line.line_total for line in quote.items), Decimal("0")) == Decimal("350.00")
+        quote_id = quote.id
+    accepted = buyer_client.post(f"/buyer/quote/{quote_id}/accept")
+    assert accepted.status_code == 302
+
+    with app.app_context():
+        order = Order.query.filter_by(rfq_id=rfq_id).one()
+        assert [(line.description, Decimal(line.quantity), Decimal(line.unit_price),
+                 Decimal(line.line_total)) for line in order.items] == [
+            ("Hydraulic filter", Decimal("2.00"), Decimal("100.00"), Decimal("200.00")),
+            ("Fuel filter", Decimal("3.00"), Decimal("50.00"), Decimal("150.00")),
+        ]
+        invoice = OrderInvoice.query.filter_by(order_id=order.id).one()
+        assert invoice.subtotal == Decimal("350.00")
+        assert invoice.total_amount == Decimal("405.00")
+        ledger = CommissionLedger.query.filter_by(order_id=order.id).one()
+        assert ledger.basis_amount == Decimal("350.00")
