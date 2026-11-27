@@ -3466,3 +3466,24 @@ def test_company_team_migration_is_safe_after_metadata_baseline(app):
                 item["name"] for item in sa.inspect(connection).get_columns("user")
             }
             assert sa.inspect(connection).has_table("company_invitation")
+
+
+def test_company_can_reinvite_same_email_after_revoking_previous_invitation(client, app):
+    register(client, "buyer", "reinvite-owner@company.test", "PT Reinvite Owner")
+    first = client.post("/company/team/invite", data={
+        "email": "rejoin@company.test", "company_role": "staff",
+    })
+    assert first.status_code == 302
+    with app.app_context():
+        invitation = CompanyInvitation.query.filter_by(status="pending").one()
+        invitation_id = invitation.id
+    revoked = client.post(f"/company/team/invitation/{invitation_id}/revoke")
+    assert revoked.status_code == 302
+    second = client.post("/company/team/invite", data={
+        "email": "rejoin@company.test", "company_role": "finance",
+    })
+    assert second.status_code == 302
+    with app.app_context():
+        invitations = CompanyInvitation.query.order_by(CompanyInvitation.id.asc()).all()
+        assert [row.status for row in invitations] == ["revoked", "pending"]
+        assert invitations[1].company_role == "finance"
