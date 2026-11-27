@@ -336,3 +336,14 @@ The SQLite-to-PostgreSQL importer allowlist was reconciled against the live SQLi
 ## 2026-11-27 — Private order evidence attachments
 
 Milestone records now support private PDF/JPG/PNG attachments up to 5 MiB. The application checks the file signature or decodes image content, stores generated UUID names under `UPLOAD_FOLDER/private/order-evidence`, and exposes a download endpoint only to the order parties or an admin. Responses are forced downloads with private/no-store, nosniff, and sandbox headers. Attachment metadata is append-only. PostgreSQL migration [0008_order_milestone_attachments.sql](https://github.com/agusbudiantoerp-web/Alat-Hub/blob/development/migrations/postgres/0008_order_milestone_attachments.sql) is registered as application migration version 20; SQLite-to-PostgreSQL migration coverage is now 29/29 tables and 15 append-only guards. Automated coverage was extended for upload, party-only download, and immutable metadata. **Production blocker:** configure durable private object storage; local filesystem storage is not sufficient on ephemeral hosting. Test execution remains pending until GitHub allocates a runner.
+
+
+## Private evidence storage — 2026-11-27
+
+Status implementasi: adapter lokal/S3-compatible sudah di-commit ke branch development. Route upload/download order evidence menggunakan adapter dan tetap memeriksa otorisasi order sebelum file dikirim. Bucket tidak boleh publik; tidak ada public object URL atau presigned URL. S3 PutObject meminta SSE AES-256 dan Cache-Control private/no-store. Skrip `scripts/migrate_private_evidence_to_s3.py` mengunggah bukti lokal yang sudah ada dan memverifikasi SHA-256 tanpa menghapus sumber.
+
+Release blockers:
+1. Belum ada bucket S3-compatible atau secret provider yang dikonfigurasi/diuji pada staging.
+2. Migrasi existing evidence belum dijalankan; jangan ubah backend ke S3 sebelum migrasi terverifikasi 100%.
+3. CI terbaru masih gagal sebelum runner memulai job (steps kosong), sehingga belum ada hasil pytest dari run tersebut.
+4. Tetap lakukan backup dan restore drill serta uji akses buyer/supplier/admin dan penolakan outsider sebelum production.
