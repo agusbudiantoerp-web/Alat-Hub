@@ -144,3 +144,15 @@ Do not advertise AlatHub as production-ready or invite real transactions until C
 - [ ] Complete supplier sub-account KYC and configure split rule.
 - [ ] Obtain sandbox/live credentials and webhook token through secure secret storage.
 - [ ] Implement provider adapter, idempotent webhooks, refunds, payout/split reconciliation after account onboarding.
+
+
+## RC19 — private transaction evidence and photo handling
+- [x] Private evidence workspace linked to each order, with records scoped to delivery, warranty claim, or commercial invoice.
+- [x] Upload authorization checks active buyer/supplier organization membership and the relevant company permission.
+- [x] Only JPG/PNG/WEBP raster images are accepted; image decoding and re-encoding strips EXIF/GPS and embedded metadata.
+- [x] Random private storage names, SHA-256 and byte-size metadata, immutable attachment rows, private/no-store downloads, and cross-company access regression coverage.
+- [x] Evidence workspace linked from delivery, warranty, and invoice workspaces; admin has read-only evidence access.
+- [ ] No OCR: visible contact details, QR codes, or links embedded in image pixels cannot yet be detected. User warnings are present; OCR moderation remains future work.
+- [ ] Shared object storage, malware scanning of broader file types, retention/deletion governance, off-site encrypted backup, and production storage review remain open.
+- [ ] Quantity-per-line BAST reconciliation, participant signatures, and carrier integrations remain future work.
+- [ ] Regression tests added but not run; defer the full acceptance suite to the agreed consolidated test phase.
