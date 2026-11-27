@@ -1431,7 +1431,8 @@ def company_create_invitation():
     )
     audit("company_member_invited","company",membership["company_id"],email+" | "+role)
     conn.commit()
-    invite_url=url_for("company_accept_invitation",token=raw_token,_external=True)
+    invite_path=url_for("company_accept_invitation",token=raw_token,_external=False)
+    invite_url=(app.config["PUBLIC_BASE_URL"]+invite_path) if app.config.get("PUBLIC_BASE_URL") else url_for("company_accept_invitation",token=raw_token,_external=True)
     email_sent,_mail_status=send_company_invitation(
         recipient=email,company_name=membership["legal_name"],role=role.replace("_"," "),
         invitation_url=invite_url,expires_at=expires[:19])
