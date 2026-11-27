@@ -242,6 +242,29 @@ class OrderUpdate(db.Model):
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
 
 
+def ensure_order_invoice(order, actor_user_id=None):
+    invoice = OrderInvoice.query.filter_by(order_id=order.id).first()
+    if invoice:
+        return invoice
+    quote = db.session.get(Quote, order.quote_id)
+    if quote is None:
+        return None
+    rfq = quote.rfq
+    subtotal = quote.unit_price * rfq.quantity
+    invoice = OrderInvoice(order_id=order.id,
+        invoice_number=f"AH-PRO-{datetime.now(timezone.utc):%Y%m%d}-{order.id:06d}",
+        buyer_name=rfq.buyer_company.name, supplier_name=quote.supplier_company.name,
+        description=rfq.title, quantity=rfq.quantity, unit=rfq.unit,
+        unit_price=quote.unit_price, tax_amount=quote.tax_amount,
+        delivery_charge=quote.delivery_charge, subtotal=subtotal,
+        total_amount=subtotal + quote.tax_amount + quote.delivery_charge, currency=quote.currency)
+    db.session.add(invoice)
+    db.session.flush()
+    db.session.add(AuditLog(actor_user_id=actor_user_id, event="PROFORMA_INVOICE_CREATED",
+        object_type="order", object_id=order.id, details=f"Proforma {invoice.invoice_number}"))
+    return invoice
+
+
 class RFQMessage(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     rfq_id = db.Column(db.Integer, db.ForeignKey("rfq.id"), nullable=False, index=True)
@@ -933,17 +956,7 @@ def create_app(test_config=None):
                       supplier_company_id=quote.supplier_company_id)
         db.session.add(order)
         db.session.flush()
-        subtotal = quote.unit_price * rfq.quantity
-        invoice = OrderInvoice(order_id=order.id,
-            invoice_number=f"AH-PRO-{datetime.now(timezone.utc):%Y%m%d}-{order.id:06d}",
-            buyer_name=rfq.buyer_company.name, supplier_name=quote.supplier_company.name,
-            description=rfq.title, quantity=rfq.quantity, unit=rfq.unit,
-            unit_price=quote.unit_price, tax_amount=quote.tax_amount,
-            delivery_charge=quote.delivery_charge, subtotal=subtotal,
-            total_amount=subtotal + quote.tax_amount + quote.delivery_charge, currency=quote.currency)
-        db.session.add(invoice)
-        db.session.add(AuditLog(actor_user_id=current_user.id, event="PROFORMA_INVOICE_CREATED",
-            object_type="order", object_id=order.id, details=f"Proforma {invoice.invoice_number}"))
+        ensure_order_invoice(order, current_user.id)
         db.session.add(AuditLog(actor_user_id=current_user.id, event="QUOTE_ACCEPTED_ORDER_CREATED", object_type="order", object_id=order.id))
         notify_company(order.supplier_company_id, "Penawaran diterima",
             f"Buyer menerima penawaran untuk RFQ: {rfq.title}. Order #{order.id} telah dibuat.",
@@ -958,9 +971,10 @@ def create_app(test_config=None):
         order = db.get_or_404(Order, order_id)
         if current_user.role != "admin" and current_user.company_id not in (order.buyer_company_id, order.supplier_company_id):
             abort(404)
-        invoice = OrderInvoice.query.filter_by(order_id=order.id).first()
+        invoice = ensure_order_invoice(order, current_user.id)
         if invoice is None:
             abort(404, description="Proforma invoice belum tersedia.")
+        db.session.commit()
         body = """
         <section class="panel"><h1>PROFORMA INVOICE</h1><p><b>{{ invoice.invoice_number }}</b></p>
         <p>Tanggal: {{ invoice.created_at }}</p>
@@ -983,7 +997,7 @@ def create_app(test_config=None):
             abort(404)
         if order.status == "cancelled":
             abort(409)
-        invoice = OrderInvoice.query.filter_by(order_id=order.id).first()
+        invoice = ensure_order_invoice(order, current_user.id)
         if invoice is None:
             abort(409, description="Proforma invoice belum tersedia.")
         reference = request.form.get("transaction_reference", "").strip()
