@@ -122,3 +122,8 @@ Contact masking is implemented as a friction and privacy control, not a guarante
 - [ ] Configure private object bucket and migrate all existing private files before production cutover.
 
 Definition: “Verified” here means internal AlatHub document review of the submitted NIB only. It is not a government registry lookup, legal opinion, or certification of company legitimacy.
+
+
+- [x] Extend the same internal NIB review workflow to buyer companies through `/company/verification`; buyer verification is voluntary at onboarding.
+- [x] Surface buyer NIB review status in supplier RFQ cards; notify admins when either a buyer or supplier submits a document.
+- [x] Latest NIB submission controls verification state: a newer pending/rejected NIB supersedes an older approval until the latest document is approved.
