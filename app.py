@@ -176,6 +176,38 @@ class Quote(db.Model):
     __table_args__ = (db.UniqueConstraint("rfq_id", "supplier_company_id", name="uq_quote_supplier_rfq"),)
 
 
+class OrderInvoice(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    order_id = db.Column(db.Integer, db.ForeignKey("order.id"), nullable=False, unique=True, index=True)
+    invoice_number = db.Column(db.String(40), unique=True, nullable=False)
+    buyer_name = db.Column(db.String(220), nullable=False)
+    supplier_name = db.Column(db.String(220), nullable=False)
+    description = db.Column(db.String(500), nullable=False)
+    quantity = db.Column(db.Numeric(14, 2), nullable=False)
+    unit = db.Column(db.String(40), nullable=False)
+    unit_price = db.Column(db.Numeric(18, 2), nullable=False)
+    tax_amount = db.Column(db.Numeric(18, 2), nullable=False, default=0)
+    delivery_charge = db.Column(db.Numeric(18, 2), nullable=False, default=0)
+    subtotal = db.Column(db.Numeric(18, 2), nullable=False)
+    total_amount = db.Column(db.Numeric(18, 2), nullable=False)
+    currency = db.Column(db.String(3), nullable=False, default="IDR")
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class PaymentRecord(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    order_id = db.Column(db.Integer, db.ForeignKey("order.id"), nullable=False, index=True)
+    submitted_by_user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    amount = db.Column(db.Numeric(18, 2), nullable=False)
+    method = db.Column(db.String(40), nullable=False, default="bank_transfer_manual")
+    transaction_reference = db.Column(db.String(120), nullable=False)
+    status = db.Column(db.String(24), nullable=False, default="submitted")
+    admin_note = db.Column(db.String(500), default="")
+    reviewed_by_user_id = db.Column(db.Integer, db.ForeignKey("user.id"))
+    reviewed_at = db.Column(db.DateTime(timezone=True))
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+
+
 class Order(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     rfq_id = db.Column(db.Integer, db.ForeignKey("rfq.id"), nullable=False, unique=True)
