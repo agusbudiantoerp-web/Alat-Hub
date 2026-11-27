@@ -10,6 +10,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from PIL import Image, UnidentifiedImageError
 from database_backend import connect_database, PostgresConnectionFacade
 from postgres_app_runtime import initialize_postgres_database
+from private_storage import put_private_object, get_private_object, delete_private_object
 
 APP_TZ = ZoneInfo('Asia/Jakarta')
 
@@ -140,6 +141,7 @@ app.config.update(
     DATABASE_URL=os.environ.get("DATABASE_URL", "").strip(),
     DATABASE_SCHEMA=os.environ.get("DATABASE_SCHEMA", "public").strip(),
     UPLOAD_FOLDER=os.environ.get("UPLOAD_FOLDER", os.path.join(os.path.dirname(__file__),"instance","uploads")),
+    PRIVATE_STORAGE_BACKEND=os.environ.get("PRIVATE_STORAGE_BACKEND","local").strip().lower(),
     PUBLIC_BASE_URL=os.environ.get("PUBLIC_BASE_URL","").rstrip("/"),
     # Allow multipart framing overhead; each upload route enforces its own 5 MiB file limit.
     MAX_CONTENT_LENGTH=6*1024*1024,
@@ -2196,10 +2198,12 @@ def upload_order_milestone_attachment(order_id,milestone_id):
             flash("File gambar tidak valid.")
             return redirect(url_for("dashboard"))
     stored=uuid.uuid4().hex+extension
-    folder=os.path.join(app.config["UPLOAD_FOLDER"],"private","order-evidence")
-    os.makedirs(folder,exist_ok=True)
-    target=os.path.join(folder,stored)
-    with open(target,"xb") as stream: stream.write(raw)
+    try:
+        put_private_object(stored,raw,mime,root=app.config["UPLOAD_FOLDER"])
+    except Exception:
+        app.logger.exception("private evidence storage write failed")
+        flash("Penyimpanan dokumen sedang bermasalah. Silakan coba kembali.")
+        return redirect(url_for("dashboard"))
     try:
         db().execute("""INSERT INTO order_milestone_attachments
             (milestone_id,order_id,uploaded_by,stored_filename,original_filename,mime_type,size_bytes,created_at)
@@ -2210,8 +2214,8 @@ def upload_order_milestone_attachment(order_id,milestone_id):
         db().commit()
     except Exception:
         db().rollback()
-        try: os.remove(target)
-        except FileNotFoundError: pass
+        try: delete_private_object(stored,root=app.config["UPLOAD_FOLDER"])
+        except Exception: app.logger.exception("private evidence rollback cleanup failed")
         raise
     flash("Dokumen bukti berhasil diunggah secara privat.")
     return redirect(url_for("dashboard"))
@@ -2228,12 +2232,13 @@ def download_order_milestone_attachment(order_id,attachment_id):
     if not doc: abort(404)
     stored=doc["stored_filename"] or ""
     if not re.fullmatch(r"[0-9a-f]{32}[.](?:pdf|jpg|jpeg|png)",stored): abort(404)
-    folder=os.path.realpath(os.path.join(app.config["UPLOAD_FOLDER"],"private","order-evidence"))
-    path=os.path.realpath(os.path.join(folder,stored))
-    if os.path.commonpath((folder,path))!=folder or not os.path.isfile(path): abort(404)
     expected_mime={".pdf":"application/pdf",".jpg":"image/jpeg",".jpeg":"image/jpeg",".png":"image/png"}.get(os.path.splitext(stored)[1])
     if expected_mime!=doc["mime_type"]: abort(404)
-    response=send_file(path,mimetype=doc["mime_type"],as_attachment=True,download_name=doc["original_filename"],conditional=True)
+    try:
+        payload=get_private_object(stored,root=app.config["UPLOAD_FOLDER"])
+    except FileNotFoundError:
+        abort(404)
+    response=send_file(__import__("io").BytesIO(payload),mimetype=doc["mime_type"],as_attachment=True,download_name=doc["original_filename"],conditional=False)
     response.headers["Cache-Control"]="private, no-store, max-age=0"
     response.headers["Pragma"]="no-cache"
     response.headers["X-Content-Type-Options"]="nosniff"
