@@ -166,3 +166,13 @@ Do not advertise AlatHub as production-ready or invite real transactions until C
 - [x] An accepted appeal is case-specific and does not create a bypass allow-list.
 - [ ] Moderation rules, SLA, reviewer staffing, and escalation thresholds need operational definition.
 - [ ] Regression tests added but not run; include false-positive, duplicate, cross-user, and concurrent-decision cases in the consolidated acceptance run.
+
+
+## RC21 — company invitation email delivery
+- [x] Optional SMTP sender for company invitation and resend flows.
+- [x] STARTTLS/SSL only; recipient/sender address and header-injection validation.
+- [x] No SMTP secret or raw token stored in repository; token remains hashed in database and delivered once.
+- [x] Fallback retains one-time manual link display when SMTP is not configured or delivery fails.
+- [x] Regression tests added for missing configuration, secure STARTTLS delivery, and header injection.
+- [ ] Configure and verify a real provider mailbox in deployment secret storage; sandbox delivery test remains external.
+- [ ] Automated delivery status/retry queue and email delivery for password recovery and transaction notifications remain future work.
