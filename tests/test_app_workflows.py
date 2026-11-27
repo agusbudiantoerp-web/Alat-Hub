@@ -137,3 +137,41 @@ def test_order_status_transitions_are_role_authorized(client, app):
         data={"status": "completed"}).status_code == 302
     with app.app_context():
         assert db.session.get(Order, order_id).status == "completed"
+
+
+
+def test_registration_rejects_contact_details_in_company_profile(client, app):
+    response = client.post("/register", data={
+        "company_name": "PT Vendor WA 0812-3456-7890",
+        "email": "vendor@company.test",
+        "password": "correct-horse-battery-staple",
+        "role": "supplier",
+        "province": "Kalimantan Timur",
+        "city": "Balikpapan",
+    }, follow_redirects=True)
+    assert response.status_code == 200
+    assert b"memuat informasi kontak" in response.data
+    with app.app_context():
+        assert User.query.filter_by(email="vendor@company.test").first() is None
+
+
+def test_listing_contact_details_are_rejected_in_structured_fields(client, app):
+    register(client, "supplier", "supplier@company.test", "PT Supplier")
+    with app.app_context():
+        supplier = User.query.filter_by(email="supplier@company.test").one()
+        supplier.company.verification_status = "verified"
+        db.session.commit()
+    response = client.post("/supplier/listing/new", data={
+        "title": "Hydraulic filter",
+        "listing_type": "part",
+        "category": "Spare part",
+        "brand": "WA 0812-3456-7890",
+        "model": "HF-200",
+        "capacity": "",
+        "condition": "New",
+        "description": "Filter hydraulic excavator",
+    }, follow_redirects=True)
+    assert response.status_code == 200
+    assert b"memuat informasi kontak" in response.data
+    with app.app_context():
+        assert Listing.query.filter_by(company_id=User.query.filter_by(email="supplier@company.test").one().company_id).count() == 0
