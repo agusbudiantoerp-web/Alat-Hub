@@ -13,13 +13,13 @@ Status repository: 27 November 2026. Ini adalah ringkasan implementasi yang terl
 - Ledger komisi supplier dengan snapshot tarif, status due, waiver, dan pencatatan pembayaran manual.
 - Admin dashboard, antrean verifikasi/listing/sengketa, laporan CSV terbatas, dan dashboard kinerja supplier berbasis transaksi platform.
 - Dokumen PDF/JPG/PNG dibatasi 8 MB, signature-check, ClamAV INSTREAM sebelum storage, private object storage S3-compatible, dan kontrol akses participant.
-- Production config guard untuk shared Redis rate-limit, bucket privat, credentials, dan ClamAV host. Render blueprint menjalankan Alembic sebelum Gunicorn.
+- Production config guard untuk PostgreSQL terkelola, shared Redis rate-limit, bucket privat, credentials, HTTPS custom storage endpoint, dan ClamAV host. Render blueprint menjalankan Alembic sebelum Gunicorn.
 
 ## Kontrol bypass transaksi dan batasnya
 
 - Profil/listing publik tidak menampilkan kontak langsung; komunikasi RFQ/order diarahkan melalui platform.
 - Filter teks kontak diperluas untuk variasi tautan pesan tersamar (mis. `wa dot me` / `t dot me`) dan format Unicode.
-- Buyer dapat mengundang supplier yang terverifikasi, memiliki listing kategori yang cocok, dan melayani provinsi RFQ. Undangan dicatat unik per RFQ/supplier, diaudit, dan dikirim sebagai notifikasi internal; tidak membuka kontak langsung.
+- Buyer dapat mengundang supplier yang terverifikasi, memiliki listing kategori yang cocok, dan melayani provinsi RFQ. Undangan dicatat unik per RFQ/supplier, status lifecycle memiliki timestamp, diaudit, dan dikirim sebagai notifikasi internal; supplier dapat menolak, buyer dapat membatalkan undangan belum dijawab, dan penutupan RFQ mengakhiri undangan yang masih pending tanpa membuka kontak langsung.
 - Alasan moderasi administrator disaring sebelum disimpan; notifikasi disaring terpusat dan hanya boleh menaut ke path internal aplikasi.
 - Filter teks kontak berlaku pada field yang sudah dipasang. Filter adalah heuristic, bukan jaminan; field baru harus ditinjau dan diberi filter serta authorization.
 - OCR/QR, analisis gambar/PDF untuk kontak, dan moderasi visual belum tersedia. Pengguna tetap dapat berusaha bertransaksi di luar platform; mitigasi perlu insentif, layanan, dispute support, dan nilai transaksi platform, bukan filter saja.
