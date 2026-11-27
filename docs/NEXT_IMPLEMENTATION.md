@@ -72,3 +72,13 @@ Contact masking is implemented as a friction and privacy control, not a guarante
 - [ ] Execute full SQLite and PostgreSQL regression suites. GitHub Actions has not yet produced a runner-backed test result for the current implementation.
 
 - [x] Reputation is surfaced at decision points: buyers see a supplier's completed-order score beside quotations; suppliers see a buyer's score beside matching RFQs. No private phone/email data is exposed.
+
+
+## 2026-11-27 — Order progress evidence and buyer sign-off
+
+- [x] Supplier can submit order-scoped progress records for mobilization, dispatch, arrival, inspection, and handover after supplier confirmation.
+- [x] Each record stores a bounded narrative and optional document reference code; direct URLs/contact details are not accepted as evidence links.
+- [x] Buyer can accept or reject each evidence record once. Rejection requires an explanation and automatically opens a delivery dispute, notifying admins.
+- [x] Evidence and acknowledgements are append-only in SQLite and PostgreSQL; outsiders cannot submit or acknowledge evidence.
+- [x] PostgreSQL migration 0007 and application migration ledger version 19 are registered. SQLite-to-PostgreSQL importer now includes all 28 schema tables and carries the milestone append-only guards.
+- [ ] Run the milestone, migration, and full acceptance tests on an allocated GitHub Actions runner.
