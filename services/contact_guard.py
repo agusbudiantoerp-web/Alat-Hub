@@ -27,8 +27,8 @@ def _normalize_for_contact_scan(value: str | None) -> str:
         char for char in normalized
         if unicodedata.category(char) != "Cf"
     )
-    normalized = re.sub(r"(?i)\\s*[\\[(\\{]\\s*at\\s*[\\])\\}]\\s*", "@", normalized)
-    normalized = re.sub(r"(?i)\\s*[\\[(\\{]\\s*dot\\s*[\\])\\}]\\s*", ".", normalized)
+    normalized = re.sub(r"(?i)\s*(?:\[|\(|\{)\s*at\s*(?:\]|\)|\})\s*", "@", normalized)
+    normalized = re.sub(r"(?i)\s*(?:\[|\(|\{)\s*dot\s*(?:\]|\)|\})\s*", ".", normalized)
     return normalized
 
 
