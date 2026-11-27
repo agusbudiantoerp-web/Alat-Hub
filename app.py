@@ -314,7 +314,10 @@ def create_app(test_config=None):
             password = request.form.get("password", "")
             try:
                 company_name = require_platform_safe_text(request.form.get("company_name", "").strip())
-                province = require_platform_safe_text(request.form.get("province", "").strip())
+                province_input = require_platform_safe_text(request.form.get("province", "").strip())
+                province = normalize_province(province_input)
+                if not province:
+                    raise ValueError("Pilih salah satu dari 38 provinsi resmi Indonesia.")
                 city = require_platform_safe_text(request.form.get("city", "").strip())
             except ValueError as exc:
                 flash(str(exc))
@@ -974,7 +977,10 @@ def create_app(test_config=None):
         password = click.prompt("Password admin (minimal 16 karakter)", hide_input=True, confirmation_prompt=True)
         if len(password) < 16:
             raise click.ClickException("Password admin minimal 16 karakter.")
-        organization = Company(name=company.strip(), province=province.strip(), city=city.strip(),
+        canonical_province = normalize_province(province)
+        if not canonical_province:
+            raise click.ClickException("Gunakan salah satu dari 38 nama provinsi resmi Indonesia.")
+        organization = Company(name=company.strip(), province=canonical_province, city=city.strip(),
                                verification_status="verified")
         administrator = User(email=email, role="admin", company=organization)
         administrator.set_password(password)
