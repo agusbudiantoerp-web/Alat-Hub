@@ -15,6 +15,7 @@ verification, qualified RFQs, supplier quotations, and platform-recorded orders.
 - Supplier quotations with unit price, tax, delivery charge, lead time, and validity date.
 - Buyer can request a quotation revision, decline, or accept; supplier revisions update the quotation revision counter and audit trail.
 - Buyer quote acceptance creates an order record and audit event.
+- Buyer/supplier can open an order dispute inside AlatHub; admin can move it to review, resolve, or reject it with an audited resolution note.
 - CSRF protection, login rate limits, secure cookie settings, and production SECRET_KEY enforcement.
 - Heuristic contact-detail detection on company registration, listing, RFQ, quotation, order-note, and RFQ-message text fields.
 - In-platform RFQ messaging with participant authorization and contact-detail blocking.
@@ -87,9 +88,7 @@ coverage, and auditable contact disclosure after order award.
 ## Current limitations — not yet production-ready
 
 - Payment collection, escrow, payouts, and commission settlement are not implemented.
-- Order lifecycle now supports supplier confirmation, in-progress, buyer completion,
-  and limited pre-progress cancellation. Delivery evidence, disputes, and richer status
-  history views remain incomplete.
+- Order lifecycle supports supplier confirmation, in-progress, buyer completion, and limited pre-progress cancellation. In-platform dispute intake and admin resolution are implemented; delivery evidence, SLA handling, and richer status history views remain incomplete.
 - Quote revisions, decline, expiry enforcement, multi-line RFQs, attachments, and
   notifications need to be completed.
 - Admin suspension, rejection reasons, complaint handling, and full audit UI need work.
