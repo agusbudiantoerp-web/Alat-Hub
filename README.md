@@ -10,7 +10,7 @@ verification, qualified RFQs, supplier quotations, and platform-recorded orders.
 - Buyer and supplier registration, password hashing, login, logout, and role checks.
 - Company verification status and admin verification workflow.
 - Listings remain private until an administrator approves them and the company is verified; suppliers can set optional indicative IDR pricing, price units, and available stock/unit counts.
-- Public marketplace only displays approved listings from verified companies.
+- Public marketplace only displays approved listings from verified companies, with keyword/type/category/province filters and optional indicative pricing/stock display.
 - Buyer RFQs with optional target-needed dates and category/province-based supplier matching; company registration is restricted to canonical Indonesian province names.
 - Supplier quotations with unit price, tax, delivery charge, lead time, and validity date.
 - Buyer can compare quotations by estimated total cost (unit price × quantity + tax + delivery), request a revision, decline, or accept; supplier revisions update the quotation revision counter and audit trail.
