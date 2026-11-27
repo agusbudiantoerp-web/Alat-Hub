@@ -18,6 +18,8 @@ Status repository: 27 November 2026. Ini adalah ringkasan implementasi yang terl
 ## Kontrol bypass transaksi dan batasnya
 
 - Profil/listing publik tidak menampilkan kontak langsung; komunikasi RFQ/order diarahkan melalui platform.
+- Filter teks kontak diperluas untuk variasi tautan pesan tersamar (mis. `wa dot me` / `t dot me`) dan format Unicode.
+- Alasan moderasi administrator disaring sebelum disimpan; notifikasi disaring terpusat dan hanya boleh menaut ke path internal aplikasi.
 - Filter teks kontak berlaku pada field yang sudah dipasang. Filter adalah heuristic, bukan jaminan; field baru harus ditinjau dan diberi filter serta authorization.
 - OCR/QR, analisis gambar/PDF untuk kontak, dan moderasi visual belum tersedia. Pengguna tetap dapat berusaha bertransaksi di luar platform; mitigasi perlu insentif, layanan, dispute support, dan nilai transaksi platform, bukan filter saja.
 - Pembayaran manual belum memberikan perlindungan escrow atau konfirmasi bank otomatis.
