@@ -3098,3 +3098,45 @@ def test_create_admin_normalizes_email_and_creates_verified_admin(app):
         assert administrator.role == "admin"
         assert administrator.company.verification_status == "verified"
         assert administrator.check_password("admin-password-long-123")
+
+
+def test_supplier_cannot_decline_invitation_after_rfq_is_closed(client, app):
+    register(client, "buyer", "closed-decline-buyer@company.test", "PT Closed Decline Buyer")
+    register(client, "supplier", "closed-decline-supplier@company.test", "PT Closed Decline Supplier")
+    with app.app_context():
+        buyer = User.query.filter_by(email="closed-decline-buyer@company.test").one()
+        supplier = User.query.filter_by(email="closed-decline-supplier@company.test").one()
+        buyer.company.verification_status = "verified"
+        supplier.company.verification_status = "verified"
+        rfq = RFQ(
+            buyer_company_id=buyer.company_id, title="Pengadaan Filter",
+            category="Sparepart", description="Filter hydraulic excavator",
+            quantity=2, unit="pcs", province="Kalimantan Timur", city="Balikpapan",
+            status="closed",
+        )
+        db.session.add(rfq)
+        db.session.flush()
+        invitation = RFQInvitation(
+            rfq_id=rfq.id, supplier_company_id=supplier.company_id,
+            invited_by_user_id=buyer.id, status="invited",
+        )
+        db.session.add(invitation)
+        db.session.commit()
+        rfq_id = rfq.id
+        supplier_company_id = supplier.company_id
+
+    client.post("/login", data={
+        "email": "closed-decline-supplier@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    response = client.post(f"/supplier/rfq/{rfq_id}/invitation/decline")
+    assert response.status_code == 409
+    with app.app_context():
+        invitation = RFQInvitation.query.filter_by(
+            rfq_id=rfq_id, supplier_company_id=supplier_company_id
+        ).one()
+        assert invitation.status == "invited"
+        assert AuditLog.query.filter_by(
+            event="RFQ_INVITATION_DECLINED", object_id=rfq_id
+        ).count() == 0
+        assert Notification.query.filter_by(title="Respons undangan RFQ").count() == 0
