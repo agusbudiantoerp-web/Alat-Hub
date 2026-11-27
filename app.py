@@ -47,6 +47,16 @@ def safe_form_text(field: str, default: str = "") -> str:
         abort(400, description=str(exc))
 
 
+def bounded_platform_text(value: str | None, field: str, maximum: int, *, required: bool = False) -> str:
+    """Contact-screen a free-text value and enforce its database field limit."""
+    cleaned = require_platform_safe_text((value or "").strip())
+    if len(cleaned) > maximum:
+        raise ValueError(f"{field} maksimal {maximum} karakter.")
+    if required and not cleaned:
+        raise ValueError(f"{field} wajib diisi.")
+    return cleaned
+
+
 class Company(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(180), nullable=False)
@@ -643,12 +653,12 @@ def create_app(test_config=None):
             email = request.form.get("email", "").strip().lower()
             password = request.form.get("password", "")
             try:
-                company_name = require_platform_safe_text(request.form.get("company_name", "").strip())
+                company_name = bounded_platform_text(request.form.get("company_name"), "Nama perusahaan", 180, required=True)
                 province_input = require_platform_safe_text(request.form.get("province", "").strip())
                 province = normalize_province(province_input)
                 if not province:
                     raise ValueError("Pilih salah satu dari 38 provinsi resmi Indonesia.")
-                city = require_platform_safe_text(request.form.get("city", "").strip())
+                city = bounded_platform_text(request.form.get("city"), "Kota/Kabupaten", 100, required=True)
             except ValueError as exc:
                 flash(str(exc))
                 return redirect(url_for("register"))
@@ -888,20 +898,20 @@ def create_app(test_config=None):
             abort(403, description="Perusahaan harus diverifikasi sebelum membuat listing publik.")
         if request.method == "POST":
             try:
-                title = require_platform_safe_text(request.form.get("title", "").strip())
+                title = bounded_platform_text(request.form.get("title"), "Nama listing", 180, required=True)
                 description = require_platform_safe_text(request.form.get("description", "").strip())
-                category = require_platform_safe_text(request.form.get("category", "").strip())
-                brand = require_platform_safe_text(request.form.get("brand", "").strip())
-                model = require_platform_safe_text(request.form.get("model", "").strip())
-                capacity = require_platform_safe_text(request.form.get("capacity", "").strip())
-                condition = require_platform_safe_text(request.form.get("condition", "").strip())
+                category = bounded_platform_text(request.form.get("category"), "Kategori listing", 100, required=True)
+                brand = bounded_platform_text(request.form.get("brand"), "Brand", 100)
+                model = bounded_platform_text(request.form.get("model"), "Model", 100)
+                capacity = bounded_platform_text(request.form.get("capacity"), "Kapasitas", 100)
+                condition = bounded_platform_text(request.form.get("condition"), "Kondisi", 40)
                 kind = request.form.get("listing_type")
                 if kind not in ("equipment", "rental", "truck", "part"):
                     raise ValueError("Jenis listing tidak valid.")
                 price_raw = request.form.get("price_amount", "").strip()
                 price_amount = None if not price_raw else float(price_raw)
                 stock_qty = int(request.form.get("stock_qty", "1"))
-                price_unit = require_platform_safe_text(request.form.get("price_unit", "").strip())
+                price_unit = bounded_platform_text(request.form.get("price_unit"), "Satuan harga", 40)
                 if price_amount is not None and (not math.isfinite(price_amount) or price_amount < 0 or price_amount > 1_000_000_000_000):
                     raise ValueError("Harga indikatif harus berupa angka valid dan tidak negatif.")
                 if stock_qty < 1 or stock_qty > 10_000_000:
@@ -957,7 +967,7 @@ def create_app(test_config=None):
             abort(403, description="Perusahaan buyer harus diverifikasi sebelum mempublikasikan RFQ.")
         if request.method == "POST":
             try:
-                title = require_platform_safe_text(request.form.get("title", "").strip())
+                title = bounded_platform_text(request.form.get("title"), "Judul RFQ", 180, required=True)
                 description = require_platform_safe_text(request.form.get("description", "").strip())
                 quantity = float(request.form.get("quantity", "0"))
                 if not math.isfinite(quantity) or quantity <= 0 or quantity > 1_000_000_000:
@@ -970,8 +980,8 @@ def create_app(test_config=None):
                     if needed_date < date.today():
                         raise ValueError("Tanggal kebutuhan tidak boleh berada di masa lalu.")
                 rfq = RFQ(buyer_company_id=current_user.company_id, title=title, description=description,
-                    category=require_platform_safe_text(request.form.get("category", "").strip()), quantity=quantity,
-                    unit=require_platform_safe_text(request.form.get("unit", "unit").strip()), province=current_user.company.province,
+                    category=bounded_platform_text(request.form.get("category"), "Kategori RFQ", 100, required=True), quantity=quantity,
+                    unit=bounded_platform_text(request.form.get("unit", "unit"), "Satuan RFQ", 40, required=True), province=current_user.company.province,
                     city=current_user.company.city, needed_date=needed_date)
                 if not rfq.category or not rfq.unit:
                     raise ValueError("Kategori dan satuan wajib diisi.")
@@ -1227,13 +1237,13 @@ def create_app(test_config=None):
                     or max(price, tax_amount, delivery_charge) > 1_000_000_000_000):
                     raise ValueError("Harga dan biaya harus berupa angka positif yang valid.")
                 notes = require_platform_safe_text(request.form.get("notes", "").strip())
-                warranty_terms = require_platform_safe_text(request.form.get("warranty_terms", "").strip())
+                warranty_terms = bounded_platform_text(request.form.get("warranty_terms"), "Ketentuan garansi", 500, required=True)
                 if not warranty_terms or len(warranty_terms) > 500:
                     raise ValueError("Ketentuan garansi/purna jual wajib diisi (maksimal 500 karakter). Tulis 'Tidak ada garansi' bila tidak berlaku.")
                 valid_until = date.fromisoformat(request.form.get("valid_until", ""))
                 if valid_until < date.today():
                     raise ValueError("Masa berlaku penawaran harus hari ini atau setelahnya.")
-                lead_time = require_platform_safe_text(request.form.get("lead_time", "").strip())
+                lead_time = bounded_platform_text(request.form.get("lead_time"), "Lead time", 100, required=True)
                 if not lead_time:
                     raise ValueError("Lead time wajib diisi.")
                 if existing_quote:
