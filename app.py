@@ -53,6 +53,31 @@ class User(UserMixin, db.Model):
         return check_password_hash(self.password_hash, password)
 
 
+class Notification(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    recipient_user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
+    title = db.Column(db.String(160), nullable=False)
+    body = db.Column(db.String(500), nullable=False)
+    target_url = db.Column(db.String(500), nullable=False, default="/dashboard")
+    is_read = db.Column(db.Boolean, default=False, nullable=False, index=True)
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+def notify_company(company_id, title, body, target_url, exclude_user_id=None):
+    recipients = User.query.filter_by(company_id=company_id, is_active=True).all()
+    for recipient in recipients:
+        if recipient.id != exclude_user_id:
+            db.session.add(Notification(recipient_user_id=recipient.id, title=title,
+                body=body[:500], target_url=target_url))
+
+
+def notify_admins(title, body, target_url):
+    recipients = User.query.filter_by(role="admin", is_active=True).all()
+    for recipient in recipients:
+        db.session.add(Notification(recipient_user_id=recipient.id, title=title,
+            body=body[:500], target_url=target_url))
+
+
 class Listing(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     company_id = db.Column(db.Integer, db.ForeignKey("company.id"), nullable=False, index=True)
@@ -182,14 +207,20 @@ small,.muted{color:#667586}.flash{background:#fff3cd;padding:10px;border-radius:
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
 label{font-weight:600}.pill{font-size:12px;background:#eaf2fa;padding:4px 8px;border-radius:20px}
 </style></head><body><header><a class="brand" href="/">AlatHub</a><a href="/marketplace">Marketplace</a>
-{% if current_user.is_authenticated %}<a href="/dashboard">Dashboard</a><form method="post" action="/logout" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Keluar</button></form>{% else %}<a href="/login">Masuk</a><a href="/register">Daftar</a>{% endif %}</header>
+{% if current_user.is_authenticated %}<a href="/dashboard">Dashboard</a><a href="/notifications">Notifikasi{% if unread_notifications %} ({{ unread_notifications }}){% endif %}</a><form method="post" action="/logout" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Keluar</button></form>{% else %}<a href="/login">Masuk</a><a href="/register">Daftar</a>{% endif %}</header>
 <main>{% for message in get_flashed_messages() %}<div class="flash">{{ message }}</div>{% endfor %}{{ body|safe }}</main></body></html>
 """
 
 
 def page(title, body, **context):
     inner = render_template_string(body, **context)
-    return render_template_string(BASE, title=title, body=inner)
+    unread_notifications = 0
+    if current_user.is_authenticated:
+        unread_notifications = Notification.query.filter_by(
+            recipient_user_id=current_user.id, is_read=False
+        ).count()
+    return render_template_string(BASE, title=title, body=inner,
+        unread_notifications=unread_notifications)
 
 
 def create_app(test_config=None):
@@ -306,6 +337,31 @@ def create_app(test_config=None):
         <div class="grid">{% for x in listings %}<article class="item"><span class="pill">{{ x.listing_type }}</span><h3>{{ x.title }}</h3>
         <p>{{ x.description }}</p><p>{{ x.category }} · {{ x.city }}, {{ x.province }}</p>
         <small>{{ x.company.name }} · {{ x.condition or '—' }}</small></article>{% else %}<p>Belum ada listing tersedia.</p>{% endfor %}</div>""", listings=listings)
+
+    @app.get("/notifications")
+    @login_required
+    def notifications():
+        items = Notification.query.filter_by(recipient_user_id=current_user.id).order_by(
+            Notification.created_at.desc()
+        ).limit(100).all()
+        return page("Notifikasi", """
+        <div class="panel"><h1>Notifikasi AlatHub</h1>
+        {% for n in items %}<article class="item"><b>{{ n.title }}</b>{% if not n.is_read %}<span class="pill">Baru</span>{% endif %}
+        <p>{{ n.body }}</p><small>{{ n.created_at }}</small>
+        <a href="{{ n.target_url }}">Buka detail</a>
+        {% if not n.is_read %}<form method="post" action="/notifications/{{ n.id }}/read"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Tandai dibaca</button></form>{% endif %}
+        </article>{% else %}<p>Belum ada notifikasi.</p>{% endfor %}</div>
+        """, items=items)
+
+    @app.post("/notifications/<int:notification_id>/read")
+    @login_required
+    def mark_notification_read(notification_id):
+        item = db.get_or_404(Notification, notification_id)
+        if item.recipient_user_id != current_user.id:
+            abort(404)
+        item.is_read = True
+        db.session.commit()
+        return redirect(url_for("notifications"))
 
     @app.get("/dashboard")
     @login_required
@@ -455,6 +511,8 @@ def create_app(test_config=None):
                     db.session.flush()
                     event_name = "QUOTE_SUBMITTED"
                 db.session.add(AuditLog(actor_user_id=current_user.id, event=event_name, object_type="quote", object_id=quote.id))
+                notify_company(rfq.buyer_company_id, "Penawaran baru" if not existing_quote else "Revisi penawaran",
+                    f"Supplier mengirim penawaran untuk RFQ: {rfq.title}", url_for("buyer_rfq", rfq_id=rfq.id))
                 db.session.commit()
                 flash("Revisi penawaran tersimpan di AlatHub." if existing_quote else "Penawaran terkirim melalui AlatHub.")
                 return redirect(url_for("dashboard"))
@@ -519,6 +577,9 @@ def create_app(test_config=None):
                 db.session.flush()
                 db.session.add(AuditLog(actor_user_id=current_user.id, event="RFQ_MESSAGE_SENT",
                     object_type="rfq_message", object_id=message.id))
+                notify_company(recipient_company_id, "Pesan RFQ baru",
+                    f"Anda menerima pesan baru untuk RFQ: {rfq.title}.",
+                    url_for("rfq_messages", rfq_id=rfq.id), exclude_user_id=current_user.id)
                 db.session.commit()
                 flash("Pesan tersimpan di kanal komunikasi AlatHub.")
                 return redirect(url_for("rfq_messages", rfq_id=rfq.id))
@@ -585,6 +646,9 @@ def create_app(test_config=None):
         quote.status = decision
         db.session.add(AuditLog(actor_user_id=current_user.id, event="QUOTE_" + decision.upper(),
             object_type="quote", object_id=quote.id))
+        notify_company(quote.supplier_company_id, "Keputusan buyer atas penawaran",
+            "Buyer meminta revisi." if decision == "revision_requested" else "Buyer menolak penawaran.",
+            url_for("supplier_rfq", rfq_id=rfq.id))
         db.session.commit()
         flash("Permintaan revisi dikirim." if decision == "revision_requested" else "Penawaran ditolak dan tercatat.")
         return redirect(url_for("buyer_rfq", rfq_id=rfq.id))
@@ -608,6 +672,9 @@ def create_app(test_config=None):
         db.session.add(order)
         db.session.flush()
         db.session.add(AuditLog(actor_user_id=current_user.id, event="QUOTE_ACCEPTED_ORDER_CREATED", object_type="order", object_id=order.id))
+        notify_company(order.supplier_company_id, "Penawaran diterima",
+            f"Buyer menerima penawaran untuk RFQ: {rfq.title}. Order #{order.id} telah dibuat.",
+            url_for("order_detail", order_id=order.id))
         db.session.commit()
         flash("Penawaran diterima. Order tercatat di AlatHub. Pembayaran/escrow belum ditangani oleh versi ini.")
         return redirect(url_for("dashboard"))
@@ -645,6 +712,10 @@ def create_app(test_config=None):
         db.session.add(AuditLog(actor_user_id=current_user.id, event="ORDER_STATUS_CHANGED",
             object_type="order", object_id=order.id,
             details=(previous + " -> " + target + (": " + reason if reason else ""))[:500]))
+        other_company_id = order.supplier_company_id if is_buyer else order.buyer_company_id
+        notify_company(other_company_id, "Status order diperbarui",
+            f"Order #{order.id}: {previous} → {target}" + (f". Catatan: {reason}" if reason else ""),
+            url_for("order_detail", order_id=order.id))
         db.session.commit()
         flash("Status order diperbarui.")
         return redirect(url_for("order_detail", order_id=order.id))
@@ -669,6 +740,12 @@ def create_app(test_config=None):
                 db.session.flush()
                 db.session.add(AuditLog(actor_user_id=current_user.id, event="DISPUTE_OPENED",
                     object_type="dispute", object_id=dispute.id))
+                notify_admins("Sengketa order baru", f"Order #{order.id}: {category}",
+                    url_for("admin_dashboard"))
+                other_company_id = order.supplier_company_id if current_user.company_id == order.buyer_company_id else order.buyer_company_id
+                notify_company(other_company_id, "Kendala pada order",
+                    f"Pihak lain mengajukan kendala pada order #{order.id}.",
+                    url_for("order_dispute", order_id=order.id))
                 db.session.commit()
                 flash("Kendala tercatat. Tim AlatHub dapat menindaklanjuti melalui admin.")
                 return redirect(url_for("order_detail", order_id=order.id))
@@ -706,6 +783,13 @@ def create_app(test_config=None):
             dispute.resolved_at = utcnow()
         db.session.add(AuditLog(actor_user_id=current_user.id, event="DISPUTE_STATUS_CHANGED",
             object_type="dispute", object_id=dispute.id, details=status))
+        order = db.session.get(Order, dispute.order_id)
+        notify_company(order.buyer_company_id, "Pembaruan sengketa",
+            f"Sengketa order #{order.id} diperbarui: {status}. {resolution}",
+            url_for("order_dispute", order_id=order.id))
+        notify_company(order.supplier_company_id, "Pembaruan sengketa",
+            f"Sengketa order #{order.id} diperbarui: {status}. {resolution}",
+            url_for("order_dispute", order_id=order.id))
         db.session.commit()
         return redirect(url_for("admin_dashboard"))
 
