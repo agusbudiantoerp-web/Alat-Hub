@@ -501,3 +501,33 @@ def test_buyer_quote_comparison_orders_by_estimated_total(client, app):
     html = response.data.decode()
     assert html.index("PT Supplier Hemat") < html.index("PT Supplier Mahal")
     assert "Estimasi total: Rp 1900000.00" in html
+
+
+def test_buyer_rfq_can_set_needed_date_and_reject_past_date(client, app):
+    register(client, "buyer", "buyer@company.test", "PT Buyer")
+    yesterday = (date.today()-timedelta(days=1)).isoformat()
+    rejected = client.post("/buyer/rfq/new", data={
+        "title": "Rental excavator",
+        "category": "Excavator",
+        "quantity": "1",
+        "unit": "unit",
+        "description": "Rental untuk proyek.",
+        "needed_date": yesterday,
+    }, follow_redirects=True)
+    assert rejected.status_code == 200
+    assert b"Tanggal kebutuhan tidak boleh berada di masa lalu" in rejected.data
+    with app.app_context():
+        assert RFQ.query.count() == 0
+
+    needed = (date.today()+timedelta(days=14)).isoformat()
+    accepted = client.post("/buyer/rfq/new", data={
+        "title": "Rental excavator",
+        "category": "Excavator",
+        "quantity": "1",
+        "unit": "unit",
+        "description": "Rental untuk proyek.",
+        "needed_date": needed,
+    }, follow_redirects=True)
+    assert accepted.status_code == 200
+    with app.app_context():
+        assert RFQ.query.one().needed_date == date.fromisoformat(needed)
