@@ -205,3 +205,7 @@ Moderation block events juga dicatat sebagai metadata tanpa menyimpan isi yang d
 
 
 Invoice disputed kini dapat dimediasi admin menjadi acknowledged atau void dengan catatan dan notifikasi kedua perusahaan.
+
+
+### RC18 — Payment provider integration (external dependency)
+Live payment integration remains blocked until the AlatHub legal entity activates a marketplace-capable provider account, supplier KYC, split rules, webhook configuration, and credentials. See [PAYMENT_PROVIDER_READINESS.md](PAYMENT_PROVIDER_READINESS.md). AlatHub must not hold funds informally or mark invoices paid based on browser redirects.
