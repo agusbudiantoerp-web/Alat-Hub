@@ -127,3 +127,7 @@ Definition: “Verified” here means internal AlatHub document review of the su
 - [x] Extend the same internal NIB review workflow to buyer companies through `/company/verification`; buyer verification is voluntary at onboarding.
 - [x] Surface buyer NIB review status in supplier RFQ cards; notify admins when either a buyer or supplier submits a document.
 - [x] Latest NIB submission controls verification state: a newer pending/rejected NIB supersedes an older approval until the latest document is approved.
+
+
+- [x] Recheck supplier's latest approved NIB when buyer accepts a quotation, so a newly pending/rejected NIB cannot be bypassed through an older quote.
+- [x] Show supplier's current NIB review status beside quotations; existing orders remain accessible as historical contractual records if a supplier's later NIB review changes.
