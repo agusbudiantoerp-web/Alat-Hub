@@ -8,7 +8,7 @@ bukan pernyataan bahwa aplikasi telah lolos uji produksi.
 
 - [x] Registrasi perusahaan buyer/supplier, login, hashing password, logout POST dengan CSRF, dan pemeriksaan peran.
 - [x] Verifikasi perusahaan oleh admin; listing hanya tampil publik setelah perusahaan terverifikasi dan listing disetujui.
-- [x] Admin dapat menangguhkan/memulihkan perusahaan, mewajibkan alasan, mencatat audit, dan memutus sesi aktif pengguna yang ditangguhkan.
+- [x] Admin dapat menolak perusahaan pending atau menangguhkan/memulihkan perusahaan, mewajibkan alasan, mencatat audit, dan memutus sesi aktif pengguna yang ditolak/ditangguhkan.
 - [x] Admin dapat menolak listing yang menunggu review dengan alasan wajib dan audit trail; transisi moderasi membatasi verifikasi/publikasi hanya pada status yang tepat.
 - [x] Listing alat berat, rental, dump truck, dan spare part dengan harga indikatif opsional, satuan harga, jumlah unit/stok, serta pencarian kata kunci, jenis, kategori, dan provinsi.
 - [x] Pembuatan RFQ buyer hanya setelah perusahaan terverifikasi; pencocokan supplier berdasarkan kategori listing, provinsi domisili, serta cakupan layanan tambahan. Feed supplier menyembunyikan RFQ dari perusahaan buyer yang belum terverifikasi.
