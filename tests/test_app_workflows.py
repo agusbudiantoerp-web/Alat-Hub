@@ -282,6 +282,107 @@ def test_buyer_can_invite_only_eligible_supplier_to_rfq_inside_platform(client, 
     assert b"Sewa Excavator 20 Ton" in supplier_page.data
 
 
+def test_supplier_can_decline_invitation_and_buyer_is_notified(client, app):
+    register(client, "buyer", "decline-buyer@company.test", "PT Decline Buyer")
+    register(client, "supplier", "decline-supplier@company.test", "PT Decline Supplier")
+    with app.app_context():
+        buyer = User.query.filter_by(email="decline-buyer@company.test").one()
+        supplier = User.query.filter_by(email="decline-supplier@company.test").one()
+        buyer.company.verification_status = "verified"
+        supplier.company.verification_status = "verified"
+        db.session.add(Listing(
+            company_id=supplier.company_id, listing_type="rental",
+            title="Excavator 20 ton", category="Excavator",
+            description="Unit siap kerja", province="Kalimantan Timur",
+            city="Balikpapan", status="published",
+        ))
+        rfq = RFQ(
+            buyer_company_id=buyer.company_id, title="Sewa Excavator",
+            category="Excavator", description="Kebutuhan proyek",
+            quantity=1, unit="unit", province="Kalimantan Timur", city="Balikpapan",
+        )
+        db.session.add(rfq)
+        db.session.flush()
+        invitation = RFQInvitation(
+            rfq_id=rfq.id, supplier_company_id=supplier.company_id,
+            invited_by_user_id=buyer.id, status="invited",
+        )
+        db.session.add(invitation)
+        db.session.commit()
+        rfq_id, supplier_company_id, supplier_user_id = rfq.id, supplier.company_id, supplier.id
+
+    client.post("/login", data={
+        "email": "decline-supplier@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    page_response = client.get(f"/supplier/rfq/{rfq_id}")
+    assert page_response.status_code == 200
+    assert "Tolak undangan".encode() in page_response.data
+    declined = client.post(f"/supplier/rfq/{rfq_id}/invitation/decline")
+    assert declined.status_code == 302
+    with app.app_context():
+        invitation = RFQInvitation.query.filter_by(
+            rfq_id=rfq_id, supplier_company_id=supplier_company_id
+        ).one()
+        assert invitation.status == "declined"
+        assert AuditLog.query.filter_by(event="RFQ_INVITATION_DECLINED", object_id=rfq_id).count() == 1
+        notice = Notification.query.filter_by(
+            recipient_user_id=User.query.filter_by(email="decline-buyer@company.test").one().id,
+            title="Respons undangan RFQ",
+        ).one()
+        assert notice.target_url == f"/buyer/rfq/{rfq_id}"
+    blocked = client.get(f"/supplier/rfq/{rfq_id}")
+    assert blocked.status_code == 404
+
+
+def test_buyer_can_withdraw_unanswered_rfq_invitation(client, app):
+    register(client, "buyer", "withdraw-buyer@company.test", "PT Withdraw Buyer")
+    register(client, "supplier", "withdraw-supplier@company.test", "PT Withdraw Supplier")
+    with app.app_context():
+        buyer = User.query.filter_by(email="withdraw-buyer@company.test").one()
+        supplier = User.query.filter_by(email="withdraw-supplier@company.test").one()
+        buyer.company.verification_status = "verified"
+        supplier.company.verification_status = "verified"
+        db.session.add(Listing(
+            company_id=supplier.company_id, listing_type="rental",
+            title="Excavator 20 ton", category="Excavator",
+            description="Unit siap kerja", province="Kalimantan Timur",
+            city="Balikpapan", status="published",
+        ))
+        rfq = RFQ(
+            buyer_company_id=buyer.company_id, title="Sewa Excavator",
+            category="Excavator", description="Kebutuhan proyek",
+            quantity=1, unit="unit", province="Kalimantan Timur", city="Balikpapan",
+        )
+        db.session.add(rfq)
+        db.session.flush()
+        invitation = RFQInvitation(
+            rfq_id=rfq.id, supplier_company_id=supplier.company_id,
+            invited_by_user_id=buyer.id, status="invited",
+        )
+        db.session.add(invitation)
+        db.session.commit()
+        rfq_id, supplier_company_id = rfq.id, supplier.company_id
+
+    client.post("/login", data={
+        "email": "withdraw-buyer@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    response = client.post(
+        f"/buyer/rfq/{rfq_id}/invite/{supplier_company_id}/withdraw"
+    )
+    assert response.status_code == 302
+    with app.app_context():
+        invitation = RFQInvitation.query.filter_by(
+            rfq_id=rfq_id, supplier_company_id=supplier_company_id
+        ).one()
+        assert invitation.status == "withdrawn"
+        assert AuditLog.query.filter_by(event="RFQ_INVITATION_WITHDRAWN", object_id=rfq_id).count() == 1
+        assert Notification.query.filter_by(
+            title="Undangan RFQ dibatalkan"
+        ).count() == 1
+
+
 def test_new_rfq_notifies_only_verified_matching_suppliers(client, app):
     register(client, "buyer", "rfq-notify-buyer@company.test", "PT RFQ Notify Buyer")
     register(client, "supplier", "rfq-notify-supplier@company.test", "PT RFQ Notify Supplier")
