@@ -6,8 +6,14 @@ private directory for development only. No public object URLs are generated.
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
+
+def _validate_storage_name(storage_name: str) -> str:
+    if not isinstance(storage_name, str) or not re.fullmatch(r"[a-f0-9]{48}\.(?:pdf|jpg|jpeg|png)", storage_name):
+        raise ValueError("Nama objek penyimpanan tidak valid.")
+    return storage_name
 
 def _s3_config(config):
     keys = ("OBJECT_STORAGE_BUCKET", "OBJECT_STORAGE_ACCESS_KEY", "OBJECT_STORAGE_SECRET_KEY")
@@ -26,6 +32,7 @@ def _s3_config(config):
 
 
 def save_private_file(storage_name: str, content: bytes, config) -> None:
+    storage_name = _validate_storage_name(storage_name)
     settings = _s3_config(config)
     if settings:
         import boto3
@@ -48,6 +55,7 @@ def save_private_file(storage_name: str, content: bytes, config) -> None:
 
 
 def read_private_file(storage_name: str, config) -> bytes:
+    storage_name = _validate_storage_name(storage_name)
     settings = _s3_config(config)
     if settings:
         import boto3
