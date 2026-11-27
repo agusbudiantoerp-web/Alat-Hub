@@ -140,7 +140,7 @@ def test_supplier_requires_admin_approved_nib_before_marketplace_and_quotes(clie
             (supplier["id"],uuid.uuid4().hex+".pdf","nib.pdf","application/pdf","2026-01-01T00:00:00Z"))
         db().commit()
     admin.post(f"/admin/listing/{listing_id}/approved",data={"_csrf":csrf(admin)},follow_redirects=True)
-    assert client.get(f"/listing/{listing_id}").status_code==200
+    assert visitor.get(f"/listing/{listing_id}").status_code==200
 
 
 def test_supplier_matching_and_quote_decision(client):
