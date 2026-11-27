@@ -1709,3 +1709,38 @@ def test_buyer_rfq_quote_comparison_links_verified_supplier_profile_without_cont
     assert b"PT Pending Quote Supplier" in response.data
     assert b"Belum terverifikasi" in response.data
     assert b"nomor telepon dan email langsung tidak ditampilkan" in response.data
+
+
+def test_expired_quote_is_marked_and_cannot_be_accepted_or_decided(client, app):
+    register(client, "buyer", "expired-quote-buyer@company.test", "PT Expired Quote Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="expired-quote-buyer@company.test").one()
+        buyer.company.verification_status = "verified"
+        supplier_company = Company(name="PT Expired Quote Supplier", province="Kalimantan Timur",
+            city="Balikpapan", verification_status="verified")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="RFQ expired excavator",
+            category="Excavator", description="Expired quote fixture", quantity=1, unit="unit",
+            province="Kalimantan Timur", city="Balikpapan", status="open")
+        db.session.add_all([supplier_company, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=1000000, lead_time="2 hari", valid_until=date.today()-timedelta(days=1),
+            status="submitted")
+        db.session.add(quote)
+        db.session.commit()
+        rfq_id, quote_id = rfq.id, quote.id
+
+    detail = client.get(f"/buyer/rfq/{rfq_id}")
+    assert detail.status_code == 200
+    assert b"Kedaluwarsa" in detail.data
+    assert f"/buyer/quote/{quote_id}/accept".encode() not in detail.data
+    assert f"/buyer/quote/{quote_id}/decision".encode() not in detail.data
+
+    accepted = client.post(f"/buyer/quote/{quote_id}/accept")
+    revised = client.post(f"/buyer/quote/{quote_id}/decision", data={"decision": "revision_requested"})
+    assert accepted.status_code == 409
+    assert revised.status_code == 409
+    with app.app_context():
+        assert Order.query.count() == 0
+        assert db.session.get(RFQ, rfq_id).status == "open"
+        assert db.session.get(Quote, quote_id).status == "submitted"
