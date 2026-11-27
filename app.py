@@ -913,6 +913,7 @@ def create_app(test_config=None):
 
     @app.route("/supplier/service-areas", methods=["GET", "POST"])
     @role_required("supplier")
+    @company_role_required("owner", "admin", "procurement")
     def supplier_service_areas():
         company = current_user.company
         if request.method == "POST":
@@ -1147,6 +1148,7 @@ def create_app(test_config=None):
 
     @app.route("/supplier/listing/new", methods=["GET", "POST"])
     @role_required("supplier")
+    @company_role_required("owner", "admin", "procurement")
     def new_listing():
         if current_user.company.verification_status != "verified":
             abort(403, description="Perusahaan harus diverifikasi sebelum membuat listing publik.")
@@ -1193,6 +1195,7 @@ def create_app(test_config=None):
 
     @app.post("/supplier/listing/<int:listing_id>/status")
     @role_required("supplier")
+    @company_role_required("owner", "admin", "procurement")
     def update_supplier_listing_status(listing_id):
         listing = db.get_or_404(Listing, listing_id)
         if listing.company_id != current_user.company_id:
@@ -1216,6 +1219,7 @@ def create_app(test_config=None):
 
     @app.route("/buyer/rfq/new", methods=["GET", "POST"])
     @role_required("buyer")
+    @company_role_required("owner", "admin", "procurement")
     def new_rfq():
         if current_user.company.verification_status != "verified":
             abort(403, description="Perusahaan buyer harus diverifikasi sebelum mempublikasikan RFQ.")
@@ -1306,6 +1310,7 @@ def create_app(test_config=None):
 
     @app.post("/buyer/rfq/<int:rfq_id>/close")
     @role_required("buyer")
+    @company_role_required("owner", "admin", "procurement")
     def close_rfq(rfq_id):
         # Serialize closure with quote acceptance on the same RFQ row.
         rfq = RFQ.query.filter_by(id=rfq_id).with_for_update().populate_existing().first_or_404()
@@ -1401,6 +1406,7 @@ def create_app(test_config=None):
     @app.post("/buyer/rfq/<int:rfq_id>/invite/<int:supplier_company_id>")
     @role_required("buyer")
     @limiter.limit("30 per hour")
+    @company_role_required("owner", "admin", "procurement")
     def invite_supplier_to_rfq(rfq_id, supplier_company_id):
         rfq = RFQ.query.filter_by(id=rfq_id).with_for_update().populate_existing().first_or_404()
         if rfq.buyer_company_id != current_user.company_id:
@@ -1444,6 +1450,7 @@ def create_app(test_config=None):
     @app.post("/buyer/rfq/<int:rfq_id>/invite/<int:supplier_company_id>/withdraw")
     @role_required("buyer")
     @limiter.limit("30 per hour")
+    @company_role_required("owner", "admin", "procurement")
     def withdraw_rfq_invitation(rfq_id, supplier_company_id):
         rfq = RFQ.query.filter_by(id=rfq_id).with_for_update().populate_existing().first_or_404()
         if rfq.buyer_company_id != current_user.company_id:
@@ -1470,6 +1477,7 @@ def create_app(test_config=None):
     @app.post("/supplier/rfq/<int:rfq_id>/invitation/decline")
     @role_required("supplier")
     @limiter.limit("20 per hour")
+    @company_role_required("owner", "admin", "procurement")
     def decline_rfq_invitation(rfq_id):
         # Keep the RFQ-first lock order consistent with close, quote submission,
         # and award so a decline cannot race past RFQ closure on PostgreSQL.
@@ -1495,6 +1503,7 @@ def create_app(test_config=None):
 
     @app.route("/supplier/rfq/<int:rfq_id>", methods=["GET", "POST"])
     @role_required("supplier")
+    @company_role_required("owner", "admin", "procurement")
     def supplier_rfq(rfq_id):
         rfq = db.get_or_404(RFQ, rfq_id)
         company = current_user.company
@@ -1937,6 +1946,7 @@ def create_app(test_config=None):
 
     @app.post("/orders/<int:order_id>/deliveries")
     @role_required("supplier")
+    @company_role_required("owner", "admin", "procurement", "staff")
     def create_order_delivery(order_id):
         order = db.get_or_404(Order, order_id)
         if current_user.company_id != order.supplier_company_id:
@@ -1979,6 +1989,7 @@ def create_app(test_config=None):
 
     @app.post("/orders/<int:order_id>/deliveries/<int:delivery_id>/status")
     @role_required("supplier")
+    @company_role_required("owner", "admin", "procurement", "staff")
     def update_order_delivery_status(order_id, delivery_id):
         order = db.get_or_404(Order, order_id)
         delivery = OrderDelivery.query.filter_by(id=delivery_id, order_id=order.id).with_for_update().populate_existing().first()
@@ -2016,6 +2027,7 @@ def create_app(test_config=None):
 
     @app.post("/orders/<int:order_id>/deliveries/<int:delivery_id>/receipt")
     @role_required("buyer")
+    @company_role_required("owner", "admin", "procurement", "staff")
     def record_goods_receipt(order_id, delivery_id):
         order = db.get_or_404(Order, order_id)
         delivery = OrderDelivery.query.filter_by(id=delivery_id, order_id=order.id).with_for_update().populate_existing().first()
@@ -2140,6 +2152,7 @@ def create_app(test_config=None):
 
     @app.post("/buyer/quote/<int:quote_id>/decision")
     @role_required("buyer")
+    @company_role_required("owner", "admin", "procurement")
     def decide_quote(quote_id):
         quote_ref = db.get_or_404(Quote, quote_id)
         # Match the RFQ-first lock order used by quote acceptance and closure.
@@ -2165,6 +2178,7 @@ def create_app(test_config=None):
 
     @app.post("/buyer/quote/<int:quote_id>/accept")
     @role_required("buyer")
+    @company_role_required("owner", "admin", "procurement")
     def accept_quote(quote_id):
         # Serialize quote acceptance per RFQ. On PostgreSQL this row lock ensures
         # two concurrent buyer requests cannot both award different quotes.
@@ -2271,6 +2285,7 @@ def create_app(test_config=None):
     @app.post("/orders/<int:order_id>/payments")
     @login_required
     @limiter.limit("5 per hour")
+    @company_role_required("owner", "admin", "finance")
     def submit_payment(order_id):
         order = Order.query.filter_by(id=order_id).with_for_update().populate_existing().first_or_404()
         if current_user.role != "buyer" or current_user.company_id != order.buyer_company_id:
