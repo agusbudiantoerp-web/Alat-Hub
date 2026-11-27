@@ -2493,7 +2493,6 @@ def open_order_dispute(order_id):
     if contact_sharing_reason(description):
         flash("Informasi kontak pribadi atau tautan eksternal tidak boleh dimasukkan ke sengketa.")
         return redirect(url_for("dashboard"))
-        return redirect(url_for("dashboard"))
     active=db().execute("SELECT id FROM order_disputes WHERE order_id=? AND status IN ('open','investigating')",(order_id,)).fetchone()
     if active:
         flash("Masih ada sengketa aktif untuk order ini.")
@@ -2680,7 +2679,7 @@ def admin_disputes():
         if changed.rowcount!=1:
             db().rollback()
             abort(409)
-        notify_user(d["opened_by"],"Status sengketa diperbarui",f"Sengketa #{dispute_id}: {status}. {resolution}","/dashboard")
+        notify_company_members(d["opened_by"],"Status sengketa diperbarui",f"Sengketa #{dispute_id}: {status}. {resolution}","/dashboard")
         audit("order_dispute_"+status,"order_dispute",dispute_id,resolution)
         db().commit(); flash("Status sengketa diperbarui."); return redirect(url_for("admin_disputes"))
     rows=db().execute("SELECT d.*,o.id AS order_ref,u.company AS opener FROM order_disputes d JOIN orders o ON o.id=d.order_id JOIN users u ON u.id=d.opened_by ORDER BY CASE d.status WHEN 'open' THEN 0 WHEN 'investigating' THEN 1 ELSE 2 END,d.id DESC").fetchall()
