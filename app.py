@@ -979,16 +979,26 @@ def create_app(test_config=None):
                     request.form.get("recipient_company_id", type=int)
                 )
                 if is_buyer:
-                    allowed_suppliers = {
-                        q.supplier_company_id for q in Quote.query.filter_by(rfq_id=rfq.id).all()
-                    }
-                    allowed_suppliers.update(
-                        m.sender_company_id for m in RFQMessage.query.filter_by(
-                            rfq_id=rfq.id, recipient_company_id=rfq.buyer_company_id
-                        ).all()
-                    )
+                    if rfq.status == "awarded":
+                        awarded_order = Order.query.filter_by(rfq_id=rfq.id).first()
+                        allowed_suppliers = (
+                            {awarded_order.supplier_company_id} if awarded_order else set()
+                        )
+                    else:
+                        allowed_suppliers = {
+                            q.supplier_company_id for q in Quote.query.filter_by(rfq_id=rfq.id).all()
+                        }
+                        allowed_suppliers.update(
+                            m.sender_company_id for m in RFQMessage.query.filter_by(
+                                rfq_id=rfq.id, recipient_company_id=rfq.buyer_company_id
+                            ).all()
+                        )
                     if recipient_company_id not in allowed_suppliers:
-                        raise ValueError("Penerima pesan bukan supplier yang terdaftar pada RFQ ini.")
+                        raise ValueError(
+                            "Setelah RFQ dimenangkan, komunikasi hanya tersedia untuk supplier pemenang."
+                            if rfq.status == "awarded"
+                            else "Penerima pesan bukan supplier yang terdaftar pada RFQ ini."
+                        )
                 else:
                     recipient_company_id = rfq.buyer_company_id
                 message = RFQMessage(
@@ -1016,11 +1026,18 @@ def create_app(test_config=None):
                 RFQMessage.recipient_company_id == current_user.company_id,
             ),
         ).order_by(RFQMessage.created_at.asc()).all()
-        supplier_ids = {q.supplier_company_id for q in Quote.query.filter_by(rfq_id=rfq.id).all()}
-        supplier_ids.update(m.sender_company_id for m in RFQMessage.query.filter_by(
-            rfq_id=rfq.id, recipient_company_id=rfq.buyer_company_id
-        ).all())
-        supplier_companies = Company.query.filter(Company.id.in_(supplier_ids)).order_by(Company.name.asc()).all()
+        if rfq.status == "awarded":
+            awarded_order = Order.query.filter_by(rfq_id=rfq.id).first()
+            supplier_ids = {awarded_order.supplier_company_id} if awarded_order else set()
+        else:
+            supplier_ids = {q.supplier_company_id for q in Quote.query.filter_by(rfq_id=rfq.id).all()}
+            supplier_ids.update(m.sender_company_id for m in RFQMessage.query.filter_by(
+                rfq_id=rfq.id, recipient_company_id=rfq.buyer_company_id
+            ).all())
+        supplier_companies = (
+            Company.query.filter(Company.id.in_(supplier_ids)).order_by(Company.name.asc()).all()
+            if supplier_ids else []
+        )
         return page("Pesan RFQ", """
         <div class="panel"><h1>Kanal komunikasi RFQ #{{ rfq.id }}</h1>
         <p>{{ rfq.title }} · Pesan hanya dapat dikirim kepada pihak yang berhak.</p>
