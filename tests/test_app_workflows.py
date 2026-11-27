@@ -2337,6 +2337,14 @@ def test_warranty_claim_requires_buyer_supplier_workflow_and_records_history(cli
         db.session.commit()
         order_id = order.id
 
+    blocked = client.post(f"/orders/{order_id}/warranty", data={
+        "action": "open_claim", "category": "defect",
+        "description": "Hubungi 0812-3456-7890 untuk membahas klaim.",
+    })
+    assert blocked.status_code == 400
+    with app.app_context():
+        assert WarrantyClaim.query.filter_by(order_id=order_id).count() == 0
+
     opened = client.post(f"/orders/{order_id}/warranty", data={
         "action": "open_claim", "category": "defect",
         "description": "Seal hydraulic mengalami kebocoran setelah pemasangan.",
