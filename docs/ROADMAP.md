@@ -33,7 +33,7 @@ bukan pernyataan bahwa aplikasi telah lolos uji produksi.
 3. **Anti-circumvention:** perluas uji bypass terhadap teks tersamarkan dan domain eksternal; bangun moderasi serta pencatatan percobaan yang tidak menyimpan string kontak mentah. Deteksi domain mandiri kini ditambahkan, tetapi QR/OCR, ejaan nomor dengan kata, dan kanal komunikasi visual masih belum ditangani. Penyaringan teks bukan jaminan transaksi tidak berpindah ke luar platform.
 4. **Dokumen dan bukti transaksi:** implementasikan penyimpanan privat, batas ukuran/jenis file, pemeriksaan konten, akses berdasarkan peserta order, serta OCR sebelum menerima lampiran.
 5. **RFQ dan katalog:** multi-line RFQ, spesifikasi spare part/kompatibilitas, filter/pencarian/paginasi, undangan supplier, dan perbandingan penawaran.
-6. **Operasional order:** integrasi object storage privat persisten dan pemindaian malware untuk lampiran bukti order (unggah lokal privat sudah tersedia; penyimpanan default belum persisten pada hosting ephemeral), SLA, pembatalan yang lebih lengkap, riwayat status yang mudah diaudit, dan proses komplain.
+6. **Operasional order:** pemindaian malware untuk lampiran bukti order (adapter S3-compatible privat sudah tersedia; kredensial bucket produksi dan pemindaian malware masih perlu dikonfigurasi), SLA, pembatalan yang lebih lengkap, riwayat status yang mudah diaudit, dan proses komplain.
 7. **Admin:** antrean moderasi, pencarian audit lanjutan, laporan operasional, dan penolakan perusahaan saat registrasi.
 8. **Komersial:** paket langganan supplier, aturan komisi transparan, invoice dan status pembayaran. Payment gateway, escrow, dan payout tidak boleh diklaim tersedia sebelum integrasi dan review hukum/operasional selesai.
 9. **Production readiness:** PostgreSQL, backup/restore, penyimpanan rate-limit bersama untuk multi-worker, monitoring, kebijakan privasi/syarat layanan, uji beban, security review, deployment dan rollback.
@@ -62,3 +62,6 @@ operasional dan legal selesai diverifikasi.
 - [ ] Integrasi payment gateway berizin (virtual account/QRIS) dan webhook idempotent.
 - [ ] Escrow/penahanan dana, settlement supplier, refund, dan rekonsiliasi setelah kajian legal, komersial, dan kemitraan penyedia pembayaran.
 - [ ] Faktur pajak resmi melalui integrasi penyedia/otoritas yang sesuai; proforma saat ini bukan faktur pajak.
+
+- [x] Adapter object storage privat S3-compatible, akses melalui aplikasi, dan penyimpanan lokal untuk development.
+- [ ] Konfigurasi bucket privat production, kebijakan retensi/backup, dan antivirus scanning sebelum go-live.
