@@ -1239,6 +1239,30 @@ def test_supplier_company_document_private_upload_and_admin_review(client):
         assert audit_after==0
         assert notifications_after==notifications_before
 
+
+def test_buyer_can_submit_company_nib_for_internal_review(client):
+    add_admin()
+    register(client,"Verified Buyer Co","verified-buyer@example.com","buyer")
+    login(client,"verified-buyer@example.com")
+    uploaded=client.post("/company/verification",data={
+        "_csrf":csrf(client),"document_type":"nib",
+        "document":(BytesIO(b"%PDF-1.7\\nBuyer company NIB\\n"),"buyer-nib.pdf")
+    },content_type="multipart/form-data",follow_redirects=True)
+    assert uploaded.status_code==200
+    assert b"menunggu pemeriksaan admin" in uploaded.data
+    with flask_app.app_context():
+        row=db().execute("SELECT id FROM company_verification_documents WHERE user_id=(SELECT id FROM users WHERE email='verified-buyer@example.com') AND document_type='nib'").fetchone()
+        document_id=row["id"]
+        admin_notice=db().execute("SELECT COUNT(*) FROM notifications WHERE user_id=(SELECT id FROM users WHERE email='admin@example.com') AND title='Dokumen perusahaan menunggu pemeriksaan'").fetchone()[0]
+        assert admin_notice==1
+    admin=flask_app.test_client()
+    login(admin,"admin@example.com")
+    approved=admin.post(f"/admin/company-document/{document_id}/approved",data={"_csrf":csrf(admin)},follow_redirects=True)
+    assert approved.status_code==200
+    login(client,"verified-buyer@example.com")
+    assert b"approved" in client.get("/dashboard").data
+
+
 def test_private_company_document_rejects_tampered_storage_path(client,tmp_path):
     register(client,"Path Guard Supplier","path-guard@example.com","supplier")
     login(client,"path-guard@example.com")
