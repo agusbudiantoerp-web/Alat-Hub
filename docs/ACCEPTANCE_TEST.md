@@ -76,3 +76,17 @@ Catatan: escrow, pembayaran, chat real-time, verifikasi perusahaan eksternal, no
 - [ ] Starter membatasi pembuatan listing pada 10; Growth 50; Enterprise tidak dibatasi.
 - [x] Regression test ditambahkan untuk supplier yang melebihi cap setelah downgrade: listing lama tetap dapat dikelola, sedangkan listing baru diblokir. (Eksekusi CI masih menunggu runner.)
 - [ ] Tidak ada billing/pembayaran otomatis; status paket harus dijelaskan sebagai penetapan admin manual.
+
+
+## RC19 — bukti transaksi privat
+- [ ] Buyer aktif dengan izin receive_goods dapat mengunggah foto JPG/PNG/WEBP ke record pengiriman milik order perusahaannya.
+- [ ] Supplier aktif dengan izin manage_delivery dapat mengunggah foto bukti pengiriman pada order yang sama.
+- [ ] Anggota organisasi lawan dapat melihat dan mengunduh bukti; akun dari organisasi lain menerima 404.
+- [ ] Akun yang tidak memiliki izin transaksi tidak dapat mengunggah meskipun mengetahui order ID dan attachment ID.
+- [ ] File PDF, SVG, HTML, file palsu dengan ekstensi gambar, gambar rusak, dan file lebih dari 5 MB ditolak.
+- [ ] Foto yang diterima diproses ulang; metadata EXIF/GPS tidak ikut disimpan dan filename fisik berupa UUID acak.
+- [ ] Unduhan memakai private/no-store, nosniff, dan Content-Security-Policy sandbox.
+- [ ] Bukti dapat dikaitkan ke delivery, warranty claim, dan invoice dengan pemeriksaan izin masing-masing.
+- [ ] Admin dapat melihat/unduh bukti secara read-only; admin tidak dapat mengunggah sebagai pihak transaksi.
+- [ ] audit-media mendeteksi file bukti yang hilang/yatim tanpa menghapus file di luar pola nama buatan aplikasi.
+- [ ] Uji lintas organisasi, role, PostgreSQL migration, dan alur upload/download dijalankan pada fase acceptance menyeluruh.
