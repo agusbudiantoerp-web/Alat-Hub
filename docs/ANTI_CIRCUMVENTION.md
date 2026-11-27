@@ -25,9 +25,11 @@ move a transaction off-platform.
 
 ## Technical controls (layered)
 
-- app/services/contact_guard.py detects common email, phone, URL, social-handle, and
-  simple obfuscated-contact patterns in plain text. It is a defense-in-depth helper;
-  routes must call it server-side before saving user-generated content.
+- `services/contact_guard.py` detects common email, phone, URL, social-handle, and
+  simple obfuscated-contact patterns in plain text. Current server-side checks cover
+  company registration fields, listing text fields, RFQ text fields, quotation notes
+  and lead time, order status notes, and RFQ messages. This remains heuristic defense
+  in depth, not a guarantee against circumvention.
 - Store scan outcome, category, actor, object type, and timestamp in an audit/moderation
   event. Do not store the rejected raw contact string in ordinary logs.
 - Apply rate limits and moderation escalation to repeated attempts.
@@ -53,7 +55,7 @@ move a transaction off-platform.
 
 The detector is heuristic and may produce false positives or miss obfuscated, encoded,
 image-based, audio, or newly invented contact formats. It must not be treated as a
-complete anti-circumvention system. Before release, integrate it into every relevant
-write route, add attachment scanning, test bypass attempts, and verify that contact
-disclosure follows accepted-order permissions. Until those controls are implemented
-and tested, do not claim this control is active across the entire application.
+complete anti-circumvention system. Before production release, add attachment scanning/OCR, expand adversarial bypass
+coverage, independently verify all write routes, and implement audited contact
+disclosure only for accepted orders. No contact-disclosure workflow is enabled in the
+current MVP. Do not claim that text filtering alone prevents off-platform transactions.
