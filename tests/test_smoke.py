@@ -166,6 +166,37 @@ def test_latest_pending_nib_temporarily_revokes_supplier_verified_state(client):
     assert visitor.get(f"/listing/{listing_id}").status_code==200
 
 
+
+def test_buyer_cannot_accept_quote_after_latest_supplier_nib_becomes_pending(client):
+    register(client,"NIB Renewal Supplier","nib-quote-supplier@example.com","supplier")
+    add_listing("nib-quote-supplier@example.com",category="Excavator",status="approved")
+    buyer=flask_app.test_client()
+    register(buyer,"NIB Renewal Buyer","nib-quote-buyer@example.com","buyer")
+    login(buyer,"nib-quote-buyer@example.com")
+    buyer.post("/rfq/new",data={"_csrf":csrf(buyer),"title":"NIB renewal award gate","kind":"equipment",
+        "category":"Excavator","deal_type":"sale","quantity":"1","unit":"unit",
+        "location":"Bekasi","specification":"20 ton"})
+    with flask_app.app_context():
+        rfq_id=db().execute("SELECT id FROM rfqs WHERE title='NIB renewal award gate'").fetchone()["id"]
+        supplier_id=db().execute("SELECT id FROM users WHERE email='nib-quote-supplier@example.com'").fetchone()["id"]
+    login(client,"nib-quote-supplier@example.com")
+    client.post(f"/quote/{rfq_id}",data={"_csrf":csrf(client),"price":"1000000","price_unit":"total",
+        "lead_time":"5 hari","valid_until":"2099-12-31","delivery_estimate":"Buyer pickup",
+        "warranty_terms":"Tidak ada garansi","return_terms":"Tidak berlaku","exclusions":"Tidak ada pengecualian"})
+    with flask_app.app_context():
+        quote_id=db().execute("SELECT id FROM quotes WHERE rfq_id=?",(rfq_id,)).fetchone()["id"]
+        db().execute("""INSERT INTO company_verification_documents
+            (user_id,document_type,stored_filename,original_filename,mime_type,status,uploaded_at)
+            VALUES(?,'nib',?,?,?,'pending',?)""",
+            (supplier_id,uuid.uuid4().hex+".pdf","new-nib.pdf","application/pdf","2026-11-27T00:00:00Z"))
+        db().commit()
+    denied=buyer.post(f"/quote/{quote_id}/decision/accepted",data={"_csrf":csrf(buyer)})
+    assert denied.status_code==403
+    with flask_app.app_context():
+        assert db().execute("SELECT status FROM rfqs WHERE id=?",(rfq_id,)).fetchone()["status"]=="open"
+        assert db().execute("SELECT status FROM quotes WHERE id=?",(quote_id,)).fetchone()["status"]=="submitted"
+
+
 def test_supplier_matching_and_quote_decision(client):
     # Supplier 1 and the alternative supplier offer sale; supplier 2 has a different category.
     register(client,"Supplier One","supplier1@example.com","supplier",phone="+6281234567890")
