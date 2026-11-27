@@ -788,7 +788,7 @@ def not_found(_error):
 
 @app.route("/")
 def home():
-    rows = db().execute("SELECT * FROM listings WHERE status='approved' AND supplier_id IN (SELECT id FROM users WHERE active=1) ORDER BY id DESC LIMIT 6").fetchall()
+    rows = db().execute("SELECT l.* FROM listings l JOIN users u ON u.id=l.supplier_id WHERE l.status='approved' AND u.active=1 AND EXISTS (SELECT 1 FROM company_verification_documents vd WHERE vd.user_id=u.id AND vd.document_type='nib' AND vd.status='approved') ORDER BY l.id DESC LIMIT 6").fetchall()
     body = """<h1>Temukan alat berat dan spare part untuk proyek Anda</h1><p class=muted>Marketplace B2B nasional dengan permintaan penawaran (RFQ) dan perbandingan quotation.</p><p><a class=btn href=/marketplace>Lihat Marketplace</a> <a class=btn href=/rfq/new>Buat RFQ</a></p><h2>Listing terbaru</h2><div class=grid>{% for x in rows %}<div class=card>{% if x.image_filename %}<img src="/media/{{x.image_filename}}" alt="{{x.title}}" style="width:100%;max-height:170px;object-fit:cover;border-radius:8px">{% endif %}<span class=pill>{{x.kind}}</span><h3><a href=/listing/{{x.id}}>{{x.title}}</a></h3><p>{{x.location}} · {{'Sewa' if x.deal_type=='rent' else 'Jual'}} · {{x.price or 'Hubungi pemasok'}} {{x.price_unit}}</p></div>{% else %}<p>Belum ada listing.</p>{% endfor %}</div>"""
     return page("Beranda", body, rows=rows)
 
@@ -803,7 +803,7 @@ def sitemap_xml():
     base=app.config["PUBLIC_BASE_URL"] or request.url_root.rstrip("/")
     urls=[base+url_for(endpoint) for endpoint in ("home","marketplace","about","faq","terms","privacy")]
     listings=db().execute("""SELECT l.id FROM listings l JOIN users u ON u.id=l.supplier_id
-        WHERE l.status='approved' AND u.active=1 ORDER BY l.id DESC LIMIT 5000""").fetchall()
+        WHERE l.status='approved' AND u.active=1 AND EXISTS (SELECT 1 FROM company_verification_documents vd WHERE vd.user_id=u.id AND vd.document_type='nib' AND vd.status='approved') ORDER BY l.id DESC LIMIT 5000""").fetchall()
     urls.extend(base+url_for("listing_detail",listing_id=row["id"]) for row in listings)
     entries="".join(f"<url><loc>{url}</loc></url>" for url in urls)
     xml='<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+entries+"</urlset>"
@@ -859,6 +859,15 @@ def register():
             flash("Email sudah terdaftar.")
     return page("Daftar", """<div class=card><h1>Daftar AlatHub</h1><form method=post><input type=hidden name=_csrf value="{{csrf}}"><label>Nama perusahaan</label><input name=company required><label>Nomor telepon / WhatsApp</label><input name=phone type=tel placeholder="+62..." required><label>Email</label><input name=email type=email required><label>Peran</label><select name=role><option value=buyer>Pembeli</option><option value=supplier>Pemasok</option></select><label>Kata sandi (min. 10 karakter)</label><input name=password type=password minlength=10 required><button>Buat akun</button></form></div>""")
 
+def supplier_has_approved_nib(supplier_id):
+    """A supplier is operationally verified only after an admin approves its NIB."""
+    return db().execute(
+        "SELECT 1 FROM company_verification_documents WHERE user_id=? "
+        "AND document_type='nib' AND status='approved' LIMIT 1",
+        (supplier_id,)
+    ).fetchone() is not None
+
+
 @app.route("/supplier/verification",methods=["GET","POST"])
 @role_required("supplier")
 def supplier_verification():
@@ -894,13 +903,12 @@ def supplier_verification():
                 flash("File gambar tidak valid.")
                 return redirect(url_for("supplier_verification"))
         stored=uuid.uuid4().hex+extension
-        folder=os.path.join(app.config["UPLOAD_FOLDER"],"private","company-documents")
-        os.makedirs(folder,exist_ok=True)
-        target=os.path.join(folder,stored)
-        # Write the private file first, then commit its metadata. If the database
-        # operation fails, remove the orphaned file so storage and metadata stay aligned.
-        with open(target,"xb") as stream:
-            stream.write(raw)
+        try:
+            put_private_object(stored,raw,mime,root=app.config["UPLOAD_FOLDER"],namespace="company-documents")
+        except Exception:
+            app.logger.exception("private company document storage write failed")
+            flash("Penyimpanan dokumen sedang bermasalah. Silakan coba kembali.")
+            return redirect(url_for("supplier_verification"))
         try:
             db().execute("""INSERT INTO company_verification_documents
                 (user_id,document_type,stored_filename,original_filename,mime_type,status,uploaded_at)
@@ -911,9 +919,9 @@ def supplier_verification():
         except Exception:
             db().rollback()
             try:
-                os.remove(target)
-            except FileNotFoundError:
-                pass
+                delete_private_object(stored,root=app.config["UPLOAD_FOLDER"],namespace="company-documents")
+            except Exception:
+                app.logger.exception("private company document rollback cleanup failed")
             raise
         flash("Dokumen terkirim dan menunggu pemeriksaan admin.")
         return redirect(url_for("supplier_verification"))
@@ -939,16 +947,16 @@ def company_document_download(document_id):
     stored=doc["stored_filename"] or ""
     if not re.fullmatch(r"[0-9a-f]{32}[.](?:pdf|jpg|jpeg|png)",stored):
         abort(404)
-    folder=os.path.realpath(os.path.join(app.config["UPLOAD_FOLDER"],"private","company-documents"))
-    path=os.path.realpath(os.path.join(folder,stored))
-    if os.path.commonpath((folder,path))!=folder or not os.path.isfile(path):
-        abort(404)
     expected_mime={".pdf":"application/pdf",".jpg":"image/jpeg",
                    ".jpeg":"image/jpeg",".png":"image/png"}.get(os.path.splitext(stored)[1])
     if expected_mime!=doc["mime_type"]:
         abort(404)
-    response=send_file(path,mimetype=doc["mime_type"],as_attachment=True,
-                       download_name=doc["original_filename"],conditional=True)
+    try:
+        payload=get_private_object(stored,root=app.config["UPLOAD_FOLDER"],namespace="company-documents")
+    except FileNotFoundError:
+        abort(404)
+    response=send_file(__import__("io").BytesIO(payload),mimetype=doc["mime_type"],as_attachment=True,
+                       download_name=doc["original_filename"],conditional=False)
     # Verification documents contain sensitive company and tax information.
     # Prevent shared/proxy/browser caches from retaining private downloads.
     response.headers["Cache-Control"]="private, no-store, max-age=0"
@@ -1051,7 +1059,7 @@ def marketplace():
     sort=request.args.get("sort","newest")
     page_no=max(1,request.args.get("page",1,type=int))
     per_page=12
-    where=" FROM listings l JOIN users u ON u.id=l.supplier_id WHERE l.status='approved' AND u.active=1"
+    where=" FROM listings l JOIN users u ON u.id=l.supplier_id WHERE l.status='approved' AND u.active=1 AND EXISTS (SELECT 1 FROM company_verification_documents vd WHERE vd.user_id=u.id AND vd.document_type='nib' AND vd.status='approved')"
     args=[]
     if kind in ("equipment","parts"):
         where+=" AND l.kind=?"; args.append(kind)
@@ -1253,6 +1261,8 @@ def rfq_cancel(rfq_id):
 def quote_new(rfq_id):
     r=db().execute("SELECT * FROM rfqs WHERE id=? AND status='open'",(rfq_id,)).fetchone()
     if not r: abort(404)
+    if not supplier_has_approved_nib(current_user()["id"]):
+        abort(403,"Supplier wajib menyelesaikan pemeriksaan internal NIB sebelum mengirim penawaran.")
     matched = db().execute("SELECT 1 FROM listings WHERE supplier_id=? AND status='approved' AND kind=? AND deal_type=? AND lower(trim(category))=lower(trim(?)) LIMIT 1", (current_user()["id"],r["kind"],r["deal_type"],r["category"])).fetchone()
     if not matched: abort(403)
     existing=db().execute("SELECT id,status,valid_until FROM quotes WHERE rfq_id=? AND supplier_id=?",(rfq_id,current_user()["id"])).fetchone()
@@ -1748,6 +1758,9 @@ def moderate_listing(listing_id,action):
     }
     if listing["status"] not in allowed_previous[action]:
         abort(409,"Status listing sudah berubah. Muat ulang dashboard.")
+    if action=="approved" and not supplier_has_approved_nib(listing["supplier_id"]):
+        flash("Listing tidak dapat dipublikasikan sebelum NIB supplier disetujui melalui pemeriksaan internal.")
+        return redirect(url_for("dashboard"))
     reason=request.form.get("reason","").strip()[:500]
     if action in ("rejected","inactive") and len(reason)<10:
         flash("Alasan penolakan atau penonaktifan wajib diisi minimal 10 karakter.")
@@ -2606,11 +2619,13 @@ def dashboard():
             LEFT JOIN (SELECT reviewee_id,COUNT(*) AS review_count,
                 AVG((punctuality+quality+communication)/3.0) AS average_rating
                 FROM order_reviews GROUP BY reviewee_id) rv ON rv.reviewee_id=b.id
-            WHERE r.status='open' AND EXISTS (SELECT 1 FROM listings l WHERE l.supplier_id=?
+            WHERE r.status='open' AND EXISTS (SELECT 1 FROM company_verification_documents vd
+                WHERE vd.user_id=? AND vd.document_type='nib' AND vd.status='approved')
+            AND EXISTS (SELECT 1 FROM listings l WHERE l.supplier_id=?
                 AND l.status='approved' AND l.kind=r.kind AND l.deal_type=r.deal_type
                 AND lower(trim(l.category))=lower(trim(r.category)))
             AND NOT EXISTS (SELECT 1 FROM quotes q WHERE q.rfq_id=r.id AND q.supplier_id=? AND q.status<>'submitted')
-            ORDER BY r.id DESC""",(u["id"],u["id"])).fetchall()
+            ORDER BY r.id DESC""",(u["id"],u["id"],u["id"])).fetchall()
         quotes=conn.execute("SELECT q.*,r.title FROM quotes q JOIN rfqs r ON r.id=q.rfq_id WHERE q.supplier_id=? ORDER BY q.id DESC",(u["id"],)).fetchall()
         orders=conn.execute("SELECT o.*,r.title FROM orders o JOIN rfqs r ON r.id=o.rfq_id JOIN users b ON b.id=o.buyer_id WHERE o.supplier_id=? ORDER BY o.id DESC",(u["id"],)).fetchall()
         order_events=conn.execute("SELECT e.*,o.id AS order_id FROM order_events e JOIN orders o ON o.id=e.order_id WHERE o.supplier_id=? ORDER BY e.id",(u["id"],)).fetchall()
@@ -2665,7 +2680,7 @@ def dashboard():
     users=conn.execute("SELECT u.id,u.email,u.role,u.company,u.active,COALESCE(p.plan_code,'starter') AS plan_code FROM users u LEFT JOIN supplier_plan_assignments p ON p.supplier_id=u.id ORDER BY u.id").fetchall() if u["role"]=="admin" else []
     company_docs=conn.execute("""SELECT d.*,u.company,u.email FROM company_verification_documents d
         JOIN users u ON u.id=d.user_id WHERE d.status='pending' ORDER BY d.id""").fetchall() if u["role"]=="admin" else []
-    supplier_doc_status=conn.execute("SELECT status FROM company_verification_documents WHERE user_id=? ORDER BY id DESC LIMIT 1",(u["id"],)).fetchone() if u["role"]=="supplier" else None
+    supplier_doc_status=conn.execute("SELECT status FROM company_verification_documents WHERE user_id=? AND document_type='nib' ORDER BY id DESC LIMIT 1",(u["id"],)).fetchone() if u["role"]=="supplier" else None
     supplier_plan=conn.execute("SELECT plan_code FROM supplier_plan_assignments WHERE supplier_id=?",(u["id"],)).fetchone() if u["role"]=="supplier" else None
     supplier_listing_count=conn.execute("SELECT COUNT(*) FROM listings WHERE supplier_id=?",(u["id"],)).fetchone()[0] if u["role"]=="supplier" else 0
     supplier_plans=conn.execute("SELECT p.supplier_id,p.plan_code,u.company,u.email FROM supplier_plan_assignments p JOIN users u ON u.id=p.supplier_id ORDER BY u.company").fetchall() if u["role"]=="admin" else []
