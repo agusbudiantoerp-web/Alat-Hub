@@ -357,3 +357,19 @@ def test_notifications_are_created_and_scoped_to_recipient(client, app):
     with app.app_context():
         from app import Notification
         assert db.session.get(Notification, notification_id).is_read is True
+
+
+
+def test_rfq_rejects_non_finite_quantity(client, app):
+    register(client, "buyer", "buyer@company.test", "PT Buyer")
+    response = client.post("/buyer/rfq/new", data={
+        "title": "Sewa excavator",
+        "category": "Excavator",
+        "quantity": "NaN",
+        "unit": "unit",
+        "description": "Kebutuhan unit excavator 20 ton",
+    }, follow_redirects=True)
+    assert response.status_code == 200
+    assert b"Kuantitas harus berupa angka positif yang valid" in response.data
+    with app.app_context():
+        assert RFQ.query.count() == 0
