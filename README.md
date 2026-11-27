@@ -16,7 +16,9 @@ verification, qualified RFQs, supplier quotations, and platform-recorded orders.
 - Buyer can compare quotations by estimated total cost (unit price × quantity + tax + delivery), request a revision, decline, or accept; supplier revisions update the quotation revision counter and audit trail.
 - Buyer quote acceptance creates an order record and audit event.
 - Buyer/supplier can open an order dispute inside AlatHub; admin can move it to review, resolve, or reject it with an audited resolution note.
-- Buyer and supplier can continue negotiations in a participant-only order conversation; messages are contact-filtered, rate-limited, audited, and notify the counterparty.\n- Order detail supports private order-document upload/download for buyer and supplier participants (PDF/JPG/PNG, 8 MB maximum, file-signature validation, random storage names, participant authorization, audit trail, and notification). The storage adapter supports a private S3-compatible bucket when `OBJECT_STORAGE_BUCKET`, `OBJECT_STORAGE_ACCESS_KEY`, and `OBJECT_STORAGE_SECRET_KEY` are configured (optional endpoint and region for S3-compatible providers). Objects are uploaded without public ACLs and are only served through participant-authorized application routes. Without those credentials, local private storage is used for development and is not durable on ephemeral hosting. Malware scanning is still required before public production use.\n- Order detail displays the quotation cost breakdown, chronological order audit activity, and role-scoped supplier/buyer fulfillment milestones (mobilization, dispatch, arrival, work start, handover, receipt, and acceptance), with contact screening, notifications, and audit records.
+- Buyer and supplier can continue negotiations in a participant-only order conversation; messages are contact-filtered, rate-limited, audited, and notify the counterparty.
+- Order detail supports private order-document upload/download for buyer and supplier participants (PDF/JPG/PNG, 8 MB maximum, file-signature validation, random storage names, participant authorization, audit trail, and notification). The storage adapter supports a private S3-compatible bucket when `OBJECT_STORAGE_BUCKET`, `OBJECT_STORAGE_ACCESS_KEY`, and `OBJECT_STORAGE_SECRET_KEY` are configured (optional endpoint and region for S3-compatible providers). Objects are uploaded without public ACLs and are only served through participant-authorized application routes. Without those credentials, local private storage is used for development and is not durable on ephemeral hosting. Order document uploads are scanned with ClamAV before private storage. Production startup requires a reachable ClamAV daemon; scanner outages fail closed and reject uploads.
+- Order detail displays the quotation cost breakdown, chronological order audit activity, and role-scoped supplier/buyer fulfillment milestones (mobilization, dispatch, arrival, work start, handover, receipt, and acceptance), with contact screening, notifications, and audit records.
 - CSRF protection, login rate limits, secure cookie settings, and production SECRET_KEY enforcement.
 - Heuristic contact-detail detection on company registration, listing, RFQ, quotation, order-note, and RFQ-message text fields.
 - In-platform RFQ messaging with participant authorization and contact-detail blocking.
@@ -75,14 +77,8 @@ instance. Review the plan and expected monthly cost before provisioning. Render
 generates the production SECRET_KEY. The start command runs Alembic migrations
 before starting Gunicorn.
 
-Before the first production deploy, configure the Render environment variables
-`RATELIMIT_STORAGE_URI` (a shared Redis URL, preferably `rediss://`) and
-`OBJECT_STORAGE_BUCKET`, `OBJECT_STORAGE_ACCESS_KEY`, and
-`OBJECT_STORAGE_SECRET_KEY` for a private S3-compatible bucket. The object-storage
-endpoint and region are optional. The application deliberately refuses to start in
-production if shared Redis or private object storage is missing: in-memory rate
-limits are inconsistent across workers, and local uploads can disappear on
-ephemeral hosting. Never use a public bucket for order evidence.
+Before the first production deploy, configure `RATELIMIT_STORAGE_URI` (shared Redis, preferably `rediss://`), `OBJECT_STORAGE_BUCKET`, `OBJECT_STORAGE_ACCESS_KEY`, `OBJECT_STORAGE_SECRET_KEY`, and `CLAMAV_HOST` for a reachable ClamAV daemon. The object-storage endpoint and region are optional. `CLAMAV_PORT` defaults to 3310 and `CLAMAV_TIMEOUT` to 8 seconds. The application deliberately refuses to start in
+production if shared Redis, private object storage, or ClamAV is missing: in-memory rate limits are inconsistent across workers, local uploads can disappear on ephemeral hosting, and unscanned evidence is unsafe. Never use a public bucket for order evidence.
 
 **Important:** Alembic migrations, database backup/restore, object retention,
 monitoring, incident response, and rollback procedures still need to be verified
@@ -98,8 +94,7 @@ details are not intentionally exposed in public listing pages or supplier RFQ fe
 The current text detector is heuristic: it detects email addresses, phone numbers, social handles, full external URLs, and standalone external domains (including common Indonesian domains and short-link domains). It can still miss obfuscated or image-based contact details and may produce false positives. Current checks cover registration, listing,
 RFQ, quotation, order-note, and RFQ-message fields. Internal RFQ messages are limited
 to the buyer and eligible/awarded suppliers, with server-side contact screening.
-Attachments, OCR, and any new free-text fields still need separate scanning and
-authorization before release. In-app notifications are currently database-backed and
+PDF/JPG/PNG order attachments are scanned by ClamAV before storage; OCR and image-based contact moderation are not implemented, and any new free-text fields still need separate scanning and authorization. In-app notifications are currently database-backed and
 shown in the web UI; email/SMS/push delivery is not configured. Suppliers can manage additional provinces they actually serve; service-area input is normalized to the 38 official province names and unknown names are rejected. RFQ matching remains category- and verification-gated. The health endpoint
 checks database connectivity, and baseline browser security headers are enabled.
 
@@ -114,7 +109,7 @@ coverage, and auditable contact disclosure after order award.
 - Multi-line RFQs and external email/SMS/push notification delivery remain incomplete. Private order attachments are supported through local development storage or configured S3-compatible private object storage.
 - Admin company rejection/suspension/restoration and listing rejection with mandatory audited reasons are implemented. Company-level suspension deactivates company users; active sessions are forced to log out. Admin can also suspend/restore an individual non-admin member of a verified company with an audited reason; the affected session is forced to log out on its next request. Company restoration preserves any explicit individual suspension recorded before the company-level suspension. Administrator accounts are protected from this ordinary moderation route. Complaint SLA management remains incomplete. The audit interface currently shows the latest 200 events with event-type filtering; date ranges, export, and deeper search remain incomplete.
 - Flask-Migrate/Alembic and a fresh-database baseline are now included. Existing database schemas still require an explicit audit and reviewed column-level migrations; comprehensive PostgreSQL integration tests remain outstanding.
-- Malware scanning/OCR/QR moderation of uploaded documents and images is not implemented. S3-compatible private object storage adapter is available but production bucket credentials, privacy policy, retention, backup, and scanning configuration remain deployment tasks.
+- ClamAV malware scanning is implemented for uploaded PDF/JPG/PNG order documents and is mandatory in production; OCR/QR/image contact moderation is not implemented. Production still requires a reachable ClamAV service, private bucket credentials, privacy/retention policy, backup, and restore verification.
 - Privacy policy, terms, supplier/buyer agreements, and operational support procedures
   must be reviewed before public launch.
 
@@ -227,3 +222,8 @@ Order tidak dapat ditandai selesai selama masih memiliki sengketa berstatus **op
 ### Penguncian milestone saat refund
 
 Jika admin mulai mencatat refund pada pembayaran order, endpoint server menolak milestone pelaksanaan/serah terima baru. Form milestone juga disembunyikan pada detail order. Para pihak tetap dapat melihat riwayat, mengirim bukti/dokumen yang diperlukan, berkomunikasi, dan mengajukan sengketa melalui AlatHub untuk penyelesaian kasus. Penguncian ini tidak menggantikan pemeriksaan mutasi bank.
+
+
+### Malware scanning order documents
+
+Set `CLAMAV_HOST` to a reachable Clamd daemon (INSTREAM protocol); `CLAMAV_PORT` defaults to 3310 and `CLAMAV_TIMEOUT` to 8 seconds. The application scans the uploaded bytes before writing them to private object storage. A malware detection rejects the upload; an unavailable or invalid scanner response returns a service error and does not save the file. Production startup is blocked until `CLAMAV_HOST` is configured. OCR, QR extraction, and contact-detail detection inside images/PDFs remain outside this release.
