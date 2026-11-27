@@ -3,7 +3,7 @@ from io import BytesIO
 
 import pytest
 
-from app import AuditLog, Company, CompanyServiceArea, Listing, Notification, Order, OrderDocument, OrderInvoice, OrderMessage, OrderUpdate, PaymentRecord, Quote, RFQ, User, create_app, db
+from app import AuditLog, CommissionLedger, Company, CompanyServiceArea, Listing, Notification, Order, OrderDocument, OrderInvoice, OrderMessage, OrderUpdate, PaymentRecord, PlatformSetting, Quote, RFQ, User, create_app, db
 
 
 @pytest.fixture()
@@ -1172,3 +1172,64 @@ def test_order_chat_keeps_negotiation_on_platform_and_blocks_contact_details(cli
         assert AuditLog.query.filter_by(event="ORDER_MESSAGE_SENT",
             object_type="order_message").count() == 1
         assert Notification.query.filter_by(title="Pesan order baru").count() == 1
+
+
+def test_commission_rate_snapshot_due_and_waiver_are_audited(client, app):
+    register(client, "buyer", "commission-buyer@company.test", "PT Commission Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="commission-buyer@company.test").one()
+        supplier_company = Company(name="PT Commission Supplier", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Pengadaan spare part",
+            category="Spare Part", description="Spare part alat berat", quantity=2, unit="pcs",
+            province="DKI Jakarta", city="Jakarta")
+        db.session.add_all([supplier_company, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=1000000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        db.session.add(PlatformSetting(key="commission_rate_bps", value="250"))
+        db.session.commit()
+        quote_id = quote.id
+
+    accepted = client.post(f"/quotes/{quote_id}/accept", follow_redirects=True)
+    assert accepted.status_code == 200
+    with app.app_context():
+        ledger = CommissionLedger.query.one()
+        assert ledger.rate_bps == 250
+        assert float(ledger.basis_amount) == 2000000
+        assert float(ledger.commission_amount) == 50000
+        assert ledger.status == "pending_completion"
+        order_id = ledger.order_id
+
+    admin_client = app.test_client()
+    admin_client.post("/login", data={
+        "email": "admin@alathub.test", "password": "admin-password-very-long"
+    })
+    changed = admin_client.post("/admin/commission/rate", data={"rate_percent": "3.50"})
+    assert changed.status_code == 302
+    with app.app_context():
+        assert PlatformSetting.query.filter_by(key="commission_rate_bps").one().value == "350"
+        ledger = CommissionLedger.query.one()
+        assert ledger.rate_bps == 250  # Existing order keeps its original snapshot.
+
+    waived = admin_client.post(f"/admin/commission/{ledger.id}/waive", data={
+        "reason": "Pengecualian komersial yang disetujui"
+    })
+    assert waived.status_code == 302
+    with app.app_context():
+        ledger = CommissionLedger.query.one()
+        assert ledger.status == "waived"
+        assert ledger.waived_by_user_id is not None
+        assert AuditLog.query.filter_by(event="COMMISSION_WAIVED",
+            object_type="order", object_id=order_id).count() == 1
+
+
+def test_commission_rate_rejects_out_of_range_and_precision(client):
+    admin_client = client.application.test_client()
+    admin_client.post("/login", data={
+        "email": "admin@alathub.test", "password": "admin-password-very-long"
+    })
+    assert admin_client.post("/admin/commission/rate", data={"rate_percent": "20.01"}).status_code == 400
+    assert admin_client.post("/admin/commission/rate", data={"rate_percent": "1.234"}).status_code == 400
