@@ -37,6 +37,6 @@ Status repository: 28 November 2026. Ini adalah ringkasan implementasi yang terl
 
 ## Status CI dan deployment
 
-GitHub Actions terbaru yang tercatat tidak mendapatkan runner (job `runner_id: 0`, tanpa steps). Karena itu tidak ada hasil pytest yang dapat dinyatakan lulus atau gagal dari run tersebut. Periksa ulang Actions setelah runner tersedia.
+GitHub Actions run #491 pada commit `02e728875714acfd226f4e8faff2215ad44465d4` berakhir `failure` pada kedua matrix job. Run tersebut sudah di-retry (attempt 2) dan kembali berakhir `failure`; GitHub tidak menyediakan `runner_id`, `logs_url`, atau `steps` pada job, sehingga kegagalan terjadi sebelum ada bukti langkah instalasi, migrasi, compile, atau pytest yang dapat diperiksa. Ini bukan hasil yang boleh ditafsirkan sebagai test suite lulus maupun sebagai bukti bug aplikasi. Tindak lanjut: periksa Actions runner/entitlement dan billing pada pengaturan repository/account, lalu jalankan workflow_dispatch setelah runner benar-benar tersedia. Sampai saat itu, status CI adalah BLOCKED/UNVERIFIED.
 
 `render.yaml` adalah blueprint konfigurasi, bukan bukti layanan telah diprovisikan atau deploy sukses. Aplikasi belum boleh disebut production-ready sampai release blockers di atas diverifikasi.
