@@ -19,6 +19,7 @@ from flask_limiter.util import get_remote_address
 from flask_sqlalchemy import SQLAlchemy
 from flask_migrate import Migrate
 from sqlalchemy import func, text
+from sqlalchemy.exc import IntegrityError
 from flask_wtf.csrf import CSRFProtect
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -1144,7 +1145,11 @@ def create_app(test_config=None):
         order = Order(rfq_id=rfq.id, quote_id=quote.id, buyer_company_id=rfq.buyer_company_id,
                       supplier_company_id=quote.supplier_company_id)
         db.session.add(order)
-        db.session.flush()
+        try:
+            db.session.flush()
+        except IntegrityError:
+            db.session.rollback()
+            abort(409, description="RFQ ini sudah dimenangkan oleh penawaran lain. Muat ulang halaman untuk melihat status terbaru.")
         ensure_order_invoice(order, current_user.id)
         ensure_commission_snapshot(order, current_user.id)
         db.session.add(AuditLog(actor_user_id=current_user.id, event="QUOTE_ACCEPTED_ORDER_CREATED", object_type="order", object_id=order.id))
