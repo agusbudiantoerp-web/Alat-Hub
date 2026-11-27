@@ -1109,9 +1109,9 @@ def listing_media(filename):
        (not viewer or (viewer["role"]!="admin" and viewer["id"]!=listing["supplier_id"]))):
         abort(404)
     response=send_from_directory(app.config["UPLOAD_FOLDER"],filename,
-                                   max_age=86400 if listing["status"]=="approved" and listing["supplier_active"] else 0)
+                                   max_age=86400 if listing["status"]=="approved" and listing["supplier_active"] and listing["supplier_verified"] else 0)
     response.headers["X-Content-Type-Options"]="nosniff"
-    if listing["status"]!="approved" or not listing["supplier_active"]:
+    if listing["status"]!="approved" or not listing["supplier_active"] or not listing["supplier_verified"]:
         # Owner/admin previews of unpublished media must never enter shared caches.
         response.headers["Cache-Control"]="private, no-store, max-age=0"
         response.headers["Pragma"]="no-cache"
