@@ -1439,7 +1439,7 @@ def test_postgres_migration_ddl_conversion():
     assert TABLE_ORDER[0] == "schema_migrations"
     assert TABLE_ORDER.index("users") < TABLE_ORDER.index("listings")
     assert TABLE_ORDER.index("orders") < TABLE_ORDER.index("order_disputes")
-    assert len(TABLE_ORDER) == 22
+    assert len(TABLE_ORDER) == 43
     assert {
         "billing_invoices", "billing_invoice_events", "billing_payments",
         "billing_payment_reversals", "platform_commission_policies",
@@ -1448,16 +1448,22 @@ def test_postgres_migration_ddl_conversion():
     }.issubset(set(TABLE_ORDER))
     from app import SCHEMA
     import re
+    from pathlib import Path
     source_tables = set(re.findall(r"CREATE TABLE IF NOT EXISTS\s+([a-zA-Z0-9_]+)", SCHEMA))
+    for schema_file in (Path("transaction_attachments.py"), Path("contact_moderation_appeals.py")):
+        source_tables.update(re.findall(
+            r"CREATE TABLE IF NOT EXISTS\s+([a-zA-Z0-9_]+)",
+            schema_file.read_text(encoding="utf-8"),
+        ))
     assert source_tables == set(TABLE_ORDER)
     assert TABLE_ORDER.index("billing_invoices") < TABLE_ORDER.index("billing_payments")
     assert TABLE_ORDER.index("platform_commission_policies") < TABLE_ORDER.index("order_commission_snapshots")
     assert TABLE_ORDER.index("commission_accruals") < TABLE_ORDER.index("commission_accrual_invoices")
     from scripts.migrate_sqlite_to_postgres import APPEND_ONLY_GUARDS, postgres_append_only_guard_ddl
-    assert len(APPEND_ONLY_GUARDS) == 7
+    assert len(APPEND_ONLY_GUARDS) == 23
     trigger_sql = "\\n".join(postgres_append_only_guard_ddl())
-    assert "LANGUAGE plpgsql AS $ BEGIN" in trigger_sql
-    assert "END; $" in trigger_sql
+    assert "LANGUAGE plpgsql AS $alathub_guard$ BEGIN" in trigger_sql
+    assert "END; $alathub_guard$" in trigger_sql
     assert "ERRCODE = '23000'" in trigger_sql
     assert "MESSAGE = '" in trigger_sql
     for trigger_name, table_name, event, _message in APPEND_ONLY_GUARDS:
@@ -1467,6 +1473,13 @@ def test_postgres_migration_ddl_conversion():
     assert "billing invoice events are append-only" in trigger_sql
     assert "commission accruals cannot be deleted" in trigger_sql
     assert "commission invoice links are immutable" in trigger_sql
+    assert "company audit events are append-only" in trigger_sql
+    assert "site visit events are append-only" in trigger_sql
+    assert "delivery events are append-only" in trigger_sql
+    assert "warranty claim events are append-only" in trigger_sql
+    assert "commercial invoice events are append-only" in trigger_sql
+    assert "transaction attachments are immutable" in trigger_sql
+    assert "contact moderation appeal events are append-only" in trigger_sql
 
 
 def test_database_path_rejects_postgresql_url():
