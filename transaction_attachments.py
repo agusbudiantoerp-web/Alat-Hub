@@ -10,7 +10,7 @@ import io
 import os
 import re
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 
 from flask import abort, redirect, request, send_file, url_for, flash
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -176,6 +176,19 @@ def register_transaction_attachment_routes(
                 flash(str(exc))
                 return redirect(request.url)
 
+            now_dt = datetime.now(timezone.utc)
+            cutoff = (now_dt - timedelta(hours=24)).isoformat()
+            order_count = db().execute(
+                "SELECT COUNT(*) FROM transaction_attachments WHERE order_id=?", (order_id,)
+            ).fetchone()[0]
+            uploader_count = db().execute(
+                "SELECT COUNT(*) FROM transaction_attachments WHERE uploader_id=? AND created_at>=?",
+                (actor["id"], cutoff),
+            ).fetchone()[0]
+            if order_count >= 30 or uploader_count >= 15:
+                flash("Batas bukti tercapai: maksimal 30 foto per order dan 15 foto per anggota dalam 24 jam.")
+                return redirect(request.url)
+
             root = os.path.abspath(app.config["UPLOAD_FOLDER"])
             if os.path.islink(root):
                 abort(500)
@@ -195,7 +208,7 @@ def register_transaction_attachment_routes(
             descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(descriptor, "wb") as stream:
                 stream.write(clean)
-            now = datetime.now(timezone.utc).isoformat()
+            now = now_dt.isoformat()
             try:
                 cursor = db().execute(
                     """INSERT INTO transaction_attachments
