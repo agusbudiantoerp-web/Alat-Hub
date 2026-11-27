@@ -3286,3 +3286,58 @@ def test_refund_reference_is_unique_case_insensitively_at_database_layer(app):
         with pytest.raises(IntegrityError):
             db.session.commit()
         db.session.rollback()
+
+
+def test_refund_reference_migration_is_safe_for_metadata_baseline_and_legacy_schema(app):
+    import importlib.util
+    from pathlib import Path
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    migration_path = (
+        Path(__file__).resolve().parents[1]
+        / "migrations"
+        / "versions"
+        / "0010_refund_reference_guard.py"
+    )
+    spec = importlib.util.spec_from_file_location(
+        "alathub_migration_0010_refund_reference_guard", migration_path
+    )
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+
+    with app.app_context():
+        with db.engine.begin() as connection:
+            migration.op = Operations(MigrationContext.configure(connection))
+            index_names = {
+                item["name"]
+                for item in __import__("sqlalchemy").inspect(connection).get_indexes(
+                    "payment_refund"
+                )
+            }
+            # db.create_all() represents the 0001 metadata baseline on a fresh DB.
+            assert migration.INDEX_NAME in index_names
+            migration.upgrade()  # Must not attempt to create the existing index twice.
+
+            index_names = {
+                item["name"]
+                for item in __import__("sqlalchemy").inspect(connection).get_indexes(
+                    "payment_refund"
+                )
+            }
+            assert migration.INDEX_NAME in index_names
+
+            # Legacy databases may have the table but not the newer expression index.
+            migration.op.drop_index(
+                migration.INDEX_NAME, table_name="payment_refund"
+            )
+            migration.upgrade()
+            migration.upgrade()  # Re-running the revision must remain harmless.
+
+            index_names = {
+                item["name"]
+                for item in __import__("sqlalchemy").inspect(connection).get_indexes(
+                    "payment_refund"
+                )
+            }
+            assert migration.INDEX_NAME in index_names
