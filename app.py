@@ -1010,13 +1010,13 @@ def company_permission(action, account_type=None):
         return False
     role=membership["role"]
     permissions={
-        "owner":{"read","send_message","propose_site_visit","manage_delivery","receive_goods","open_warranty","manage_warranty","create_rfq","manage_rfq","accept_quote","manage_listing","submit_quote","manage_order","manage_finance","manage_dispute","invite_members"},
-        "company_admin":{"read","send_message","propose_site_visit","manage_delivery","receive_goods","open_warranty","manage_warranty","create_rfq","manage_rfq","accept_quote","manage_listing","submit_quote","manage_order","manage_finance","manage_dispute","invite_members"},
-        "procurement_manager":{"read","send_message","propose_site_visit","receive_goods","open_warranty","create_rfq","manage_rfq","accept_quote","manage_order","manage_dispute"},
+        "owner":{"read","send_message","propose_site_visit","manage_delivery","receive_goods","open_warranty","manage_warranty","issue_invoice","acknowledge_invoice","create_rfq","manage_rfq","accept_quote","manage_listing","submit_quote","manage_order","manage_finance","manage_dispute","invite_members"},
+        "company_admin":{"read","send_message","propose_site_visit","manage_delivery","receive_goods","open_warranty","manage_warranty","issue_invoice","acknowledge_invoice","create_rfq","manage_rfq","accept_quote","manage_listing","submit_quote","manage_order","manage_finance","manage_dispute","invite_members"},
+        "procurement_manager":{"read","send_message","propose_site_visit","receive_goods","open_warranty","acknowledge_invoice","create_rfq","manage_rfq","accept_quote","manage_order","manage_dispute"},
         "procurement_staff":{"read","send_message","propose_site_visit","receive_goods","open_warranty","create_rfq","submit_quote"},
-        "supplier_manager":{"read","send_message","propose_site_visit","manage_delivery","manage_warranty","manage_listing","submit_quote","manage_order","manage_dispute"},
+        "supplier_manager":{"read","send_message","propose_site_visit","manage_delivery","manage_warranty","issue_invoice","manage_listing","submit_quote","manage_order","manage_dispute"},
         "supplier_staff":{"read","send_message","propose_site_visit","submit_quote"},
-        "finance":{"read","send_message","manage_finance"},
+        "finance":{"read","send_message","manage_finance","acknowledge_invoice"},
         "viewer":{"read"},
     }
     return action in permissions.get(role,set())
