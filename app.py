@@ -201,6 +201,21 @@ class RFQ(db.Model):
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
 
 
+class RFQItem(db.Model):
+    """Buyer-defined line item; legacy RFQs are backfilled as one line."""
+    id = db.Column(db.Integer, primary_key=True)
+    rfq_id = db.Column(db.Integer, db.ForeignKey("rfq.id"), nullable=False, index=True)
+    position = db.Column(db.Integer, nullable=False)
+    description = db.Column(db.String(240), nullable=False)
+    quantity = db.Column(db.Numeric(14, 2), nullable=False)
+    unit = db.Column(db.String(40), nullable=False)
+    rfq = db.relationship("RFQ", backref=db.backref("items", cascade="all, delete-orphan", order_by="RFQItem.position"))
+    __table_args__ = (
+        db.UniqueConstraint("rfq_id", "position", name="uq_rfq_item_position"),
+        db.CheckConstraint("quantity > 0", name="ck_rfq_item_quantity_positive"),
+    )
+
+
 class RFQInvitation(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     rfq_id = db.Column(db.Integer, db.ForeignKey("rfq.id"), nullable=False, index=True)
@@ -232,6 +247,28 @@ class Quote(db.Model):
     revision = db.Column(db.Integer, default=1, nullable=False)
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
     __table_args__ = (db.UniqueConstraint("rfq_id", "supplier_company_id", name="uq_quote_supplier_rfq"),)
+
+
+class QuoteItem(db.Model):
+    """Supplier's price for one RFQ line, with a persisted line-total snapshot."""
+    id = db.Column(db.Integer, primary_key=True)
+    quote_id = db.Column(db.Integer, db.ForeignKey("quote.id"), nullable=False, index=True)
+    rfq_item_id = db.Column(db.Integer, db.ForeignKey("rfq_item.id"), nullable=False, index=True)
+    position = db.Column(db.Integer, nullable=False)
+    description = db.Column(db.String(240), nullable=False)
+    quantity = db.Column(db.Numeric(14, 2), nullable=False)
+    unit = db.Column(db.String(40), nullable=False)
+    unit_price = db.Column(db.Numeric(18, 2), nullable=False)
+    line_total = db.Column(db.Numeric(18, 2), nullable=False)
+    quote = db.relationship("Quote", backref=db.backref("items", cascade="all, delete-orphan", order_by="QuoteItem.position"))
+    rfq_item = db.relationship("RFQItem")
+    __table_args__ = (
+        db.UniqueConstraint("quote_id", "rfq_item_id", name="uq_quote_item_rfq_item"),
+        db.UniqueConstraint("quote_id", "position", name="uq_quote_item_position"),
+        db.CheckConstraint("quantity > 0", name="ck_quote_item_quantity_positive"),
+        db.CheckConstraint("unit_price > 0", name="ck_quote_item_price_positive"),
+        db.CheckConstraint("line_total > 0", name="ck_quote_item_total_positive"),
+    )
 
 
 class OrderInvoice(db.Model):
@@ -323,6 +360,25 @@ class Order(db.Model):
     supplier_company_id = db.Column(db.Integer, db.ForeignKey("company.id"), nullable=False)
     status = db.Column(db.String(30), default="created", nullable=False)
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class OrderItem(db.Model):
+    """Immutable commercial line snapshot copied when a quote is awarded."""
+    id = db.Column(db.Integer, primary_key=True)
+    order_id = db.Column(db.Integer, db.ForeignKey("order.id"), nullable=False, index=True)
+    position = db.Column(db.Integer, nullable=False)
+    description = db.Column(db.String(240), nullable=False)
+    quantity = db.Column(db.Numeric(14, 2), nullable=False)
+    unit = db.Column(db.String(40), nullable=False)
+    unit_price = db.Column(db.Numeric(18, 2), nullable=False)
+    line_total = db.Column(db.Numeric(18, 2), nullable=False)
+    order = db.relationship("Order", backref=db.backref("items", cascade="all, delete-orphan", order_by="OrderItem.position"))
+    __table_args__ = (
+        db.UniqueConstraint("order_id", "position", name="uq_order_item_position"),
+        db.CheckConstraint("quantity > 0", name="ck_order_item_quantity_positive"),
+        db.CheckConstraint("unit_price > 0", name="ck_order_item_price_positive"),
+        db.CheckConstraint("line_total > 0", name="ck_order_item_total_positive"),
+    )
 
 
 class OrderDocument(db.Model):
