@@ -16,7 +16,7 @@ verification, qualified RFQs, supplier quotations, and platform-recorded orders.
 - Buyer can compare quotations by estimated total cost (unit price × quantity + tax + delivery), request a revision, decline, or accept; supplier revisions update the quotation revision counter and audit trail.
 - Buyer quote acceptance creates an order record and audit event.
 - Buyer/supplier can open an order dispute inside AlatHub; admin can move it to review, resolve, or reject it with an audited resolution note.
-- Order detail supports private order-document upload/download for buyer and supplier participants (PDF/JPG/PNG, 8 MB maximum, file-signature validation, random storage names, participant authorization, audit trail, and notification). The default local private directory is not durable on ephemeral hosting; production must configure persistent private object storage or a persistent mounted volume, plus malware scanning before public production use.\n- Order detail displays the quotation cost breakdown, chronological order audit activity, and role-scoped supplier/buyer fulfillment milestones (mobilization, dispatch, arrival, work start, handover, receipt, and acceptance), with contact screening, notifications, and audit records.
+- Order detail supports private order-document upload/download for buyer and supplier participants (PDF/JPG/PNG, 8 MB maximum, file-signature validation, random storage names, participant authorization, audit trail, and notification). The storage adapter supports a private S3-compatible bucket when `OBJECT_STORAGE_BUCKET`, `OBJECT_STORAGE_ACCESS_KEY`, and `OBJECT_STORAGE_SECRET_KEY` are configured (optional endpoint and region for S3-compatible providers). Objects are uploaded without public ACLs and are only served through participant-authorized application routes. Without those credentials, local private storage is used for development and is not durable on ephemeral hosting. Malware scanning is still required before public production use.\n- Order detail displays the quotation cost breakdown, chronological order audit activity, and role-scoped supplier/buyer fulfillment milestones (mobilization, dispatch, arrival, work start, handover, receipt, and acceptance), with contact screening, notifications, and audit records.
 - CSRF protection, login rate limits, secure cookie settings, and production SECRET_KEY enforcement.
 - Heuristic contact-detail detection on company registration, listing, RFQ, quotation, order-note, and RFQ-message text fields.
 - In-platform RFQ messaging with participant authorization and contact-detail blocking.
@@ -127,3 +127,15 @@ owner.
 - Admin memeriksa mutasi bank secara manual melalui menu **Verifikasi pembayaran** (`/admin/payments`), lalu menetapkan `verified` atau `rejected`. Keputusan dicatat dalam audit trail dan diberitahukan kepada kedua perusahaan.
 - Bukti transfer dapat dilampirkan melalui unggahan dokumen privat pada order.
 - **Batasan penting:** ini belum merupakan payment gateway, virtual account, escrow, settlement, refund, atau rekening penampung. AlatHub tidak menerima atau memindahkan dana secara otomatis. Admin harus memverifikasi transaksi pada kanal perbankan yang sah. Proforma invoice bukan faktur pajak dan bukan bukti pembayaran.
+
+
+### Penyimpanan dokumen privat
+
+Atur environment variable berikut pada hosting untuk menggunakan bucket S3-compatible privat:
+- `OBJECT_STORAGE_BUCKET`
+- `OBJECT_STORAGE_ACCESS_KEY`
+- `OBJECT_STORAGE_SECRET_KEY`
+- `OBJECT_STORAGE_ENDPOINT_URL` (opsional untuk provider selain AWS)
+- `OBJECT_STORAGE_REGION` (default `us-east-1`)
+
+Bucket harus privat, tanpa public access. AlatHub tidak membuat URL publik atau presigned URL untuk dokumen order; unduhan melewati route aplikasi dengan pemeriksaan keanggotaan order. Jika hanya sebagian credential diisi, adapter menolak operasi penyimpanan. Jika seluruh credential kosong, aplikasi memakai direktori lokal yang hanya cocok untuk development/persistent volume, bukan disk ephemeral.
