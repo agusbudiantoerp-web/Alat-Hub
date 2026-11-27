@@ -221,7 +221,7 @@ def register_transaction_attachment_routes(
             "Dokumen dan bukti transaksi",
             """<div class=card><h1>Dokumen &amp; bukti transaksi</h1>
             <p>Order #{{order.id}}. Bukti hanya dapat dilihat anggota aktif dari dua organisasi yang terlibat dan admin AlatHub. File foto diproses ulang untuk menghapus metadata perangkat/lokasi. Jangan unggah foto yang menampilkan nomor telepon, email, QR kontak, atau tautan pribadi.</p>
-            <form method=post enctype=multipart/form-data>
+            {% if can_upload %}<form method=post enctype=multipart/form-data>
             <input type=hidden name=_csrf value="{{csrf}}">
             <label>Jenis bukti</label><select name=scope_type required>
               <option value=delivery>Pengiriman / serah terima</option>
@@ -235,7 +235,7 @@ def register_transaction_attachment_routes(
             </select>
             <label>Foto bukti (JPG/PNG/WEBP, maks. 5 MB)</label>
             <input type=file name=evidence accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" required>
-            <button>Simpan bukti privat</button></form>
+            <button>Simpan bukti privat</button></form>{% endif %}
             <h2>Riwayat lampiran</h2>
             {% for a in attachments %}<div class=card><b>{{a.scope_type|upper}} #{{a.scope_id}}</b>
               <p>{{a.original_filename}} · {{a.byte_size}} byte · {{a.created_at[:16]}} · {{a.uploader_company}}</p>
@@ -243,6 +243,7 @@ def register_transaction_attachment_routes(
             </div>{% else %}<p>Belum ada bukti transaksi.</p>{% endfor %}
             <p><a href="{{url_for('order_delivery_workspace',order_id=order.id)}}">Kembali ke pengiriman</a> · <a href="{{url_for('dashboard')}}">Dashboard</a></p></div>""",
             order=order, deliveries=deliveries, claims=claims, invoices=invoices, attachments=attachments,
+            can_upload=bool(membership),
         )
 
     @app.get("/transaction-evidence/<int:attachment_id>")
