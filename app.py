@@ -548,15 +548,22 @@ def create_app(test_config=None):
         rfq = db.get_or_404(RFQ, rfq_id)
         if rfq.buyer_company_id != current_user.company_id:
             abort(404)
+        quotes = sorted(rfq.quotes, key=lambda q: (
+            q.unit_price * rfq.quantity + (q.tax_amount or 0) + (q.delivery_charge or 0),
+            q.valid_until,
+        ))
         return page("Penawaran RFQ", """<h1>{{ rfq.title }}</h1><p>{{ rfq.category }} · {{ rfq.quantity }} {{ rfq.unit }}</p>
-        {% for q in rfq.quotes %}<article class="item"><h3>{{ q.supplier_company.name }}</h3><p>Rp {{ q.unit_price }} / {{ rfq.unit }} · pajak Rp {{ q.tax_amount }} · pengiriman Rp {{ q.delivery_charge }}</p>
+        <p>Penawaran diurutkan berdasarkan estimasi total biaya (harga × jumlah + pajak + pengiriman/mobilisasi).</p>
+        {% for q in quotes %}<article class="item"><h3>{{ loop.index }}. {{ q.supplier_company.name }}</h3>
+        <p>Harga satuan Rp {{ q.unit_price }} / {{ rfq.unit }} · pajak Rp {{ q.tax_amount }} · pengiriman Rp {{ q.delivery_charge }}</p>
+        <p><strong>Estimasi total: Rp {{ q.unit_price * rfq.quantity + (q.tax_amount or 0) + (q.delivery_charge or 0) }}</strong></p>
         <p>Lead time: {{ q.lead_time }} · Berlaku sampai: {{ q.valid_until }} · Status: {{ q.status }}</p><p>{{ q.notes }}</p>
         {% if q.status in ['submitted','revised'] and rfq.status == 'open' %}<div class="grid">
         <form method="post" action="/buyer/quote/{{ q.id }}/accept"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Terima penawaran</button></form>
         <form method="post" action="/buyer/quote/{{ q.id }}/decision"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button name="decision" value="revision_requested">Minta revisi</button></form>
         <form method="post" action="/buyer/quote/{{ q.id }}/decision"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button name="decision" value="declined">Tolak penawaran</button></form>
         </div>{% endif %}</article>
-        {% else %}<p>Belum ada penawaran.</p>{% endfor %}""", rfq=rfq)
+        {% else %}<p>Belum ada penawaran.</p>{% endfor %}""", rfq=rfq, quotes=quotes)
 
     @app.route("/supplier/rfq/<int:rfq_id>", methods=["GET", "POST"])
     @role_required("supplier")
