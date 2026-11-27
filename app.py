@@ -988,21 +988,49 @@ def create_app(test_config=None):
     @app.get("/admin")
     @role_required("admin")
     def admin_dashboard():
-        companies = Company.query.order_by(Company.created_at.desc()).all()
-        listings = Listing.query.order_by(Listing.created_at.desc()).all()
-        disputes = Dispute.query.filter(Dispute.status.in_(("open", "under_review"))).order_by(Dispute.created_at.asc()).all()
-        return page("Admin", """<h1>Admin Control Center</h1><p><a class="btn" href="/admin/audit">Lihat audit trail</a></p><h2>Perusahaan</h2>{% for c in companies %}
+        search_text = request.args.get("q", "").strip()[:100]
+        company_status = request.args.get("company_status", "").strip()
+        listing_status = request.args.get("listing_status", "").strip()
+        company_query = Company.query
+        listing_query = Listing.query
+        if company_status in ("pending", "verified", "rejected", "suspended"):
+            company_query = company_query.filter(Company.verification_status == company_status)
+        if listing_status in ("pending_review", "published", "paused", "rejected"):
+            listing_query = listing_query.filter(Listing.status == listing_status)
+        if search_text:
+            pattern = "%" + search_text.replace("%", "\\%").replace("_", "\\_") + "%"
+            company_query = company_query.filter(db.or_(
+                Company.name.ilike(pattern, escape="\\"),
+                Company.city.ilike(pattern, escape="\\"),
+                Company.province.ilike(pattern, escape="\\"),
+            ))
+            listing_query = listing_query.filter(db.or_(
+                Listing.title.ilike(pattern, escape="\\"),
+                Listing.category.ilike(pattern, escape="\\"),
+                Listing.city.ilike(pattern, escape="\\"),
+                Listing.province.ilike(pattern, escape="\\"),
+            ))
+        companies = company_query.order_by(Company.created_at.desc()).limit(100).all()
+        listings = listing_query.order_by(Listing.created_at.desc()).limit(100).all()
+        disputes = Dispute.query.filter(Dispute.status.in_(("open", "under_review"))).order_by(Dispute.created_at.asc()).limit(100).all()
+        return page("Admin", """<h1>Admin Control Center</h1><p><a class="btn" href="/admin/audit">Lihat audit trail</a></p>
+        <form method="get" class="panel"><label>Pencarian perusahaan / listing / lokasi</label><input name="q" value="{{ search_text }}" maxlength="100" placeholder="Nama perusahaan, excavator, spare part, kota">
+        <div class="grid"><div><label>Status perusahaan</label><select name="company_status"><option value="">Semua</option>{% for s in ['pending','verified','rejected','suspended'] %}<option value="{{ s }}" {% if company_status == s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></div>
+        <div><label>Status listing</label><select name="listing_status"><option value="">Semua</option>{% for s in ['pending_review','published','paused','rejected'] %}<option value="{{ s }}" {% if listing_status == s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></div></div><button>Filter data</button> <a href="/admin">Reset</a>
+        <p class="muted">Maksimal 100 perusahaan dan 100 listing per tampilan; gunakan filter untuk mempersempit hasil.</p></form>
+        <h2>Perusahaan ({{ companies|length }})</h2>{% for c in companies %}
         <article class="item"><b>{{ c.name }}</b> — {{ c.verification_status }} · {{ c.city }}, {{ c.province }}
         {% if c.verification_status == 'pending' %}<form method="post" action="/admin/company/{{ c.id }}/verify"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Verifikasi</button></form>
         <form method="post" action="/admin/company/{{ c.id }}/reject"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input name="reason" maxlength="400" placeholder="Alasan penolakan" required><button>Tolak perusahaan</button></form>{% endif %}
-        {% if c.verification_status != 'suspended' %}<form method="post" action="/admin/company/{{ c.id }}/suspend"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input name="reason" maxlength="400" placeholder="Alasan penangguhan" required><button>Nonaktifkan perusahaan</button></form>{% else %}<form method="post" action="/admin/company/{{ c.id }}/restore"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Aktifkan kembali</button></form>{% endif %}</article>{% endfor %}
-        <h2>Listing</h2>{% for x in listings %}<article class="item">{{ x.title }} — {{ x.status }}
+        {% if c.verification_status != 'suspended' %}<form method="post" action="/admin/company/{{ c.id }}/suspend"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input name="reason" maxlength="400" placeholder="Alasan penangguhan" required><button>Nonaktifkan perusahaan</button></form>{% else %}<form method="post" action="/admin/company/{{ c.id }}/restore"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Aktifkan kembali</button></form>{% endif %}</article>{% else %}<p>Tidak ada perusahaan yang cocok dengan filter.</p>{% endfor %}
+        <h2>Listing ({{ listings|length }})</h2>{% for x in listings %}<article class="item">{{ x.title }} — {{ x.status }} · {{ x.city }}, {{ x.province }}
         {% if x.status == 'pending_review' %}<form method="post" action="/admin/listing/{{ x.id }}/publish"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Setujui</button></form>
-        <form method="post" action="/admin/listing/{{ x.id }}/reject"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input name="reason" maxlength="400" placeholder="Alasan penolakan" required><button>Tolak listing</button></form>{% endif %}</article>{% endfor %}
-        <h2>Kendala / Sengketa</h2>{% for d in disputes %}<article class="item"><b>Order #{{ d.order_id }}</b> · {{ d.category }} · {{ d.status }}<p>{{ d.description }}</p>
+        <form method="post" action="/admin/listing/{{ x.id }}/reject"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input name="reason" maxlength="400" placeholder="Alasan penolakan" required><button>Tolak listing</button></form>{% endif %}</article>{% else %}<p>Tidak ada listing yang cocok dengan filter.</p>{% endfor %}
+        <h2>Kendala / Sengketa (maksimal 100 terbaru)</h2>{% for d in disputes %}<article class="item"><b>Order #{{ d.order_id }}</b> · {{ d.category }} · {{ d.status }}<p>{{ d.description }}</p>
         <form method="post" action="/admin/dispute/{{ d.id }}/resolve"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <select name="status"><option value="under_review">Dalam pemeriksaan</option><option value="resolved">Selesai</option><option value="rejected">Ditolak</option></select>
-        <textarea name="resolution_note" placeholder="Catatan tindak lanjut / penyelesaian"></textarea><button>Perbarui kendala</button></form></article>{% else %}<p>Tidak ada kendala terbuka.</p>{% endfor %}""", companies=companies, listings=listings, disputes=disputes)
+        <textarea name="resolution_note" placeholder="Catatan tindak lanjut / penyelesaian"></textarea><button>Perbarui kendala</button></form></article>{% else %}<p>Tidak ada kendala terbuka.</p>{% endfor %}""", companies=companies, listings=listings, disputes=disputes,
+            search_text=search_text, company_status=company_status, listing_status=listing_status)
 
     @app.post("/admin/company/<int:company_id>/verify")
     @role_required("admin")
