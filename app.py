@@ -290,6 +290,21 @@ CREATE TABLE IF NOT EXISTS order_events (
  actor_id INTEGER REFERENCES users(id), from_status TEXT, to_status TEXT NOT NULL,
  note TEXT DEFAULT '', created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS order_reviews (
+ id INTEGER PRIMARY KEY,
+ order_id INTEGER NOT NULL REFERENCES orders(id),
+ reviewer_id INTEGER NOT NULL REFERENCES users(id),
+ reviewee_id INTEGER NOT NULL REFERENCES users(id),
+ punctuality INTEGER NOT NULL CHECK(punctuality BETWEEN 1 AND 5),
+ quality INTEGER NOT NULL CHECK(quality BETWEEN 1 AND 5),
+ communication INTEGER NOT NULL CHECK(communication BETWEEN 1 AND 5),
+ comment TEXT NOT NULL DEFAULT '' CHECK(length(comment)<=500),
+ created_at TEXT NOT NULL,
+ UNIQUE(order_id,reviewer_id),
+ CHECK(reviewer_id<>reviewee_id)
+);
+CREATE INDEX IF NOT EXISTS idx_order_reviews_reviewee ON order_reviews(reviewee_id,created_at);
 CREATE TABLE IF NOT EXISTS billing_invoices (
  id INTEGER PRIMARY KEY,
  invoice_number TEXT NOT NULL UNIQUE,
@@ -2069,6 +2084,58 @@ def admin_billing():
     <h2>Riwayat perubahan</h2><table><tr><th>Invoice</th><th>Perubahan</th><th>Sumber</th><th>Waktu</th></tr>{% for e in events %}<tr><td>{{e.invoice_number}}</td><td>{{e.from_status or '—'}} → {{e.to_status}}</td><td>{{e.source}}</td><td>{{e.created_at[:16]}} UTC</td></tr>{% else %}<tr><td colspan=4>Belum ada riwayat.</td></tr>{% endfor %}</table>"""
     return page("Administrasi invoice",body,invoices=invoices,suppliers=suppliers,events=events,receivables=receivables,payment_rows=payment_rows)
 
+@app.route("/order/<int:order_id>/review",methods=["POST"])
+@login_required
+def review_order(order_id):
+    actor=current_user()
+    order=db().execute("SELECT id,buyer_id,supplier_id,status FROM orders WHERE id=?",(order_id,)).fetchone()
+    if not order: abort(404)
+    if order["status"]!="completed":
+        abort(409,"Penilaian hanya tersedia setelah order selesai.")
+    if actor["id"]==order["buyer_id"]:
+        reviewee_id=order["supplier_id"]
+    elif actor["id"]==order["supplier_id"]:
+        reviewee_id=order["buyer_id"]
+    else:
+        abort(403)
+    try:
+        punctuality=int(request.form.get("punctuality",""))
+        quality=int(request.form.get("quality",""))
+        communication=int(request.form.get("communication",""))
+    except (TypeError,ValueError):
+        abort(400)
+    if any(value<1 or value>5 for value in (punctuality,quality,communication)):
+        abort(400)
+    comment=request.form.get("comment","").strip()
+    if len(comment)>500:
+        abort(400)
+    normalized=unicodedata.normalize("NFKC",comment)
+    normalized="".join(ch for ch in normalized if unicodedata.category(ch)!="Cf")
+    if (re.search(r"(?i)\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b",normalized)
+        or re.search(r"(?<!\\d)(?:\\+?62|0)[ .()-]*\\d(?:[ .()-]*\\d){7,}(?!\\d)",normalized)
+        or re.search(r"(?i)\\b(?:whatsapp|wa\\s*di|nomor\\s*rekening|transfer\\s*langsung|bayar\\s*langsung)\\b",normalized)
+        or re.search(r"(?i)\\b(?:https?://|www\\.)",normalized)):
+        flash("Ulasan tidak boleh memuat nomor kontak, tautan, atau instruksi transaksi di luar AlatHub.")
+        return redirect(url_for("dashboard"))
+    now=datetime.now(timezone.utc).isoformat()
+    try:
+        db().execute("""INSERT INTO order_reviews
+            (order_id,reviewer_id,reviewee_id,punctuality,quality,communication,comment,created_at)
+            VALUES(?,?,?,?,?,?,?,?)""",
+            (order_id,actor["id"],reviewee_id,punctuality,quality,communication,comment,now))
+    except Exception as exc:
+        if "UNIQUE" in str(exc).upper() or "unique" in str(exc).lower():
+            db().rollback()
+            flash("Anda sudah memberikan penilaian untuk order ini.")
+            return redirect(url_for("dashboard"))
+        raise
+    notify_user(reviewee_id,"Penilaian order baru",f"Mitra Anda memberikan penilaian untuk order #{order_id}.","/dashboard")
+    audit("order_review_created","order_review",order_id)
+    db().commit()
+    flash("Penilaian transaksi berhasil disimpan.")
+    return redirect(url_for("dashboard"))
+
+
 @app.route("/order/<int:order_id>/messages",methods=["GET","POST"])
 @login_required
 def order_messages(order_id):
@@ -2294,7 +2361,7 @@ def health():
             "company_verification_documents","listing_reports","order_disputes",
             "billing_invoices","billing_invoice_events","billing_payments",
             "billing_payment_reversals","platform_commission_policies",
-            "commission_accruals","commission_accrual_invoices","quote_revision_history","order_messages","order_message_reports",
+            "commission_accruals","commission_accrual_invoices","quote_revision_history","order_messages","order_message_reports","order_reviews",
         }
         missing=sorted(required-available)
         if missing:
@@ -2388,6 +2455,7 @@ def dashboard():
     <h2>Penawaran</h2><table><tr><th>RFQ</th><th>Pemasok</th><th>Komunikasi</th><th>Harga</th><th>Basis harga</th><th>Lead time</th><th>Berlaku sampai (WIB)</th><th>Ketentuan komersial</th><th>Catatan</th><th>Riwayat revisi</th><th>Status / aksi</th></tr>{% for q in quotes %}<tr><td>{{q.title}}</td><td>{{q.supplier_company if q.supplier_company is defined else q.company if q.company is defined else u.company}}</td><td>Nomor kontak tetap privat. Gunakan catatan quotation dan alur order AlatHub.</td><td>Rp {{'{:,.0f}'.format(q.price)}}</td><td>{{q.price_unit}}</td><td>{{q.lead_time}}</td><td>{{q.valid_until}}</td><td><small>{% set breakdown=quote_terms[q.id].get('price_breakdown',{}) %}Dasar: Rp {{'{:,.0f}'.format(breakdown.get('base_amount',q.price))}}<br>Mobilisasi: Rp {{'{:,.0f}'.format(quote_terms[q.id].get('mobilization_cost',0))}} · Pengiriman: Rp {{'{:,.0f}'.format(quote_terms[q.id].get('shipping_cost',0))}}<br>Pajak: Rp {{'{:,.0f}'.format(quote_terms[q.id].get('tax_amount',0))}} · Diskon: Rp {{'{:,.0f}'.format(quote_terms[q.id].get('discount_amount',0))}}<br><b>Total: Rp {{'{:,.0f}'.format(quote_terms[q.id].get('total_amount',q.price))}}</b><br>{% for line in quote_terms[q.id].get('line_items',[]) %}{{line.name}}: {{line.quantity}} {{line.unit}} × Rp {{'{:,.0f}'.format(line.unit_price)}} = Rp {{'{:,.0f}'.format(line.line_total)}}{% if line.available_quantity is not none %} · stok {{line.available_quantity}}{% if line.stock_shortfall %} · kekurangan {{line.stock_shortfall}}{% endif %}{% endif %}<br>{% endfor %}Deposit terpisah: Rp {{'{:,.0f}'.format(quote_terms[q.id].get('deposit_amount',0))}}<br>Ketersediaan: {{quote_terms[q.id].get('stock_status','konfirmasi')}} · Stok: {{quote_terms[q.id].get('available_quantity',0)}} · Part no: {{quote_terms[q.id].get('part_number','-')}} · Kondisi: {{quote_terms[q.id].get('item_condition','-')}}<br>Operator: {{'Ya' if quote_terms[q.id].get('operator_included') else 'Tidak'}} · BBM: {{'Ya' if quote_terms[q.id].get('fuel_included') else 'Tidak'}}<br>Pengiriman: {{quote_terms[q.id].get('delivery_estimate','-')}}<br>Garansi: {{quote_terms[q.id].get('warranty_terms','-')}}<br>Retur: {{quote_terms[q.id].get('return_terms','-')}}<br>Pengecualian: {{quote_terms[q.id].get('exclusions','-')}}</small></td><td>{{q.notes}}</td><td>{% for rev in quote_revision_history if rev.quote_id==q.id %}{% set old_terms=revision_terms[rev.id] %}{% set old_breakdown=old_terms.get('price_breakdown',{}) %}<small>Versi lama #{{rev.revision_number}} · Total Rp {{'{:,.0f}'.format(rev.price)}} / {{rev.price_unit}} · {{rev.lead_time}} · {{rev.created_at[:16]}}<br>Dasar Rp {{'{:,.0f}'.format(old_breakdown.get('base_amount',rev.price))}} · Mobilisasi Rp {{'{:,.0f}'.format(old_terms.get('mobilization_cost',0))}} · Freight Rp {{'{:,.0f}'.format(old_terms.get('shipping_cost',0))}} · Pajak Rp {{'{:,.0f}'.format(old_terms.get('tax_amount',0))}} · Diskon Rp {{'{:,.0f}'.format(old_terms.get('discount_amount',0))}} · Deposit Rp {{'{:,.0f}'.format(old_terms.get('deposit_amount',0))}}<br>{% for line in old_terms.get('line_items',[]) %}{{line.name}}: {{line.quantity}} {{line.unit}} × Rp {{'{:,.0f}'.format(line.unit_price)}} = Rp {{'{:,.0f}'.format(line.line_total)}}{% if line.available_quantity is not none %} · stok {{line.available_quantity}}{% if line.stock_shortfall %} · kekurangan {{line.stock_shortfall}}{% endif %}{% endif %}<br>{% endfor %}Stok {{old_terms.get('available_quantity',0)}} · Part no {{old_terms.get('part_number','-')}}</small><br>{% else %}—{% endfor %}</td><td>{{q.status}} {% if u.role=='buyer' and q.status=='submitted' and q.rfq_status=='open' %}{% for d in ['accepted','rejected'] %}<form method=post style=display:inline action=/quote/{{q.id}}/decision/{{d}}><input type=hidden name=_csrf value='{{csrf}}'><button>{{d}}</button></form>{% endfor %}{% endif %}</td></tr>{% endfor %}</table>
     <h2>Order</h2><table><tr><th>RFQ</th><th>Status</th><th>Aksi</th></tr>{% for o in orders %}<tr><td>{{o.title}}<br><a href=/order/{{o.id}}/messages>Pesan order di AlatHub</a><br><small>Kontak langsung tidak ditampilkan. Lanjutkan koordinasi melalui proses AlatHub · {% for e in order_events if e.order_id==o.id %}{{e.to_status}} · {{e.created_at[:10]}}{% if not loop.last %} → {% endif %}{% endfor %}</small></td><td>{{o.status}}<br><small>Snapshot penawaran saat diterima: Rp {{'{:,.0f}'.format(order_snapshots[o.id].get('price',0))}} / {{order_snapshots[o.id].get('price_unit','-')}} · Lead time {{order_snapshots[o.id].get('lead_time','-')}}<br>Mobilisasi Rp {{'{:,.0f}'.format(order_snapshots[o.id].get('commercial_terms',{}).get('mobilization_cost',0))}} · Pengiriman Rp {{'{:,.0f}'.format(order_snapshots[o.id].get('commercial_terms',{}).get('shipping_cost',0))}}<br>Pajak Rp {{'{:,.0f}'.format(order_snapshots[o.id].get('commercial_terms',{}).get('tax_amount',0))}} · Diskon Rp {{'{:,.0f}'.format(order_snapshots[o.id].get('commercial_terms',{}).get('discount_amount',0))}} · Deposit Rp {{'{:,.0f}'.format(order_snapshots[o.id].get('commercial_terms',{}).get('deposit_amount',0))}}<br>{% for line in order_snapshots[o.id].get('commercial_terms',{}).get('line_items',[]) %}{{line.name}}: {{line.quantity}} {{line.unit}} × Rp {{'{:,.0f}'.format(line.unit_price)}} = Rp {{'{:,.0f}'.format(line.line_total)}}{% if line.available_quantity is not none %} · stok {{line.available_quantity}}{% if line.stock_shortfall %} · kekurangan {{line.stock_shortfall}}{% endif %}{% endif %}<br>{% endfor %}Ketersediaan {{order_snapshots[o.id].get('commercial_terms',{}).get('stock_status','-')}} · Stok {{order_snapshots[o.id].get('commercial_terms',{}).get('available_quantity',0)}} · Part no {{order_snapshots[o.id].get('commercial_terms',{}).get('part_number','-')}}<br>Operator {{'termasuk' if order_snapshots[o.id].get('commercial_terms',{}).get('operator_included') else 'tidak termasuk'}} · BBM {{'termasuk' if order_snapshots[o.id].get('commercial_terms',{}).get('fuel_included') else 'tidak termasuk'}}<br>Garansi: {{order_snapshots[o.id].get('commercial_terms',{}).get('warranty_terms','-')}} · Pengecualian: {{order_snapshots[o.id].get('commercial_terms',{}).get('exclusions','-')}}</small></td><td>
     {% if u.role in ['buyer','supplier'] and o.status not in ['cancelled','declined'] %}<details><summary>Buka sengketa</summary><form method=post action=/order/{{o.id}}/dispute><input type=hidden name=_csrf value='{{csrf}}'><label>Kategori</label><select name=category required><option value=delivery>Pengiriman / mobilisasi</option><option value=quality>Kualitas barang / unit</option><option value=payment_terms>Ketentuan pembayaran</option><option value=cancellation>Pembatalan</option><option value=other>Lainnya</option></select><label>Uraian (30–3.000 karakter)</label><textarea name=description minlength=30 maxlength=3000 required></textarea><button>Kirim sengketa</button></form></details>{% endif %}
+    {% if u.role in ['buyer','supplier'] and o.status=='completed' and not conn.execute("SELECT id FROM order_reviews WHERE order_id=? AND reviewer_id=?",(o.id,u.id)).fetchone() %}<details><summary>Beri penilaian transaksi</summary><form method=post action=/order/{{o.id}}/review><input type=hidden name=_csrf value='{{csrf}}'><label>Ketepatan waktu (1–5)</label><select name=punctuality required><option value=5>5 - Sangat baik</option><option value=4>4 - Baik</option><option value=3>3 - Cukup</option><option value=2>2 - Kurang</option><option value=1>1 - Buruk</option></select><label>Kualitas barang / pekerjaan (1–5)</label><select name=quality required><option value=5>5 - Sangat baik</option><option value=4>4 - Baik</option><option value=3>3 - Cukup</option><option value=2>2 - Kurang</option><option value=1>1 - Buruk</option></select><label>Komunikasi (1–5)</label><select name=communication required><option value=5>5 - Sangat baik</option><option value=4>4 - Baik</option><option value=3>3 - Cukup</option><option value=2>2 - Kurang</option><option value=1>1 - Buruk</option></select><label>Catatan (opsional, maks. 500 karakter; tanpa kontak pribadi)</label><textarea name=comment maxlength=500></textarea><button>Simpan penilaian</button></form></details>{% endif %}
     {% if u.role=='supplier' and o.status=='awaiting_supplier_confirmation' %}{% for a in ['confirm','decline'] %}<form method=post style=display:inline action=/order/{{o.id}}/transition/{{a}}><input type=hidden name=_csrf value='{{csrf}}'><button>{{a}}</button></form>{% endfor %}
     {% elif u.role=='supplier' and o.status=='confirmed' %}<form method=post action=/order/{{o.id}}/transition/start><input type=hidden name=_csrf value='{{csrf}}'><button>Mulai pekerjaan</button></form>
     {% elif u.role=='supplier' and o.status=='in_progress' %}<form method=post action=/order/{{o.id}}/transition/complete><input type=hidden name=_csrf value='{{csrf}}'><button>Selesaikan</button></form>
