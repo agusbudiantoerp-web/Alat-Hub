@@ -90,3 +90,16 @@ Catatan: escrow, pembayaran, chat real-time, verifikasi perusahaan eksternal, no
 - [ ] Admin dapat melihat/unduh bukti secara read-only; admin tidak dapat mengunggah sebagai pihak transaksi.
 - [ ] audit-media mendeteksi file bukti yang hilang/yatim tanpa menghapus file di luar pola nama buatan aplikasi.
 - [ ] Uji lintas organisasi, role, PostgreSQL migration, dan alur upload/download dijalankan pada fase acceptance menyeluruh.
+
+
+## RC20 — banding moderasi kontak
+- [ ] Pengguna hanya dapat melihat event moderasi miliknya sendiri.
+- [ ] Pengguna dapat mengajukan satu banding untuk setiap event miliknya; event milik pengguna lain menghasilkan 404.
+- [ ] Penjelasan kurang dari 30 atau lebih dari 1.500 karakter ditolak.
+- [ ] Penjelasan berisi pola kontak/tautan ditolak dan tidak disimpan.
+- [ ] Duplikasi banding untuk event yang sama ditolak.
+- [ ] Admin dapat menerima/menolak banding pending dengan alasan minimal 20 karakter.
+- [ ] Keputusan bersifat conditional; dua keputusan bersamaan tidak boleh menimpa keputusan pertama.
+- [ ] Event banding append-only dan pengguna menerima notifikasi hasil.
+- [ ] Banding diterima tidak mengubah filter global dan tidak memulihkan teks asli yang tidak pernah disimpan.
+- [ ] Uji false positive, false negative, akses lintas akun, dan notifikasi dijalankan pada acceptance menyeluruh.
