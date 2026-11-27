@@ -16,7 +16,7 @@ verification, qualified RFQs, supplier quotations, and platform-recorded orders.
 - Buyer can compare quotations by estimated total cost (unit price × quantity + tax + delivery), request a revision, decline, or accept; supplier revisions update the quotation revision counter and audit trail.
 - Buyer quote acceptance creates an order record and audit event.
 - Buyer/supplier can open an order dispute inside AlatHub; admin can move it to review, resolve, or reject it with an audited resolution note.
-- Order detail displays the quotation cost breakdown and chronological order audit activity.
+- Order detail displays the quotation cost breakdown, chronological order audit activity, and role-scoped supplier/buyer fulfillment milestones (mobilization, dispatch, arrival, work start, handover, receipt, and acceptance), with contact screening, notifications, and audit records.
 - CSRF protection, login rate limits, secure cookie settings, and production SECRET_KEY enforcement.
 - Heuristic contact-detail detection on company registration, listing, RFQ, quotation, order-note, and RFQ-message text fields.
 - In-platform RFQ messaging with participant authorization and contact-detail blocking.
