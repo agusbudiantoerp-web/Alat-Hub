@@ -1,0 +1,105 @@
+# AlatHub — Runbook Deployment Staging dan Production
+
+Dokumen ini melengkapi `render.yaml` dan checklist go-live. Blueprint hanya mendeskripsikan konfigurasi; menjalankan langkah di bawah dan memverifikasi hasilnya tetap menjadi tanggung jawab operator deployment.
+
+## 1. Lingkungan yang wajib disiapkan
+
+| Komponen | Kebutuhan | Kriteria penerimaan |
+|---|---|---|
+| Web service | Render Web Service, HTTPS, Gunicorn | `/health` merespons sehat dan aplikasi dapat login |
+| Database | PostgreSQL terkelola | Koneksi TLS, migrasi berhasil, backup aktif |
+| Rate limit | Redis bersama, gunakan TLS bila tersedia | `RATELIMIT_STORAGE_URI` terhubung dan counter konsisten lintas worker |
+| Bukti transaksi | Bucket S3-compatible privat | Tidak ada public access; upload dan download hanya melalui route aplikasi yang mengotorisasi peserta order |
+| Malware scanning | ClamAV daemon yang dapat dijangkau web service | Berkas bersih diterima; berkas uji EICAR ditolak; gangguan scanner menolak upload |
+| Secrets | Secret manager / environment hosting | Tidak ada secret di Git, image, log, atau dokumen publik |
+
+Jangan mengganti Redis dengan `memory://`, bucket privat dengan disk ephemeral, atau ClamAV dengan scanner development untuk production. Startup guard aplikasi memang dirancang menolak konfigurasi production yang tidak memenuhi persyaratan ini.
+
+## 2. Konfigurasi environment
+
+Isi melalui dashboard hosting atau secret manager, bukan melalui commit Git:
+
+- `FLASK_ENV=production`
+- `SECRET_KEY`: nilai acak kuat, unik untuk production, dan disimpan sebagai secret.
+- `DATABASE_URL`: connection string PostgreSQL dari provider; gunakan koneksi privat/TLS sesuai fasilitas provider.
+- `RATELIMIT_STORAGE_URI`: URL Redis yang dapat dijangkau service (contoh skema TLS: `rediss://...`).
+- `OBJECT_STORAGE_BUCKET`, `OBJECT_STORAGE_ACCESS_KEY`, `OBJECT_STORAGE_SECRET_KEY`: bucket dan credential khusus aplikasi dengan hak minimum.
+- `OBJECT_STORAGE_ENDPOINT_URL`: isi jika provider S3-compatible memerlukannya.
+- `OBJECT_STORAGE_REGION`: region bucket; default aplikasi `us-east-1`.
+- `CLAMAV_HOST`: hostname internal/private ClamAV.
+- `CLAMAV_PORT=3310` dan `CLAMAV_TIMEOUT=8` kecuali infrastruktur memerlukan nilai lain.
+
+Jangan menempelkan nilai credential ke issue, chat, screenshot, atau file konfigurasi yang masuk Git. Rotasi secret jika pernah terekspos.
+
+## 3. Urutan rilis yang aman
+
+1. Pilih commit SHA yang telah ditinjau dan catat sebagai kandidat rilis.
+2. Jalankan CI sampai runner benar-benar dialokasikan dan semua job selesai sukses. Job dengan `runner_id=0`, tanpa steps, atau tanpa log bukan hasil pengujian kode.
+3. Siapkan staging dengan konfigurasi setara production dan database kosong/terisolasi.
+4. Audit skema database staging. Baseline migration yang ada membuat tabel yang belum tersedia; jangan menganggapnya otomatis menambahkan kolom ke database lama.
+5. Jalankan `flask --app wsgi db upgrade` pada staging dan periksa revision Alembic.
+6. Buat administrator pertama melalui perintah interaktif `flask --app wsgi create-admin`. Jangan membuat akun admin default atau demo di production.
+7. Jalankan smoke test pada bagian 4 dan uji backup/restore ke database terpisah.
+8. Setelah persetujuan owner dan operator, deploy commit SHA yang sama ke production.
+9. Jalankan smoke test read/write terbatas, periksa health, error log, antrean pembayaran/sengketa, dan kemampuan unduh dokumen.
+10. Catat waktu, commit SHA, migration revision, hasil pemeriksaan, dan keputusan go/no-go.
+
+Start command blueprint saat ini menjalankan migrasi sebelum Gunicorn. Untuk database yang sudah berisi data, lakukan backup dan schema review sebelum migrasi; jangan menguji migrasi pertama kali di production.
+
+## 4. Staging acceptance test
+
+Gunakan dua perusahaan berbeda (buyer dan supplier), satu admin, dan data sintetis. Jangan memakai data pelanggan nyata.
+
+### Identitas dan moderasi
+- Registrasi buyer dan supplier, login/logout, reset/rotasi credential sesuai prosedur operator.
+- Akun belum diverifikasi tidak dapat menerbitkan RFQ atau listing publik.
+- Admin memverifikasi perusahaan dan listing; listing baru tampil setelah disetujui.
+- Uji user suspended/rejected dan pastikan sesi/aksi berikutnya ditolak.
+
+### Sourcing dan order
+- Buyer membuat RFQ; hanya supplier terverifikasi dengan kategori dan cakupan wilayah yang cocok dapat melihatnya.
+- Supplier mengirim quotation lengkap; buyer membandingkan, meminta revisi, menolak atau menerima.
+- Uji quotation kedaluwarsa, RFQ ditutup, dua supplier bersaing, dan percobaan menerima dua quotation.
+- Pastikan hanya satu order terbentuk dan semua perubahan status tercatat.
+
+### Anti-bypass dan komunikasi
+- Uji email, nomor telepon, URL, handle sosial, variasi Unicode/zero-width, serta pola obfuscation pada setiap field teks yang menerima input pengguna.
+- Uji pesan buyer ke supplier yang kalah setelah RFQ awarded; endpoint harus menolak akses.
+- Pastikan halaman publik, profil supplier, notifikasi, CSV, invoice, dan metadata tidak membocorkan kontak privat.
+- Uji file gambar/PDF dengan nomor, QR, dan kontak yang disisipkan. Catat bahwa OCR/QR/image moderation belum tersedia; jangan menganggap tes teks mencakup konten gambar.
+- Pastikan buyer/supplier tetap mempunyai jalur dukungan dan sengketa di dalam platform.
+
+### Pembayaran dan bukti
+- Buyer mengirim bukti transfer melalui upload privat dan mengajukan referensi pembayaran.
+- Status submitted tidak boleh dianggap lunas.
+- Admin memeriksa mutasi bank secara independen, kemudian verifikasi/menolak.
+- Uji nominal kurang/lebih, pembayaran duplikat, bukti tidak valid, dan akses lintas perusahaan.
+- Pastikan dokumen tidak dapat diakses tanpa sesi peserta order; bucket tidak boleh menghasilkan URL publik.
+- Uji file bersih, file EICAR dalam lingkungan terkendali, file signature palsu, ukuran di atas batas, dan scanner tidak tersedia.
+- Tegaskan bahwa alur ini adalah pencatatan pembayaran manual, bukan payment gateway, escrow, atau settlement otomatis.
+
+### Operasional dan pemulihan
+- Uji dispatch, tracking internal, penerimaan barang parsial/ditolak, sengketa, klaim garansi, refund manual, dan ledger komisi.
+- Pastikan tindakan admin mempunyai alasan dan audit event.
+- Uji ekspor CSV, filter tanggal, dan proteksi formula spreadsheet.
+- Pulihkan backup PostgreSQL ke lingkungan terpisah; cocokkan jumlah order, invoice, pembayaran, audit, serta objek dokumen yang relevan.
+- Uji alert dan prosedur rollback tanpa menghapus bukti transaksi.
+
+## 5. Batasan produk yang harus dikomunikasikan
+
+- Pembayaran, refund, dan penerimaan komisi masih dicatat/verifikasi manual oleh admin. AlatHub tidak memegang atau memindahkan dana.
+- Filter kontak berbasis teks bersifat heuristik. OCR, QR extraction, dan moderasi kontak di dalam gambar/dokumen belum tersedia.
+- Notifikasi email/SMS/push eksternal belum dikonfigurasi; notifikasi dalam aplikasi berbasis database.
+- CI, PostgreSQL integration test, E2E, backup/restore, dan deployment harus dibuktikan pada environment nyata; keberadaan file workflow atau blueprint bukan bukti kelulusan.
+- Dokumen legal, privasi, retensi, syarat buyer/supplier, mekanisme komisi, dukungan, dan eskalasi sengketa harus disetujui sebelum menerima transaksi publik.
+
+## 6. Kriteria keputusan go-live
+
+**NO-GO** jika salah satu kondisi berikut terjadi:
+- CI belum selesai sukses pada runner aktif.
+- Migrasi atau restore belum diuji pada staging.
+- Redis, private object storage, atau ClamAV tidak tersedia/teruji.
+- Pengujian otorisasi lintas perusahaan, dokumen privat, pembayaran, atau alur order gagal.
+- Backup, monitoring, incident response, legal terms, atau support owner belum ditetapkan.
+
+**GO** hanya setelah semua release blocker di `docs/PRODUCTION_GO_LIVE_CHECKLIST.md` ditutup, hasil staging ditandatangani owner/operator, dan commit SHA rilis tercatat.
