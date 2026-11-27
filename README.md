@@ -23,7 +23,7 @@ verification, qualified RFQs, supplier quotations, and platform-recorded orders.
 - User-scoped in-app notifications for incoming quotations, quote decisions, accepted orders, messages, order status changes, and disputes.
 - Supplier-managed service-area provinces, normalized against Indonesia's 38 official province names, to match RFQs beyond the supplier's home province.
 - Database-readiness health endpoint and baseline HTTP security headers.
-- Admin-only audit trail page with event-type filtering and a bounded latest-200 activity view.
+- Admin-only audit trail page with event-type filtering and a bounded latest-200 activity view, plus private CSV export filtered by event and UTC date range (maximum 10,000 rows), UTF-8 BOM, no-store response, and spreadsheet formula-injection protection.
 - Admin-only operational CSV export for orders, payments, supplier commissions, and disputes, with inclusive UTC date filters, private-route authorization, UTF-8 BOM, and spreadsheet-formula injection protection. It excludes private message bodies and uploaded document contents.
 - Admin moderation dashboard supports keyword search across company/listing/location, status filters, and bounded result sets to keep the review queue manageable.
 - Admin can manage individual non-admin member accounts without suspending the entire verified company; every account status change is recorded in the audit trail.
