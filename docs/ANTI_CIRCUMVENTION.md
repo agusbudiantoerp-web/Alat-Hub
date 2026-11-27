@@ -56,4 +56,4 @@ image-based, audio, or newly invented contact formats. It must not be treated as
 complete anti-circumvention system. Before release, integrate it into every relevant
 write route, add attachment scanning, test bypass attempts, and verify that contact
 disclosure follows accepted-order permissions. Until those controls are implemented
-and tested, do not claim this control is active across the application.
+and tested, do not claim this control is active across the entire application.
