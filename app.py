@@ -956,7 +956,7 @@ def create_app(test_config=None):
         {% endif %}
         <p><a class="btn" href="/orders/{{ order.id }}/invoice">Buka proforma invoice</a></p>
         {% if payment %}<p>Status pembayaran terakhir: <b>{{ payment.status }}</b> · Referensi {{ payment.transaction_reference }}</p>{% endif %}
-        {% if current_user.role == 'buyer' and not pending_payment and order.status != 'cancelled' %}
+        {% if current_user.role == 'buyer' and not payment_locked and order.status != 'cancelled' %}
         <form method="post" action="/orders/{{ order.id }}/payments" class="item">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>Referensi transfer bank (unggah dokumen bertipe persis “Bukti transfer” pada bagian dokumen order terlebih dahulu)</label>
@@ -1000,7 +1000,7 @@ def create_app(test_config=None):
         {% if order.status in ['created','supplier_confirmed'] %}<button name="status" value="cancelled">Batalkan order</button>{% endif %}
         </form>{% endif %}</div>
         """
-        return page("Detail Order", body, order=order, quote=quote, timeline=timeline, updates=updates, documents=documents, messages=messages, commission=CommissionLedger.query.filter_by(order_id=order.id).first(), payment=PaymentRecord.query.filter_by(order_id=order.id).order_by(PaymentRecord.created_at.desc()).first(), pending_payment=PaymentRecord.query.filter_by(order_id=order.id, status="submitted").first())
+        return page("Detail Order", body, order=order, quote=quote, timeline=timeline, updates=updates, documents=documents, messages=messages, commission=CommissionLedger.query.filter_by(order_id=order.id).first(), payment=PaymentRecord.query.filter_by(order_id=order.id).order_by(PaymentRecord.created_at.desc()).first(), payment_locked=PaymentRecord.query.filter(PaymentRecord.order_id == order.id, PaymentRecord.status.in_(("submitted", "verified"))).first())
 
     @app.post("/buyer/quote/<int:quote_id>/decision")
     @role_required("buyer")
@@ -1130,8 +1130,9 @@ def create_app(test_config=None):
         ).filter(func.lower(OrderDocument.document_type) == "bukti transfer").first()
         if proof is None:
             abort(400, description="Unggah dokumen dengan keterangan persis 'Bukti transfer' sebelum mengirim konfirmasi.")
-        if PaymentRecord.query.filter_by(order_id=order.id, status="submitted").first():
-            abort(409, description="Konfirmasi pembayaran masih menunggu pemeriksaan.")
+        if PaymentRecord.query.filter(PaymentRecord.order_id == order.id,
+                PaymentRecord.status.in_(("submitted", "verified"))).first():
+            abort(409, description="Pembayaran order sudah menunggu pemeriksaan atau telah diverifikasi.")
         payment = PaymentRecord(order_id=order.id, submitted_by_user_id=current_user.id,
             amount=invoice.total_amount, transaction_reference=reference)
         db.session.add(payment)
@@ -1317,6 +1318,16 @@ def create_app(test_config=None):
             abort(400, description=str(exc))
         if decision not in ("verified", "rejected") or not note or len(note) > 500:
             abort(400, description="Keputusan dan catatan verifikasi wajib diisi.")
+        if decision == "verified":
+            invoice = ensure_order_invoice(db.session.get(Order, payment.order_id), current_user.id)
+            if invoice is None or Decimal(str(payment.amount)) != Decimal(str(invoice.total_amount)):
+                abort(409, description="Nominal pembayaran tidak sama dengan total proforma invoice.")
+            if PaymentRecord.query.filter(
+                PaymentRecord.order_id == payment.order_id,
+                PaymentRecord.status == "verified",
+                PaymentRecord.id != payment.id,
+            ).first():
+                abort(409, description="Order sudah memiliki pembayaran terverifikasi.")
         payment.status = decision
         payment.admin_note = note
         payment.reviewed_by_user_id = current_user.id
@@ -1360,6 +1371,10 @@ def create_app(test_config=None):
             abort(403)
         if target == "completed" and not (is_buyer or current_user.role == "admin"):
             abort(403)
+        if target in ("in_progress", "completed") and current_user.role != "admin":
+            verified_payment = PaymentRecord.query.filter_by(order_id=order.id, status="verified").first()
+            if verified_payment is None:
+                abort(409, description="Pelaksanaan dan penyelesaian order memerlukan pembayaran terverifikasi admin terlebih dahulu.")
         if target == "cancelled" and order.status == "in_progress" and current_user.role != "admin":
             abort(403, description="Order yang sudah berjalan harus melalui proses sengketa/admin.")
         previous = order.status
