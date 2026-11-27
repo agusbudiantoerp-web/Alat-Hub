@@ -739,3 +739,68 @@ def test_admin_dashboard_filters_companies_and_listings(client, app):
     assert pending_companies.status_code == 200
     assert "PT Other Company" in pending_companies.data.decode()
 
+def test_admin_can_suspend_and_restore_one_member_without_suspending_company(client, app):
+    register(client, "supplier", "member-status@company.test", "PT Member Status")
+    with app.app_context():
+        member = User.query.filter_by(email="member-status@company.test").one()
+        member.company.verification_status = "verified"
+        member_id = member.id
+        company_id = member.company_id
+        db.session.commit()
+
+    admin = app.test_client()
+    admin.post("/login", data={
+        "email": "admin@alathub.test",
+        "password": "admin-password-very-long",
+    })
+    suspended = admin.post(f"/admin/user/{member_id}/status", data={
+        "action": "suspend",
+        "reason": "Pelanggaran kebijakan komunikasi.",
+    })
+    assert suspended.status_code == 302
+    with app.app_context():
+        member = db.session.get(User, member_id)
+        assert member.is_active is False
+        assert member.company.verification_status == "verified"
+        event = AuditLog.query.filter_by(
+            event="USER_ACCOUNT_SUSPENDED", object_id=member_id
+        ).one()
+        assert event.details == "Pelanggaran kebijakan komunikasi."
+
+    # The member's existing authenticated session is invalidated on next request.
+    forced_logout = client.get("/dashboard")
+    assert forced_logout.status_code == 302
+    assert "/login" in forced_logout.headers["Location"]
+
+    restored = admin.post(f"/admin/user/{member_id}/status", data={
+        "action": "restore",
+    })
+    assert restored.status_code == 302
+    with app.app_context():
+        member = db.session.get(User, member_id)
+        assert member.is_active is True
+        assert member.company.verification_status == "verified"
+        assert AuditLog.query.filter_by(
+            event="USER_ACCOUNT_RESTORED", object_id=member_id
+        ).count() == 1
+        assert db.session.get(Company, company_id).verification_status == "verified"
+
+
+def test_admin_cannot_suspend_another_admin_account(client, app):
+    with app.app_context():
+        admin_company = Company(name="Second Admin Org", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        second_admin = User(email="second-admin@alathub.test", role="admin",
+            company=admin_company)
+        second_admin.set_password("another-admin-password-long")
+        db.session.add_all([admin_company, second_admin])
+        db.session.commit()
+        admin_id = second_admin.id
+
+    response = client.post(f"/admin/user/{admin_id}/status", data={
+        "action": "suspend", "reason": "Test",
+    })
+    assert response.status_code == 409
+    with app.app_context():
+        assert db.session.get(User, admin_id).is_active is True
+
