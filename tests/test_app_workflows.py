@@ -420,3 +420,25 @@ def test_supplier_service_area_matches_rfqs_outside_home_province(client, app):
             company_id=User.query.filter_by(email="supplier@company.test").one().company_id,
             province="DKI Jakarta",
         ).count() == 1
+
+
+def test_supplier_service_area_normalizes_and_rejects_unknown_provinces(client, app):
+    register(client, "supplier", "supplier@company.test", "PT Supplier")
+    valid = client.post("/supplier/service-areas", data={
+        "provinces": " jawa barat  \nJAWA BARAT\nntb\nKalimantan Timur",
+    }, follow_redirects=True)
+    assert valid.status_code == 200
+    assert "Cakupan layanan supplier diperbarui".encode() in valid.data
+    with app.app_context():
+        supplier = User.query.filter_by(email="supplier@company.test").one()
+        areas = [x.province for x in CompanyServiceArea.query.filter_by(company_id=supplier.company_id).order_by(CompanyServiceArea.province).all()]
+        assert areas == ["Jawa Barat", "Nusa Tenggara Barat"]
+    invalid = client.post("/supplier/service-areas", data={
+        "provinces": "Jawa Barat\nProvinsi Antah Berantah",
+    }, follow_redirects=True)
+    assert invalid.status_code == 200
+    assert "Nama provinsi tidak dikenali".encode() in invalid.data
+    with app.app_context():
+        supplier = User.query.filter_by(email="supplier@company.test").one()
+        areas = [x.province for x in CompanyServiceArea.query.filter_by(company_id=supplier.company_id).all()]
+        assert areas == ["Jawa Barat", "Nusa Tenggara Barat"]
