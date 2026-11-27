@@ -1,0 +1,1 @@
+"""AlatHub application services."""
