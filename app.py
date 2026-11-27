@@ -1456,6 +1456,11 @@ def create_app(test_config=None):
             abort(403)
         if target == "completed" and not (is_buyer or current_user.role == "admin"):
             abort(403)
+        if target == "completed" and Dispute.query.filter(
+            Dispute.order_id == order.id,
+            Dispute.status.in_(("open", "under_review")),
+        ).first():
+            abort(409, description="Order belum dapat diselesaikan selama masih ada sengketa terbuka atau dalam pemeriksaan. Selesaikan penanganan sengketa melalui admin terlebih dahulu.")
         if target in ("in_progress", "completed") and current_user.role != "admin":
             verified_payment = PaymentRecord.query.filter_by(order_id=order.id, status="verified").first()
             if verified_payment is None:
