@@ -1737,6 +1737,56 @@ def create_app(test_config=None):
         response.headers["Cache-Control"] = "no-store"
         return response
 
+    @app.get("/admin/operations")
+    @role_required("admin")
+    def admin_operations():
+        """Privacy-safe operational pulse for administrators."""
+        since = utcnow() - timedelta(days=30)
+        count = lambda query: int(query.scalar() or 0)
+        company_pending = count(db.session.query(func.count(Company.id)).filter(
+            Company.verification_status == "pending"))
+        listing_pending = count(db.session.query(func.count(Listing.id)).filter(
+            Listing.status == "pending_review"))
+        rfq_open = count(db.session.query(func.count(RFQ.id)).filter(RFQ.status == "open"))
+        quote_recent = count(db.session.query(func.count(Quote.id)).filter(Quote.created_at >= since))
+        quote_accepted = count(db.session.query(func.count(Quote.id)).filter(
+            Quote.status == "accepted", Quote.created_at >= since))
+        quote_conversion = (quote_accepted / quote_recent * 100) if quote_recent else 0.0
+        orders_active = count(db.session.query(func.count(Order.id)).filter(
+            Order.status.in_(("created", "supplier_confirmed", "in_progress"))))
+        orders_completed = count(db.session.query(func.count(Order.id)).filter(
+            Order.status == "completed", Order.created_at >= since))
+        payments_pending = count(db.session.query(func.count(PaymentRecord.id)).filter(
+            PaymentRecord.status == "submitted"))
+        disputes_open = count(db.session.query(func.count(Dispute.id)).filter(
+            Dispute.status.in_(("open", "under_review"))))
+        disputes_oldest = Dispute.query.filter(
+            Dispute.status.in_(("open", "under_review"))
+        ).order_by(Dispute.created_at.asc()).first()
+        oldest_hours = None
+        if disputes_oldest:
+            created = disputes_oldest.created_at
+            if created.tzinfo is None:
+                created = created.replace(tzinfo=timezone.utc)
+            oldest_hours = max(0, int((utcnow() - created).total_seconds() // 3600))
+        body = """
+        <section class="panel"><h1>Ringkasan Operasional</h1>
+        <p class="muted">Diperbarui {{ refreshed }} · Aktivitas 30 hari memakai waktu UTC. Angka ini untuk monitoring, bukan SLA kontraktual.</p>
+        <div class="grid">
+          <article class="item"><h2>Antrean verifikasi</h2><p>Perusahaan: <b>{{ company_pending }}</b></p><p>Listing: <b>{{ listing_pending }}</b></p></article>
+          <article class="item"><h2>Pengadaan</h2><p>RFQ terbuka: <b>{{ rfq_open }}</b></p><p>Order aktif: <b>{{ orders_active }}</b></p><p>Order selesai (30 hari): <b>{{ orders_completed }}</b></p></article>
+          <article class="item"><h2>Penawaran (30 hari)</h2><p>Penawaran: <b>{{ quote_recent }}</b></p><p>Diterima: <b>{{ quote_accepted }}</b></p><p>Rasio penerimaan: <b>{{ '%.1f'|format(quote_conversion) }}%</b></p></article>
+          <article class="item"><h2>Pembayaran & sengketa</h2><p>Pembayaran menunggu review: <b>{{ payments_pending }}</b></p><p>Sengketa terbuka: <b>{{ disputes_open }}</b></p>{% if oldest_hours is not none %}<p>Sengketa tertua: <b>{{ oldest_hours }} jam</b></p>{% endif %}</article>
+        </div>
+        <p><a class="btn" href="/admin/payments">Review pembayaran</a> · <a class="btn" href="/admin/commission">Komisi</a> · <a class="btn" href="/admin/audit">Audit trail</a> · <a class="btn" href="/admin/reports">Laporan CSV</a></p>
+        <p class="muted">Rasio penerimaan dihitung dari penawaran yang dibuat dalam 30 hari kalender UTC dan berstatus accepted. Ini bukan ukuran kualitas supplier; volume kecil perlu ditafsirkan hati-hati.</p>
+        </section>"""
+        return page("Ringkasan Operasional", body, refreshed=utcnow().strftime("%Y-%m-%d %H:%M UTC"),
+            company_pending=company_pending, listing_pending=listing_pending, rfq_open=rfq_open,
+            quote_recent=quote_recent, quote_accepted=quote_accepted, quote_conversion=quote_conversion,
+            orders_active=orders_active, orders_completed=orders_completed,
+            payments_pending=payments_pending, disputes_open=disputes_open, oldest_hours=oldest_hours)
+
     @app.get("/admin")
     @role_required("admin")
     def admin_dashboard():
@@ -1765,7 +1815,7 @@ def create_app(test_config=None):
         companies = company_query.order_by(Company.created_at.desc()).limit(100).all()
         listings = listing_query.order_by(Listing.created_at.desc()).limit(100).all()
         disputes = Dispute.query.filter(Dispute.status.in_(("open", "under_review"))).order_by(Dispute.created_at.asc()).limit(100).all()
-        return page("Admin", """<h1>Admin Control Center</h1><p><a class="btn" href="/admin/audit">Lihat audit trail</a> · <a class="btn" href="/admin/audit/export.csv">Ekspor audit CSV</a> · <a class="btn" href="/admin/reports">Laporan operasional</a></p>
+        return page("Admin", """<h1>Admin Control Center</h1><p><a class="btn" href="/admin/audit">Lihat audit trail</a> · <a class="btn" href="/admin/audit/export.csv">Ekspor audit CSV</a> · <a class="btn" href="/admin/reports">Laporan operasional</a> · <a class="btn" href="/admin/operations">Ringkasan operasional</a></p>
         <form method="get" class="panel"><label>Pencarian perusahaan / listing / lokasi</label><input name="q" value="{{ search_text }}" maxlength="100" placeholder="Nama perusahaan, excavator, spare part, kota">
         <div class="grid"><div><label>Status perusahaan</label><select name="company_status"><option value="">Semua</option>{% for s in ['pending','verified','rejected','suspended'] %}<option value="{{ s }}" {% if company_status == s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></div>
         <div><label>Status listing</label><select name="listing_status"><option value="">Semua</option>{% for s in ['pending_review','published','paused','rejected'] %}<option value="{{ s }}" {% if listing_status == s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></div></div><button>Filter data</button> <a href="/admin">Reset</a>
