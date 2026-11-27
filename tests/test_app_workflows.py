@@ -1089,6 +1089,18 @@ def test_buyer_payment_submission_and_admin_manual_review(client, app):
         "email": "admin@alathub.test",
         "password": "admin-password-very-long",
     })
+    with app.app_context():
+        payment = db.session.get(PaymentRecord, payment_id)
+        payment.amount = 1149999
+        db.session.commit()
+    mismatch = admin_client.post(f"/admin/payments/{payment_id}/review", data={
+        "decision": "verified", "admin_note": "Nominal belum cocok"
+    })
+    assert mismatch.status_code == 409
+    with app.app_context():
+        payment = db.session.get(PaymentRecord, payment_id)
+        payment.amount = 1150000
+        db.session.commit()
     reviewed = admin_client.post(f"/admin/payments/{payment_id}/review", data={
         "decision": "verified", "admin_note": "Mutasi bank sudah dicocokkan"
     }, follow_redirects=True)
