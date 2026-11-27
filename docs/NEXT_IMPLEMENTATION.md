@@ -47,9 +47,9 @@ Do not advertise AlatHub as production-ready or invite real transactions until C
 - [x] Remove buyer/supplier phone fields from counterpart quotation/order dashboard queries; render a clear private-contact message instead.
 - [x] Add regression assertions that accepted quotations and order transitions do not disclose counterpart phone numbers.
 - [x] Align README and security notes with the implemented privacy behavior; add a draft platform-use clause against deliberate circumvention of fees that were transparently agreed.
-- [ ] Build an authenticated, order-scoped message thread so users can coordinate without needing direct phone disclosure. Messages must be visible only to the order parties and authorized admin, append-only for audit, CSRF-protected, rate-limited, and notify the counterpart.
-- [ ] Add safe contact/URL detection and warning/blocking rules for phone numbers, emails, external payment instructions, and links in marketplace messages; allow an admin-reviewed exception process for legitimate delivery documents and contract details.
+- [x] Build an authenticated order-scoped message thread; buyer/supplier order parties and authorized admin can view it, with CSRF, append-only records, a 20-message/5-minute sender limit, and counterpart notifications.
+- [x] Block phone-like numbers, email addresses, URLs, and common direct-contact / external-payment phrases in order messages. (No exception workflow yet; legitimate sensitive attachments should not be sent in chat.)
 - [ ] Add abuse reports, evidence retention, moderation actions, and a transparent policy before enabling any commercial anti-circumvention enforcement.
-- [ ] Run buyer/supplier privacy and order-message tests on an executing CI runner; test public listing, RFQ, quote, accepted order, order lifecycle, admin visibility, and data export boundaries.
+- [ ] Execute the new buyer/supplier order-messaging tests on a functioning CI runner; code and regression assertions are committed, but no successful run has been verified.
 
-Contact masking is implemented as a friction and privacy control, not a guarantee against external discovery or off-platform negotiation. The MVP still does not hold funds or process supplier-buyer payments.
+Contact masking is implemented as a friction and privacy control, not a guarantee against external discovery or off-platform negotiation. The MVP still does not hold funds or process supplier-buyer payments.\n\nMessaging now provides a platform conversation surface for each order. It is not escrow or payment processing; the current detection is a friction layer and can have false positives/negatives. User reporting, admin message moderation, and CI evidence remain open release work.\n
