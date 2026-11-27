@@ -774,7 +774,8 @@ def create_app(test_config=None):
             rfqs = RFQ.query.filter_by(buyer_company_id=current_user.company_id).order_by(RFQ.created_at.desc()).all()
             return page("Dashboard Buyer", """<h1>Dashboard Buyer</h1><a class="btn" href="/buyer/rfq/new">Buat RFQ</a>
             {% for r in rfqs %}<article class="item"><h3>{{ r.title }}</h3><p>{{ r.category }} · {{ r.quantity }} {{ r.unit }} · {{ r.city }}</p>
-            <p>Status: {{ r.status }} · {{ r.quotes|length }} penawaran</p><a href="/buyer/rfq/{{ r.id }}">Lihat penawaran</a> · <a href="/rfq/{{ r.id }}/messages">Pesan di AlatHub</a></article>{% else %}<p>Belum ada RFQ.</p>{% endfor %}""", rfqs=rfqs)
+            <p>Status: {{ r.status }} · {{ r.quotes|length }} penawaran</p><a href="/buyer/rfq/{{ r.id }}">Lihat penawaran</a> · <a href="/rfq/{{ r.id }}/messages">Pesan di AlatHub</a>
+            {% if r.status == 'open' %}<form method="post" action="/buyer/rfq/{{ r.id }}/close"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button name="confirm" value="yes">Tutup RFQ</button></form>{% endif %}</article>{% else %}<p>Belum ada RFQ.</p>{% endfor %}""", rfqs=rfqs)
         if current_user.role == "supplier":
             company = current_user.company
             rfqs = RFQ.query.join(Company, RFQ.buyer_company_id == Company.id).filter(
@@ -931,6 +932,28 @@ def create_app(test_config=None):
         <label>Tanggal kebutuhan (opsional)</label><input name="needed_date" type="date" min="{{ today }}">
         <label>Spesifikasi / ruang lingkup</label><textarea name="description" required></textarea><button>Publikasikan RFQ</button></form></div>""", today=__import__("datetime").date.today().isoformat())
 
+    @app.post("/buyer/rfq/<int:rfq_id>/close")
+    @role_required("buyer")
+    def close_rfq(rfq_id):
+        rfq = db.get_or_404(RFQ, rfq_id)
+        if rfq.buyer_company_id != current_user.company_id:
+            abort(404)
+        if rfq.status != "open":
+            abort(409, description="Hanya RFQ yang masih terbuka dapat ditutup.")
+        if Order.query.filter_by(rfq_id=rfq.id).first():
+            abort(409, description="RFQ yang sudah menjadi order tidak dapat ditutup.")
+        rfq.status = "closed"
+        db.session.add(AuditLog(actor_user_id=current_user.id, event="RFQ_CLOSED",
+            object_type="rfq", object_id=rfq.id, details="Buyer menutup RFQ; penawaran baru dihentikan."))
+        supplier_ids = {quote.supplier_company_id for quote in rfq.quotes}
+        for supplier_id in supplier_ids:
+            notify_company(supplier_id, "RFQ ditutup",
+                f"Buyer telah menutup RFQ: {rfq.title}. Penawaran baru tidak lagi diterima.",
+                url_for("dashboard"))
+        db.session.commit()
+        flash("RFQ berhasil ditutup. Supplier tidak dapat mengirim penawaran baru.")
+        return redirect(url_for("buyer_rfq", rfq_id=rfq.id))
+
     @app.get("/buyer/rfq/<int:rfq_id>")
     @role_required("buyer")
     def buyer_rfq(rfq_id):
@@ -943,6 +966,7 @@ def create_app(test_config=None):
         ))
         today = __import__("datetime").date.today()
         return page("Penawaran RFQ", """<h1>{{ rfq.title }}</h1><p>{{ rfq.category }} · {{ rfq.quantity }} {{ rfq.unit }} · Tanggal kebutuhan: {{ rfq.needed_date or "Belum ditentukan" }}</p>
+        {% if rfq.status == 'open' %}<form method="post" action="/buyer/rfq/{{ rfq.id }}/close"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button name="confirm" value="yes">Tutup RFQ dan hentikan penawaran</button></form>{% else %}<p class="pill">RFQ tidak lagi menerima penawaran baru</p>{% endif %}
         <p>Penawaran diurutkan berdasarkan estimasi total biaya (harga × jumlah + pajak + pengiriman/mobilisasi). Perbandingan ini membantu evaluasi; pastikan spesifikasi dan ruang lingkup setara sebelum memilih.</p>
         {% if quotes %}<div class="panel"><h2>Perbandingan penawaran</h2><div style="overflow-x:auto"><table><thead><tr><th>Supplier</th><th>Verifikasi</th><th>Harga satuan</th><th>Pajak</th><th>Pengiriman/mobilisasi</th><th>Estimasi total</th><th>Lead time</th><th>Berlaku sampai</th><th>Status</th></tr></thead><tbody>
         {% for q in quotes %}<tr><td><a href="/supplier/company/{{ q.supplier_company_id }}">{{ q.supplier_company.name }}</a></td><td>{% if q.supplier_company.verification_status == 'verified' %}Terverifikasi{% else %}Belum terverifikasi{% endif %}</td><td>Rp {{ q.unit_price }}</td><td>Rp {{ q.tax_amount or 0 }}</td><td>Rp {{ q.delivery_charge or 0 }}</td><td><strong>Rp {{ q.unit_price * rfq.quantity + (q.tax_amount or 0) + (q.delivery_charge or 0) }}</strong></td><td>{{ q.lead_time }}</td><td>{{ q.valid_until }}</td><td>{% if q.valid_until < today and q.status in ['submitted','revised'] %}Kedaluwarsa{% else %}{{ q.status }}{% endif %}</td></tr>{% endfor %}
