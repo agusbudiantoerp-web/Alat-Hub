@@ -1090,6 +1090,8 @@ def create_app(test_config=None):
         rfq = RFQ.query.filter_by(id=rfq_id).with_for_update().populate_existing().first_or_404()
         if rfq.buyer_company_id != current_user.company_id:
             abort(404)
+        if current_user.company.verification_status != "verified":
+            abort(403, description="Perusahaan buyer harus terverifikasi untuk mengundang supplier.")
         if rfq.status != "open" or Order.query.filter_by(rfq_id=rfq.id).first():
             abort(409, description="Undangan hanya dapat dikirim selama RFQ masih terbuka.")
         supplier = db.get_or_404(Company, supplier_company_id)
