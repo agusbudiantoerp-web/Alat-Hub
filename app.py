@@ -294,6 +294,10 @@ class OrderDelivery(db.Model):
     created_by_user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at = db.Column(db.DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+    __table_args__ = (
+        db.CheckConstraint("status IN ('prepared','in_transit','delivered')",
+            name="ck_order_delivery_status"),
+    )
 
 
 class OrderDeliveryEvent(db.Model):
@@ -319,6 +323,10 @@ class GoodsReceipt(db.Model):
     receipt_status = db.Column(db.String(20), nullable=False)
     notes = db.Column(db.String(1000), nullable=False)
     received_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+    __table_args__ = (
+        db.CheckConstraint("receipt_status IN ('accepted','partial','rejected')",
+            name="ck_goods_receipt_status"),
+    )
 
 
 def current_commission_bps():
@@ -1200,10 +1208,10 @@ def create_app(test_config=None):
     @role_required("supplier")
     def update_order_delivery_status(order_id, delivery_id):
         order = db.get_or_404(Order, order_id)
-        delivery = db.session.get(OrderDelivery, delivery_id)
+        delivery = OrderDelivery.query.filter_by(id=delivery_id, order_id=order.id).with_for_update().populate_existing().first()
         if current_user.company_id != order.supplier_company_id:
             abort(404)
-        if delivery is None or delivery.order_id != order.id:
+        if delivery is None:
             abort(404)
         if GoodsReceipt.query.filter_by(delivery_id=delivery.id).first():
             abort(409, description="Status pengiriman terkunci setelah penerimaan dicatat.")
@@ -1237,10 +1245,10 @@ def create_app(test_config=None):
     @role_required("buyer")
     def record_goods_receipt(order_id, delivery_id):
         order = db.get_or_404(Order, order_id)
-        delivery = db.session.get(OrderDelivery, delivery_id)
+        delivery = OrderDelivery.query.filter_by(id=delivery_id, order_id=order.id).with_for_update().populate_existing().first()
         if current_user.company_id != order.buyer_company_id:
             abort(404)
-        if delivery is None or delivery.order_id != order.id:
+        if delivery is None:
             abort(404)
         if delivery.status != "delivered":
             abort(409, description="Buyer hanya dapat mencatat penerimaan setelah supplier menandai barang tiba.")
@@ -1272,7 +1280,11 @@ def create_app(test_config=None):
         notify_company(order.supplier_company_id, "Buyer mencatat penerimaan barang",
             f"Buyer mencatat hasil penerimaan untuk order #{order.id}: {receipt_status}.",
             url_for("order_deliveries", order_id=order.id))
-        db.session.commit()
+        try:
+            db.session.commit()
+        except IntegrityError:
+            db.session.rollback()
+            abort(409, description="Hasil penerimaan untuk pengiriman ini sudah dicatat oleh pengguna lain.")
         flash("Hasil penerimaan barang berhasil dicatat.")
         return redirect(url_for("order_deliveries", order_id=order.id))
 
