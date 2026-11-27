@@ -1,0 +1,38 @@
+# AlatHub — Production Go-Live Checklist
+
+Gunakan checklist ini bersama pemilik deployment dan operator. Jangan menandai item selesai hanya karena file konfigurasi ada di GitHub.
+
+## A. Repository dan quality gate
+- [ ] Branch/commit release ditentukan dan source ditinjau.
+- [ ] GitHub Actions memperoleh runner; compile dan seluruh pytest selesai dengan status sukses.
+- [ ] Integration test PostgreSQL dan E2E buyer → supplier → admin → order → payment → dispute/refund dijalankan.
+- [ ] Negative authorization tests: user dari company lain, role salah, user suspended, akses dokumen dan invoice.
+- [ ] Security review seluruh POST/write routes, CSRF, input/contact guard, rate limit, file upload, dan exports.
+- [ ] Dependensi ditinjau dan vulnerability scan dilakukan.
+
+## B. Infrastruktur dan konfigurasi
+- [ ] PostgreSQL production dibuat; koneksi dan migration graph diverifikasi.
+- [ ] Skema database existing diaudit sebelum migration; jangan menganggap baseline mengubah kolom.
+- [ ] Redis shared tersedia dan `RATELIMIT_STORAGE_URI` memakai Redis/TLS yang benar.
+- [ ] Private S3-compatible bucket dibuat; public access diblokir, lifecycle/retention dan backup ditetapkan.
+- [ ] Access key disimpan di secret manager/hosting env, tidak di repository atau log.
+- [ ] ClamAV daemon reachable dari web service dan scan test clean/EICAR dilakukan dalam lingkungan terkendali.
+- [ ] `SECRET_KEY` kuat dan unik; HTTPS, secure cookies, domain, email/support ownership ditetapkan.
+- [ ] Monitoring, error alert, resource limits, uptime check, dan log retention dikonfigurasi.
+
+## C. Data, recovery, and operations
+- [ ] Backup PostgreSQL dan object storage terjadwal.
+- [ ] Restore drill dilakukan ke lingkungan terpisah dan hasilnya diverifikasi.
+- [ ] Runbook incident, credential rotation, malware response, user report, dispute escalation, dan rollback disiapkan.
+- [ ] Privacy policy, terms buyer/supplier, payment/refund terms, data retention, dan contact/support channel disetujui.
+- [ ] Admin bootstrap dilakukan dengan password kuat; tidak ada demo/admin default.
+- [ ] Uji smoke pada staging: register, verify company, publish listing, RFQ, quote, accept, order, upload/download, payment review, dispute, refund.
+- [ ] Periksa bahwa kontak tidak tampil di halaman publik, notifikasi, CSV, atau metadata dokumen.
+
+## D. Release decision
+- [ ] Semua blocker keamanan dan data selesai.
+- [ ] Owner bisnis, operator, dan reviewer menyetujui go-live.
+- [ ] Deploy production dan smoke test sukses; commit SHA dan waktu deployment dicatat.
+- [ ] Rollback path terbukti.
+
+**Catatan:** pembayaran saat ini adalah pencatatan manual, bukan payment gateway/escrow. Contact filtering mengurangi kebocoran tetapi tidak menjamin buyer dan supplier tidak akan bypass. Jangan mengiklankan jaminan yang belum disediakan sistem.
