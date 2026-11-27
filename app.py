@@ -1830,6 +1830,12 @@ def create_app(test_config=None):
         quote = Quote.query.filter_by(id=quote_id).with_for_update().populate_existing().first_or_404()
         if rfq.buyer_company_id != current_user.company_id or rfq.status != "open" or quote.status not in ("submitted", "revised"):
             abort(403)
+        # A quote may remain in the database after supplier verification is revoked.
+        # Re-check the supplier's current eligibility at award time, not only at submission.
+        supplier_company = db.session.get(Company, quote.supplier_company_id)
+        if (supplier_company is None or supplier_company.id == rfq.buyer_company_id
+            or supplier_company.verification_status != "verified"):
+            abort(409, description="Supplier tidak lagi memenuhi status verifikasi AlatHub; penawaran tidak dapat dimenangkan.")
         if Order.query.filter_by(rfq_id=rfq.id).first():
             abort(409)
         from datetime import date
