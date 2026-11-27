@@ -251,3 +251,19 @@ SQLite backup creation now checks both `PRAGMA integrity_check` and `PRAGMA fore
 ## Quotation revision history completion — 2026-11-26
 
 Every pre-acceptance supplier revision now archives the previous submitted values with a monotonically increasing revision number before updating the current quote. The history table rejects UPDATE and DELETE, and dashboard queries scope history to the RFQ buyer, the submitting supplier, or admin. Regression coverage verifies the archived price/revision number and append-only protections. The test is committed but has not yet been executed successfully because GitHub Actions runner provisioning remains blocked; implementation is present, acceptance is pending.
+
+
+## Buyer/supplier contact privacy update — 2026-11-27
+
+On `development`, the dashboard data queries for buyer/supplier quotation and order views no longer select counterpart phone numbers. The UI states that contact details remain private and directs users to RFQ, quotation notes, order status, in-app notifications, and dispute handling. Admin-level account review remains separate.
+
+Regression assertions were updated for the accepted-quotation and order-confirmation paths:
+- accepted buyer quotation does not render supplier phone;
+- accepted alternative quotation does not render supplier phone;
+- supplier order confirmation does not render buyer phone.
+
+Application commit: `a1470d15e6b308cf37d3bcd6d4c375d853e7f2dc`
+Regression test commit: `7ab698a142753955d99e21a3c7382a01eb8ba009`
+Policy and FAQ copy update: `5722e539c2ec9b6b6e8fe29d2bff1f7aae63b260`
+
+The latest queried commit status returned no status checks; this is not a green CI result. The regression suite must still execute on a functioning runner. Contact masking reduces direct-lead leakage but cannot prevent external identification, and a complete order-scoped messaging/reporting system remains a follow-up before stronger platform-retention claims.
