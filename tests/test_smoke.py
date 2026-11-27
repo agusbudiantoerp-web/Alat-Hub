@@ -2731,3 +2731,70 @@ def test_order_scoped_messaging_privacy_and_contact_controls(client):
     with flask_app.app_context():
         assert db().execute("SELECT COUNT(*) FROM order_messages WHERE order_id=?",(order_id,)).fetchone()[0]==1
         assert db().execute("SELECT COUNT(*) FROM notifications WHERE user_id=? AND title='Pesan baru di order AlatHub'",(supplier_id,)).fetchone()[0]==1
+
+
+def test_order_message_reporting_and_admin_moderation(client):
+    register(client,"Supplier Abuse","supplier-abuse@example.com","supplier")
+    with flask_app.app_context():
+        supplier_id=db().execute("SELECT id FROM users WHERE email='supplier-abuse@example.com'").fetchone()["id"]
+    buyer=flask_app.test_client()
+    register(buyer,"Buyer Abuse","buyer-abuse@example.com","buyer")
+    outsider=flask_app.test_client()
+    register(outsider,"Outsider Abuse","outsider-abuse@example.com","buyer")
+    with flask_app.app_context():
+        buyer_id=db().execute("SELECT id FROM users WHERE email='buyer-abuse@example.com'").fetchone()["id"]
+        now="2026-11-27T00:00:00+00:00"
+        rfq=db().execute("""INSERT INTO rfqs
+            (buyer_id,kind,deal_type,title,description,category,quantity,unit,location,specification,status,created_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (buyer_id,"equipment","sale","RFQ report test","test","Excavator",1,"unit","Bekasi","test","awarded",now))
+        quote=db().execute("""INSERT INTO quotes
+            (rfq_id,supplier_id,price,currency,price_unit,lead_time,valid_until,notes,status,created_at,updated_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+            (rfq.lastrowid,supplier_id,1000000,"IDR","total","3 days","2099-12-31","", "accepted",now,now))
+        order=db().execute("""INSERT INTO orders
+            (rfq_id,quote_id,buyer_id,supplier_id,status,created_at,updated_at)
+            VALUES(?,?,?,?,?,?,?)""",
+            (rfq.lastrowid,quote.lastrowid,buyer_id,supplier_id,"confirmed",now,now))
+        order_id=order.lastrowid
+        db().commit()
+    login(buyer,"buyer-abuse@example.com")
+    login(client,"supplier-abuse@example.com")
+    login(outsider,"outsider-abuse@example.com")
+    url=f"/order/{order_id}/messages"
+    client.post(url,data={"_csrf":csrf(client),"body":"Please move this deal to an external messaging app."})
+    with flask_app.app_context():
+        message_id=db().execute("SELECT id FROM order_messages WHERE order_id=?",(order_id,)).fetchone()["id"]
+    assert buyer.post(f"{url}/{message_id}/report",data={
+        "_csrf":csrf(buyer),"category":"off_platform_contact",
+        "description":"Supplier requested that the buyer continue outside the platform."
+    },follow_redirects=True).status_code==200
+    assert outsider.post(f"{url}/{message_id}/report",data={
+        "_csrf":csrf(outsider),"category":"spam",
+        "description":"This report should be rejected by order authorization."
+    }).status_code==403
+    assert client.post(f"{url}/{message_id}/report",data={
+        "_csrf":csrf(client),"category":"spam",
+        "description":"A sender must not report their own message."
+    }).status_code==403
+    duplicate=buyer.post(f"{url}/{message_id}/report",data={
+        "_csrf":csrf(buyer),"category":"spam",
+        "description":"Duplicate open report must be suppressed."
+    },follow_redirects=True)
+    assert b"masih ditinjau" in duplicate.data
+    with flask_app.app_context():
+        rows=db().execute("SELECT * FROM order_message_reports WHERE message_id=?",(message_id,)).fetchall()
+        assert len(rows)==1 and rows[0]["status"]=="pending"
+        assert db().execute("SELECT COUNT(*) FROM notifications WHERE title='Laporan pesan order baru'").fetchone()[0]>=0
+    add_admin()
+    login(client,"admin@example.com")
+    assert client.get("/admin/message-reports").status_code==200
+    decision=client.post("/admin/message-reports",data={
+        "_csrf":csrf(client),"report_id":"1","status":"actioned",
+        "admin_note":"Permintaan transaksi luar platform telah ditinjau dan ditindaklanjuti."
+    },follow_redirects=True)
+    assert decision.status_code==200 and b"Keputusan moderasi pesan disimpan" in decision.data
+    with flask_app.app_context():
+        row=db().execute("SELECT status,reviewed_by FROM order_message_reports WHERE id=1").fetchone()
+        assert row["status"]=="actioned" and row["reviewed_by"] is not None
+        assert db().execute("SELECT COUNT(*) FROM audit_logs WHERE action='order_message_report_actioned' AND entity_id=1").fetchone()[0]==1
