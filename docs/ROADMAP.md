@@ -68,3 +68,6 @@ operasional dan legal selesai diverifikasi.
 
 - [x] Percakapan order buyer-supplier di dalam platform, pembatasan kontak eksternal, rate limit, audit trail, dan notifikasi.
 - [ ] Moderasi lampiran visual (OCR/QR) dan deteksi pola penyamaran kontak lanjutan.
+
+- [x] Tarif komisi supplier yang dapat dikonfigurasi admin, snapshot per order, ledger jatuh tempo setelah order selesai, pembebasan dengan alasan, dan audit trail.
+- [ ] Penagihan komisi supplier, invoice komisi, rekonsiliasi, dan settlement otomatis melalui penyedia pembayaran.
