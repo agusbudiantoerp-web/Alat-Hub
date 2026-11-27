@@ -75,3 +75,4 @@ operasional dan legal selesai diverifikasi.
 - [ ] Rekonsiliasi otomatis dan settlement melalui penyedia pembayaran; tagihan saat ini merupakan dokumen internal, bukan faktur pajak.
 
 - [x] Pencatatan penerimaan komisi supplier secara manual dengan referensi transfer, pencegahan pencatatan ganda, dan audit trail.
+- [x] Laporan operasional CSV khusus admin untuk order, pembayaran, komisi, dan sengketa dengan filter tanggal UTC dan perlindungan formula spreadsheet.
