@@ -455,6 +455,14 @@ def create_app(test_config=None):
         else:
             app.config["SECRET_KEY"] = "local-development-only-change-me"
 
+    if os.getenv("FLASK_ENV") == "production" and not app.config.get("TESTING"):
+        limiter_uri = (app.config.get("RATELIMIT_STORAGE_URI") or "").strip().lower()
+        if not limiter_uri.startswith(("redis://", "rediss://")):
+            raise RuntimeError("Production wajib memakai Redis bersama melalui RATELIMIT_STORAGE_URI; memory:// tidak aman untuk multi-worker.")
+        required_storage = ("OBJECT_STORAGE_BUCKET", "OBJECT_STORAGE_ACCESS_KEY", "OBJECT_STORAGE_SECRET_KEY")
+        if not all(app.config.get(key) for key in required_storage):
+            raise RuntimeError("Production wajib mengonfigurasi bucket object storage privat beserta access key dan secret key; penyimpanan lokal tidak tahan restart/ephemeral hosting.")
+
     db.init_app(app)
     migrate.init_app(app, db, compare_type=True)
     login_manager.init_app(app)
