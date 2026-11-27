@@ -118,3 +118,12 @@ The CI workflow runs the automated suite on pushes and pull requests to `main`.
 Never commit `.env`, secrets, database files, private customer data, uploaded
 documents, or virtual environments. Report security issues privately to the repository
 owner.
+
+
+### Invoice dan pembayaran (tahap awal)
+
+- Saat buyer menerima penawaran, AlatHub membuat **proforma invoice** bernomor unik yang menyimpan snapshot buyer, supplier, kuantitas, harga, pajak, mobilisasi/pengiriman, dan total. Dokumen dapat dibuka dari halaman order dan dicetak/disimpan sebagai PDF melalui browser.
+- Buyer dapat mengirim referensi transfer bank dari halaman order. Konfirmasi berstatus `submitted` dan tidak dianggap lunas.
+- Admin memeriksa mutasi bank secara manual melalui menu **Verifikasi pembayaran** (`/admin/payments`), lalu menetapkan `verified` atau `rejected`. Keputusan dicatat dalam audit trail dan diberitahukan kepada kedua perusahaan.
+- Bukti transfer dapat dilampirkan melalui unggahan dokumen privat pada order.
+- **Batasan penting:** ini belum merupakan payment gateway, virtual account, escrow, settlement, refund, atau rekening penampung. AlatHub tidak menerima atau memindahkan dana secara otomatis. Admin harus memverifikasi transaksi pada kanal perbankan yang sah. Proforma invoice bukan faktur pajak dan bukan bukti pembayaran.
