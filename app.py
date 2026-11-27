@@ -4124,6 +4124,7 @@ def audit_media(delete_orphans):
     init_db()
     root=os.path.realpath(app.config["UPLOAD_FOLDER"])
     private_root=os.path.realpath(os.path.join(root,"private","company-documents"))
+    evidence_root=os.path.realpath(os.path.join(root,"private","transaction-evidence"))
     os.makedirs(root,exist_ok=True)
     listing_rows=db().execute(
         "SELECT image_filename FROM listings WHERE image_filename IS NOT NULL AND image_filename<>''"
@@ -4131,14 +4132,21 @@ def audit_media(delete_orphans):
     document_rows=db().execute(
         "SELECT stored_filename FROM company_verification_documents"
     ).fetchall()
+    evidence_rows=db().execute(
+        "SELECT stored_filename FROM transaction_attachments"
+    ).fetchall()
     listing_refs={row["image_filename"] for row in listing_rows
                   if row["image_filename"] and os.path.basename(row["image_filename"])==row["image_filename"]}
     document_refs={row["stored_filename"] for row in document_rows
+                   if row["stored_filename"] and os.path.basename(row["stored_filename"])==row["stored_filename"]}
+    evidence_refs={row["stored_filename"] for row in evidence_rows
                    if row["stored_filename"] and os.path.basename(row["stored_filename"])==row["stored_filename"]}
     missing_listing=sorted(name for name in listing_refs
                            if not os.path.isfile(os.path.join(root,name)))
     missing_documents=sorted(name for name in document_refs
                               if not os.path.isfile(os.path.join(private_root,name)))
+    missing_evidence=sorted(name for name in evidence_refs
+                             if not os.path.isfile(os.path.join(evidence_root,name)))
     def regular_files(folder):
         if not os.path.isdir(folder):
             return []
@@ -4156,6 +4164,9 @@ def audit_media(delete_orphans):
     orphan_documents=[entry for entry in regular_files(private_root)
                       if entry.name not in document_refs and
                       re.fullmatch(r"[0-9a-f]{32}[.](?:pdf|jpg|jpeg|png)",entry.name)]
+    orphan_evidence=[entry for entry in regular_files(evidence_root)
+                     if entry.name not in evidence_refs and
+                     re.fullmatch(r"[0-9a-f]{32}[.](?:jpg|png|webp)",entry.name)]
     click.echo("Listing image references: "+str(len(listing_refs)))
     click.echo("Private document references: "+str(len(document_refs)))
     click.echo("Missing listing images: "+str(len(missing_listing)))
@@ -4164,9 +4175,13 @@ def audit_media(delete_orphans):
     for name in missing_documents[:50]: click.echo("  missing private: "+name)
     click.echo("Orphan listing files: "+str(len(orphan_listing)))
     click.echo("Orphan private files: "+str(len(orphan_documents)))
+    click.echo("Transaction evidence references: "+str(len(evidence_refs)))
+    click.echo("Missing transaction evidence files: "+str(len(missing_evidence)))
+    for name in missing_evidence[:50]: click.echo("  missing evidence: "+name)
+    click.echo("Orphan transaction evidence files: "+str(len(orphan_evidence)))
     if delete_orphans:
         deleted=0
-        for folder,entries in ((root,orphan_listing),(private_root,orphan_documents)):
+        for folder,entries in ((root,orphan_listing),(private_root,orphan_documents),(evidence_root,orphan_evidence)):
             for entry in entries:
                 # Re-check the directory entry and never follow/delete symlinks.
                 try:
