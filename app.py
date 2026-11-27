@@ -654,11 +654,42 @@ def create_app(test_config=None):
             )), company.verification_status == "verified").order_by(RFQ.created_at.desc()).all()
             listings = Listing.query.filter_by(company_id=company.id).all()
             return page("Dashboard Supplier", """<h1>Dashboard Supplier</h1><p>Status perusahaan: {{ company.verification_status }}</p>
-            <a class="btn" href="/supplier/listing/new">Tambah listing</a><h2>RFQ yang cocok</h2>
+            <a class="btn" href="/supplier/listing/new">Tambah listing</a><p><a class="btn" href="/supplier/performance">Kinerja &amp; rekam jejak supplier</a></p><h2>RFQ yang cocok</h2>
             {% for r in rfqs %}<article class="item"><h3>{{ r.title }}</h3><p>{{ r.category }} · {{ r.quantity }} {{ r.unit }} · {{ r.city }}</p><a href="/supplier/rfq/{{ r.id }}">Buat penawaran</a> · <a href="/rfq/{{ r.id }}/messages">Kanal komunikasi</a></article>{% else %}<p>Belum ada RFQ yang cocok dengan kategori dan provinsi perusahaan.</p>{% endfor %}
             <h2>Listing saya</h2>{% for x in listings %}<article class="item"><b>{{ x.title }}</b> — {{ x.status }}
             {% if x.status == 'published' %}<form method="post" action="/supplier/listing/{{ x.id }}/status"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button name="action" value="pause">Jeda listing</button></form>{% elif x.status == 'paused' %}<form method="post" action="/supplier/listing/{{ x.id }}/status"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button name="action" value="resubmit">Ajukan publikasi ulang</button></form>{% endif %}</article>{% endfor %}""", rfqs=rfqs, listings=listings, company=company)
         return page("Dashboard", "<h1>Dashboard</h1><p>Peran tidak dikenal.</p>")
+
+    @app.get("/supplier/performance")
+    @role_required("supplier")
+    def supplier_performance():
+        company_id = current_user.company_id
+        company = current_user.company
+        quote_total = Quote.query.filter_by(supplier_company_id=company_id).count()
+        quote_accepted = Quote.query.filter_by(supplier_company_id=company_id, status="accepted").count()
+        quote_declined = Quote.query.filter_by(supplier_company_id=company_id, status.in_(("declined", "rejected"))).count()
+        order_total = Order.query.filter_by(supplier_company_id=company_id).count()
+        completed_orders = Order.query.filter_by(supplier_company_id=company_id, status="completed").count()
+        active_orders = Order.query.filter_by(supplier_company_id=company_id, status.in_(("created", "supplier_confirmed", "in_progress"))).count()
+        dispute_total = Dispute.query.join(Order, Dispute.order_id == Order.id).filter(Order.supplier_company_id == company_id).count()
+        dispute_open = Dispute.query.join(Order, Dispute.order_id == Order.id).filter(
+            Order.supplier_company_id == company_id, Dispute.status.in_(("open", "under_review"))
+        ).count()
+        acceptance_pct = quote_accepted / quote_total * 100 if quote_total else None
+        completion_pct = completed_orders / order_total * 100 if order_total else None
+        body = """<h1>Kinerja &amp; Rekam Jejak Supplier</h1>
+        <p>Perusahaan: <b>{{ company.name }}</b> · status verifikasi: {{ company.verification_status }}</p>
+        <p class="muted">Angka berasal dari aktivitas yang tercatat di AlatHub. Ini bukan rating pihak ketiga atau jaminan kualitas; jumlah transaksi kecil belum cukup untuk menyimpulkan performa.</p>
+        <div class="grid">
+        <article class="panel"><h2>Penawaran</h2><p>Total penawaran: <b>{{ quote_total }}</b></p><p>Diterima buyer: <b>{{ quote_accepted }}</b></p><p>Ditolak buyer: <b>{{ quote_declined }}</b></p><p>Rasio penerimaan: <b>{% if acceptance_pct is not none %}{{ "%.1f"|format(acceptance_pct) }}%{% else %}Belum ada data{% endif %}</b></p></article>
+        <article class="panel"><h2>Order</h2><p>Total order: <b>{{ order_total }}</b></p><p>Order selesai: <b>{{ completed_orders }}</b></p><p>Order aktif: <b>{{ active_orders }}</b></p><p>Rasio selesai: <b>{% if completion_pct is not none %}{{ "%.1f"|format(completion_pct) }}%{% else %}Belum ada data{% endif %}</b></p></article>
+        <article class="panel"><h2>Sengketa</h2><p>Total sengketa order: <b>{{ dispute_total }}</b></p><p>Sengketa terbuka: <b>{{ dispute_open }}</b></p><p class="muted">Sengketa bukan penilaian otomatis bahwa supplier bersalah.</p></article>
+        </div><p><a href="/dashboard">Kembali ke dashboard supplier</a></p>"""
+        return page("Kinerja Supplier", body, company=company, quote_total=quote_total,
+            quote_accepted=quote_accepted, quote_declined=quote_declined,
+            acceptance_pct=acceptance_pct, order_total=order_total,
+            completed_orders=completed_orders, active_orders=active_orders,
+            completion_pct=completion_pct, dispute_total=dispute_total, dispute_open=dispute_open)
 
     @app.route("/supplier/listing/new", methods=["GET", "POST"])
     @role_required("supplier")
