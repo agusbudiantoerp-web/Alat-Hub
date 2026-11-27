@@ -1472,7 +1472,7 @@ def create_app(test_config=None):
     @app.post("/admin/payments/<int:payment_id>/refund")
     @role_required("admin")
     def record_payment_refund(payment_id):
-        payment = db.get_or_404(PaymentRecord, payment_id)
+        payment = PaymentRecord.query.filter_by(id=payment_id).with_for_update().first_or_404()
         if payment.status != "verified":
             abort(409, description="Refund hanya dapat dicatat untuk pembayaran yang sudah diverifikasi.")
         try:
