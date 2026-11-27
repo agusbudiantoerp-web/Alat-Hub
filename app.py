@@ -1064,7 +1064,8 @@ def create_app(test_config=None):
         <p>Undangan dikirim melalui notifikasi internal. Kontak langsung buyer tidak dibagikan.</p>
         {% for supplier, invitation in eligible_suppliers %}<article class="item"><b>{{ supplier.name }}</b>
         <p>{{ supplier.city }}, {{ supplier.province }} · Profil perusahaan terverifikasi</p>
-        {% if invitation %}<span class="pill">{% if invitation.status == 'quoted' %}Penawaran diterima{% else %}Undangan terkirim{% endif %}</span>
+        {% if invitation %}<span class="pill">{% if invitation.status == 'quoted' %}Penawaran diterima{% elif invitation.status == 'declined' %}Supplier menolak{% elif invitation.status == 'withdrawn' %}Undangan dibatalkan{% elif invitation.status == 'expired' %}Undangan kedaluwarsa{% else %}Undangan terkirim{% endif %}</span>
+        {% if invitation.status == 'invited' %}<form method="post" action="/buyer/rfq/{{ rfq.id }}/invite/{{ supplier.id }}/withdraw"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="secondary">Batalkan undangan</button></form>{% endif %}
         {% else %}<form method="post" action="/buyer/rfq/{{ rfq.id }}/invite/{{ supplier.id }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Kirim undangan RFQ</button></form>{% endif %}
         </article>{% endfor %}</section>{% endif %}
         {% if quotes %}<div class="panel"><h2>Perbandingan penawaran</h2><div style="overflow-x:auto"><table><thead><tr><th>Supplier</th><th>Verifikasi</th><th>Harga satuan</th><th>Pajak</th><th>Pengiriman/mobilisasi</th><th>Estimasi total</th><th>Lead time</th><th>Berlaku sampai</th><th>Status</th></tr></thead><tbody>
@@ -1126,6 +1127,52 @@ def create_app(test_config=None):
         flash("Undangan RFQ dikirim melalui AlatHub.")
         return redirect(url_for("buyer_rfq", rfq_id=rfq.id))
 
+    @app.post("/buyer/rfq/<int:rfq_id>/invite/<int:supplier_company_id>/withdraw")
+    @role_required("buyer")
+    @limiter.limit("30 per hour")
+    def withdraw_rfq_invitation(rfq_id, supplier_company_id):
+        rfq = RFQ.query.filter_by(id=rfq_id).with_for_update().populate_existing().first_or_404()
+        if rfq.buyer_company_id != current_user.company_id:
+            abort(404)
+        if rfq.status != "open" or Order.query.filter_by(rfq_id=rfq.id).first():
+            abort(409, description="Undangan hanya dapat dibatalkan saat RFQ masih terbuka.")
+        invitation = RFQInvitation.query.filter_by(
+            rfq_id=rfq.id, supplier_company_id=supplier_company_id
+        ).with_for_update().first_or_404()
+        if invitation.status != "invited":
+            abort(409, description="Undangan yang sudah dijawab atau diproses tidak dapat dibatalkan.")
+        invitation.status = "withdrawn"
+        db.session.add(AuditLog(actor_user_id=current_user.id, event="RFQ_INVITATION_WITHDRAWN",
+            object_type="rfq", object_id=rfq.id,
+            details=f"Buyer membatalkan undangan supplier #{supplier_company_id}."))
+        notify_company(supplier_company_id, "Undangan RFQ dibatalkan",
+            "Buyer membatalkan undangan RFQ. Periksa dashboard AlatHub untuk detail.",
+            url_for("dashboard"))
+        db.session.commit()
+        flash("Undangan RFQ berhasil dibatalkan.")
+        return redirect(url_for("buyer_rfq", rfq_id=rfq.id))
+
+    @app.post("/supplier/rfq/<int:rfq_id>/invitation/decline")
+    @role_required("supplier")
+    @limiter.limit("20 per hour")
+    def decline_rfq_invitation(rfq_id):
+        rfq = db.get_or_404(RFQ, rfq_id)
+        invitation = RFQInvitation.query.filter_by(
+            rfq_id=rfq.id, supplier_company_id=current_user.company_id
+        ).with_for_update().first_or_404()
+        if rfq.status != "open" or invitation.status != "invited":
+            abort(409, description="Undangan tidak lagi dapat ditolak.")
+        invitation.status = "declined"
+        db.session.add(AuditLog(actor_user_id=current_user.id, event="RFQ_INVITATION_DECLINED",
+            object_type="rfq", object_id=rfq.id,
+            details=f"Supplier #{current_user.company_id} menolak undangan RFQ."))
+        notify_company(rfq.buyer_company_id, "Respons undangan RFQ",
+            "Supplier memilih tidak mengirim penawaran untuk RFQ ini.",
+            url_for("buyer_rfq", rfq_id=rfq.id))
+        db.session.commit()
+        flash("Undangan ditolak. Buyer menerima pembaruan melalui AlatHub.")
+        return redirect(url_for("dashboard"))
+
     @app.route("/supplier/rfq/<int:rfq_id>", methods=["GET", "POST"])
     @role_required("supplier")
     def supplier_rfq(rfq_id):
@@ -1133,6 +1180,11 @@ def create_app(test_config=None):
         company = current_user.company
         eligible = Listing.query.filter_by(company_id=company.id, category=rfq.category, status="published").first()
         if not eligible or not supplier_covers_province(company.id, company.province, rfq.province) or rfq.status != "open" or company.verification_status != "verified":
+            abort(404)
+        invitation = RFQInvitation.query.filter_by(
+            rfq_id=rfq.id, supplier_company_id=company.id
+        ).first()
+        if invitation and invitation.status in ("withdrawn", "declined", "expired"):
             abort(404)
         if request.method == "POST":
             try:
@@ -1199,7 +1251,9 @@ def create_app(test_config=None):
         existing_quote = Quote.query.filter_by(rfq_id=rfq.id, supplier_company_id=company.id).first()
         from datetime import date
         expired_existing_quote = bool(existing_quote and existing_quote.status in ("submitted", "revised") and existing_quote.valid_until < date.today())
-        return page("Kirim penawaran", """<div class="panel"><h1>{{ rfq.title }}</h1><p>{{ rfq.description }}</p><p>Tanggal kebutuhan buyer: {{ rfq.needed_date or "Belum ditentukan" }}</p>{% if expired_existing_quote %}<p class="notice">Penawaran sebelumnya telah kedaluwarsa. Perbarui harga, biaya, lead time, dan masa berlaku untuk mengirim penawaran baru kepada buyer.</p>{% elif existing_quote %}<p>Revisi ke-{{ existing_quote.revision + 1 }} diminta buyer.</p>{% endif %}<form method="post">
+        return page("Kirim penawaran", """<div class="panel"><h1>{{ rfq.title }}</h1><p>{{ rfq.description }}</p><p>Tanggal kebutuhan buyer: {{ rfq.needed_date or "Belum ditentukan" }}</p>
+        {% if invitation and invitation.status == 'invited' %}<form method="post" action="{{ url_for('decline_rfq_invitation', rfq_id=rfq.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="secondary">Tolak undangan</button></form>{% endif %}
+        {% if expired_existing_quote %}<p class="notice">Penawaran sebelumnya telah kedaluwarsa. Perbarui harga, biaya, lead time, dan masa berlaku untuk mengirim penawaran baru kepada buyer.</p>{% elif existing_quote %}<p>Revisi ke-{{ existing_quote.revision + 1 }} diminta buyer.</p>{% endif %}<form method="post">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Harga satuan (IDR)</label><input name="unit_price" type="number" min="1" value="{{ existing_quote.unit_price if existing_quote else '' }}" required>
         <label>Pajak (IDR)</label><input name="tax_amount" type="number" min="0" step="0.01" value="0"><label>Biaya pengiriman / mobilisasi (IDR)</label><input name="delivery_charge" type="number" min="0" step="0.01" value="0"><label>Lead time / ketersediaan</label><input name="lead_time" required><label>Berlaku sampai</label><input name="valid_until" type="date" required>
         <label>Ketentuan garansi / dukungan purna jual (wajib; tulis “Tidak ada garansi” bila tidak berlaku)</label><input name="warranty_terms" maxlength="500" value="{{ existing_quote.warranty_terms if existing_quote else '' }}" required>
