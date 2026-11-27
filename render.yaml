@@ -22,4 +22,14 @@ services:
           name: alathub-postgres
           property: connectionString
       - key: RATELIMIT_STORAGE_URI
-        value: memory://
+        sync: false
+      - key: OBJECT_STORAGE_BUCKET
+        sync: false
+      - key: OBJECT_STORAGE_ACCESS_KEY
+        sync: false
+      - key: OBJECT_STORAGE_SECRET_KEY
+        sync: false
+      - key: OBJECT_STORAGE_ENDPOINT_URL
+        sync: false
+      - key: OBJECT_STORAGE_REGION
+        value: us-east-1
