@@ -7,7 +7,7 @@ import csv
 from pathlib import Path
 from io import BytesIO, StringIO
 from datetime import date, datetime, timezone, timedelta
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from functools import wraps
 
 import click
@@ -1125,7 +1125,7 @@ def create_app(test_config=None):
                 db.session.commit()
                 flash(f"RFQ dibuat. {notified_companies} perusahaan supplier yang cocok telah diberi notifikasi melalui AlatHub.")
                 return redirect(url_for("dashboard"))
-            except (ValueError, TypeError) as exc:
+            except (ValueError, TypeError, InvalidOperation) as exc:
                 db.session.rollback()
                 flash(str(exc))
         return page("Buat RFQ", """<div class="panel"><h1>Buat RFQ</h1><form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
