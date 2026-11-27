@@ -61,3 +61,7 @@ The detector is heuristic and may produce false positives or miss obfuscated, en
 image-based, audio, or newly invented contact formats. It must not be treated as a
 complete anti-circumvention system. Before production release, configure and verify a reachable ClamAV service, add OCR/QR and image-based contact detection, expand adversarial bypass coverage, independently verify all write routes, and implement audited contact disclosure only for accepted orders. No contact-disclosure workflow is enabled in the
 current MVP. Do not claim that text filtering alone prevents off-platform transactions.
+
+
+### Penyaringan handle tanpa menghambat percakapan normal
+Pola handle sosial mensyaratkan penanda yang eksplisit seperti `@handle`, `:`, atau `.` setelah nama layanan. Penyebutan biasa seperti “WA untuk konfirmasi jadwal” tidak otomatis dianggap sebagai pembagian kontak. Pemeriksaan nomor telepon, email, URL, dan domain eksternal berjalan terpisah. Perubahan pola wajib disertai test positif untuk kontak dan test negatif untuk kalimat operasional normal.
