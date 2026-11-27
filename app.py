@@ -2710,6 +2710,62 @@ def admin_commission_invoices():
 
 
 
+
+
+@app.route("/admin/commercial-invoices",methods=["GET","POST"])
+@role_required("admin")
+def admin_commercial_invoices():
+    if request.method=="POST":
+        invoice_id=request.form.get("invoice_id",type=int)
+        decision=request.form.get("decision","")
+        note=request.form.get("resolution","").strip()[:2000]
+        if not invoice_id or decision not in ("acknowledged","void") or len(note)<20:
+            flash("Keputusan mediasi invoice dan alasan minimal 20 karakter wajib diisi.")
+            return redirect(url_for("admin_commercial_invoices"))
+        blocked_reason=contact_sharing_reason(note)
+        if blocked_reason:
+            record_contact_moderation("commercial_invoice",invoice_id,blocked_reason)
+            flash("Informasi kontak pribadi atau tautan eksternal tidak boleh dimasukkan ke catatan mediasi invoice.")
+            return redirect(url_for("admin_commercial_invoices"))
+        invoice=db().execute("SELECT * FROM order_commercial_invoices WHERE id=?",(invoice_id,)).fetchone()
+        if not invoice or invoice["status"]!="disputed":
+            abort(409)
+        now=datetime.now(timezone.utc).isoformat()
+        changed=db().execute(
+            """UPDATE order_commercial_invoices SET status=?,buyer_note=?,updated_at=?
+               WHERE id=? AND status='disputed'""",
+            (decision,note,now,invoice_id)
+        )
+        if changed.rowcount!=1:
+            db().rollback()
+            abort(409)
+        db().execute(
+            """INSERT INTO order_commercial_invoice_events
+               (invoice_id,actor_id,event_type,from_status,to_status,note,created_at)
+               VALUES(?,?,'admin_mediated','disputed',?,?,?)""",
+            (invoice_id,current_user()["id"],decision,note,now)
+        )
+        notify_company_members(invoice["buyer_id"],"Mediasi sengketa invoice",
+            f"Admin memutuskan invoice {invoice['invoice_number']}: {decision}.","/order/"+str(invoice["order_id"])+"/invoices")
+        notify_company_members(invoice["supplier_id"],"Mediasi sengketa invoice",
+            f"Admin memutuskan invoice {invoice['invoice_number']}: {decision}.","/order/"+str(invoice["order_id"])+"/invoices")
+        audit("commercial_invoice_admin_"+decision,"commercial_invoice",invoice_id,note)
+        db().commit()
+        flash("Keputusan mediasi invoice berhasil dicatat.")
+        return redirect(url_for("admin_commercial_invoices"))
+    rows=db().execute(
+        """SELECT i.*,b.company AS buyer_company,s.company AS supplier_company
+           FROM order_commercial_invoices i
+           JOIN users b ON b.id=i.buyer_id JOIN users s ON s.id=i.supplier_id
+           ORDER BY CASE i.status WHEN 'disputed' THEN 0 WHEN 'issued' THEN 1 ELSE 2 END,i.id DESC
+           LIMIT 500"""
+    ).fetchall()
+    body="""<h1>Mediasi invoice komersial</h1>{% for i in rows %}<div class=card><b>{{i.invoice_number}} · {{i.status|upper}}</b>
+    <p>Order #{{i.order_id}} · Buyer {{i.buyer_company}} · Supplier {{i.supplier_company}}</p>
+    <p>Total IDR {{'{:,.0f}'.format(i.total_amount)}} · Jatuh tempo {{i.due_at}}</p><p>Catatan buyer: {{i.buyer_note}}</p>
+    {% if i.status=='disputed' %}<form method=post><input type=hidden name=_csrf value="{{csrf}}"><input type=hidden name=invoice_id value="{{i.id}}"><textarea name=resolution minlength=20 maxlength=2000 required placeholder="Alasan mediasi minimal 20 karakter"></textarea><button name=decision value=acknowledged>Akui invoice</button><button name=decision value=void class=danger>Batalkan invoice</button></form>{% endif %}</div>{% else %}<p>Belum ada invoice komersial.</p>{% endfor %}"""
+    return page("Mediasi invoice komersial",body,rows=rows)
+
 @app.route("/admin/warranty-claims",methods=["GET","POST"])
 @role_required("admin")
 def admin_warranty_claims():
@@ -4038,7 +4094,7 @@ def dashboard():
             "active_orders":conn.execute("SELECT COUNT(*) FROM orders WHERE status IN ('awaiting_supplier_confirmation','confirmed','in_progress')").fetchone()[0],
         }
     body="""<h1>Dashboard {{u.company}}</h1><p class=muted>Peran: {{u.role}}</p>
-    {% if u.role=='admin' %}<p><a class=btn href=/admin/reports>Moderasi laporan listing</a> <a class=btn href=/admin/disputes>Penanganan sengketa</a> <a class=btn href=/admin/warranty-claims>Mediasi klaim garansi</a> <a class=btn href=/admin/contact-moderation>Audit moderasi kontak</a> <a class=btn href=/admin/billing>Administrasi invoice</a></p><div class=grid><div class=card><small>Total akun</small><h2>{{stats.users}}</h2></div><div class=card><small>Supplier aktif</small><h2>{{stats.suppliers}}</h2></div><div class=card><small>Buyer aktif</small><h2>{{stats.buyers}}</h2></div><div class=card><small>Listing menunggu</small><h2>{{stats.pending_listings}}</h2></div><div class=card><small>RFQ terbuka</small><h2>{{stats.open_rfqs}}</h2></div><div class=card><small>Order berjalan</small><h2>{{stats.active_orders}}</h2></div></div>{% endif %}
+    {% if u.role=='admin' %}<p><a class=btn href=/admin/reports>Moderasi laporan listing</a> <a class=btn href=/admin/disputes>Penanganan sengketa</a> <a class=btn href=/admin/warranty-claims>Mediasi klaim garansi</a> <a class=btn href=/admin/commercial-invoices>Mediasi invoice komersial</a> <a class=btn href=/admin/contact-moderation>Audit moderasi kontak</a> <a class=btn href=/admin/billing>Administrasi invoice</a></p><div class=grid><div class=card><small>Total akun</small><h2>{{stats.users}}</h2></div><div class=card><small>Supplier aktif</small><h2>{{stats.suppliers}}</h2></div><div class=card><small>Buyer aktif</small><h2>{{stats.buyers}}</h2></div><div class=card><small>Listing menunggu</small><h2>{{stats.pending_listings}}</h2></div><div class=card><small>RFQ terbuka</small><h2>{{stats.open_rfqs}}</h2></div><div class=card><small>Order berjalan</small><h2>{{stats.active_orders}}</h2></div></div>{% endif %}
     {% if u.role=='supplier' %}<p>{% if can_manage_listing %}<a class=btn href=/listing/new>Tambah listing</a>{% endif %} {% if membership and membership.role in ['owner','company_admin','supplier_manager','finance'] %}<a class=btn href=/supplier/verification>Verifikasi perusahaan</a>{% endif %} {% if can_manage_finance %}<a class=btn href=/billing/invoices>Invoice perusahaan</a>{% endif %}</p><p class=muted>Status dokumen terakhir (pemeriksaan internal AlatHub): {{supplier_doc_status.status if supplier_doc_status else 'Belum dikirim'}}</p><p class=muted>Paket: {{supplier_plan.plan_code if supplier_plan else 'starter'}} · Listing: {{supplier_listing_count}} / {{'∞' if supplier_plan and supplier_plan.plan_code=='enterprise' else 50 if supplier_plan and supplier_plan.plan_code=='growth' else 10}}</p>{% elif u.role=='buyer' and can_create_rfq %}<p><a class=btn href=/rfq/new>Buat RFQ</a></p>{% endif %}
     {% if u.role in ['supplier','admin'] %}<h2>Listing</h2><table><tr><th>Nama</th><th>Jenis</th><th>Transaksi</th><th>Status</th><th>Aksi</th></tr>{% for x in listings %}<tr><td>{{x.title}}</td><td>{{x.kind}}</td><td>{{'Sewa' if x.deal_type=='rent' else 'Jual'}}</td><td>{{x.status}}{% if x.moderation_note %}<br><small>Catatan: {{x.moderation_note}}</small>{% endif %}</td><td>{% if u.role=='supplier' and can_manage_listing %}<a href=/listing/{{x.id}}/edit>Edit listing</a>{% elif u.role=='admin' and x.status=='pending' %}{% for a in ['approved','rejected'] %}<form method=post style=display:inline action=/admin/listing/{{x.id}}/{{a}}><input type=hidden name=_csrf value='{{csrf}}'>{% if a=='rejected' %}<input name=reason placeholder='Alasan penolakan (min. 10 karakter)' required minlength=10>{% endif %}<button>{{a}}</button></form>{% endfor %}{% elif u.role=='admin' and x.status=='approved' %}<form method=post action=/admin/listing/{{x.id}}/inactive><input type=hidden name=_csrf value='{{csrf}}'><input name=reason required minlength=10 maxlength=500 placeholder="Alasan penonaktifan min. 10 karakter"><button>Nonaktifkan</button></form>{% elif u.role=='admin' and x.status in ['inactive','rejected'] %}<form method=post action=/admin/listing/{{x.id}}/approved><input type=hidden name=_csrf value='{{csrf}}'><button>Aktifkan kembali</button></form>{% endif %}</td></tr>{% endfor %}</table>{% endif %}
     <h2>RFQ</h2><div class=grid>{% for r in rfqs %}<div class=card><b>{{r.title}}</b><p>{{r.category}} · {{r.quantity}} {{r.unit}} · {{r.location}} · {{'Sewa' if r.deal_type=='rent' else 'Jual'}}</p>{% for item in rfq_items_map[r.id] %}<p><b>{{item.name}}</b> · {{item.quantity}} {{item.unit}}<br><small>{{item.specification}}</small></p>{% endfor %}<small>Dibutuhkan: {{r.needed_by or 'Tanggal belum ditentukan'}} · {{r.status}}</small>{% if u.role=='supplier' and rfq_match_map.get(r.id) %}<p class=pill>Katalog cocok: {{rfq_match_map[r.id].matched_count}} / {{rfq_match_map[r.id].total_count}} item (indikatif)</p>{% endif %}{% if u.role=='supplier' and can_submit_quote %}<p><a class=btn href=/quote/{{r.id}}>Kirim penawaran</a></p>{% elif u.role=='buyer' and can_manage_rfq and r.status=='open' %}<form method=post action=/rfq/{{r.id}}/cancel><input type=hidden name=_csrf value='{{csrf}}'><button>Batalkan RFQ</button></form>{% endif %}</div>{% endfor %}</div>
