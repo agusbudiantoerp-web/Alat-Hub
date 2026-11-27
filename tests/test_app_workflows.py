@@ -2055,16 +2055,32 @@ def test_admin_can_record_bounded_audited_refund_only_for_verified_payment(clien
         "amount": "100000.00", "transaction_reference": "REFUND-PART-1",
         "admin_note": "Referensi duplikat"
     }).status_code == 409
+    assert client.post(f"/orders/{order_id}/status", data={
+        "status": "cancelled", "reason": "Refund belum lengkap"
+    }).status_code == 409
+    assert client.post(f"/orders/{order_id}/status", data={
+        "status": "in_progress", "reason": "Mencoba lanjut setelah refund sebagian"
+    }).status_code == 409
+    second = admin.post(f"/admin/payments/{payment_id}/refund", data={
+        "amount": "600000.00", "transaction_reference": "REFUND-PART-2",
+        "admin_note": "Sisa pengembalian dana telah ditransfer"
+    })
+    assert second.status_code == 302
+    cancelled = client.post(f"/orders/{order_id}/status", data={
+        "status": "cancelled", "reason": "Seluruh dana telah dikembalikan"
+    })
+    assert cancelled.status_code == 302
     with app.app_context():
         rows = PaymentRefund.query.filter_by(payment_id=payment_id).all()
-        assert len(rows) == 1
-        assert rows[0].amount == Decimal("400000.00")
+        assert len(rows) == 2
+        assert sum((row.amount for row in rows), Decimal("0")) == Decimal("1000000.00")
         assert db.session.get(PaymentRecord, payment_id).status == "verified"
-        assert db.session.get(Order, order_id).status == "created"
+        assert db.session.get(Order, order_id).status == "cancelled"
         assert AuditLog.query.filter_by(event="PAYMENT_REFUND_RECORDED",
-            object_type="order", object_id=order_id).count() == 1
+            object_type="order", object_id=order_id).count() == 2
 
     order_page = client.get(f"/orders/{order_id}")
     assert order_page.status_code == 200
     assert b"Riwayat refund tercatat" in order_page.data
     assert b"REFUND-PART-1" in order_page.data
+    assert b"REFUND-PART-2" in order_page.data
