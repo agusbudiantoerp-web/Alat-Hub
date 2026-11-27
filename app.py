@@ -1787,6 +1787,53 @@ def create_app(test_config=None):
             orders_active=orders_active, orders_completed=orders_completed,
             payments_pending=payments_pending, disputes_open=disputes_open, oldest_hours=oldest_hours)
 
+    @app.get("/admin/disputes")
+    @role_required("admin")
+    def admin_dispute_queue():
+        status_filter = request.args.get("status", "open").strip()
+        age_filter = request.args.get("age", "all").strip()
+        if status_filter not in ("open", "under_review", "all"):
+            abort(400, description="Filter status sengketa tidak valid.")
+        if age_filter not in ("all", "24", "72"):
+            abort(400, description="Filter umur sengketa tidak valid.")
+        query = Dispute.query.filter(Dispute.status.in_(("open", "under_review")))
+        if status_filter != "all":
+            query = query.filter(Dispute.status == status_filter)
+        cutoff_hours = int(age_filter) if age_filter != "all" else None
+        disputes = query.order_by(Dispute.created_at.asc()).limit(300).all()
+        now = utcnow()
+        rows = []
+        for dispute in disputes:
+            created = dispute.created_at
+            if created.tzinfo is None:
+                created = created.replace(tzinfo=timezone.utc)
+            age_hours = max(0, int((now - created).total_seconds() // 3600))
+            if cutoff_hours is not None and age_hours < cutoff_hours:
+                continue
+            rows.append({"dispute": dispute, "age_hours": age_hours,
+                "priority": "Prioritas tinggi" if age_hours >= 72 else ("Perlu perhatian" if age_hours >= 24 else "Normal")})
+        body = """
+        <section class="panel"><h1>Antrean Sengketa</h1>
+        <p>Urutan paling lama lebih dahulu. Ambang 24/72 jam adalah indikator operasional internal, bukan SLA yang dijanjikan kepada pengguna.</p>
+        <form method="get" class="item"><label>Status</label><select name="status">
+        <option value="open" {% if status_filter == 'open' %}selected{% endif %}>Baru / terbuka</option>
+        <option value="under_review" {% if status_filter == 'under_review' %}selected{% endif %}>Dalam pemeriksaan</option>
+        <option value="all" {% if status_filter == 'all' %}selected{% endif %}>Semua aktif</option></select>
+        <label>Umur minimum</label><select name="age">
+        <option value="all" {% if age_filter == 'all' %}selected{% endif %}>Semua umur</option>
+        <option value="24" {% if age_filter == '24' %}selected{% endif %}>24 jam</option>
+        <option value="72" {% if age_filter == '72' %}selected{% endif %}>72 jam</option></select><button>Filter antrean</button></form>
+        <p>Ditampilkan maksimal 300 sengketa aktif.</p>
+        {% for row in rows %}<article class="item"><b>Order #{{ row.dispute.order_id }} · {{ row.dispute.category }}</b>
+        <p>Status: {{ row.dispute.status }} · Umur: <b>{{ row.age_hours }} jam</b> · {{ row.priority }}</p>
+        <p>{{ row.dispute.description }}</p>
+        <form method="post" action="/admin/dispute/{{ row.dispute.id }}/resolve"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <select name="status"><option value="under_review">Dalam pemeriksaan</option><option value="resolved">Selesai</option><option value="rejected">Ditolak</option></select>
+        <textarea name="resolution_note" placeholder="Catatan tindak lanjut / penyelesaian"></textarea><button>Perbarui sengketa</button></form></article>
+        {% else %}<p>Tidak ada sengketa yang cocok dengan filter.</p>{% endfor %}
+        </section>"""
+        return page("Antrean Sengketa", body, rows=rows, status_filter=status_filter, age_filter=age_filter)
+
     @app.get("/admin")
     @role_required("admin")
     def admin_dashboard():
@@ -1815,7 +1862,7 @@ def create_app(test_config=None):
         companies = company_query.order_by(Company.created_at.desc()).limit(100).all()
         listings = listing_query.order_by(Listing.created_at.desc()).limit(100).all()
         disputes = Dispute.query.filter(Dispute.status.in_(("open", "under_review"))).order_by(Dispute.created_at.asc()).limit(100).all()
-        return page("Admin", """<h1>Admin Control Center</h1><p><a class="btn" href="/admin/audit">Lihat audit trail</a> · <a class="btn" href="/admin/audit/export.csv">Ekspor audit CSV</a> · <a class="btn" href="/admin/reports">Laporan operasional</a> · <a class="btn" href="/admin/operations">Ringkasan operasional</a></p>
+        return page("Admin", """<h1>Admin Control Center</h1><p><a class="btn" href="/admin/audit">Lihat audit trail</a> · <a class="btn" href="/admin/audit/export.csv">Ekspor audit CSV</a> · <a class="btn" href="/admin/reports">Laporan operasional</a> · <a class="btn" href="/admin/disputes">Antrean sengketa</a> · <a class="btn" href="/admin/operations">Ringkasan operasional</a></p>
         <form method="get" class="panel"><label>Pencarian perusahaan / listing / lokasi</label><input name="q" value="{{ search_text }}" maxlength="100" placeholder="Nama perusahaan, excavator, spare part, kota">
         <div class="grid"><div><label>Status perusahaan</label><select name="company_status"><option value="">Semua</option>{% for s in ['pending','verified','rejected','suspended'] %}<option value="{{ s }}" {% if company_status == s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></div>
         <div><label>Status listing</label><select name="listing_status"><option value="">Semua</option>{% for s in ['pending_review','published','paused','rejected'] %}<option value="{{ s }}" {% if listing_status == s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></div></div><button>Filter data</button> <a href="/admin">Reset</a>
