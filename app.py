@@ -234,6 +234,7 @@ def create_app(test_config=None):
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=os.getenv("FLASK_ENV") == "production",
         MAX_CONTENT_LENGTH=8 * 1024 * 1024,
+        RATELIMIT_STORAGE_URI=os.getenv("RATELIMIT_STORAGE_URI", "memory://"),
     )
     if test_config:
         app.config.update(test_config)
@@ -834,7 +835,31 @@ def create_app(test_config=None):
 
     @app.get("/health")
     def health():
-        return {"status": "ok", "service": "alathub"}, 200
+        try:
+            db.session.execute(db.text("SELECT 1"))
+            return {"status": "ok", "service": "alathub", "database": "ready"}, 200
+        except Exception:
+            db.session.rollback()
+            app.logger.exception("AlatHub health check could not reach the database")
+            return {"status": "degraded", "service": "alathub", "database": "unavailable"}, 503
+
+    @app.after_request
+    def security_headers(response):
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        response.headers.setdefault("Content-Security-Policy",
+            "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+            "form-action 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'")
+        if app.config.get("SESSION_COOKIE_SECURE"):
+            response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+        return response
+
+    @app.errorhandler(429)
+    def too_many_requests(error):
+        return page("Terlalu banyak permintaan",
+            "<div class='panel'><h1>Permintaan terlalu sering</h1><p>Silakan tunggu beberapa saat sebelum mencoba kembali.</p></div>"), 429
 
     @app.errorhandler(403)
     def forbidden(error):
