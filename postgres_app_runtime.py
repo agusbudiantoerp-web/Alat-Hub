@@ -24,6 +24,7 @@ APPLICATION_MIGRATIONS = (
     (13, "commission accrual review ledger"),
     (14, "commission accrual invoice issuance links"),
     (15, "append-only quotation revision history"),
+    (16, "order-scoped append-only platform messaging"),
 )
 
 
