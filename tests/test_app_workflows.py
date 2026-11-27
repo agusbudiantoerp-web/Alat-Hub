@@ -52,7 +52,7 @@ def register(client, role, email, company):
 def test_production_requires_shared_rate_limits_and_private_object_storage(monkeypatch):
     monkeypatch.setenv("FLASK_ENV", "production")
     monkeypatch.setenv("SECRET_KEY", "production-test-secret")
-    monkeypatch.setenv("DATABASE_URL", "sqlite:///production-guard-test.db")
+    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://user:pass@db.example/alathub")
     monkeypatch.setenv("RATELIMIT_STORAGE_URI", "memory://")
     for key in ("OBJECT_STORAGE_BUCKET", "OBJECT_STORAGE_ACCESS_KEY", "OBJECT_STORAGE_SECRET_KEY"):
         monkeypatch.delenv(key, raising=False)
@@ -70,6 +70,27 @@ def test_production_requires_shared_rate_limits_and_private_object_storage(monke
     with pytest.raises(RuntimeError, match="CLAMAV_HOST"):
         create_app()
 
+
+def test_production_startup_rejects_sqlite_database(monkeypatch):
+    monkeypatch.setenv("FLASK_ENV", "production")
+    monkeypatch.setenv("SECRET_KEY", "production-test-secret")
+    monkeypatch.setenv("DATABASE_URL", "sqlite:///unsafe.db")
+    with pytest.raises(RuntimeError, match="PostgreSQL terkelola"):
+        create_app()
+
+
+def test_production_startup_rejects_insecure_object_storage_endpoint(monkeypatch):
+    monkeypatch.setenv("FLASK_ENV", "production")
+    monkeypatch.setenv("SECRET_KEY", "production-test-secret")
+    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://user:pass@db.example/alathub")
+    monkeypatch.setenv("RATELIMIT_STORAGE_URI", "redis://redis.example:6379/0")
+    monkeypatch.setenv("OBJECT_STORAGE_BUCKET", "alathub-private")
+    monkeypatch.setenv("OBJECT_STORAGE_ACCESS_KEY", "access")
+    monkeypatch.setenv("OBJECT_STORAGE_SECRET_KEY", "secret")
+    monkeypatch.setenv("OBJECT_STORAGE_ENDPOINT_URL", "http://storage.example")
+    monkeypatch.setenv("CLAMAV_HOST", "clamav")
+    with pytest.raises(RuntimeError, match="HTTPS"):
+        create_app()
 
 def test_registration_and_role_scoped_dashboard(client):
     response = register(client, "buyer", "buyer@company.test", "PT Buyer")
