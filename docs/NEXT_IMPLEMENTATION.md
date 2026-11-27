@@ -156,3 +156,13 @@ Do not advertise AlatHub as production-ready or invite real transactions until C
 - [ ] Shared object storage, malware scanning of broader file types, retention/deletion governance, off-site encrypted backup, and production storage review remain open.
 - [ ] Quantity-per-line BAST reconciliation, participant signatures, and carrier integrations remain future work.
 - [ ] Regression tests added but not run; defer the full acceptance suite to the agreed consolidated test phase.
+
+
+## RC20 — moderation appeal and human review
+- [x] Users can view their own contact-filter event metadata and submit one appeal per event.
+- [x] Appeals retain explanation and context metadata only; the rejected original content remains unavailable and is never reconstructed.
+- [x] Admin can accept/reject pending appeals with a reason; conditional updates prevent duplicate decisions.
+- [x] Appeal event history is append-only and the appellant receives an in-app notification.
+- [x] An accepted appeal is case-specific and does not create a bypass allow-list.
+- [ ] Moderation rules, SLA, reviewer staffing, and escalation thresholds need operational definition.
+- [ ] Regression tests added but not run; include false-positive, duplicate, cross-user, and concurrent-decision cases in the consolidated acceptance run.
