@@ -26,7 +26,11 @@ move a transaction off-platform.
 ## Technical controls (layered)
 
 - `services/contact_guard.py` detects common email, phone, URL, social-handle, and
-  simple obfuscated-contact patterns in plain text. Current server-side checks cover
+  simple obfuscated-contact patterns in plain text. Before scanning it normalizes Unicode
+  compatibility forms, removes zero-width formatting characters, and recognizes common
+  bracketed `[at]` / `[dot]` email separators. This raises the cost of casual evasion but
+  does not defeat deliberate encoding, spacing, screenshots, or human-assisted exchange.
+  Current server-side checks cover
   company registration fields, listing text fields, RFQ text fields, quotation notes
   and lead time, order status notes, and RFQ messages. This remains heuristic defense
   in depth, not a guarantee against circumvention.
