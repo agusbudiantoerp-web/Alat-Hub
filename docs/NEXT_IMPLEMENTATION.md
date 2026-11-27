@@ -104,3 +104,14 @@ Do not advertise AlatHub as production-ready or invite real transactions until C
 - [x] Regression test ditambahkan untuk lifecycle dan isolasi perusahaan.
 - [ ] Belum diuji; menunggu acceptance menyeluruh.
 - [ ] Bukti foto/video, SLA klaim, retur/RMA, pengiriman pengganti, dan mediasi admin masih perlu dikembangkan.
+
+
+## RC16 — commercial invoice lifecycle
+- [x] Supplier menerbitkan invoice untuk order dengan nomor, subtotal, pajak, total, dan jatuh tempo.
+- [x] Total invoice dibatasi oleh sisa nilai quotation/PO yang diterima.
+- [x] Nomor invoice unik pada tingkat organisasi supplier.
+- [x] Buyer dapat mengakui atau menyengketakan invoice.
+- [x] Supplier dapat membatalkan invoice issued/disputed dengan alasan dan audit.
+- [x] Event invoice append-only; regression test ditambahkan.
+- [ ] Belum diuji; menunggu acceptance menyeluruh.
+- [ ] Payment provider, settlement, refund, tax invoice, dan rekonsiliasi bank masih belum terintegrasi.
