@@ -562,6 +562,8 @@ def init_db():
         (14,"commission accrual invoice issuance links"),
         (15,"append-only quotation revision history"),
         (16,"order-scoped append-only platform messaging"),
+        (17,"order message abuse reports and admin moderation"),
+        (18,"completed-order mutual ratings"),
     ]
     for version,name in migration_rows:
         conn.execute(
