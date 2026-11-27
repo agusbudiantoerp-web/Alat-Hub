@@ -91,3 +91,28 @@ def test_free_text_at_limit_is_allowed():
 
     value = "x" * MAX_SAFE_TEXT_LENGTH
     assert require_platform_safe_text(value) == value
+
+
+
+@pytest.mark.parametrize(
+    "message,category",
+    [
+        ("Email: procurement%40example.com", "email"),
+        ("Kontak: 0812&#45;3456&#45;7890", "phone"),
+        ("Katalog: https&#58;&#47;&#47;example.com/unit", "external_url"),
+        ("Email: procurement%20at%20example%20dot%20com", "obfuscated_contact"),
+        ("Link: https%253A%252F%252Fexample.com", "external_url"),
+    ],
+)
+def test_contact_guard_detects_percent_encoded_and_html_encoded_content(message, category):
+    result = scan_contact_text(message)
+    assert result.blocked is True
+    assert category in result.categories
+    assert "[kontak disembunyikan]" in result.masked_text
+
+
+def test_contact_guard_keeps_ordinary_percent_and_html_text():
+    message = "Diskon 10% untuk unit &amp; attachment dokumen penawaran."
+    result = scan_contact_text(message)
+    assert result.blocked is False
+    assert result.masked_text == message
