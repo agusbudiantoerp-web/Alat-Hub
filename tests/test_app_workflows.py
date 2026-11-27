@@ -2058,7 +2058,7 @@ def test_admin_can_record_bounded_audited_refund_only_for_verified_payment(clien
     assert client.post(f"/orders/{order_id}/status", data={
         "status": "cancelled", "reason": "Refund belum lengkap"
     }).status_code == 409
-    assert client.post(f"/orders/{order_id}/status", data={
+    assert admin.post(f"/orders/{order_id}/status", data={
         "status": "in_progress", "reason": "Mencoba lanjut setelah refund sebagian"
     }).status_code == 409
     second = admin.post(f"/admin/payments/{payment_id}/refund", data={
