@@ -3170,13 +3170,13 @@ def test_quote_award_refreshes_supplier_compliance_state(client, app):
     with app.app_context():
         stale_company = db.session.get(Company, supplier_id)
         assert stale_company.verification_status == "verified"
-        admin_session = db.create_scoped_session()
+        admin_session = db.session.session_factory()
         try:
             admin_company = admin_session.get(Company, supplier_id)
             admin_company.verification_status = "suspended"
             admin_session.commit()
         finally:
-            admin_session.remove()
+            admin_session.close()
 
     response = client.post(f"/buyer/quote/{quote_id}/accept")
     assert response.status_code == 409
