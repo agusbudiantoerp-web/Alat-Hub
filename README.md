@@ -246,12 +246,11 @@ Panduan operasional berbahasa Indonesia untuk menyiapkan PostgreSQL, Redis, priv
 
 AlatHub mendukung beberapa akun dalam satu perusahaan. Jabatan internal perusahaan dipisahkan dari peran bisnis platform (buyer/supplier/admin), sehingga penambahan anggota tidak mengubah tipe akun perusahaan.
 
-- **Owner**: pemilik akun perusahaan; dapat mengelola undangan dan seluruh proses perusahaan.
-- **Admin**: dapat mengelola undangan serta proses perusahaan yang diizinkan.
-- **Procurement**: dapat mengelola listing, RFQ, undangan supplier, penawaran, dan keputusan pengadaan.
-- **Finance**: dapat mengirim pengajuan pembayaran dan mengakses alur keuangan sesuai peran bisnisnya.
-- **Staff**: dapat melihat workspace tim dan membantu pencatatan fulfillment; tidak dapat mengelola anggota, RFQ, listing, atau penawaran.
+- **Owner/Admin**: dapat mengelola undangan tim dan proses operasional perusahaan sesuai role bisnis buyer/supplier.
+- **Procurement**: dapat mengelola listing, RFQ, undangan supplier, penawaran, pesan RFQ/order, keputusan pengadaan, status order, dokumen, milestone, sengketa, dan klaim buyer.
+- **Finance**: dapat mengajukan pembayaran, mengunggah dokumen, dan mengajukan sengketa (termasuk kendala pembayaran); tidak dapat membuat RFQ atau mengirim pesan RFQ/order.
+- **Staff**: dapat membantu fulfillment, status pengiriman/penerimaan, milestone, pesan order, dokumen, dan respons klaim garansi supplier; tidak dapat mengelola anggota, membuat RFQ/listing/penawaran, atau membatalkan order.
 
 Owner/Admin membuat undangan melalui **Dashboard → Tim perusahaan**. Undangan berlaku 3 hari, menggunakan token acak yang hanya disimpan dalam bentuk hash, dan dapat dibatalkan sebelum diterima. Anggota menetapkan password sendiri saat menerima tautan. Pembuatan, penerimaan, dan pembatalan undangan dicatat pada audit trail. Untuk saat ini tautan undangan ditampilkan kepada pengundang agar dibagikan secara privat; pengiriman email otomatis belum dikonfigurasi.
 
-Role ini merupakan fondasi kontrol akses perusahaan. Cakupan otorisasi untuk seluruh endpoint pasca-award, dokumen, pesan, dan laporan masih harus dilengkapi serta diuji secara menyeluruh sebelum production release.
+Pemeriksaan jabatan internal ditegakkan pada jalur utama pesan RFQ/order, klaim garansi, status order, dokumen, milestone, sengketa, dan fulfillment. Akses baca detail transaksi tetap dibatasi pada perusahaan peserta. Audit endpoint menyeluruh, negative tests lintas perusahaan untuk setiap objek, dan verifikasi role matrix pada PostgreSQL tetap menjadi release gate; fitur ini belum menjadi sertifikasi keamanan.
