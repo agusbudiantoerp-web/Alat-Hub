@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 
 import pytest
@@ -1530,9 +1530,9 @@ def test_admin_dispute_queue_filters_by_age_and_status_and_is_private(client, ap
         db.session.add(order)
         db.session.flush()
         old_dispute = Dispute(order_id=order.id, opened_by_user_id=buyer.id, category="delivery",
-            description="Older dispute fixture", status="open", created_at=utcnow()-timedelta(days=4))
+            description="Older dispute fixture", status="open", created_at=datetime.now(timezone.utc)-timedelta(days=4))
         recent_dispute = Dispute(order_id=order.id, opened_by_user_id=buyer.id, category="quality",
-            description="Recent dispute fixture", status="under_review", created_at=utcnow()-timedelta(hours=4))
+            description="Recent dispute fixture", status="under_review", created_at=datetime.now(timezone.utc)-timedelta(hours=4))
         db.session.add_all([old_dispute, recent_dispute])
         db.session.commit()
 
