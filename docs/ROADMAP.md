@@ -17,7 +17,7 @@ bukan pernyataan bahwa aplikasi telah lolos uji produksi.
 - [x] Penerimaan penawaran membuat order.
 - [x] Detail order menampilkan rincian biaya dan aktivitas audit.
 - [x] Transisi status order dengan otorisasi buyer/supplier dan pencatatan audit.
-- [x] Pesan RFQ dalam platform, pembatasan pihak yang dapat berkomunikasi, dan penyaringan teks kontak/tautan termasuk normalisasi Unicode dan format email bertanda [at]/[dot].
+- [x] Pesan RFQ dalam platform, pembatasan pihak yang dapat berkomunikasi, dan penyaringan teks kontak/tautan termasuk normalisasi Unicode, format email bertanda [at]/[dot], domain eksternal tanpa skema URL, serta domain short-link umum.
 - [x] Notifikasi dalam aplikasi yang dibatasi per penerima.
 - [x] Pengajuan sengketa oleh buyer/supplier dan tindak lanjut admin.
 - [x] Halaman audit trail khusus admin dengan filter jenis aktivitas dan tampilan maksimal 200 aktivitas terbaru.
@@ -30,7 +30,7 @@ bukan pernyataan bahwa aplikasi telah lolos uji produksi.
 
 1. **Migrasi database:** siapkan dan uji riwayat Alembic/Flask-Migrate untuk database kosong dan database yang sudah memiliki data. Jangan mengandalkan `create_all` untuk mengubah tabel yang sudah ada.
 2. **Uji kualitas:** jalankan seluruh test suite secara lokal/CI, tambah pengujian PostgreSQL, otorisasi negatif lintas perusahaan, dan alur end-to-end buyer–supplier–admin. Pengujian baru untuk ranking penawaran, tanggal kebutuhan, dan variasi kontak sudah ditambahkan tetapi belum dapat dijalankan oleh runner CI.
-3. **Anti-circumvention:** perluas uji bypass terhadap teks tersamarkan; bangun moderasi dan pencatatan percobaan yang tidak menyimpan string kontak mentah. Penyaringan teks bukan jaminan transaksi tidak berpindah ke luar platform.
+3. **Anti-circumvention:** perluas uji bypass terhadap teks tersamarkan dan domain eksternal; bangun moderasi serta pencatatan percobaan yang tidak menyimpan string kontak mentah. Deteksi domain mandiri kini ditambahkan, tetapi QR/OCR, ejaan nomor dengan kata, dan kanal komunikasi visual masih belum ditangani. Penyaringan teks bukan jaminan transaksi tidak berpindah ke luar platform.
 4. **Dokumen dan bukti transaksi:** implementasikan penyimpanan privat, batas ukuran/jenis file, pemeriksaan konten, akses berdasarkan peserta order, serta OCR sebelum menerima lampiran.
 5. **RFQ dan katalog:** multi-line RFQ, spesifikasi spare part/kompatibilitas, filter/pencarian/paginasi, undangan supplier, dan perbandingan penawaran.
 6. **Operasional order:** bukti pengiriman/mobilisasi, SLA, pembatalan yang lebih lengkap, riwayat status yang mudah diaudit, dan proses komplain.
