@@ -523,10 +523,19 @@ def test_buyer_can_close_only_own_open_rfq_and_stop_supplier_quotes(client, app)
     supplier_client.post("/login", data={
         "email": "rfq-close-supplier@company.test", "password": "correct-horse-battery-staple"
     })
-    # A supplier cannot quote against a closed RFQ, even if its listing and coverage match.
+    # A supplier cannot view or submit a quote against a closed RFQ, even if
+    # its listing and coverage still match.
     assert supplier_client.get(f"/supplier/rfq/{rfq_id}").status_code == 404
-    # Existing quotations cannot be accepted after the buyer closes the RFQ.
+    assert supplier_client.post(f"/supplier/rfq/{rfq_id}", data={
+        "unit_price": "1000000", "tax_amount": "0", "delivery_charge": "0",
+        "lead_time": "7 hari", "valid_until": "2030-01-01",
+        "warranty_terms": "Garansi 30 hari",
+    }).status_code == 404
+    # Existing quotations cannot be accepted or decided after the buyer closes the RFQ.
     assert client.post(f"/buyer/quote/{quote_id}/accept").status_code == 403
+    assert client.post(f"/buyer/quote/{quote_id}/decision", data={
+        "decision": "declined",
+    }).status_code == 403
     assert client.post(f"/buyer/rfq/{rfq_id}/close").status_code == 409
 
 
