@@ -3030,16 +3030,27 @@ def create_app(test_config=None):
     @__import__("click").option("--city", prompt="Kota/Kabupaten")
     def create_admin_command(email, company, province, city):
         """Create an administrator interactively; no default credentials are shipped."""
-        email = email.strip().lower()
+        try:
+            email = validate_email(email.strip(), check_deliverability=False).normalized.lower()
+        except EmailNotValidError as exc:
+            raise click.ClickException("Email administrator tidak valid.") from exc
+        if len(email) > 255:
+            raise click.ClickException("Email administrator maksimal 255 karakter.")
         if User.query.filter_by(email=email).first():
             raise click.ClickException("Email sudah terdaftar.")
-        password = click.prompt("Password admin (minimal 16 karakter)", hide_input=True, confirmation_prompt=True)
-        if len(password) < 16:
-            raise click.ClickException("Password admin minimal 16 karakter.")
+        company = company.strip()
+        city = city.strip()
+        if not company or len(company) > 180:
+            raise click.ClickException("Nama perusahaan admin wajib diisi (maksimal 180 karakter).")
+        if not city or len(city) > 100:
+            raise click.ClickException("Kota/Kabupaten wajib diisi (maksimal 100 karakter).")
         canonical_province = normalize_province(province)
         if not canonical_province:
             raise click.ClickException("Gunakan salah satu dari 38 nama provinsi resmi Indonesia.")
-        organization = Company(name=company.strip(), province=canonical_province, city=city.strip(),
+        password = click.prompt("Password admin (minimal 16 karakter)", hide_input=True, confirmation_prompt=True)
+        if len(password) < 16:
+            raise click.ClickException("Password admin minimal 16 karakter.")
+        organization = Company(name=company, province=canonical_province, city=city,
                                verification_status="verified")
         administrator = User(email=email, role="admin", company=organization)
         administrator.set_password(password)
