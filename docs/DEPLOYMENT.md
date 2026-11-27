@@ -104,3 +104,11 @@ Dokumen bukti progres order disimpan melalui backend privat. Default `PRIVATE_ST
 - `PRIVATE_STORAGE_SESSION_TOKEN` (opsional)
 
 Bucket wajib private: jangan aktifkan public access, website hosting, atau public ACL. Aplikasi tidak membuat URL publik maupun presigned URL; unduhan selalu melewati route AlatHub yang memeriksa keanggotaan order. Gunakan kredensial berhak minimum untuk GetObject, PutObject, dan DeleteObject hanya pada prefix `private/order-evidence/*`. Server-side encryption AES-256 diminta saat upload. Atur lifecycle/backup bucket dan retensi sesuai kebijakan perusahaan. Jangan menyimpan credential di GitHub atau file .env yang di-commit.
+
+Untuk memindahkan bukti yang sudah tersimpan di disk lokal ke bucket privat sebelum mengubah konfigurasi aplikasi ke S3, jalankan dari root repository dengan kredensial S3 dan `PRIVATE_STORAGE_BACKEND=s3`:
+
+```bash
+python scripts/migrate_private_evidence_to_s3.py
+```
+
+Skrip membaca metadata order, mengunggah objek dengan nama UUID yang sama, lalu mengunduh ulang dan membandingkan SHA-256. File sumber lokal tidak dihapus. Perbaiki setiap baris FAILED dan jalankan ulang sampai seluruh objek berstatus VERIFIED sebelum memindahkan aplikasi ke hosting yang hanya memakai bucket. Jalankan dalam maintenance window agar tidak ada upload baru saat migrasi.
