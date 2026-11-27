@@ -12,6 +12,7 @@ from flask_login import LoginManager, UserMixin, current_user, login_required, l
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from flask_sqlalchemy import SQLAlchemy
+from sqlalchemy import text
 from flask_wtf.csrf import CSRFProtect
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -836,7 +837,7 @@ def create_app(test_config=None):
     @app.get("/health")
     def health():
         try:
-            db.session.execute(db.text("SELECT 1"))
+            db.session.execute(text("SELECT 1"))
             return {"status": "ok", "service": "alathub", "database": "ready"}, 200
         except Exception:
             db.session.rollback()
