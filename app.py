@@ -1741,15 +1741,15 @@ def create_app(test_config=None):
             abort(409, description="Pembayaran order sudah menunggu pemeriksaan atau telah diverifikasi.")
         payment = PaymentRecord(order_id=order.id, submitted_by_user_id=current_user.id,
             amount=invoice.total_amount, transaction_reference=reference)
-        db.session.add(payment)
-        db.session.flush()
-        db.session.add(AuditLog(actor_user_id=current_user.id, event="PAYMENT_SUBMITTED_FOR_REVIEW",
-            object_type="order", object_id=order.id, details=f"Pembayaran #{payment.id} diajukan untuk verifikasi manual."))
-        notify_admins("Konfirmasi pembayaran baru",
-            f"Buyer mengirim konfirmasi pembayaran order #{order.id}.", url_for("admin_payments"))
-        notify_company(order.supplier_company_id, "Konfirmasi pembayaran dikirim",
-            f"Pembayaran order #{order.id} menunggu verifikasi admin.", url_for("order_detail", order_id=order.id))
         try:
+            db.session.add(payment)
+            db.session.flush()
+            db.session.add(AuditLog(actor_user_id=current_user.id, event="PAYMENT_SUBMITTED_FOR_REVIEW",
+                object_type="order", object_id=order.id, details=f"Pembayaran #{payment.id} diajukan untuk verifikasi manual."))
+            notify_admins("Konfirmasi pembayaran baru",
+                f"Buyer mengirim konfirmasi pembayaran order #{order.id}.", url_for("admin_payments"))
+            notify_company(order.supplier_company_id, "Konfirmasi pembayaran dikirim",
+                f"Pembayaran order #{order.id} menunggu verifikasi admin.", url_for("order_detail", order_id=order.id))
             db.session.commit()
         except IntegrityError:
             db.session.rollback()
