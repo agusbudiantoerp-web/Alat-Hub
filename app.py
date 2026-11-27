@@ -2244,6 +2244,11 @@ def create_app(test_config=None):
             "form-action 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'")
         if app.config.get("SESSION_COOKIE_SECURE"):
             response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+        # Authenticated pages can contain procurement, payment, invoice, and dispute data.
+        # Prevent browsers and intermediary caches from retaining those responses.
+        if current_user.is_authenticated:
+            response.headers.setdefault("Cache-Control", "no-store, private")
+            response.headers.setdefault("Pragma", "no-cache")
         return response
 
     @app.errorhandler(429)
