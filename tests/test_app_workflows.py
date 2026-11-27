@@ -3041,3 +3041,51 @@ def test_registration_normalizes_email_for_case_insensitive_login(client, app):
     assert login.status_code == 302
     with app.app_context():
         assert User.query.filter_by(email="buyer@company.test").count() == 1
+
+
+@pytest.mark.parametrize("email", [
+    "not-an-email",
+    "admin@",
+    "@example.test",
+    "admin example.test",
+])
+def test_create_admin_rejects_invalid_email_before_prompting_for_password(app, email):
+    runner = app.test_cli_runner()
+    result = runner.invoke("create-admin", [
+        "--email", email, "--company", "PT Admin", "--province", "DKI Jakarta",
+        "--city", "Jakarta",
+    ])
+    assert result.exit_code != 0
+    assert "Email administrator tidak valid" in result.output
+    with app.app_context():
+        assert User.query.filter_by(role="admin").count() == 1
+
+
+@pytest.mark.parametrize("company,city,expected", [
+    ("C" * 181, "Jakarta", "Nama perusahaan admin wajib diisi"),
+    ("PT Admin", "K" * 101, "Kota/Kabupaten wajib diisi"),
+])
+def test_create_admin_rejects_database_field_overflow(app, company, city, expected):
+    runner = app.test_cli_runner()
+    result = runner.invoke("create-admin", [
+        "--email", "new-admin@example.test", "--company", company,
+        "--province", "DKI Jakarta", "--city", city,
+    ])
+    assert result.exit_code != 0
+    assert expected in result.output
+    with app.app_context():
+        assert User.query.filter_by(email="new-admin@example.test").first() is None
+
+
+def test_create_admin_normalizes_email_and_creates_verified_admin(app):
+    runner = app.test_cli_runner()
+    result = runner.invoke("create-admin", [
+        "--email", "NEW.ADMIN@EXAMPLE.TEST", "--company", "PT New Admin",
+        "--province", "DKI Jakarta", "--city", "Jakarta",
+    ], input="admin-password-long-123\\nadmin-password-long-123\\n")
+    assert result.exit_code == 0, result.output
+    with app.app_context():
+        administrator = User.query.filter_by(email="new.admin@example.test").one()
+        assert administrator.role == "admin"
+        assert administrator.company.verification_status == "verified"
+        assert administrator.check_password("admin-password-long-123")
