@@ -46,6 +46,27 @@ class CompanyServiceArea(db.Model):
     __table_args__ = (db.UniqueConstraint("company_id", "province", name="uq_company_service_province"),)
 
 
+INDONESIAN_PROVINCES = ["Aceh","Sumatera Utara","Sumatera Barat","Riau","Kepulauan Riau","Jambi","Sumatera Selatan","Kepulauan Bangka Belitung","Bengkulu","Lampung","DKI Jakarta","Jawa Barat","Banten","Jawa Tengah","DI Yogyakarta","Jawa Timur","Bali","Nusa Tenggara Barat","Nusa Tenggara Timur","Kalimantan Barat","Kalimantan Tengah","Kalimantan Selatan","Kalimantan Timur","Kalimantan Utara","Sulawesi Utara","Gorontalo","Sulawesi Tengah","Sulawesi Barat","Sulawesi Selatan","Sulawesi Tenggara","Maluku","Maluku Utara","Papua Barat","Papua Barat Daya","Papua","Papua Selatan","Papua Tengah","Papua Pegunungan"]
+PROVINCE_ALIASES = {
+    "diy": "DI Yogyakarta", "yogyakarta": "DI Yogyakarta",
+    "babel": "Kepulauan Bangka Belitung", "kep. bangka belitung": "Kepulauan Bangka Belitung",
+    "ntb": "Nusa Tenggara Barat", "ntt": "Nusa Tenggara Timur",
+}
+
+
+def normalize_province(value):
+    """Return the canonical Indonesian province name or None for unknown input."""
+    normalized = " ".join((value or "").strip().split())
+    if not normalized:
+        return None
+    folded = normalized.casefold()
+    aliases = {key.casefold(): value for key, value in PROVINCE_ALIASES.items()}
+    if folded in aliases:
+        return aliases[folded]
+    return next((province for province in INDONESIAN_PROVINCES
+                 if province.casefold() == folded), None)
+
+
 def supplier_covers_province(company_id, base_province, target_province):
     if base_province.strip().casefold() == target_province.strip().casefold():
         return True
@@ -392,14 +413,19 @@ def create_app(test_config=None):
             if len(raw) > 4000:
                 flash("Daftar provinsi terlalu panjang.")
                 return redirect(url_for("supplier_service_areas"))
-            provinces = list(dict.fromkeys(
-                item.strip() for item in raw.splitlines() if item.strip()
-            ))
-            if len(provinces) > 38 or any(len(item) > 100 for item in provinces):
+            submitted = [item.strip() for item in raw.splitlines() if item.strip()]
+            if len(submitted) > 38 or any(len(item) > 100 for item in submitted):
                 flash("Maksimal 38 provinsi, masing-masing maksimal 100 karakter.")
                 return redirect(url_for("supplier_service_areas"))
             try:
-                cleaned = [require_platform_safe_text(item) for item in provinces]
+                cleaned = []
+                for item in submitted:
+                    safe_item = require_platform_safe_text(item)
+                    canonical = normalize_province(safe_item)
+                    if not canonical:
+                        raise ValueError(f"Nama provinsi tidak dikenali: {safe_item}. Gunakan nama provinsi resmi Indonesia.")
+                    if canonical.casefold() not in {name.casefold() for name in cleaned}:
+                        cleaned.append(canonical)
             except ValueError as exc:
                 flash(str(exc))
                 return redirect(url_for("supplier_service_areas"))
