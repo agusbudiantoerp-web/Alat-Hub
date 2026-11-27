@@ -1335,6 +1335,12 @@ def create_app(test_config=None):
             object_type="order", object_id=order.id,
             details=(previous + " -> " + target + (": " + reason if reason else ""))[:500]))
         other_company_id = order.supplier_company_id if is_buyer else order.buyer_company_id
+        if target == "completed":
+            completed_ledger = CommissionLedger.query.filter_by(order_id=order.id).first()
+            if completed_ledger and completed_ledger.status == "due":
+                notify_company(order.supplier_company_id, "Komisi AlatHub jatuh tempo",
+                    f"Order #{order.id} selesai. Komisi platform Rp {completed_ledger.commission_amount} tercatat jatuh tempo.",
+                    url_for("order_detail", order_id=order.id))
         notify_company(other_company_id, "Status order diperbarui",
             f"Order #{order.id}: {previous} → {target}" + (f". Catatan: {reason}" if reason else ""),
             url_for("order_detail", order_id=order.id))
