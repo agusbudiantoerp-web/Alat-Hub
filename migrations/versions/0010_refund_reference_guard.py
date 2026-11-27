@@ -13,9 +13,26 @@ down_revision = "0009_rfq_multi_items"
 branch_labels = None
 depends_on = None
 
+INDEX_NAME = "uq_payment_refund_transaction_reference_normalized"
+
 
 def upgrade():
     bind = op.get_bind()
+    inspector = sa.inspect(bind)
+    if not inspector.has_table("payment_refund"):
+        raise RuntimeError(
+            "payment_refund table is missing; run the baseline migration before revision 0010."
+        )
+
+    # The metadata baseline creates current-model indexes on a fresh database.
+    # On a legacy database the table may exist without this newer expression index.
+    # Inspect first so both paths are safe and repeatable.
+    existing_indexes = {
+        item["name"] for item in inspector.get_indexes("payment_refund")
+    }
+    if INDEX_NAME in existing_indexes:
+        return
+
     duplicates = bind.execute(sa.text("""
         SELECT lower(trim(transaction_reference)) AS normalized_reference,
                count(*) AS duplicate_count
@@ -30,8 +47,9 @@ def upgrade():
             "payment_refund rows contain case/whitespace-equivalent references. "
             "Reconcile these records before retrying migration 0010."
         )
+
     op.create_index(
-        "uq_payment_refund_transaction_reference_normalized",
+        INDEX_NAME,
         "payment_refund",
         [sa.text("lower(trim(transaction_reference))")],
         unique=True,
@@ -39,7 +57,10 @@ def upgrade():
 
 
 def downgrade():
-    op.drop_index(
-        "uq_payment_refund_transaction_reference_normalized",
-        table_name="payment_refund",
-    )
+    inspector = sa.inspect(op.get_bind())
+    if inspector.has_table("payment_refund"):
+        existing_indexes = {
+            item["name"] for item in inspector.get_indexes("payment_refund")
+        }
+        if INDEX_NAME in existing_indexes:
+            op.drop_index(INDEX_NAME, table_name="payment_refund")
