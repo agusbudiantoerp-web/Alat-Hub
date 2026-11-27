@@ -79,8 +79,7 @@ instance. Review the plan and expected monthly cost before provisioning. Render
 generates the production SECRET_KEY. The start command runs Alembic migrations
 before starting Gunicorn.
 
-Before the first production deploy, configure `RATELIMIT_STORAGE_URI` (shared Redis, preferably `rediss://`), `OBJECT_STORAGE_BUCKET`, `OBJECT_STORAGE_ACCESS_KEY`, `OBJECT_STORAGE_SECRET_KEY`, and `CLAMAV_HOST` for a reachable ClamAV daemon. The object-storage endpoint and region are optional. `CLAMAV_PORT` defaults to 3310 and `CLAMAV_TIMEOUT` to 8 seconds. The application deliberately refuses to start in
-production if shared Redis, private object storage, or ClamAV is missing: in-memory rate limits are inconsistent across workers, local uploads can disappear on ephemeral hosting, and unscanned evidence is unsafe. Never use a public bucket for order evidence.
+Before the first production deploy, configure `RATELIMIT_STORAGE_URI` (shared Redis, preferably `rediss://`), `OBJECT_STORAGE_BUCKET`, `OBJECT_STORAGE_ACCESS_KEY`, `OBJECT_STORAGE_SECRET_KEY`, and `CLAMAV_HOST` for a reachable ClamAV daemon. The object-storage endpoint and region are optional. `CLAMAV_PORT` defaults to 3310 and `CLAMAV_TIMEOUT` to 8 seconds. The application deliberately refuses to start in production unless a managed PostgreSQL database, shared Redis, private object storage, and ClamAV are configured. SQLite is development-only; a custom object-storage endpoint must use HTTPS. In-memory rate limits are inconsistent across workers, local uploads can disappear on ephemeral hosting, and unscanned evidence is unsafe. Never use a public bucket for order evidence.
 
 **Important:** Alembic migrations, database backup/restore, object retention,
 monitoring, incident response, and rollback procedures still need to be verified
