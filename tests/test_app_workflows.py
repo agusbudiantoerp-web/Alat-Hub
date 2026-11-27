@@ -1669,3 +1669,43 @@ def test_public_supplier_profile_exposes_trust_data_without_direct_contact(clien
     marketplace = client.get("/marketplace")
     assert marketplace.status_code == 200
     assert f"/supplier/company/{company_id}".encode() in marketplace.data
+
+
+
+def test_buyer_rfq_quote_comparison_links_verified_supplier_profile_without_contact(client, app):
+    register(client, "buyer", "quote-compare-buyer@company.test", "PT Quote Compare Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="quote-compare-buyer@company.test").one()
+        buyer.company.verification_status = "verified"
+        supplier = Company(name="PT Quote Compare Supplier", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        unverified_supplier = Company(name="PT Pending Quote Supplier", province="DKI Jakarta",
+            city="Jakarta", verification_status="pending")
+        db.session.add_all([supplier, unverified_supplier])
+        db.session.flush()
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="RFQ Compare Excavator",
+            category="Excavator", description="Comparison test", quantity=2, unit="unit",
+            province="DKI Jakarta", city="Jakarta", status="open")
+        db.session.add(rfq)
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.id,
+            unit_price=1000000, tax_amount=200000, delivery_charge=300000,
+            lead_time="3 hari", valid_until=date.today()+timedelta(days=5), status="submitted")
+        pending_quote = Quote(rfq_id=rfq.id, supplier_company_id=unverified_supplier.id,
+            unit_price=900000, tax_amount=0, delivery_charge=0,
+            lead_time="5 hari", valid_until=date.today()+timedelta(days=5), status="submitted")
+        db.session.add_all([quote, pending_quote])
+        db.session.commit()
+        rfq_id, supplier_id = rfq.id, supplier.id
+
+    response = client.get(f"/buyer/rfq/{rfq_id}")
+    assert response.status_code == 200
+    assert b"Perbandingan penawaran" in response.data
+    assert b"Estimasi total" in response.data
+    assert b"Rp 2500000" in response.data
+    assert f"/supplier/company/{supplier_id}".encode() in response.data
+    assert b"PT Quote Compare Supplier" in response.data
+    assert b"Terverifikasi" in response.data
+    assert b"PT Pending Quote Supplier" in response.data
+    assert b"Belum terverifikasi" in response.data
+    assert b"nomor telepon dan email langsung tidak ditampilkan" in response.data
