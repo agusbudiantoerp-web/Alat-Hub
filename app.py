@@ -325,6 +325,10 @@ class PaymentRefund(db.Model):
     transaction_reference = db.Column(db.String(120), nullable=False, unique=True, index=True)
     admin_note = db.Column(db.String(500), nullable=False)
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+    __table_args__ = (
+        db.Index("uq_payment_refund_transaction_reference_normalized",
+            func.lower(func.trim(transaction_reference)), unique=True),
+    )
 
 
 class PlatformSetting(db.Model):
@@ -2106,7 +2110,7 @@ def create_app(test_config=None):
     @login_required
     @limiter.limit("5 per hour")
     def submit_payment(order_id):
-        order = db.get_or_404(Order, order_id)
+        order = Order.query.filter_by(id=order_id).with_for_update().populate_existing().first_or_404()
         if current_user.role != "buyer" or current_user.company_id != order.buyer_company_id:
             abort(404)
         if order.status == "cancelled":
@@ -2338,7 +2342,17 @@ def create_app(test_config=None):
     @app.post("/admin/payments/<int:payment_id>/review")
     @role_required("admin")
     def review_payment(payment_id):
-        payment = db.get_or_404(PaymentRecord, payment_id)
+        # Lock the parent order first so payment submissions and admin reviews
+        # serialize on the same row; then refresh/lock the payment record itself.
+        payment_ref = db.session.get(PaymentRecord, payment_id)
+        if payment_ref is None:
+            abort(404)
+        order = Order.query.filter_by(id=payment_ref.order_id).with_for_update().populate_existing().first()
+        if order is None:
+            abort(404)
+        payment = PaymentRecord.query.filter_by(id=payment_id).with_for_update().populate_existing().first()
+        if payment is None:
+            abort(404)
         if payment.status != "submitted":
             abort(409, description="Pembayaran sudah pernah ditinjau.")
         decision = request.form.get("decision")
@@ -2350,7 +2364,7 @@ def create_app(test_config=None):
         if decision not in ("verified", "rejected") or not note or len(note) > 500:
             abort(400, description="Keputusan dan catatan verifikasi wajib diisi.")
         if decision == "verified":
-            invoice = ensure_order_invoice(db.session.get(Order, payment.order_id), current_user.id)
+            invoice = ensure_order_invoice(order, current_user.id)
             if invoice is None or Decimal(str(payment.amount)) != Decimal(str(invoice.total_amount)):
                 abort(409, description="Nominal pembayaran tidak sama dengan total proforma invoice.")
             duplicate_reference = PaymentRecord.query.filter(
@@ -2375,7 +2389,6 @@ def create_app(test_config=None):
             event="PAYMENT_VERIFIED" if decision == "verified" else "PAYMENT_REJECTED",
             object_type="order", object_id=payment.order_id,
             details=f"Pembayaran #{payment.id}: {decision}; {note}"[:500]))
-        order = db.session.get(Order, payment.order_id)
         notify_company(order.buyer_company_id, "Hasil verifikasi pembayaran",
             f"Pembayaran order #{order.id}: {decision}. Catatan: {note}", url_for("order_detail", order_id=order.id))
         notify_company(order.supplier_company_id, "Hasil verifikasi pembayaran",
