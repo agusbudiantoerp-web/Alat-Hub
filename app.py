@@ -2320,6 +2320,14 @@ def create_app(test_config=None):
         if uploaded is None or not uploaded.filename:
             abort(400, description="Pilih dokumen untuk diunggah.")
         original_name = Path(uploaded.filename).name.replace("\\", "_").replace("/", "_")[:255]
+        try:
+            # Filenames are rendered in order workspaces and exports; screen them just
+            # like message bodies so a renamed file cannot become a contact hand-off.
+            original_name = require_platform_safe_text(original_name)
+        except ValueError as exc:
+            abort(400, description=str(exc))
+        if not original_name or len(original_name) > 255:
+            abort(400, description="Nama dokumen tidak valid (maksimal 255 karakter).")
         extension = Path(original_name).suffix.lower()
         raw = uploaded.read(8 * 1024 * 1024 + 1)
         if not raw or len(raw) > 8 * 1024 * 1024:
