@@ -24,12 +24,16 @@ bukan pernyataan bahwa aplikasi telah lolos uji produksi.
 - [x] Ekspor audit CSV khusus admin dengan filter event/rentang tanggal UTC, batas 10.000 baris, proteksi formula spreadsheet, dan respons no-store.
 - [x] Dashboard ringkasan operasional admin: antrean verifikasi/listing, RFQ, order aktif/selesai, konversi penawaran, pembayaran menunggu review, serta sengketa tertua; akses admin-only tanpa menambah skema database.
 - [x] Antrean sengketa admin terpisah dengan filter status/umur, urutan kasus tertua, label prioritas 24/72 jam, batas hasil, dan pembaruan status/audit yang sudah ada; ambang ini indikator internal, bukan SLA kontraktual.
+- [x] Dashboard kinerja supplier per perusahaan: jumlah penawaran, penerimaan/penolakan, rasio penerimaan, order selesai/aktif, dan sengketa; angka berbasis transaksi AlatHub, tanpa rating buatan, dengan pengujian isolasi data antar-supplier.
 - [x] Rate limit dasar, CSRF, header keamanan, pemeriksaan koneksi database pada /health, serta kewajiban SECRET_KEY di production.
 - [x] Perintah CLI untuk inisialisasi database dan pembuatan admin pertama.
 - [x] Workflow GitHub Actions untuk compile dan pytest; eksekusi CI masih belum berhasil mendapatkan runner.
 - [x] Blueprint deployment Render tersedia, tetapi belum diprovisikan atau diuji smoke test.
 
 ## Prioritas pengembangan berikutnya
+
+Dashboard kinerja supplier berbasis transaksi telah ditambahkan; metrik bukan jaminan kualitas dan tidak digunakan untuk mengarang skor reputasi. Pengujian regresi/isolasi data telah ditulis, menunggu eksekusi test suite yang dapat diverifikasi.
+
 
 1. **Migrasi database:** Flask-Migrate/Alembic dan baseline untuk database baru sudah ditambahkan. Audit skema database lama dan buat migrasi perubahan kolom secara eksplisit sebelum mengaktifkan migrasi pada database yang sudah berisi data.
 2. **Uji kualitas:** jalankan seluruh test suite secara lokal/CI, tambah pengujian PostgreSQL, otorisasi negatif lintas perusahaan, dan alur end-to-end buyer–supplier–admin. Pengujian baru untuk ranking penawaran, tanggal kebutuhan, dan variasi kontak sudah ditambahkan tetapi belum dapat dijalankan oleh runner CI.
