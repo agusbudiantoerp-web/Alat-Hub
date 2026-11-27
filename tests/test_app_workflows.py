@@ -1,8 +1,9 @@
 from datetime import date, timedelta
+from io import BytesIO
 
 import pytest
 
-from app import AuditLog, Company, CompanyServiceArea, Listing, Notification, Order, OrderUpdate, Quote, RFQ, User, create_app, db
+from app import AuditLog, Company, CompanyServiceArea, Listing, Notification, Order, OrderDocument, OrderUpdate, Quote, RFQ, User, create_app, db
 
 
 @pytest.fixture()
@@ -923,3 +924,98 @@ def test_order_milestone_rejects_contact_details(client, app):
     assert response.status_code == 400
     with app.app_context():
         assert OrderUpdate.query.filter_by(order_id=order_id).count() == 0
+
+
+def test_order_documents_are_private_and_participant_scoped(client, app, tmp_path):
+    app.config["PRIVATE_UPLOAD_DIR"] = str(tmp_path / "private-order-files")
+    register(client, "buyer", "docs-buyer@company.test", "PT Docs Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="docs-buyer@company.test").one()
+        supplier_company = Company(name="PT Docs Supplier", province="Kalimantan Timur",
+            city="Balikpapan", verification_status="verified")
+        supplier = User(email="docs-supplier@company.test", role="supplier", company=supplier_company)
+        supplier.set_password("correct-horse-battery-staple")
+        outsider_company = Company(name="PT Docs Outsider", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        outsider = User(email="docs-outsider@company.test", role="buyer", company=outsider_company)
+        outsider.set_password("correct-horse-battery-staple")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Hydraulic pump",
+            category="Spare Part", description="Pump excavator", quantity=1, unit="unit",
+            province="Kalimantan Timur", city="Balikpapan")
+        db.session.add_all([supplier_company, supplier, outsider_company, outsider, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=100000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer.company_id, supplier_company_id=supplier_company.id)
+        db.session.add(order)
+        db.session.commit()
+        order_id = order.id
+
+    uploaded = client.post(f"/orders/{order_id}/documents", data={
+        "document_type": "Surat jalan",
+        "document": (BytesIO(b"%PDF-1.7\\nprivate proof"), "surat-jalan.pdf"),
+    }, content_type="multipart/form-data")
+    assert uploaded.status_code == 302
+    with app.app_context():
+        doc = OrderDocument.query.filter_by(order_id=order_id).one()
+        document_id = doc.id
+        assert (tmp_path / "private-order-files" / doc.storage_name).is_file()
+        assert AuditLog.query.filter_by(event="ORDER_DOCUMENT_UPLOADED",
+            object_type="order", object_id=order_id).count() == 1
+
+    supplier_client = app.test_client()
+    supplier_client.post("/login", data={
+        "email": "docs-supplier@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    download = supplier_client.get(f"/orders/{order_id}/documents/{document_id}")
+    assert download.status_code == 200
+    assert download.data.startswith(b"%PDF-")
+
+    outsider_client = app.test_client()
+    outsider_client.post("/login", data={
+        "email": "docs-outsider@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    assert outsider_client.get(f"/orders/{order_id}/documents/{document_id}").status_code == 404
+
+
+def test_order_document_rejects_fake_pdf_and_external_contact(client, app, tmp_path):
+    app.config["PRIVATE_UPLOAD_DIR"] = str(tmp_path / "private-order-files")
+    register(client, "buyer", "docs-invalid-buyer@company.test", "PT Docs Invalid Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="docs-invalid-buyer@company.test").one()
+        supplier_company = Company(name="PT Docs Invalid Supplier", province="Kalimantan Timur",
+            city="Balikpapan", verification_status="verified")
+        supplier = User(email="docs-invalid-supplier@company.test", role="supplier", company=supplier_company)
+        supplier.set_password("correct-horse-battery-staple")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Filter",
+            category="Spare Part", description="Filter", quantity=1, unit="pcs",
+            province="Kalimantan Timur", city="Balikpapan")
+        db.session.add_all([supplier_company, supplier, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=100000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer.company_id, supplier_company_id=supplier_company.id)
+        db.session.add(order)
+        db.session.commit()
+        order_id = order.id
+
+    fake = client.post(f"/orders/{order_id}/documents", data={
+        "document_type": "Invoice",
+        "document": (BytesIO(b"not really a pdf"), "invoice.pdf"),
+    }, content_type="multipart/form-data")
+    assert fake.status_code == 400
+    contact = client.post(f"/orders/{order_id}/documents", data={
+        "document_type": "Invoice WA 0812-3456-7890",
+        "document": (BytesIO(b"%PDF-1.7\\nvalid signature"), "invoice.pdf"),
+    }, content_type="multipart/form-data")
+    assert contact.status_code == 400
+    with app.app_context():
+        assert OrderDocument.query.filter_by(order_id=order_id).count() == 0
