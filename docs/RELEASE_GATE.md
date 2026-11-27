@@ -293,3 +293,17 @@ Latest run inspected: [45926364548](https://github.com/agusbudiantoerp-web/Alat-
 ## Message-level moderation follow-up — 2026-11-27
 
 The order-message moderation specification is committed at [docs/ORDER_MESSAGE_MODERATION.md](ORDER_MESSAGE_MODERATION.md) (`e57f3f2ab838d071414d66681a198133e35a02af`). Dedicated message reports and their admin queue are **not implemented yet**. The order thread's contact filter and the separate listing-report queue do not substitute for message-specific report handling. The implementation must include SQLite/PostgreSQL migration parity and focused authorization/privacy/concurrency tests before this item can be marked complete.
+
+
+## Order-message abuse reporting — implementation committed 2026-11-27
+
+The development branch now includes report controls on counterpart messages, server-side order-party and sender authorization, category and explanation validation, duplicate-open suppression backed by a partial unique index, an admin-only moderation queue, conditional review/action/dismiss decisions, reviewer metadata, audit events, notifications, SQLite schema, PostgreSQL migration 0005 and runtime registration, health-table check, dashboard navigation, and focused smoke regression coverage.
+
+Commits:
+- Application workflow and SQLite schema: 1cc5f16ad9e3ce6e4ef92e6296e5ec59a98b1398
+- PostgreSQL application migration registration: 1bfb6a8387fedee71058e32c6ac3ca88547afafe
+- PostgreSQL migration file: 72714dadec998be8ceafceb8d653aade599f83d1
+- Regression test: d3e44fd49dd7bcd756bd7b3b4315c6e9d6989d1e
+- Admin dashboard navigation: e5e3b18f9ec5d6bdcd9a52d2647edcf447743241
+
+Implementation is committed; tests have not yet executed successfully. Acceptance remains pending until SQLite and PostgreSQL test runs, concurrency behavior, and report privacy are verified on a functioning CI runner.
