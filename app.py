@@ -184,6 +184,16 @@ class Order(db.Model):
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
 
 
+class OrderUpdate(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    order_id = db.Column(db.Integer, db.ForeignKey("order.id"), nullable=False, index=True)
+    actor_user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    actor_company_id = db.Column(db.Integer, db.ForeignKey("company.id"), nullable=False)
+    milestone = db.Column(db.String(40), nullable=False)
+    description = db.Column(db.String(2000), nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+
+
 class RFQMessage(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     rfq_id = db.Column(db.Integer, db.ForeignKey("rfq.id"), nullable=False, index=True)
@@ -785,6 +795,7 @@ def create_app(test_config=None):
         timeline = AuditLog.query.filter_by(object_type="order", object_id=order.id).order_by(
             AuditLog.created_at.asc()
         ).all()
+        updates = OrderUpdate.query.filter_by(order_id=order.id).order_by(OrderUpdate.created_at.desc()).all()
         body = """
         <div class="panel"><h1>Order #{{ order.id }}</h1>
         <p>Status: {{ order.status }}</p><p>RFQ: {{ quote.rfq.title }}</p>
@@ -793,6 +804,15 @@ def create_app(test_config=None):
         <p>Pajak: Rp {{ quote.tax_amount }} · Mobilisasi/pengiriman: Rp {{ quote.delivery_charge }}</p>
         <p>Supplier: {{ quote.supplier_company.name }}</p><p>Buyer: {{ quote.rfq.buyer_company.name }}</p>
         <h2>Riwayat aktivitas order</h2>{% for event in timeline %}<article class="item"><b>{{ event.event }}</b><p>{{ event.details or 'Aktivitas tercatat di AlatHub.' }}</p><small>{{ event.created_at }}</small></article>{% else %}<p>Belum ada aktivitas.</p>{% endfor %}
+        <h2>Update pelaksanaan / serah terima</h2>
+        {% for update in updates %}<article class="item"><b>{{ update.milestone }}</b><p>{{ update.description }}</p><small>{{ update.created_at }}</small></article>{% else %}<p>Belum ada update pelaksanaan.</p>{% endfor %}
+        {% if order.status not in ['cancelled'] %}<form method="post" action="/orders/{{ order.id }}/updates" class="item">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>Tahapan</label><select name="milestone" required>
+        {% if current_user.company_id == order.supplier_company_id %}
+        <option value="mobilization">Mobilisasi alat / armada</option><option value="dispatched">Barang / alat dikirim</option><option value="arrived">Tiba di lokasi proyek</option><option value="work_started">Pekerjaan dimulai</option><option value="handover">Pengajuan serah terima</option>
+        {% else %}<option value="received">Buyer mengonfirmasi penerimaan</option><option value="acceptance">Buyer mengonfirmasi hasil / serah terima</option>{% endif %}
+        </select><label>Catatan pelaksanaan (tanpa nomor kontak atau tautan)</label><textarea name="description" maxlength="2000" required></textarea><button>Catat update di AlatHub</button></form>{% endif %}
         <a class="btn" href="/orders/{{ order.id }}/dispute">Ajukan kendala / sengketa</a>
         {% if order.status in ['created','supplier_confirmed','in_progress'] %}
         <form method="post" action="/orders/{{ order.id }}/status"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -803,7 +823,7 @@ def create_app(test_config=None):
         {% if order.status in ['created','supplier_confirmed'] %}<button name="status" value="cancelled">Batalkan order</button>{% endif %}
         </form>{% endif %}</div>
         """
-        return page("Detail Order", body, order=order, quote=quote, timeline=timeline)
+        return page("Detail Order", body, order=order, quote=quote, timeline=timeline, updates=updates)
 
     @app.post("/buyer/quote/<int:quote_id>/decision")
     @role_required("buyer")
@@ -890,6 +910,44 @@ def create_app(test_config=None):
             url_for("order_detail", order_id=order.id))
         db.session.commit()
         flash("Status order diperbarui.")
+        return redirect(url_for("order_detail", order_id=order.id))
+
+    @app.post("/orders/<int:order_id>/updates")
+    @login_required
+    @limiter.limit("30 per hour")
+    def create_order_update(order_id):
+        order = db.get_or_404(Order, order_id)
+        is_buyer = current_user.company_id == order.buyer_company_id
+        is_supplier = current_user.company_id == order.supplier_company_id
+        if not (is_buyer or is_supplier) or current_user.role not in ("buyer", "supplier"):
+            abort(404)
+        if order.status == "cancelled":
+            abort(409, description="Order yang dibatalkan tidak menerima update.")
+        milestone = request.form.get("milestone", "").strip()
+        supplier_milestones = {"mobilization", "dispatched", "arrived", "work_started", "handover"}
+        buyer_milestones = {"received", "acceptance"}
+        allowed = supplier_milestones if is_supplier else buyer_milestones
+        if milestone not in allowed:
+            abort(400, description="Tahapan update tidak sesuai dengan peran perusahaan.")
+        try:
+            description = require_platform_safe_text(request.form.get("description", "").strip())
+            if not description:
+                raise ValueError("Catatan pelaksanaan wajib diisi.")
+            if len(description) > 2000:
+                raise ValueError("Catatan maksimal 2.000 karakter.")
+        except ValueError as exc:
+            abort(400, description=str(exc))
+        update = OrderUpdate(order_id=order.id, actor_user_id=current_user.id,
+            actor_company_id=current_user.company_id, milestone=milestone, description=description)
+        db.session.add(update)
+        db.session.add(AuditLog(actor_user_id=current_user.id, event="ORDER_MILESTONE_RECORDED",
+            object_type="order", object_id=order.id, details=(milestone + ": " + description)[:500]))
+        other_company_id = order.supplier_company_id if is_buyer else order.buyer_company_id
+        notify_company(other_company_id, "Update pelaksanaan order",
+            f"Order #{order.id}: tahapan {milestone} diperbarui.",
+            url_for("order_detail", order_id=order.id))
+        db.session.commit()
+        flash("Update pelaksanaan berhasil dicatat di AlatHub.")
         return redirect(url_for("order_detail", order_id=order.id))
 
     @app.route("/orders/<int:order_id>/dispute", methods=["GET", "POST"])
