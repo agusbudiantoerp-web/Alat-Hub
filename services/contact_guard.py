@@ -10,7 +10,7 @@ PATTERNS = (
     ("external_url", re.compile(r"(?i)\b(?:(?:https?|hxxps?|ftp)\s*:\s*/\s*/|www\.)\S+")),
     ("external_domain", re.compile(r"(?i)(?<![@\w-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:com|net|org|id|co\.id|or\.id|ac\.id|go\.id|biz|info|me|io|app|site|xyz)(?![\w-])")),
     ("social_handle", re.compile(r"(?i)\b(?:wa|whatsapp|telegram|line|wechat|instagram|ig|facebook|fb)\s*(?:[:@.]\s*@?[\w.+-]{3,}|\s+@+[\w.+-]{3,})")),
-    ("obfuscated_contact", re.compile(r"(?i)\b(?:wa\s*(?:me|dot)|at\s*gmail\s*dot\s*com|at\s*outlook\s*dot\s*com|[\w.+-]{1,64}\s+at\s+[\w-]+(?:\s+dot\s+[\w-]+)+)\b")),
+    ("obfuscated_contact", re.compile(r"(?i)\b(?:wa\s*(?:me|dot)|(?:wa|t|telegram|whatsapp|line)\s+dot\s+(?:me|com)|at\s*gmail\s*dot\s*com|at\s*outlook\s*dot\s*com|[\w.+-]{1,64}\s+at\s+[\w-]+(?:\s+dot\s+[\w-]+)+)\b")),
 )
 
 @dataclass(frozen=True)
