@@ -72,13 +72,23 @@ There are no built-in administrator credentials or production demo accounts.
 
 The repository includes `render.yaml` for a Render web service and PostgreSQL
 instance. Review the plan and expected monthly cost before provisioning. Render
-generates the production SECRET_KEY. The start command initializes missing tables
-with SQLAlchemy `create_all` before starting Gunicorn.
+generates the production SECRET_KEY. The start command runs Alembic migrations
+before starting Gunicorn.
 
-**Important:** `create_all` is an initial bootstrap, not a schema migration system.
-Before frequent production schema changes or a public launch, add and verify Alembic
-migrations, backup/restore procedures, persistent rate-limit storage, monitoring,
-and a rollback plan.
+Before the first production deploy, configure the Render environment variables
+`RATELIMIT_STORAGE_URI` (a shared Redis URL, preferably `rediss://`) and
+`OBJECT_STORAGE_BUCKET`, `OBJECT_STORAGE_ACCESS_KEY`, and
+`OBJECT_STORAGE_SECRET_KEY` for a private S3-compatible bucket. The object-storage
+endpoint and region are optional. The application deliberately refuses to start in
+production if shared Redis or private object storage is missing: in-memory rate
+limits are inconsistent across workers, and local uploads can disappear on
+ephemeral hosting. Never use a public bucket for order evidence.
+
+**Important:** Alembic migrations, database backup/restore, object retention,
+monitoring, incident response, and rollback procedures still need to be verified
+for the actual hosting account before public launch. The included baseline migration
+creates missing tables but does not retrofit columns into an existing database;
+review any pre-existing database schema before applying it.
 
 ## Anti-circumvention and privacy
 
