@@ -10,7 +10,7 @@ services:
     runtime: python
     plan: starter
     buildCommand: pip install -r requirements.txt
-    startCommand: flask --app wsgi init-db && gunicorn wsgi:app --workers 2 --threads 4 --timeout 120
+    startCommand: flask --app wsgi db upgrade && flask --app wsgi init-db && gunicorn wsgi:app --workers 2 --threads 4 --timeout 120
     healthCheckPath: /health
     envVars:
       - key: FLASK_ENV
