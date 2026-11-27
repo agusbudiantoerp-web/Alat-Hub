@@ -9,9 +9,9 @@ bukan pernyataan bahwa aplikasi telah lolos uji produksi.
 - [x] Registrasi perusahaan buyer/supplier, login, hashing password, logout POST dengan CSRF, dan pemeriksaan peran.
 - [x] Verifikasi perusahaan oleh admin; listing hanya tampil publik setelah perusahaan terverifikasi dan listing disetujui.
 - [x] Admin dapat menangguhkan/memulihkan perusahaan, mewajibkan alasan, mencatat audit, dan memutus sesi aktif pengguna yang ditangguhkan.
-- [x] Admin dapat menolak listing yang menunggu review dengan alasan wajib dan audit trail.
+- [x] Admin dapat menolak listing yang menunggu review dengan alasan wajib dan audit trail; transisi moderasi membatasi verifikasi/publikasi hanya pada status yang tepat.
 - [x] Listing alat berat, rental, dump truck, dan spare part dengan harga indikatif opsional, satuan harga, jumlah unit/stok, serta pencarian kata kunci, jenis, kategori, dan provinsi.
-- [x] Pembuatan RFQ buyer dan pencocokan supplier berdasarkan kategori listing, provinsi domisili, serta cakupan layanan tambahan.
+- [x] Pembuatan RFQ buyer hanya setelah perusahaan terverifikasi; pencocokan supplier berdasarkan kategori listing, provinsi domisili, serta cakupan layanan tambahan. Feed supplier menyembunyikan RFQ dari perusahaan buyer yang belum terverifikasi.
 - [x] Normalisasi cakupan supplier dan pendaftaran perusahaan terhadap 38 nama provinsi resmi Indonesia; input tidak dikenal ditolak.
 - [x] Penawaran supplier dengan harga satuan, pajak, biaya mobilisasi/pengiriman, lead time, masa berlaku, revisi, dan keputusan buyer.
 - [x] Penerimaan penawaran membuat order.
