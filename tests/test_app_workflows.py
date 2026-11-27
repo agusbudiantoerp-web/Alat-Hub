@@ -52,6 +52,21 @@ def test_registration_and_role_scoped_dashboard(client):
     assert client.get("/supplier/listing/new").status_code == 403
 
 
+def test_marketplace_filters_by_keyword_category_and_province(client, app):
+    with app.app_context():
+        company = Company(name="PT Verified Market", province="DKI Jakarta", city="Jakarta", verification_status="verified")
+        db.session.add(company)
+        db.session.flush()
+        db.session.add(Listing(company_id=company.id, listing_type="part", title="Hydraulic Filter Excavator",
+            category="Spare Part", description="Filter hydraulic original", province="DKI Jakarta",
+            city="Jakarta", brand="Komatsu", price_amount=1500000, price_unit="per pcs", stock_qty=12, status="published"))
+        db.session.commit()
+    response = client.get("/marketplace?q=hydraulic&category=Spare%20Part&province=DKI%20Jakarta")
+    assert response.status_code == 200
+    assert b"Hydraulic Filter Excavator" in response.data
+    assert b"Harga indikatif: Rp 1500000.00 / per pcs" in response.data
+    assert b"Stok/unit: 12" in response.data
+
 def test_supplier_listing_accepts_indicative_price_and_stock(client, app):
     register(client, "supplier", "listing-supplier@company.test", "PT Listing Supplier")
     with app.app_context():
