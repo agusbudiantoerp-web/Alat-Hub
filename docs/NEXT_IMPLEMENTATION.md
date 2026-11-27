@@ -129,3 +129,9 @@ Do not advertise AlatHub as production-ready or invite real transactions until C
 - [x] Tabel contact_moderation_events dan migrasi SQLite/PostgreSQL.
 - [x] Konteks, actor, dan reason code dicatat; teks kontak yang ditolak tidak disimpan.
 - [x] Regression test memverifikasi event metadata pada percakapan.
+
+
+### RC16.1 — admin mediation for invoice disputes
+- [x] Admin dapat meninjau invoice disputed dan memutuskan acknowledged atau void dengan alasan.
+- [x] Keputusan dicatat dalam event log invoice append-only.
+- [x] Kedua organisasi menerima notifikasi.
