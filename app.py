@@ -12,7 +12,7 @@ from flask_login import LoginManager, UserMixin, current_user, login_required, l
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from flask_sqlalchemy import SQLAlchemy
-from sqlalchemy import text
+from sqlalchemy import func, text
 from flask_wtf.csrf import CSRFProtect
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -49,8 +49,9 @@ class CompanyServiceArea(db.Model):
 def supplier_covers_province(company_id, base_province, target_province):
     if base_province.strip().casefold() == target_province.strip().casefold():
         return True
-    return CompanyServiceArea.query.filter_by(
-        company_id=company_id, province=target_province
+    return CompanyServiceArea.query.filter(
+        CompanyServiceArea.company_id == company_id,
+        func.lower(CompanyServiceArea.province) == target_province.strip().lower(),
     ).first() is not None
 
 
