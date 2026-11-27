@@ -788,7 +788,7 @@ def not_found(_error):
 
 @app.route("/")
 def home():
-    rows = db().execute("SELECT l.* FROM listings l JOIN users u ON u.id=l.supplier_id WHERE l.status='approved' AND u.active=1 AND EXISTS (SELECT 1 FROM company_verification_documents vd WHERE vd.user_id=u.id AND vd.document_type='nib' AND vd.status='approved') ORDER BY l.id DESC LIMIT 6").fetchall()
+    rows = db().execute("SELECT l.* FROM listings l JOIN users u ON u.id=l.supplier_id WHERE l.status='approved' AND u.active=1 AND EXISTS (SELECT 1 FROM company_verification_documents vd WHERE vd.user_id=u.id AND vd.document_type='nib' AND vd.status='approved' AND NOT EXISTS (SELECT 1 FROM company_verification_documents newer WHERE newer.user_id=vd.user_id AND newer.document_type='nib' AND newer.id>vd.id)) ORDER BY l.id DESC LIMIT 6").fetchall()
     body = """<h1>Temukan alat berat dan spare part untuk proyek Anda</h1><p class=muted>Marketplace B2B nasional dengan permintaan penawaran (RFQ) dan perbandingan quotation.</p><p><a class=btn href=/marketplace>Lihat Marketplace</a> <a class=btn href=/rfq/new>Buat RFQ</a></p><h2>Listing terbaru</h2><div class=grid>{% for x in rows %}<div class=card>{% if x.image_filename %}<img src="/media/{{x.image_filename}}" alt="{{x.title}}" style="width:100%;max-height:170px;object-fit:cover;border-radius:8px">{% endif %}<span class=pill>{{x.kind}}</span><h3><a href=/listing/{{x.id}}>{{x.title}}</a></h3><p>{{x.location}} · {{'Sewa' if x.deal_type=='rent' else 'Jual'}} · {{x.price or 'Hubungi pemasok'}} {{x.price_unit}}</p></div>{% else %}<p>Belum ada listing.</p>{% endfor %}</div>"""
     return page("Beranda", body, rows=rows)
 
@@ -803,7 +803,7 @@ def sitemap_xml():
     base=app.config["PUBLIC_BASE_URL"] or request.url_root.rstrip("/")
     urls=[base+url_for(endpoint) for endpoint in ("home","marketplace","about","faq","terms","privacy")]
     listings=db().execute("""SELECT l.id FROM listings l JOIN users u ON u.id=l.supplier_id
-        WHERE l.status='approved' AND u.active=1 AND EXISTS (SELECT 1 FROM company_verification_documents vd WHERE vd.user_id=u.id AND vd.document_type='nib' AND vd.status='approved') ORDER BY l.id DESC LIMIT 5000""").fetchall()
+        WHERE l.status='approved' AND u.active=1 AND EXISTS (SELECT 1 FROM company_verification_documents vd WHERE vd.user_id=u.id AND vd.document_type='nib' AND vd.status='approved' AND NOT EXISTS (SELECT 1 FROM company_verification_documents newer WHERE newer.user_id=vd.user_id AND newer.document_type='nib' AND newer.id>vd.id)) ORDER BY l.id DESC LIMIT 5000""").fetchall()
     urls.extend(base+url_for("listing_detail",listing_id=row["id"]) for row in listings)
     entries="".join(f"<url><loc>{url}</loc></url>" for url in urls)
     xml='<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+entries+"</urlset>"
@@ -1060,7 +1060,7 @@ def marketplace():
     sort=request.args.get("sort","newest")
     page_no=max(1,request.args.get("page",1,type=int))
     per_page=12
-    where=" FROM listings l JOIN users u ON u.id=l.supplier_id WHERE l.status='approved' AND u.active=1 AND EXISTS (SELECT 1 FROM company_verification_documents vd WHERE vd.user_id=u.id AND vd.document_type='nib' AND vd.status='approved')"
+    where=" FROM listings l JOIN users u ON u.id=l.supplier_id WHERE l.status='approved' AND u.active=1 AND EXISTS (SELECT 1 FROM company_verification_documents vd WHERE vd.user_id=u.id AND vd.document_type='nib' AND vd.status='approved' AND NOT EXISTS (SELECT 1 FROM company_verification_documents newer WHERE newer.user_id=vd.user_id AND newer.document_type='nib' AND newer.id>vd.id))"
     args=[]
     if kind in ("equipment","parts"):
         where+=" AND l.kind=?"; args.append(kind)
@@ -1089,7 +1089,7 @@ def marketplace():
 
 @app.route("/listing/<int:listing_id>")
 def listing_detail(listing_id):
-    x=db().execute("SELECT l.*,u.company,u.active AS supplier_active,EXISTS (SELECT 1 FROM company_verification_documents vd WHERE vd.user_id=u.id AND vd.document_type='nib' AND vd.status='approved') AS supplier_verified FROM listings l JOIN users u ON u.id=l.supplier_id WHERE l.id=?",(listing_id,)).fetchone()
+    x=db().execute("SELECT l.*,u.company,u.active AS supplier_active,EXISTS (SELECT 1 FROM company_verification_documents vd WHERE vd.user_id=u.id AND vd.document_type='nib' AND vd.status='approved' AND NOT EXISTS (SELECT 1 FROM company_verification_documents newer WHERE newer.user_id=vd.user_id AND newer.document_type='nib' AND newer.id>vd.id)) AS supplier_verified FROM listings l JOIN users u ON u.id=l.supplier_id WHERE l.id=?",(listing_id,)).fetchone()
     viewer=current_user()
     if not x or (x["status"]!="approved" and (not viewer or (viewer["role"]!="admin" and viewer["id"]!=x["supplier_id"]))) or (not x["supplier_active"] and (not viewer or viewer["role"]!="admin")) or (not x["supplier_verified"] and (not viewer or (viewer["role"]!="admin" and viewer["id"]!=x["supplier_id"]))): abort(404)
     return page(x["title"],"""<div class=card>{% if x.image_filename %}<img src="/media/{{x.image_filename}}" alt="{{x.title}}" style="width:100%;max-height:420px;object-fit:contain;border-radius:8px">{% endif %}<span class=pill>{{x.kind}}</span><h1>{{x.title}}</h1><p>{{x.description}}</p><p>{{x.category}} · {{x.brand}} {{x.model}} · {{'Sewa' if x.deal_type=='rent' else 'Jual'}}</p><p>Lokasi: {{x.location}}</p><p>Kondisi: {{x.condition or 'Tidak disebutkan'}} · Ketersediaan: {{x.availability}}</p>{% if x.part_number %}<p>Part number: {{x.part_number}} · Stok: {{x.stock if x.stock is not none else 'Konfirmasi pemasok'}}</p>{% endif %}{% if x.capacity %}<p>Kapasitas: {{x.capacity}}</p>{% endif %}{% if x.manufacture_year %}<p>Tahun produksi: {{x.manufacture_year}}</p>{% endif %}{% if x.warranty %}<p>Garansi: {{x.warranty}}</p>{% endif %}<h2>{{'Rp {:,.0f}'.format(x.price) if x.price else 'Harga berdasarkan permintaan'}} / {{x.price_unit}}</h2><p>Pemasok: {{x.company}}</p>{% if me and me.role in ['buyer'] and me.id!=x.supplier_id %}<hr><h3>Laporkan listing</h3><form method=post action="/listing/{{x.id}}/report"><input type=hidden name=_csrf value='{{csrf}}'><label>Kategori</label><select name=category required><option value=misleading>Informasi menyesatkan</option><option value=fraud_suspected>Dugaan penipuan</option><option value=incorrect_info>Informasi tidak akurat</option><option value=prohibited>Barang/iklan terlarang</option><option value=other>Lainnya</option></select><label>Jelaskan laporan (minimal 20 karakter)</label><textarea name=description minlength=20 maxlength=2000 required></textarea><button>Kirim laporan</button></form>{% elif not me %}<p><a href=/login>Masuk sebagai buyer untuk melaporkan listing</a></p>{% endif %}</div>""",x=x)
@@ -1097,7 +1097,7 @@ def listing_detail(listing_id):
 @app.route("/media/<filename>")
 def listing_media(filename):
     listing=db().execute("""SELECT l.status,l.supplier_id,u.active AS supplier_active,
-        EXISTS (SELECT 1 FROM company_verification_documents vd WHERE vd.user_id=u.id AND vd.document_type='nib' AND vd.status='approved') AS supplier_verified
+        EXISTS (SELECT 1 FROM company_verification_documents vd WHERE vd.user_id=u.id AND vd.document_type='nib' AND vd.status='approved' AND NOT EXISTS (SELECT 1 FROM company_verification_documents newer WHERE newer.user_id=vd.user_id AND newer.document_type='nib' AND newer.id>vd.id)) AS supplier_verified
         FROM listings l JOIN users u ON u.id=l.supplier_id WHERE l.image_filename=?""",(filename,)).fetchone()
     viewer=current_user()
     if not listing or ((listing["status"]!="approved" or not listing["supplier_active"] or not listing["supplier_verified"]) and
@@ -1232,7 +1232,7 @@ def rfq_new():
           VALUES(?,?,?,?,?,?,?,?,?,?,?)""",(current_user()["id"],title,f["kind"],deal_type,category,specification,qty,unit,location,needed_by or None,datetime.now(timezone.utc).isoformat()))
         audit("rfq_created","rfq",cur.lastrowid)
         suppliers=db().execute("""SELECT DISTINCT l.supplier_id FROM listings l JOIN users u ON u.id=l.supplier_id
-            WHERE l.status='approved' AND u.active=1 AND EXISTS (SELECT 1 FROM company_verification_documents vd WHERE vd.user_id=u.id AND vd.document_type='nib' AND vd.status='approved') AND l.kind=? AND l.deal_type=?
+            WHERE l.status='approved' AND u.active=1 AND EXISTS (SELECT 1 FROM company_verification_documents vd WHERE vd.user_id=u.id AND vd.document_type='nib' AND vd.status='approved' AND NOT EXISTS (SELECT 1 FROM company_verification_documents newer WHERE newer.user_id=vd.user_id AND newer.document_type='nib' AND newer.id>vd.id)) AND l.kind=? AND l.deal_type=?
             AND lower(trim(l.category))=lower(trim(?))""",(f["kind"],deal_type,category)).fetchall()
         for supplier in suppliers:
             notify_user(supplier["supplier_id"],"RFQ baru tersedia",f"{title} sesuai dengan kategori listing Anda.","/dashboard")
@@ -2622,7 +2622,9 @@ def dashboard():
                 AVG((punctuality+quality+communication)/3.0) AS average_rating
                 FROM order_reviews GROUP BY reviewee_id) rv ON rv.reviewee_id=b.id
             WHERE r.status='open' AND EXISTS (SELECT 1 FROM company_verification_documents vd
-                WHERE vd.user_id=? AND vd.document_type='nib' AND vd.status='approved')
+                WHERE vd.user_id=? AND vd.document_type='nib' AND vd.status='approved'
+                AND NOT EXISTS (SELECT 1 FROM company_verification_documents newer
+                    WHERE newer.user_id=vd.user_id AND newer.document_type='nib' AND newer.id>vd.id))
             AND EXISTS (SELECT 1 FROM listings l WHERE l.supplier_id=?
                 AND l.status='approved' AND l.kind=r.kind AND l.deal_type=r.deal_type
                 AND lower(trim(l.category))=lower(trim(r.category)))
@@ -2679,7 +2681,7 @@ def dashboard():
     quote_terms={q["id"]:json.loads(q["commercial_terms"] or "{}") for q in quotes}
     revision_terms={rev["id"]:json.loads(rev["commercial_terms"] or "{}") for rev in quote_revision_history}
     order_snapshots={o["id"]:json.loads(o["accepted_snapshot"] or "{}") for o in orders}
-    users=conn.execute("SELECT u.id,u.email,u.role,u.company,u.active,COALESCE(p.plan_code,'starter') AS plan_code,CASE WHEN EXISTS (SELECT 1 FROM company_verification_documents vd WHERE vd.user_id=u.id AND vd.document_type='nib' AND vd.status='approved') THEN 'verified' ELSE 'unverified' END AS verification_status FROM users u LEFT JOIN supplier_plan_assignments p ON p.supplier_id=u.id ORDER BY u.id").fetchall() if u["role"]=="admin" else []
+    users=conn.execute("SELECT u.id,u.email,u.role,u.company,u.active,COALESCE(p.plan_code,'starter') AS plan_code,CASE WHEN EXISTS (SELECT 1 FROM company_verification_documents vd WHERE vd.user_id=u.id AND vd.document_type='nib' AND vd.status='approved' AND NOT EXISTS (SELECT 1 FROM company_verification_documents newer WHERE newer.user_id=vd.user_id AND newer.document_type='nib' AND newer.id>vd.id)) THEN 'verified' ELSE 'unverified' END AS verification_status FROM users u LEFT JOIN supplier_plan_assignments p ON p.supplier_id=u.id ORDER BY u.id").fetchall() if u["role"]=="admin" else []
     company_docs=conn.execute("""SELECT d.*,u.company,u.email FROM company_verification_documents d
         JOIN users u ON u.id=d.user_id WHERE d.status='pending' ORDER BY d.id""").fetchall() if u["role"]=="admin" else []
     supplier_doc_status=conn.execute("SELECT status FROM company_verification_documents WHERE user_id=? AND document_type='nib' ORDER BY id DESC LIMIT 1",(u["id"],)).fetchone() if u["role"]=="supplier" else None
