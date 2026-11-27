@@ -3398,6 +3398,14 @@ def test_company_staff_cannot_invite_or_revoke_team_members(client, app):
     )
     assert token_match
     token = token_match.group(1)
+    client.post("/company/team/invite", data={
+        "email": "revoke-target@company.test", "company_role": "finance",
+    })
+    with app.app_context():
+        pending = CompanyInvitation.query.filter_by(
+            email="revoke-target@company.test", status="pending"
+        ).one()
+        pending_id = pending.id
 
     # Accept the invitation using a separate browser session.
     member_client = app.test_client()
@@ -3407,9 +3415,15 @@ def test_company_staff_cannot_invite_or_revoke_team_members(client, app):
     assert member_client.post("/company/team/invite", data={
         "email": "another@company.test", "company_role": "finance",
     }).status_code == 403
+    assert member_client.post(
+        f"/company/team/invitation/{pending_id}/revoke"
+    ).status_code == 403
 
     with app.app_context():
         assert CompanyInvitation.query.filter_by(email="another@company.test").count() == 0
+        assert CompanyInvitation.query.filter_by(
+            id=pending_id, status="pending"
+        ).count() == 1
 
 
 def test_company_invitation_expires_and_cannot_be_reused(client, app):
