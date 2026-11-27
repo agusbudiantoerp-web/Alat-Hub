@@ -295,10 +295,18 @@ def test_authoritative_application_schema_respects_foreign_key_creation_order():
     app_source = Path("app.py").read_text(encoding="utf-8")
     app_match = re.search(r'SCHEMA\s*=\s*"""([\s\S]*?)"""', app_source)
     assert app_match
+    transaction_source = Path("transaction_attachments.py").read_text(encoding="utf-8")
+    transaction_match = re.search(r'TRANSACTION_ATTACHMENT_SCHEMA\s*=\s*"""([\s\S]*?)"""', transaction_source)
+    assert transaction_match
+    appeals_source = Path("contact_moderation_appeals.py").read_text(encoding="utf-8")
+    appeals_match = re.search(r'CONTACT_APPEALS_SCHEMA\s*=\s*"""([\s\S]*?)"""', appeals_source)
+    assert appeals_match
     connection = sqlite3.connect(":memory:")
     connection.row_factory = sqlite3.Row
     try:
         connection.executescript(app_match.group(1))
+        connection.executescript(transaction_match.group(1))
+        connection.executescript(appeals_match.group(1))
         validate_foreign_key_table_order(connection, TABLE_ORDER)
     finally:
         connection.close()
