@@ -868,7 +868,7 @@ def supplier_verification():
         if doc_type not in ("nib","npwp","deed","other") or not upload or not upload.filename:
             flash("Pilih jenis dokumen dan lampirkan file.")
             return redirect(url_for("supplier_verification"))
-        original=os.path.basename(upload.filename).strip()[:180]
+        original=os.path.basename(upload.filename.replace("\\\\","/")).strip()[:180]
         extension=os.path.splitext(original)[1].lower()
         allowed={".pdf":"application/pdf",".jpg":"image/jpeg",".jpeg":"image/jpeg",".png":"image/png"}
         if extension not in allowed:
@@ -2237,6 +2237,9 @@ def download_order_milestone_attachment(order_id,attachment_id):
     try:
         payload=get_private_object(stored,root=app.config["UPLOAD_FOLDER"])
     except FileNotFoundError:
+        abort(404)
+    if len(payload)!=doc["size_bytes"] or len(payload)>5*1024*1024:
+        app.logger.error("private evidence object size mismatch for attachment %s",attachment_id)
         abort(404)
     response=send_file(__import__("io").BytesIO(payload),mimetype=doc["mime_type"],as_attachment=True,download_name=doc["original_filename"],conditional=False)
     response.headers["Cache-Control"]="private, no-store, max-age=0"
