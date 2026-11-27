@@ -185,3 +185,9 @@ Order tidak dapat ditandai selesai selama masih memiliki sengketa berstatus **op
 - Referensi transfer dinormalisasi spasi dan huruf besar/kecil, lalu diperiksa terhadap seluruh pengajuan pembayaran AlatHub sebelum diterima.
 - Admin juga memeriksa ulang referensi saat verifikasi agar referensi bank yang sama tidak dapat disahkan untuk dua order berbeda.
 - Pemeriksaan ini membantu mencegah penggunaan ulang bukti referensi, tetapi verifikasi akhir tetap harus mencocokkan mutasi rekening bank dan identitas penerima di luar aplikasi.
+
+
+## Gerbang pembayaran tidak dapat dilewati admin
+- Semua transisi ke tahap pelaksanaan dan penyelesaian order wajib memiliki pembayaran berstatus `verified`.
+- Hak admin untuk mengelola status order tidak menggantikan pemeriksaan pembayaran. Admin tetap harus memverifikasi pembayaran melalui antrean pembayaran terlebih dahulu.
+- Pembatalan dan penyelesaian sengketa tetap mengikuti aturan status order tersendiri.
