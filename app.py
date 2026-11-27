@@ -129,6 +129,19 @@ class RFQMessage(db.Model):
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
 
 
+class Dispute(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    order_id = db.Column(db.Integer, db.ForeignKey("order.id"), nullable=False, index=True)
+    opened_by_user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    category = db.Column(db.String(80), nullable=False)
+    description = db.Column(db.Text, nullable=False)
+    status = db.Column(db.String(24), default="open", nullable=False)
+    resolution_note = db.Column(db.Text, default="")
+    resolved_by_user_id = db.Column(db.Integer, db.ForeignKey("user.id"))
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+    resolved_at = db.Column(db.DateTime(timezone=True))
+
+
 class AuditLog(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     actor_user_id = db.Column(db.Integer, db.ForeignKey("user.id"))
@@ -547,6 +560,7 @@ def create_app(test_config=None):
         <p>Nilai penawaran: Rp {{ quote.unit_price }} per {{ quote.rfq.unit }}</p>
         <p>Supplier: {{ quote.supplier_company.name }}</p><p>Buyer: {{ quote.rfq.buyer_company.name }}</p>
         <p class="muted">Setiap perubahan status dicatat dalam audit log.</p>
+        <a class="btn" href="/orders/{{ order.id }}/dispute">Ajukan kendala / sengketa</a>
         {% if order.status in ['created','supplier_confirmed','in_progress'] %}
         <form method="post" action="/orders/{{ order.id }}/status"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>Catatan (opsional)</label><input name="reason">
@@ -635,16 +649,81 @@ def create_app(test_config=None):
         flash("Status order diperbarui.")
         return redirect(url_for("order_detail", order_id=order.id))
 
+    @app.route("/orders/<int:order_id>/dispute", methods=["GET", "POST"])
+    @login_required
+    def order_dispute(order_id):
+        order = db.get_or_404(Order, order_id)
+        if current_user.company_id not in (order.buyer_company_id, order.supplier_company_id):
+            abort(404)
+        if request.method == "POST":
+            try:
+                category = require_platform_safe_text(request.form.get("category", "").strip())
+                description = require_platform_safe_text(request.form.get("description", "").strip())
+                if not category or not description:
+                    raise ValueError("Kategori dan uraian kendala wajib diisi.")
+                if len(description) > 5000:
+                    raise ValueError("Uraian maksimal 5.000 karakter.")
+                dispute = Dispute(order_id=order.id, opened_by_user_id=current_user.id,
+                    category=category, description=description)
+                db.session.add(dispute)
+                db.session.flush()
+                db.session.add(AuditLog(actor_user_id=current_user.id, event="DISPUTE_OPENED",
+                    object_type="dispute", object_id=dispute.id))
+                db.session.commit()
+                flash("Kendala tercatat. Tim AlatHub dapat menindaklanjuti melalui admin.")
+                return redirect(url_for("order_detail", order_id=order.id))
+            except ValueError as exc:
+                db.session.rollback()
+                flash(str(exc))
+        disputes = Dispute.query.filter_by(order_id=order.id).order_by(Dispute.created_at.desc()).all()
+        return page("Kendala Order", """
+        <div class="panel"><h1>Kendala order #{{ order.id }}</h1><p>Status order: {{ order.status }}</p>
+        <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>Kategori</label><select name="category" required><option value="delivery">Pengiriman / mobilisasi</option><option value="quality">Kualitas / kondisi barang</option><option value="payment">Pembayaran</option><option value="scope">Ruang lingkup pekerjaan</option><option value="other">Lainnya</option></select>
+        <label>Uraian kendala</label><textarea name="description" maxlength="5000" required></textarea><button>Ajukan ke AlatHub</button></form>
+        <h2>Riwayat kendala</h2>{% for d in disputes %}<article class="item"><b>{{ d.category }}</b> · {{ d.status }}<p>{{ d.description }}</p>{% if d.resolution_note %}<p>Catatan admin: {{ d.resolution_note }}</p>{% endif %}</article>{% else %}<p>Belum ada kendala.</p>{% endfor %}</div>
+        """, order=order, disputes=disputes)
+
+    @app.post("/admin/dispute/<int:dispute_id>/resolve")
+    @role_required("admin")
+    def resolve_dispute(dispute_id):
+        dispute = db.get_or_404(Dispute, dispute_id)
+        if dispute.status not in ("open", "under_review"):
+            abort(409)
+        try:
+            resolution = require_platform_safe_text(request.form.get("resolution_note", "").strip())
+            status = request.form.get("status", "")
+            if status not in ("under_review", "resolved", "rejected"):
+                raise ValueError("Status penyelesaian tidak valid.")
+            if status in ("resolved", "rejected") and not resolution:
+                raise ValueError("Catatan penyelesaian wajib diisi.")
+        except ValueError as exc:
+            abort(400, description=str(exc))
+        dispute.status = status
+        dispute.resolution_note = resolution
+        if status in ("resolved", "rejected"):
+            dispute.resolved_by_user_id = current_user.id
+            dispute.resolved_at = utcnow()
+        db.session.add(AuditLog(actor_user_id=current_user.id, event="DISPUTE_STATUS_CHANGED",
+            object_type="dispute", object_id=dispute.id, details=status))
+        db.session.commit()
+        return redirect(url_for("admin_dashboard"))
+
     @app.get("/admin")
     @role_required("admin")
     def admin_dashboard():
         companies = Company.query.order_by(Company.created_at.desc()).all()
         listings = Listing.query.order_by(Listing.created_at.desc()).all()
+        disputes = Dispute.query.filter(Dispute.status.in_(("open", "under_review"))).order_by(Dispute.created_at.asc()).all()
         return page("Admin", """<h1>Admin Control Center</h1><h2>Perusahaan</h2>{% for c in companies %}
         <article class="item"><b>{{ c.name }}</b> — {{ c.verification_status }} · {{ c.city }}, {{ c.province }}
         {% if c.verification_status == 'pending' %}<form method="post" action="/admin/company/{{ c.id }}/verify"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Verifikasi</button></form>{% endif %}</article>{% endfor %}
         <h2>Listing</h2>{% for x in listings %}<article class="item">{{ x.title }} — {{ x.status }}
-        {% if x.status == 'pending_review' %}<form method="post" action="/admin/listing/{{ x.id }}/publish"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Setujui</button></form>{% endif %}</article>{% endfor %}""", companies=companies, listings=listings)
+        {% if x.status == 'pending_review' %}<form method="post" action="/admin/listing/{{ x.id }}/publish"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Setujui</button></form>{% endif %}</article>{% endfor %}
+        <h2>Kendala / Sengketa</h2>{% for d in disputes %}<article class="item"><b>Order #{{ d.order_id }}</b> · {{ d.category }} · {{ d.status }}<p>{{ d.description }}</p>
+        <form method="post" action="/admin/dispute/{{ d.id }}/resolve"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <select name="status"><option value="under_review">Dalam pemeriksaan</option><option value="resolved">Selesai</option><option value="rejected">Ditolak</option></select>
+        <textarea name="resolution_note" placeholder="Catatan tindak lanjut / penyelesaian"></textarea><button>Perbarui kendala</button></form></article>{% else %}<p>Tidak ada kendala terbuka.</p>{% endfor %}""", companies=companies, listings=listings, disputes=disputes)
 
     @app.post("/admin/company/<int:company_id>/verify")
     @role_required("admin")
