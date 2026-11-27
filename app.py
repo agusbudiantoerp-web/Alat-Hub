@@ -1475,10 +1475,10 @@ def create_app(test_config=None):
             Dispute.status.in_(("open", "under_review")),
         ).first():
             abort(409, description="Order belum dapat diselesaikan selama masih ada sengketa terbuka atau dalam pemeriksaan. Selesaikan penanganan sengketa melalui admin terlebih dahulu.")
-        if target in ("in_progress", "completed") and current_user.role != "admin":
+        if target in ("in_progress", "completed"):
             verified_payment = PaymentRecord.query.filter_by(order_id=order.id, status="verified").first()
             if verified_payment is None:
-                abort(409, description="Pelaksanaan dan penyelesaian order memerlukan pembayaran terverifikasi admin terlebih dahulu.")
+                abort(409, description="Pelaksanaan dan penyelesaian order memerlukan pembayaran terverifikasi admin terlebih dahulu. Hak admin tidak menggantikan verifikasi dana.")
         if target == "cancelled" and order.status == "in_progress" and current_user.role != "admin":
             abort(403, description="Order yang sudah berjalan harus melalui proses sengketa/admin.")
         previous = order.status
