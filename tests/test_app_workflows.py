@@ -451,14 +451,22 @@ def test_buyer_can_close_only_own_open_rfq_and_stop_supplier_quotes(client, app)
         quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
             unit_price=1500000, lead_time="3 hari", valid_until=date.today()+timedelta(days=7))
         db.session.add(quote)
+        db.session.flush()
+        invitation = RFQInvitation(
+            rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            invited_by_user_id=buyer.id, status="invited",
+        )
+        db.session.add(invitation)
         db.session.commit()
         rfq_id = rfq.id
         quote_id = quote.id
+        invitation_id = invitation.id
 
     assert client.post(f"/buyer/rfq/{rfq_id}/close").status_code == 302
     with app.app_context():
         rfq = db.session.get(RFQ, rfq_id)
         assert rfq.status == "closed"
+        assert db.session.get(RFQInvitation, invitation_id).status == "expired"
         assert AuditLog.query.filter_by(event="RFQ_CLOSED", object_id=rfq_id).count() == 1
         supplier_user = User.query.filter_by(email="rfq-close-supplier@company.test").one()
         notification = Notification.query.filter_by(recipient_user_id=supplier_user.id,
