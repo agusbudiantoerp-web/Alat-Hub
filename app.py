@@ -6,6 +6,7 @@ import secrets
 from pathlib import Path
 from io import BytesIO
 from datetime import datetime, timezone
+from decimal import Decimal, ROUND_HALF_UP
 from functools import wraps
 
 import click
@@ -210,6 +211,28 @@ class PaymentRecord(db.Model):
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
 
 
+class PlatformSetting(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    key = db.Column(db.String(80), unique=True, nullable=False)
+    value = db.Column(db.String(500), nullable=False)
+    updated_by_user_id = db.Column(db.Integer, db.ForeignKey("user.id"))
+    updated_at = db.Column(db.DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class CommissionLedger(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    order_id = db.Column(db.Integer, db.ForeignKey("order.id"), nullable=False, unique=True, index=True)
+    supplier_company_id = db.Column(db.Integer, db.ForeignKey("company.id"), nullable=False, index=True)
+    rate_bps = db.Column(db.Integer, nullable=False, default=0)
+    basis_amount = db.Column(db.Numeric(18, 2), nullable=False)
+    commission_amount = db.Column(db.Numeric(18, 2), nullable=False)
+    status = db.Column(db.String(24), nullable=False, default="pending_completion")
+    admin_note = db.Column(db.String(500), default="")
+    waived_by_user_id = db.Column(db.Integer, db.ForeignKey("user.id"))
+    waived_at = db.Column(db.DateTime(timezone=True))
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+
+
 class Order(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     rfq_id = db.Column(db.Integer, db.ForeignKey("rfq.id"), nullable=False, unique=True)
@@ -240,6 +263,40 @@ class OrderUpdate(db.Model):
     milestone = db.Column(db.String(40), nullable=False)
     description = db.Column(db.String(2000), nullable=False)
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+def current_commission_bps():
+    setting = PlatformSetting.query.filter_by(key="commission_rate_bps").first()
+    if setting:
+        try:
+            return max(0, min(2000, int(setting.value)))
+        except (TypeError, ValueError):
+            return 0
+    try:
+        return max(0, min(2000, int(os.getenv("ALATHUB_COMMISSION_BPS", "0"))))
+    except ValueError:
+        return 0
+
+
+def ensure_commission_snapshot(order, actor_user_id=None):
+    existing = CommissionLedger.query.filter_by(order_id=order.id).first()
+    if existing:
+        return existing
+    quote = db.session.get(Quote, order.quote_id)
+    if quote is None:
+        return None
+    basis = Decimal(str(quote.unit_price)) * Decimal(str(quote.rfq.quantity))
+    bps = current_commission_bps()
+    amount = (basis * Decimal(bps) / Decimal(10000)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    ledger = CommissionLedger(order_id=order.id, supplier_company_id=order.supplier_company_id,
+        rate_bps=bps, basis_amount=basis, commission_amount=amount,
+        status="pending_completion" if amount > 0 else "not_configured")
+    db.session.add(ledger)
+    db.session.flush()
+    db.session.add(AuditLog(actor_user_id=actor_user_id, event="COMMISSION_SNAPSHOT_CREATED",
+        object_type="order", object_id=order.id,
+        details=f"Tarif {bps} bps; dasar Rp {basis}; komisi Rp {amount}"))
+    return ledger
 
 
 def ensure_order_invoice(order, actor_user_id=None):
@@ -338,7 +395,7 @@ small,.muted{color:#667586}.flash{background:#fff3cd;padding:10px;border-radius:
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
 label{font-weight:600}.pill{font-size:12px;background:#eaf2fa;padding:4px 8px;border-radius:20px}
 </style></head><body><header><a class="brand" href="/">AlatHub</a><a href="/marketplace">Marketplace</a>
-{% if current_user.is_authenticated %}<a href="/dashboard">Dashboard</a>{% if current_user.role == "admin" %}<a href="/admin/payments">Verifikasi pembayaran</a>{% endif %}{% if current_user.role == 'supplier' %}<a href="/supplier/service-areas">Cakupan layanan</a>{% endif %}<a href="/notifications">Notifikasi{% if unread_notifications %} ({{ unread_notifications }}){% endif %}</a><form method="post" action="/logout" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Keluar</button></form>{% else %}<a href="/login">Masuk</a><a href="/register">Daftar</a>{% endif %}</header>
+{% if current_user.is_authenticated %}<a href="/dashboard">Dashboard</a>{% if current_user.role == "admin" %}<a href="/admin/payments">Verifikasi pembayaran</a><a href="/admin/commission">Komisi AlatHub</a>{% endif %}{% if current_user.role == 'supplier' %}<a href="/supplier/service-areas">Cakupan layanan</a>{% endif %}<a href="/notifications">Notifikasi{% if unread_notifications %} ({{ unread_notifications }}){% endif %}</a><form method="post" action="/logout" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Keluar</button></form>{% else %}<a href="/login">Masuk</a><a href="/register">Daftar</a>{% endif %}</header>
 <main>{% for message in get_flashed_messages() %}<div class="flash">{{ message }}</div>{% endfor %}{{ body|safe }}</main></body></html>
 """
 
@@ -888,6 +945,9 @@ def create_app(test_config=None):
         body = """
         <div class="panel"><h1>Order #{{ order.id }}</h1>
         <p>Status: {{ order.status }}</p><p>RFQ: {{ quote.rfq.title }}</p>
+        {% if current_user.role == 'admin' or current_user.company_id == order.supplier_company_id %}
+        {% if commission %}<p>Komisi AlatHub: Rp {{ commission.commission_amount }} · {{ commission.status }} (tarif snapshot {{ '%.2f'|format(commission.rate_bps / 100) }}%)</p>{% endif %}
+        {% endif %}
         <p><a class="btn" href="/orders/{{ order.id }}/invoice">Buka proforma invoice</a></p>
         {% if payment %}<p>Status pembayaran terakhir: <b>{{ payment.status }}</b> · Referensi {{ payment.transaction_reference }}</p>{% endif %}
         {% if current_user.role == 'buyer' and not pending_payment and order.status != 'cancelled' %}
@@ -934,7 +994,7 @@ def create_app(test_config=None):
         {% if order.status in ['created','supplier_confirmed'] %}<button name="status" value="cancelled">Batalkan order</button>{% endif %}
         </form>{% endif %}</div>
         """
-        return page("Detail Order", body, order=order, quote=quote, timeline=timeline, updates=updates, documents=documents, messages=messages, payment=PaymentRecord.query.filter_by(order_id=order.id).order_by(PaymentRecord.created_at.desc()).first(), pending_payment=PaymentRecord.query.filter_by(order_id=order.id, status="submitted").first())
+        return page("Detail Order", body, order=order, quote=quote, timeline=timeline, updates=updates, documents=documents, messages=messages, commission=CommissionLedger.query.filter_by(order_id=order.id).first(), payment=PaymentRecord.query.filter_by(order_id=order.id).order_by(PaymentRecord.created_at.desc()).first(), pending_payment=PaymentRecord.query.filter_by(order_id=order.id, status="submitted").first())
 
     @app.post("/buyer/quote/<int:quote_id>/decision")
     @role_required("buyer")
@@ -975,6 +1035,7 @@ def create_app(test_config=None):
         db.session.add(order)
         db.session.flush()
         ensure_order_invoice(order, current_user.id)
+        ensure_commission_snapshot(order, current_user.id)
         db.session.add(AuditLog(actor_user_id=current_user.id, event="QUOTE_ACCEPTED_ORDER_CREATED", object_type="order", object_id=order.id))
         notify_company(order.supplier_company_id, "Penawaran diterima",
             f"Buyer menerima penawaran untuk RFQ: {rfq.title}. Order #{order.id} telah dibuat.",
@@ -1079,6 +1140,83 @@ def create_app(test_config=None):
         flash("Konfirmasi pembayaran dikirim. Belum berstatus lunas sampai diverifikasi admin.")
         return redirect(url_for("order_detail", order_id=order.id))
 
+    @app.get("/admin/commission")
+    @role_required("admin")
+    def admin_commission():
+        ledger = CommissionLedger.query.order_by(CommissionLedger.created_at.desc()).limit(500).all()
+        total_due = db.session.query(func.coalesce(func.sum(CommissionLedger.commission_amount), 0)).filter(
+            CommissionLedger.status == "due").scalar()
+        rate = current_commission_bps()
+        body = """
+        <section class="panel"><h1>Komisi dan pendapatan AlatHub</h1>
+        <p>Tarif saat ini: <b>{{ '%.2f'|format(rate / 100) }}%</b> ({{ rate }} basis points)</p>
+        <form method="post" action="/admin/commission/rate" class="item">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>Tarif komisi supplier (%) · 0 sampai 20</label>
+        <input name="rate_percent" type="number" min="0" max="20" step="0.01" value="{{ '%.2f'|format(rate / 100) }}" required>
+        <button>Simpan tarif untuk order baru</button></form>
+        <p>Total komisi jatuh tempo: <b>Rp {{ total_due }}</b></p>
+        <p>Komisi dibekukan sebagai snapshot saat order dibuat; perubahan tarif hanya berlaku untuk order baru. Komisi belum otomatis dipotong atau ditagih.</p>
+        {% for row in ledger %}<article class="item"><b><a href="/orders/{{ row.order_id }}">Order #{{ row.order_id }}</a></b>
+        <p>Supplier ID {{ row.supplier_company_id }} · Tarif {{ '%.2f'|format(row.rate_bps / 100) }}% · Dasar Rp {{ row.basis_amount }} · Komisi Rp {{ row.commission_amount }}</p>
+        <p>Status: {{ row.status }} · {{ row.created_at }}</p>
+        {% if row.status in ['due','pending_completion'] %}<form method="post" action="/admin/commission/{{ row.id }}/waive">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input name="reason" maxlength="500" placeholder="Alasan pembebasan komisi" required>
+        <button>Waive komisi (catat alasan)</button></form>{% endif %}
+        {% if row.admin_note %}<p>Catatan: {{ row.admin_note }}</p>{% endif %}</article>{% else %}<p>Belum ada catatan komisi.</p>{% endfor %}</section>"""
+        return page("Komisi AlatHub", body, ledger=ledger, total_due=total_due, rate=rate)
+
+    @app.post("/admin/commission/rate")
+    @role_required("admin")
+    def update_commission_rate():
+        raw = request.form.get("rate_percent", "").strip()
+        try:
+            percent = Decimal(raw)
+        except Exception:
+            abort(400, description="Tarif komisi tidak valid.")
+        if not percent.is_finite() or percent < 0 or percent > 20:
+            abort(400, description="Tarif komisi harus antara 0 dan 20 persen.")
+        bps_decimal = percent * 100
+        if bps_decimal != bps_decimal.to_integral_value():
+            abort(400, description="Tarif komisi maksimal dua angka desimal.")
+        bps = int(bps_decimal)
+        setting = PlatformSetting.query.filter_by(key="commission_rate_bps").first()
+        if setting is None:
+            setting = PlatformSetting(key="commission_rate_bps", value=str(bps))
+            db.session.add(setting)
+        else:
+            setting.value = str(bps)
+        setting.updated_by_user_id = current_user.id
+        db.session.add(AuditLog(actor_user_id=current_user.id, event="COMMISSION_RATE_CHANGED",
+            object_type="platform_setting", object_id=setting.id,
+            details=f"Tarif komisi diubah menjadi {bps} bps untuk order baru."))
+        db.session.commit()
+        flash("Tarif komisi tersimpan dan hanya berlaku untuk order baru.")
+        return redirect(url_for("admin_commission"))
+
+    @app.post("/admin/commission/<int:ledger_id>/waive")
+    @role_required("admin")
+    def waive_commission(ledger_id):
+        ledger = db.get_or_404(CommissionLedger, ledger_id)
+        if ledger.status not in ("due", "pending_completion"):
+            abort(409, description="Komisi tidak dapat dibebaskan pada status ini.")
+        try:
+            reason = require_platform_safe_text(request.form.get("reason", "").strip())
+        except ValueError as exc:
+            abort(400, description=str(exc))
+        if not reason or len(reason) > 500:
+            abort(400, description="Alasan pembebasan wajib diisi (maksimal 500 karakter).")
+        ledger.status = "waived"
+        ledger.admin_note = reason
+        ledger.waived_by_user_id = current_user.id
+        ledger.waived_at = utcnow()
+        db.session.add(AuditLog(actor_user_id=current_user.id, event="COMMISSION_WAIVED",
+            object_type="order", object_id=ledger.order_id, details=reason))
+        db.session.commit()
+        flash("Pembebasan komisi tercatat.")
+        return redirect(url_for("admin_commission"))
+
     @app.get("/admin/payments")
     @role_required("admin")
     def admin_payments():
@@ -1157,6 +1295,13 @@ def create_app(test_config=None):
             abort(403, description="Order yang sudah berjalan harus melalui proses sengketa/admin.")
         previous = order.status
         order.status = target
+        if target == "completed":
+            ledger = CommissionLedger.query.filter_by(order_id=order.id).first()
+            if ledger and ledger.status == "pending_completion":
+                ledger.status = "due"
+                db.session.add(AuditLog(actor_user_id=current_user.id, event="COMMISSION_BECAME_DUE",
+                    object_type="order", object_id=order.id,
+                    details=f"Komisi AlatHub Rp {ledger.commission_amount} jatuh tempo setelah order selesai."))
         db.session.add(AuditLog(actor_user_id=current_user.id, event="ORDER_STATUS_CHANGED",
             object_type="order", object_id=order.id,
             details=(previous + " -> " + target + (": " + reason if reason else ""))[:500]))
