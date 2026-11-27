@@ -28,7 +28,7 @@ def test_partial_object_storage_configuration_fails_closed(tmp_path):
         "OBJECT_STORAGE_SECRET_KEY": "",
     }
     with pytest.raises(RuntimeError, match="tidak lengkap"):
-        save_private_file("key.pdf", b"data", config)
+        save_private_file("cccccccccccccccccccccccccccccccccccccccccccccccc.pdf", b"data", config)
 
 
 def test_private_storage_rejects_path_traversal(tmp_path):
