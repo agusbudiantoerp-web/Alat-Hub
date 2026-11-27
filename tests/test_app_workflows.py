@@ -1507,3 +1507,55 @@ def test_admin_operational_pulse_counts_work_queues_and_is_private(client, app):
         "email": "pulse-buyer@company.test", "password": "correct-horse-battery-staple"
     })
     assert buyer_client.get("/admin/operations").status_code == 403
+
+
+def test_admin_dispute_queue_filters_by_age_and_status_and_is_private(client, app):
+    with app.app_context():
+        company = Company(name="PT Dispute Queue Buyer", province="DKI Jakarta", city="Jakarta",
+            verification_status="verified")
+        buyer = User(email="dispute-queue-buyer@company.test", role="buyer", company=company)
+        buyer.set_password("correct-horse-battery-staple")
+        supplier_company = Company(name="PT Dispute Queue Supplier", province="DKI Jakarta", city="Jakarta",
+            verification_status="verified")
+        rfq = RFQ(buyer_company=company, title="Queue RFQ", category="Excavator",
+            description="Queue test", quantity=1, unit="unit", province="DKI Jakarta", city="Jakarta")
+        db.session.add_all([company, buyer, supplier_company, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=1000000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id, buyer_company_id=company.id,
+            supplier_company_id=supplier_company.id, status="in_progress")
+        db.session.add(order)
+        db.session.flush()
+        old_dispute = Dispute(order_id=order.id, opened_by_user_id=buyer.id, category="delivery",
+            description="Older dispute fixture", status="open", created_at=utcnow()-timedelta(days=4))
+        recent_dispute = Dispute(order_id=order.id, opened_by_user_id=buyer.id, category="quality",
+            description="Recent dispute fixture", status="under_review", created_at=utcnow()-timedelta(hours=4))
+        db.session.add_all([old_dispute, recent_dispute])
+        db.session.commit()
+
+    admin_client = app.test_client()
+    admin_client.post("/login", data={
+        "email": "admin@alathub.test", "password": "admin-password-very-long"
+    })
+    all_active = admin_client.get("/admin/disputes?status=all")
+    assert all_active.status_code == 200
+    assert b"Older dispute fixture" in all_active.data
+    assert b"Recent dispute fixture" in all_active.data
+    assert b"Prioritas tinggi" in all_active.data
+
+    overdue = admin_client.get("/admin/disputes?status=all&age=72")
+    assert overdue.status_code == 200
+    assert b"Older dispute fixture" in overdue.data
+    assert b"Recent dispute fixture" not in overdue.data
+
+    invalid = admin_client.get("/admin/disputes?age=999")
+    assert invalid.status_code == 400
+
+    buyer_client = app.test_client()
+    buyer_client.post("/login", data={
+        "email": "dispute-queue-buyer@company.test", "password": "correct-horse-battery-staple"
+    })
+    assert buyer_client.get("/admin/disputes").status_code == 403
