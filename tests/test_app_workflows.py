@@ -47,6 +47,22 @@ def register(client, role, email, company):
     }, follow_redirects=True)
 
 
+def test_production_requires_shared_rate_limits_and_private_object_storage(monkeypatch):
+    monkeypatch.setenv("FLASK_ENV", "production")
+    monkeypatch.setenv("SECRET_KEY", "production-test-secret")
+    monkeypatch.setenv("DATABASE_URL", "sqlite:///production-guard-test.db")
+    monkeypatch.setenv("RATELIMIT_STORAGE_URI", "memory://")
+    for key in ("OBJECT_STORAGE_BUCKET", "OBJECT_STORAGE_ACCESS_KEY", "OBJECT_STORAGE_SECRET_KEY"):
+        monkeypatch.delenv(key, raising=False)
+
+    with pytest.raises(RuntimeError, match="Redis bersama"):
+        create_app()
+
+    monkeypatch.setenv("RATELIMIT_STORAGE_URI", "rediss://cache.example.test:6379/0")
+    with pytest.raises(RuntimeError, match="object storage privat"):
+        create_app()
+
+
 def test_registration_and_role_scoped_dashboard(client):
     response = register(client, "buyer", "buyer@company.test", "PT Buyer")
     assert response.status_code == 200
