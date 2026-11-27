@@ -211,3 +211,51 @@ def test_rfq_messages_stay_in_platform_and_block_contact_exchange(client, app):
     with app.app_context():
         from app import RFQMessage
         assert RFQMessage.query.filter_by(rfq_id=rfq_id).count() == 1
+
+
+
+def test_buyer_can_request_quote_revision_and_supplier_can_resubmit(client, app):
+    register(client, "buyer", "buyer@company.test", "PT Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="buyer@company.test").one()
+        supplier_company = Company(name="PT Supplier", province="Kalimantan Timur",
+            city="Balikpapan", verification_status="verified")
+        supplier = User(email="supplier@company.test", role="supplier", company=supplier_company)
+        supplier.set_password("correct-horse-battery-staple")
+        Listing(company=supplier_company, listing_type="equipment", title="Excavator",
+            category="Excavator", description="Excavator 20 ton", province="Kalimantan Timur",
+            city="Balikpapan", status="published")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Rental excavator",
+            category="Excavator", description="Rental unit", quantity=1, unit="unit",
+            province="Kalimantan Timur", city="Balikpapan")
+        db.session.add_all([supplier_company, supplier, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=1000000, lead_time="3 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.commit()
+        rfq_id, quote_id = rfq.id, quote.id
+
+    decision = client.post(f"/buyer/quote/{quote_id}/decision",
+        data={"decision": "revision_requested"})
+    assert decision.status_code == 302
+
+    supplier_client = app.test_client()
+    supplier_client.post("/login", data={
+        "email": "supplier@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    revised = supplier_client.post(f"/supplier/rfq/{rfq_id}", data={
+        "unit_price": "950000",
+        "tax_amount": "0",
+        "delivery_charge": "50000",
+        "lead_time": "2 hari",
+        "valid_until": (date.today()+timedelta(days=10)).isoformat(),
+        "notes": "Harga revisi dengan jadwal mobilisasi lebih cepat.",
+    })
+    assert revised.status_code == 302
+    with app.app_context():
+        updated = db.session.get(Quote, quote_id)
+        assert updated.revision == 2
+        assert updated.status == "revised"
+        assert float(updated.unit_price) == 950000
