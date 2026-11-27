@@ -10,12 +10,12 @@ bukan pernyataan bahwa aplikasi telah lolos uji produksi.
 - [x] Verifikasi perusahaan oleh admin; listing hanya tampil publik setelah perusahaan terverifikasi dan listing disetujui.
 - [x] Listing alat berat, rental, dump truck, dan spare part.
 - [x] Pembuatan RFQ buyer dan pencocokan supplier berdasarkan kategori listing, provinsi domisili, serta cakupan layanan tambahan.
-- [x] Normalisasi cakupan supplier terhadap 38 nama provinsi resmi Indonesia; input tidak dikenal ditolak.
+- [x] Normalisasi cakupan supplier dan pendaftaran perusahaan terhadap 38 nama provinsi resmi Indonesia; input tidak dikenal ditolak.
 - [x] Penawaran supplier dengan harga satuan, pajak, biaya mobilisasi/pengiriman, lead time, masa berlaku, revisi, dan keputusan buyer.
 - [x] Penerimaan penawaran membuat order.
 - [x] Detail order menampilkan rincian biaya dan aktivitas audit.
 - [x] Transisi status order dengan otorisasi buyer/supplier dan pencatatan audit.
-- [x] Pesan RFQ dalam platform, pembatasan pihak yang dapat berkomunikasi, dan penyaringan teks kontak/tautan.
+- [x] Pesan RFQ dalam platform, pembatasan pihak yang dapat berkomunikasi, dan penyaringan teks kontak/tautan termasuk normalisasi Unicode dan format email bertanda [at]/[dot].
 - [x] Notifikasi dalam aplikasi yang dibatasi per penerima.
 - [x] Pengajuan sengketa oleh buyer/supplier dan tindak lanjut admin.
 - [x] Rate limit dasar, CSRF, header keamanan, pemeriksaan koneksi database pada /health, serta kewajiban SECRET_KEY di production.
@@ -26,7 +26,7 @@ bukan pernyataan bahwa aplikasi telah lolos uji produksi.
 ## Prioritas pengembangan berikutnya
 
 1. **Migrasi database:** siapkan dan uji riwayat Alembic/Flask-Migrate untuk database kosong dan database yang sudah memiliki data. Jangan mengandalkan `create_all` untuk mengubah tabel yang sudah ada.
-2. **Uji kualitas:** jalankan seluruh test suite secara lokal/CI, tambah pengujian PostgreSQL, otorisasi negatif lintas perusahaan, dan alur end-to-end buyer–supplier–admin.
+2. **Uji kualitas:** jalankan seluruh test suite secara lokal/CI, tambah pengujian PostgreSQL, otorisasi negatif lintas perusahaan, dan alur end-to-end buyer–supplier–admin. Pengujian baru untuk ranking penawaran, tanggal kebutuhan, dan variasi kontak sudah ditambahkan tetapi belum dapat dijalankan oleh runner CI.
 3. **Anti-circumvention:** perluas uji bypass terhadap teks tersamarkan; bangun moderasi dan pencatatan percobaan yang tidak menyimpan string kontak mentah. Penyaringan teks bukan jaminan transaksi tidak berpindah ke luar platform.
 4. **Dokumen dan bukti transaksi:** implementasikan penyimpanan privat, batas ukuran/jenis file, pemeriksaan konten, akses berdasarkan peserta order, serta OCR sebelum menerima lampiran.
 5. **RFQ dan katalog:** multi-line RFQ, spesifikasi spare part/kompatibilitas, filter/pencarian/paginasi, undangan supplier, dan perbandingan penawaran.
