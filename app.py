@@ -215,6 +215,13 @@ class PaymentRecord(db.Model):
     reviewed_by_user_id = db.Column(db.Integer, db.ForeignKey("user.id"))
     reviewed_at = db.Column(db.DateTime(timezone=True))
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+    __table_args__ = (
+        db.Index(
+            "uq_payment_record_transaction_reference_normalized",
+            func.lower(func.trim(transaction_reference)),
+            unique=True,
+        ),
+    )
 
 
 class PaymentRefund(db.Model):
@@ -1742,7 +1749,11 @@ def create_app(test_config=None):
             f"Buyer mengirim konfirmasi pembayaran order #{order.id}.", url_for("admin_payments"))
         notify_company(order.supplier_company_id, "Konfirmasi pembayaran dikirim",
             f"Pembayaran order #{order.id} menunggu verifikasi admin.", url_for("order_detail", order_id=order.id))
-        db.session.commit()
+        try:
+            db.session.commit()
+        except IntegrityError:
+            db.session.rollback()
+            abort(409, description="Referensi transfer ini sudah pernah digunakan pada pengajuan pembayaran AlatHub.")
         flash("Konfirmasi pembayaran dikirim. Belum berstatus lunas sampai diverifikasi admin.")
         return redirect(url_for("order_detail", order_id=order.id))
 
