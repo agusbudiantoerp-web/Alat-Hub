@@ -1093,7 +1093,15 @@ def create_app(test_config=None):
             abort(409, description="Pemulihan akun administrator memerlukan prosedur khusus.")
         company.verification_status = "verified"
         for member in company.users:
-            member.is_active = True
+            latest_account_event = AuditLog.query.filter_by(
+                object_type="user", object_id=member.id
+            ).filter(AuditLog.event.in_((
+                "USER_ACCOUNT_SUSPENDED", "USER_ACCOUNT_RESTORED"
+            ))).order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).first()
+            member.is_active = not (
+                latest_account_event is not None
+                and latest_account_event.event == "USER_ACCOUNT_SUSPENDED"
+            )
         db.session.add(AuditLog(actor_user_id=current_user.id, event="COMPANY_RESTORED",
             object_type="company", object_id=company.id))
         db.session.commit()
