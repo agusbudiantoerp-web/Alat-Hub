@@ -291,6 +291,13 @@ def create_app(test_config=None):
     csrf.init_app(app)
     limiter.init_app(app)
 
+    @app.before_request
+    def enforce_active_account():
+        if current_user.is_authenticated and not current_user.is_active:
+            logout_user()
+            flash("Akun perusahaan sedang dinonaktifkan. Hubungi administrator AlatHub.")
+            return redirect(url_for("login"))
+
     @app.get("/")
     def home():
         listings = Listing.query.join(Company).filter(
@@ -983,6 +990,10 @@ def create_app(test_config=None):
     def suspend_company(company_id):
         company = db.get_or_404(Company, company_id)
         reason = request.form.get("reason", "").strip()
+        if company.verification_status == "suspended":
+            abort(409, description="Perusahaan sudah dinonaktifkan.")
+        if any(member.role == "admin" for member in company.users):
+            abort(409, description="Perusahaan yang memiliki akun administrator tidak dapat dinonaktifkan melalui alur ini.")
         if not reason or len(reason) > 400:
             abort(400, description="Alasan penangguhan wajib diisi (maksimal 400 karakter).")
         company.verification_status = "suspended"
@@ -997,6 +1008,10 @@ def create_app(test_config=None):
     @role_required("admin")
     def restore_company(company_id):
         company = db.get_or_404(Company, company_id)
+        if company.verification_status != "suspended":
+            abort(409, description="Hanya perusahaan yang ditangguhkan dapat dipulihkan.")
+        if any(member.role == "admin" for member in company.users):
+            abort(409, description="Pemulihan akun administrator memerlukan prosedur khusus.")
         company.verification_status = "verified"
         for member in company.users:
             member.is_active = True
