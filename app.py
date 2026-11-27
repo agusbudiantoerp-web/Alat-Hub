@@ -917,6 +917,10 @@ def supplier_verification():
                 VALUES(?,?,?,?,?,'pending',?)""",
                 (current_user()["id"],doc_type,stored,original,mime,datetime.now(timezone.utc).isoformat()))
             audit("company_document_uploaded","company_document",None,doc_type)
+            for admin in db().execute("SELECT id FROM users WHERE role='admin' AND active=1").fetchall():
+                notify_user(admin["id"],"Dokumen perusahaan menunggu pemeriksaan",
+                            f"{current_user()['company']} mengirim dokumen {doc_type.upper()}.",
+                            "/dashboard#company-verification")
             db().commit()
         except Exception:
             db().rollback()
