@@ -360,3 +360,6 @@ Buyer companies may also submit NIB through the shared company verification work
 
 
 CI check terbaru pada branch development: run 45936589182 gagal sebelum runner menjalankan step; job tidak menyediakan daftar steps (null). Retry kedua juga gagal sebelum step. Dengan demikian tidak ada hasil pytest untuk commit tersebut; jangan menyebut test suite lulus.
+
+
+Latest verification-gate regression commit: cda8d87df7c0518ea189ea86042d4e29cdcc8376. GitHub Actions run [45936761733](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/45936761733) and retry attempt 2 both ended before any runner steps were created (steps=null). No pytest assertions were executed; source-level implementation and test fixtures are committed, but executable acceptance evidence remains pending.
