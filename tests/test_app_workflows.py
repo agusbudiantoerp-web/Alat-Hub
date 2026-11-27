@@ -1089,6 +1089,9 @@ def test_buyer_payment_submission_and_admin_manual_review(client, app):
         "email": "admin@alathub.test",
         "password": "admin-password-very-long",
     })
+    review_queue = admin_client.get("/admin/payments")
+    assert review_queue.status_code == 200
+    assert b"Buka bukti transfer privat" in review_queue.data
     with app.app_context():
         payment = db.session.get(PaymentRecord, payment_id)
         payment.amount = 1149999
