@@ -3365,14 +3365,11 @@ def test_company_owner_can_invite_member_and_member_accepts_secure_link(client, 
 
     invite_page = app.test_client().get(f"/company/invitation/{token}")
     assert invite_page.status_code == 200
-    accepted = app.test_client().post(f"/company/invitation/{token}", data={
+    accepted_client = app.test_client()
+    accepted = accepted_client.post(f"/company/invitation/{token}", data={
         "password": "new-member-password-very-long",
     })
     assert accepted.status_code == 302
-    accepted_client = app.test_client()
-    accepted_client.post(f"/company/invitation/{token}", data={
-        "password": "new-member-password-very-long",
-    })
     assert accepted_client.get("/buyer/rfq/new").status_code == 200
     assert accepted_client.get("/supplier/listing/new").status_code == 403
 
