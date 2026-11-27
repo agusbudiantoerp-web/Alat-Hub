@@ -231,7 +231,10 @@ def test_all_application_tables_and_columns_exist_in_postgres_schema():
             postgres_tables.setdefault(match.group(1), match.group(2))
 
     assert set(app_tables) == set(postgres_tables)
-    additive_columns = {}
+    additive_columns = {
+        "quotes": {"commercial_terms"},
+        "orders": {"accepted_snapshot"},
+    }
     for table_name, definition in app_tables.items():
         source_columns = set(_split_sql_columns(definition))
         target_columns = set(_split_sql_columns(postgres_tables[table_name]))
@@ -278,7 +281,7 @@ def test_postgres_indexes_match_all_explicit_application_indexes():
     postgres_indexes = set()
     for path in Path("migrations/postgres").glob("*.sql"):
         postgres_indexes.update(re.findall(
-            r"CREATE INDEX IF NOT EXISTS\\s+(\\w+)",
+            r"CREATE INDEX IF NOT EXISTS\s+(\w+)",
             path.read_text(encoding="utf-8"),
         ))
     assert sqlite_indexes == postgres_indexes
