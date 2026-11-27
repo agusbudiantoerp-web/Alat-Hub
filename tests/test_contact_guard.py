@@ -34,3 +34,18 @@ def test_require_platform_safe_text_rejects_contact_exchange():
 
 def test_require_platform_safe_text_accepts_normal_message():
     assert require_platform_safe_text("Mohon revisi harga per hari.") == "Mohon revisi harga per hari."
+
+
+@pytest.mark.parametrize(
+    "message,category",
+    [
+        ("Email procurement [at] example [dot] co [dot] id", "email"),
+        ("Hubungi ０８１２-３４５６-７８９０", "phone"),
+        ("WA 08\u200b12-3456-7890", "phone"),
+    ],
+)
+def test_contact_guard_normalizes_common_evasion_formats(message, category):
+    result = scan_contact_text(message)
+    assert result.blocked is True
+    assert category in result.categories
+    assert "[kontak disembunyikan]" in result.masked_text
