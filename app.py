@@ -1127,8 +1127,11 @@ def create_app(test_config=None):
     @app.post("/buyer/quote/<int:quote_id>/accept")
     @role_required("buyer")
     def accept_quote(quote_id):
+        # Serialize quote acceptance per RFQ. On PostgreSQL this row lock ensures
+        # two concurrent buyer requests cannot both award different quotes.
         quote = db.get_or_404(Quote, quote_id)
-        rfq = quote.rfq
+        rfq = RFQ.query.filter_by(id=quote.rfq_id).with_for_update().populate_existing().first_or_404()
+        quote = Quote.query.filter_by(id=quote_id).with_for_update().populate_existing().first_or_404()
         if rfq.buyer_company_id != current_user.company_id or rfq.status != "open" or quote.status not in ("submitted", "revised"):
             abort(403)
         if Order.query.filter_by(rfq_id=rfq.id).first():
