@@ -151,3 +151,8 @@ Bucket harus privat, tanpa public access. AlatHub tidak membuat URL publik atau 
 - Ketika order baru dibuat, AlatHub menyimpan snapshot tarif, nilai dasar (harga satuan × kuantitas), dan nominal komisi dalam ledger unik per order. Perubahan tarif tidak mengubah order yang sudah terbentuk.
 - Komisi berubah menjadi **due** ketika buyer menyelesaikan order. Admin dapat mencatat penerimaan transfer supplier dengan referensi transaksi (setelah mencocokkan mutasi bank), atau membebaskan komisi dengan alasan wajib. Semua perubahan masuk audit trail.
 - Tarif awal default 0% kecuali admin mengaturnya. Pencatatan status **paid** adalah catatan verifikasi manual admin, bukan konfirmasi otomatis dari bank. Komisi tidak otomatis dipotong dari pembayaran buyer atau dibayarkan oleh supplier. Penagihan, invoice komisi, rekonsiliasi, dan settlement otomatis masih memerlukan proses serta integrasi pembayaran yang sah.
+
+
+## Dashboard kinerja supplier
+
+Supplier yang login dapat melihat ringkasan berbasis catatan AlatHub pada `/supplier/performance`: penawaran yang dibuat dan diterima/ditolak, rasio penerimaan, order selesai/aktif, serta sengketa pada order perusahaannya. Dashboard hanya menampilkan data milik perusahaan yang sedang login. Metrik ini bukan rating eksternal, bukan jaminan mutu, dan perlu dibaca dengan mempertimbangkan jumlah transaksi.
