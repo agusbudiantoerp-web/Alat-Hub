@@ -870,7 +870,8 @@ def supplier_has_approved_nib(supplier_id):
 
 
 @app.route("/supplier/verification",methods=["GET","POST"])
-@role_required("supplier")
+@app.route("/company/verification",methods=["GET","POST"])
+@role_required("buyer","supplier")
 def supplier_verification():
     if request.method=="POST":
         upload=request.files.get("document")
@@ -928,7 +929,7 @@ def supplier_verification():
         return redirect(url_for("supplier_verification"))
     docs=db().execute("SELECT * FROM company_verification_documents WHERE user_id=? ORDER BY id DESC",
                       (current_user()["id"],)).fetchall()
-    return page("Verifikasi perusahaan","""<div class=card><h1>Verifikasi perusahaan supplier</h1>
+    return page("Verifikasi perusahaan","""<div class=card><h1>Verifikasi perusahaan</h1>
     <p>Status menunjukkan hasil pemeriksaan dokumen secara internal oleh tim AlatHub. Persetujuan dokumen bukan verifikasi ke instansi pemerintah, bukan jaminan keabsahan legalitas, dan bukan sertifikasi perusahaan. Dokumen hanya dapat dilihat oleh pemilik akun dan admin.</p>
     <form method=post enctype=multipart/form-data><input type=hidden name=_csrf value="{{csrf}}">
     <label>Jenis dokumen</label><select name=document_type required><option value=nib>NIB</option><option value=npwp>NPWP</option><option value=deed>Akta perusahaan</option><option value=other>Dokumen pendukung lain</option></select>
@@ -2684,7 +2685,7 @@ def dashboard():
     users=conn.execute("SELECT u.id,u.email,u.role,u.company,u.active,COALESCE(p.plan_code,'starter') AS plan_code,CASE WHEN EXISTS (SELECT 1 FROM company_verification_documents vd WHERE vd.user_id=u.id AND vd.document_type='nib' AND vd.status='approved' AND NOT EXISTS (SELECT 1 FROM company_verification_documents newer WHERE newer.user_id=vd.user_id AND newer.document_type='nib' AND newer.id>vd.id)) THEN 'verified' ELSE 'unverified' END AS verification_status FROM users u LEFT JOIN supplier_plan_assignments p ON p.supplier_id=u.id ORDER BY u.id").fetchall() if u["role"]=="admin" else []
     company_docs=conn.execute("""SELECT d.*,u.company,u.email FROM company_verification_documents d
         JOIN users u ON u.id=d.user_id WHERE d.status='pending' ORDER BY d.id""").fetchall() if u["role"]=="admin" else []
-    supplier_doc_status=conn.execute("SELECT status FROM company_verification_documents WHERE user_id=? AND document_type='nib' ORDER BY id DESC LIMIT 1",(u["id"],)).fetchone() if u["role"]=="supplier" else None
+    supplier_doc_status=conn.execute("SELECT status FROM company_verification_documents WHERE user_id=? AND document_type='nib' ORDER BY id DESC LIMIT 1",(u["id"],)).fetchone() if u["role"] in ("supplier","buyer") else None
     supplier_plan=conn.execute("SELECT plan_code FROM supplier_plan_assignments WHERE supplier_id=?",(u["id"],)).fetchone() if u["role"]=="supplier" else None
     supplier_listing_count=conn.execute("SELECT COUNT(*) FROM listings WHERE supplier_id=?",(u["id"],)).fetchone()[0] if u["role"]=="supplier" else 0
     supplier_plans=conn.execute("SELECT p.supplier_id,p.plan_code,u.company,u.email FROM supplier_plan_assignments p JOIN users u ON u.id=p.supplier_id ORDER BY u.company").fetchall() if u["role"]=="admin" else []
