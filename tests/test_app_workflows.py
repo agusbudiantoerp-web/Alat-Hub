@@ -3051,7 +3051,7 @@ def test_registration_normalizes_email_for_case_insensitive_login(client, app):
 ])
 def test_create_admin_rejects_invalid_email_before_prompting_for_password(app, email):
     runner = app.test_cli_runner()
-    result = runner.invoke("create-admin", [
+    result = runner.invoke(args=["create-admin",
         "--email", email, "--company", "PT Admin", "--province", "DKI Jakarta",
         "--city", "Jakarta",
     ])
@@ -3067,7 +3067,7 @@ def test_create_admin_rejects_invalid_email_before_prompting_for_password(app, e
 ])
 def test_create_admin_rejects_database_field_overflow(app, company, city, expected):
     runner = app.test_cli_runner()
-    result = runner.invoke("create-admin", [
+    result = runner.invoke(args=["create-admin",
         "--email", "new-admin@example.test", "--company", company,
         "--province", "DKI Jakarta", "--city", city,
     ])
@@ -3079,10 +3079,10 @@ def test_create_admin_rejects_database_field_overflow(app, company, city, expect
 
 def test_create_admin_normalizes_email_and_creates_verified_admin(app):
     runner = app.test_cli_runner()
-    result = runner.invoke("create-admin", [
+    result = runner.invoke(args=["create-admin",
         "--email", "NEW.ADMIN@EXAMPLE.TEST", "--company", "PT New Admin",
         "--province", "DKI Jakarta", "--city", "Jakarta",
-    ], input="admin-password-long-123\\nadmin-password-long-123\\n")
+    ], input="admin-password-long-123\nadmin-password-long-123\n")
     assert result.exit_code == 0, result.output
     with app.app_context():
         administrator = User.query.filter_by(email="new.admin@example.test").one()
