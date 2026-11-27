@@ -1699,6 +1699,8 @@ def test_admin_operational_pulse_counts_work_queues_and_is_private(client, app):
             verification_status="verified")
         buyer = User(email="pulse-buyer@company.test", role="buyer", company=buyer_company)
         buyer.set_password("correct-horse-battery-staple")
+        supplier = User(email="pulse-supplier@company.test", role="supplier", company=supplier_company)
+        supplier.set_password("correct-horse-battery-staple")
         rfq = RFQ(buyer_company=buyer_company, title="RFQ Pulse", category="Excavator",
             description="Operational metric fixture", quantity=1, unit="unit",
             province="DKI Jakarta", city="Jakarta", status="open")
@@ -1721,6 +1723,13 @@ def test_admin_operational_pulse_counts_work_queues_and_is_private(client, app):
                 amount=1000000, transaction_reference="PULSE-TRANSFER", status="submitted"),
             Dispute(order_id=order.id, opened_by_user_id=buyer.id, category="delivery",
                 description="Private dispute content", status="open"),
+            OrderDelivery(order_id=order.id, carrier="Armada A", tracking_reference="SJ-A",
+                status="in_transit", created_by_user_id=supplier.id),
+            OrderDelivery(order_id=order.id, carrier="Armada B", tracking_reference="SJ-B",
+                status="delivered", created_by_user_id=supplier.id),
+            WarrantyClaim(order_id=order.id, buyer_company_id=buyer_company.id,
+                supplier_company_id=supplier_company.id, opened_by_user_id=buyer.id,
+                category="defect", description="Private warranty detail", status="open"),
         ])
         db.session.commit()
 
@@ -1735,6 +1744,9 @@ def test_admin_operational_pulse_counts_work_queues_and_is_private(client, app):
     assert b"Order aktif: <b>1</b>" in response.data
     assert b"Pembayaran menunggu review: <b>1</b>" in response.data
     assert b"Sengketa terbuka: <b>1</b>" in response.data
+    assert b"Pengiriman dalam perjalanan: <b>1</b>" in response.data
+    assert b"Menunggu konfirmasi penerimaan: <b>1</b>" in response.data
+    assert b"Klaim garansi aktif: <b>1</b>" in response.data
     assert b"Private dispute content" not in response.data
 
     buyer_client = app.test_client()
