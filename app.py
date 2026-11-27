@@ -214,6 +214,16 @@ class PaymentRecord(db.Model):
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
 
 
+class PaymentRefund(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    payment_id = db.Column(db.Integer, db.ForeignKey("payment_record.id"), nullable=False, index=True)
+    recorded_by_user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    amount = db.Column(db.Numeric(18, 2), nullable=False)
+    transaction_reference = db.Column(db.String(120), nullable=False, unique=True, index=True)
+    admin_note = db.Column(db.String(500), nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+
+
 class PlatformSetting(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     key = db.Column(db.String(80), unique=True, nullable=False)
@@ -1380,6 +1390,13 @@ def create_app(test_config=None):
             ).order_by(OrderDocument.created_at.desc()).all()
             for proof in proof_rows:
                 proof_documents.setdefault(proof.order_id, proof)
+        refunds = {}
+        if order_ids:
+            refund_rows = PaymentRefund.query.join(PaymentRecord).filter(
+                PaymentRecord.order_id.in_(order_ids)
+            ).order_by(PaymentRefund.created_at.desc()).all()
+            for refund in refund_rows:
+                refunds.setdefault(refund.payment_id, []).append(refund)
         body = """
         <section class="panel"><h1>Verifikasi pembayaran manual</h1>
         <p>Admin wajib mencocokkan mutasi bank, nominal proforma, dan bukti transfer. Aplikasi belum memproses transfer atau escrow otomatis.</p>
@@ -1392,8 +1409,15 @@ def create_app(test_config=None):
         <input name="admin_note" maxlength="500" placeholder="Catatan verifikasi wajib diisi" required>
         <button name="decision" value="verified">Verifikasi diterima</button>
         <button name="decision" value="rejected">Tolak / tidak cocok</button></form>
-        {% else %}<p>{{ p.admin_note }}</p>{% endif %}</article>{% else %}<p>Belum ada pengajuan pembayaran.</p>{% endfor %}</section>"""
-        return page("Verifikasi Pembayaran", body, payments=payments, proof_documents=proof_documents)
+        {% else %}<p>{{ p.admin_note }}</p>{% endif %}
+        {% for refund in refunds.get(p.id, []) %}<p>Refund tercatat: Rp {{ refund.amount }} · Ref {{ refund.transaction_reference }} · {{ refund.created_at }} · {{ refund.admin_note }}</p>{% endfor %}
+        {% if p.status == 'verified' %}<form method="post" action="/admin/payments/{{ p.id }}/refund" class="item">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>Nominal refund yang sudah benar-benar ditransfer (Rp)</label><input name="amount" type="number" min="0.01" step="0.01" required>
+        <label>Referensi transfer refund bank</label><input name="transaction_reference" maxlength="120" required>
+        <label>Catatan / alasan refund</label><input name="admin_note" maxlength="500" required>
+        <button>Catat refund yang telah ditransfer</button></form>{% endif %}</article>{% else %}<p>Belum ada pengajuan pembayaran.</p>{% endfor %}</section>"""
+        return page("Verifikasi Pembayaran", body, payments=payments, proof_documents=proof_documents, refunds=refunds)
 
     @app.post("/admin/payments/<int:payment_id>/review")
     @role_required("admin")
@@ -1442,6 +1466,49 @@ def create_app(test_config=None):
             f"Pembayaran order #{order.id}: {decision}.", url_for("order_detail", order_id=order.id))
         db.session.commit()
         flash("Hasil pemeriksaan pembayaran tersimpan.")
+        return redirect(url_for("admin_payments"))
+
+
+    @app.post("/admin/payments/<int:payment_id>/refund")
+    @role_required("admin")
+    def record_payment_refund(payment_id):
+        payment = db.get_or_404(PaymentRecord, payment_id)
+        if payment.status != "verified":
+            abort(409, description="Refund hanya dapat dicatat untuk pembayaran yang sudah diverifikasi.")
+        try:
+            amount = Decimal(request.form.get("amount", "").strip())
+            reference = require_platform_safe_text(request.form.get("transaction_reference", "").strip())
+            note = require_platform_safe_text(request.form.get("admin_note", "").strip())
+        except (ValueError, ArithmeticError) as exc:
+            abort(400, description="Nominal, referensi, atau catatan refund tidak valid.")
+        if not amount.is_finite() or amount <= 0 or amount.quantize(Decimal("0.01")) != amount:
+            abort(400, description="Nominal refund harus lebih besar dari nol dan maksimal dua angka desimal.")
+        reference = " ".join(reference.split())
+        if not reference or len(reference) > 120 or not note or len(note) > 500:
+            abort(400, description="Referensi dan catatan refund wajib diisi.")
+        if PaymentRefund.query.filter(
+            func.lower(func.trim(PaymentRefund.transaction_reference)) == reference.casefold()
+        ).first():
+            abort(409, description="Referensi transfer refund sudah pernah digunakan.")
+        refunded_total = db.session.query(func.coalesce(func.sum(PaymentRefund.amount), 0)).filter_by(
+            payment_id=payment.id
+        ).scalar()
+        if Decimal(str(refunded_total)) + amount > Decimal(str(payment.amount)):
+            abort(409, description="Total refund tidak boleh melebihi nominal pembayaran terverifikasi.")
+        refund = PaymentRefund(payment_id=payment.id, recorded_by_user_id=current_user.id,
+            amount=amount, transaction_reference=reference, admin_note=note)
+        db.session.add(refund)
+        db.session.flush()
+        order = db.session.get(Order, payment.order_id)
+        db.session.add(AuditLog(actor_user_id=current_user.id, event="PAYMENT_REFUND_RECORDED",
+            object_type="order", object_id=order.id,
+            details=f"Refund #{refund.id} pembayaran #{payment.id}: Rp {amount}; referensi {reference}; {note}"[:500]))
+        notify_company(order.buyer_company_id, "Refund pembayaran dicatat",
+            f"Admin mencatat refund Rp {amount} untuk order #{order.id}. Referensi: {reference}.", url_for("order_detail", order_id=order.id))
+        notify_company(order.supplier_company_id, "Refund pembayaran dicatat",
+            f"Admin mencatat refund Rp {amount} untuk order #{order.id}.", url_for("order_detail", order_id=order.id))
+        db.session.commit()
+        flash("Catatan refund tersimpan. Pastikan dana benar-benar telah dikirim melalui bank.")
         return redirect(url_for("admin_payments"))
 
     @app.post("/orders/<int:order_id>/status")
