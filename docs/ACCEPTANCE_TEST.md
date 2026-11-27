@@ -110,6 +110,8 @@ Catatan: escrow, pembayaran, chat real-time, verifikasi perusahaan eksternal, no
 - [ ] Dengan SMTP STARTTLS, koneksi melakukan EHLO, STARTTLS, autentikasi, lalu mengirim email.
 - [ ] Dengan SMTP SSL, koneksi memakai TLS implisit.
 - [ ] SMTP plaintext dan konfigurasi tidak valid ditolak.
+- [ ] Tautan undangan HTTP tidak dikirim lewat email; hanya HTTPS yang boleh dikirim.
+- [ ] PUBLIC_BASE_URL yang diset harus menjadi host kanonis pada tautan undangan email.
 - [ ] Alamat email dan header injection CR/LF ditolak sebelum koneksi SMTP.
 - [ ] Token undangan tetap disimpan hanya dalam bentuk hash; token mentah tidak ditulis ke log/database.
 - [ ] Kegagalan SMTP tidak membatalkan undangan yang telah dibuat dan fallback link tetap tersedia.
