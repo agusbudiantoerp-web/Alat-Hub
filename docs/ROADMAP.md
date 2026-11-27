@@ -32,7 +32,7 @@ Status repository: 28 November 2026. Ini adalah ringkasan implementasi yang terl
 3. Provision Redis, private S3-compatible storage, ClamAV yang reachable, PostgreSQL, secrets, backup, retention, monitoring, dan alerting.
 4. Uji deploy Render dari awal, migrasi, health check, upload/download, dan restore backup; dokumentasikan rollback.
 5. Lakukan security review route-by-route, authorization negative tests antar-company, contact-filter adversarial tests, dan review legal/privacy/terms/support.
-6. Lengkapi multi-line RFQ, koordinasi operasional pasca-award yang lebih kaya tanpa mengekspos kontak langsung, OCR/QR/image moderation, dan SLA/operational support. Lifecycle undangan (supplier decline, buyer withdrawal, dan expiry saat RFQ ditutup) sudah tersedia dan tercatat di audit log.
+6. Implementasikan multi-user company membership dengan role Owner/Admin/Procurement/Finance/Staff dan object-level authorization antaranggota perusahaan; tambahkan koordinasi operasional pasca-award tanpa mengekspos kontak langsung, OCR/QR/image moderation, dan SLA/operational support. Multi-item RFQ, per-item supplier quotation, perbandingan subtotal, snapshot order, dan invoice itemized sudah tersedia. Lifecycle undangan (supplier decline, buyer withdrawal, dan expiry saat RFQ ditutup) sudah tersedia dan tercatat di audit log.
 7. Putuskan/payment partner legal-compliant sebelum mengklaim gateway, escrow, settlement, atau refund otomatis.
 
 ## Status CI dan deployment
