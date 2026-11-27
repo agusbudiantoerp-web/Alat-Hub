@@ -1905,6 +1905,9 @@ def listing_new(listing_id):
         condition=f.get("condition","").strip()
         part_number=f.get("part_number","").strip()
         warranty=f.get("warranty","").strip()
+        if any(contact_sharing_reason(value) for value in (title,desc,category,loc,condition,warranty)):
+            flash("Informasi kontak pribadi atau tautan eksternal tidak boleh dimasukkan ke listing. Gunakan kanal transaksi AlatHub.")
+            return redirect(url_for("listing_new",listing_id=listing_id))
         if kind=="parts":
             if not part_number or not condition or stock is None or not warranty:
                 flash("Spare part wajib memiliki part number, kondisi, stok, dan ketentuan garansi. Jika tidak ada garansi, tulis 'Tidak ada garansi'.")
@@ -2072,6 +2075,9 @@ def render_conversation(scope_type,scope_id,other_user_id):
             if not scheduled or scheduled<=datetime.now(APP_TZ) or not 5<=len(location)<=250 or not 20<=len(purpose)<=500:
                 flash("Lokasi, agenda minimal 20 karakter, dan jadwal kunjungan mendatang wajib diisi dengan benar.")
                 return redirect(request.url)
+            if contact_sharing_reason(location) or contact_sharing_reason(purpose):
+                flash("Informasi kontak pribadi atau tautan eksternal tidak boleh dimasukkan ke jadwal kunjungan.")
+                return redirect(request.url)
             cur=db().execute(
                 """INSERT INTO site_visits
                    (scope_type,scope_id,buyer_id,supplier_id,proposed_by,location,scheduled_at,purpose,status,created_at,updated_at)
@@ -2199,6 +2205,9 @@ def rfq_new():
         deal_type=f.get("deal_type","sale")
         if not title or f.get("kind") not in ("equipment","parts") or deal_type not in ("sale","rent") or (f.get("kind")=="parts" and deal_type!="sale") or not math.isfinite(qty) or qty<=0 or not unit or not location or not category or (needed_by and (needed_date is None or needed_date<today_local())):
             flash("Lengkapi data RFQ, pastikan jumlah valid, dan tanggal kebutuhan tidak keliru."); return redirect(url_for("rfq_new"))
+        if any(contact_sharing_reason(value) for value in (title,specification,category,location)):
+            flash("Informasi kontak pribadi atau tautan eksternal tidak boleh dimasukkan ke RFQ. Gunakan komunikasi internal AlatHub.")
+            return redirect(url_for("rfq_new"))
         cur=db().execute("""INSERT INTO rfqs(buyer_id,title,kind,deal_type,category,specification,quantity,unit,location,needed_by,created_at)
           VALUES(?,?,?,?,?,?,?,?,?,?,?)""",(current_user()["id"],title,f["kind"],deal_type,category,specification,qty,unit,location,needed_by or None,datetime.now(timezone.utc).isoformat()))
         audit("rfq_created","rfq",cur.lastrowid)
@@ -2332,6 +2341,9 @@ def quote_new(rfq_id):
         exclusions=f.get("exclusions","").strip()
         part_number=f.get("part_number","").strip()
         item_condition=f.get("item_condition","").strip()
+        if any(contact_sharing_reason(value) for value in (f.get("notes",""),delivery_estimate,warranty_terms,return_terms,exclusions)):
+            flash("Informasi kontak pribadi atau tautan eksternal tidak boleh dimasukkan ke quotation. Gunakan komunikasi internal AlatHub.")
+            return redirect(url_for("quote_new",rfq_id=rfq_id))
         if not delivery_estimate or not warranty_terms or not return_terms or not exclusions:
             flash("Ketentuan pengiriman/mobilisasi, garansi, retur/pengembalian, dan pengecualian wajib dijelaskan. Jika tidak berlaku, tulis 'Tidak berlaku'.")
             return redirect(url_for("quote_new",rfq_id=rfq_id))
@@ -2789,6 +2801,9 @@ def order_commercial_invoices(order_id):
             if decision not in ("acknowledged","disputed") or (decision=="disputed" and len(note)<20) or len(note)>2000:
                 flash("Pilih keputusan invoice yang valid. Alasan sengketa minimal 20 karakter.")
                 return redirect(request.url)
+            if contact_sharing_reason(note):
+                flash("Informasi kontak pribadi atau tautan eksternal tidak boleh dimasukkan ke catatan invoice.")
+                return redirect(request.url)
             if decision=="acknowledged" and not note:
                 note="Buyer mengakui rincian invoice."
             changed=db().execute(
@@ -2817,6 +2832,9 @@ def order_commercial_invoices(order_id):
             note=request.form.get("void_note","").strip()
             if len(note)<10 or len(note)>500:
                 flash("Alasan pembatalan invoice minimal 10 karakter.")
+                return redirect(request.url)
+            if contact_sharing_reason(note):
+                flash("Informasi kontak pribadi atau tautan eksternal tidak boleh dimasukkan ke alasan pembatalan invoice.")
                 return redirect(request.url)
             changed=db().execute(
                 """UPDATE order_commercial_invoices SET status='void',updated_at=?
@@ -2910,6 +2928,9 @@ def order_warranty_workspace(order_id):
             if category not in ("defect","performance","missing_parts","other") or len(description)<30 or len(description)>3000:
                 flash("Kategori dan uraian klaim garansi minimal 30 karakter wajib diisi.")
                 return redirect(request.url)
+            if contact_sharing_reason(description):
+                flash("Informasi kontak pribadi atau tautan eksternal tidak boleh dimasukkan ke klaim garansi.")
+                return redirect(request.url)
             cur=db().execute(
                 """INSERT INTO warranty_claims
                    (order_id,buyer_id,supplier_id,opened_by,category,description,status,created_at,updated_at)
@@ -2950,6 +2971,9 @@ def order_warranty_workspace(order_id):
                 abort(409)
             if len(note)<10 or len(note)>2000 or (new_status in ("approved","rejected","resolved") and len(note)<20):
                 flash("Catatan supplier minimal 10 karakter; keputusan final minimal 20 karakter.")
+                return redirect(request.url)
+            if contact_sharing_reason(note):
+                flash("Informasi kontak pribadi atau tautan eksternal tidak boleh dimasukkan ke tanggapan klaim garansi.")
                 return redirect(request.url)
             changed=db().execute(
                 """UPDATE warranty_claims SET status=?,resolution=?,resolved_by=?,updated_at=?
