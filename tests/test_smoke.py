@@ -2832,6 +2832,13 @@ def test_completed_order_mutual_reviews_are_private_and_one_time(client):
     login(outsider,"review-outsider@example.com")
     endpoint=f"/order/{order_id}/review"
     payload={"_csrf":csrf(buyer),"punctuality":"5","quality":"4","communication":"5","comment":"Unit diterima sesuai spesifikasi dan jadwal."}
+    with flask_app.app_context():
+        db().execute("UPDATE orders SET status='in_progress' WHERE id=?",(order_id,))
+        db().commit()
+    assert buyer.post(endpoint,data=payload).status_code==409
+    with flask_app.app_context():
+        db().execute("UPDATE orders SET status='completed' WHERE id=?",(order_id,))
+        db().commit()
     assert outsider.post(endpoint,data=payload).status_code==403
     assert buyer.post(endpoint,data=payload,follow_redirects=True).status_code==200
     duplicate=buyer.post(endpoint,data=payload,follow_redirects=True)
