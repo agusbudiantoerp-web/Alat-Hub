@@ -122,6 +122,17 @@ def test_supplier_cannot_see_rfq_without_matching_category(client, app):
     assert b"Belum ada RFQ yang cocok" in response.data
 
 
+def test_unverified_buyer_cannot_publish_rfq_or_expose_it_to_suppliers(client, app):
+    register(client, "buyer", "pending-buyer@company.test", "PT Pending Buyer")
+    blocked = client.post("/buyer/rfq/new", data={
+        "title": "Excavator 20 ton", "category": "Excavator", "quantity": "1",
+        "unit": "unit", "description": "Kebutuhan proyek",
+    })
+    assert blocked.status_code == 403
+    with app.app_context():
+        buyer = User.query.filter_by(email="pending-buyer@company.test").one()
+        assert RFQ.query.filter_by(buyer_company_id=buyer.company_id).count() == 0
+
 def test_accepting_quote_creates_single_order(client, app):
     register(client, "buyer", "buyer@company.test", "PT Buyer")
     with app.app_context():
