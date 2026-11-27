@@ -49,7 +49,9 @@ move a transaction off-platform.
 - Screen carrier names, internal delivery references, and buyer goods-receipt notes with the same server-side contact filter; keep tracking references internal to authenticated order participants.
 - Apply the same contact screening to warranty-claim descriptions and supplier/buyer resolution notes; warranty discussions remain attached to the authenticated order rather than exchanging direct contact details.
 - Keep company verification, listing approval, supplier invitation, RFQ visibility,
-  and quotation/order authorization enforced server-side.
+  and quotation/order authorization enforced server-side. Buyer supplier invitations are
+  unique per RFQ/company, limited to verified category- and province-matched suppliers,
+  audited, and delivered only through internal notifications.
 - Do not reveal buyer/supplier contact details merely because a user is logged in.
 - Use unique in-platform order IDs, status history, downloadable platform documents,
   and dispute handling so the platform remains useful after quotation acceptance.
