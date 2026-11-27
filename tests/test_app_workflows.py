@@ -466,6 +466,22 @@ def test_admin_can_suspend_and_restore_supplier_company(client, app):
         assert supplier.company.verification_status == "verified"
 
 
+def test_admin_cannot_publish_rejected_listing_or_reverify_suspended_company(client, app):
+    register(client, "supplier", "state-guard@company.test", "PT State Guard")
+    with app.app_context():
+        supplier = User.query.filter_by(email="state-guard@company.test").one()
+        supplier.company.verification_status = "verified"
+        listing = Listing(company_id=supplier.company_id, listing_type="part", title="Rejected Part",
+            category="Spare Part", description="Part", province="Kalimantan Timur", city="Balikpapan", status="rejected")
+        db.session.add(listing)
+        db.session.commit()
+        company_id, listing_id = supplier.company_id, listing.id
+    admin_client = app.test_client()
+    admin_client.post("/login", data={"email": "admin@alathub.test", "password": "admin-password-very-long"})
+    assert admin_client.post(f"/admin/listing/{listing_id}/publish").status_code == 409
+    admin_client.post(f"/admin/company/{company_id}/suspend", data={"reason": "Review kepatuhan"})
+    assert admin_client.post(f"/admin/company/{company_id}/verify").status_code == 409
+
 def test_admin_can_reject_pending_listing_with_reason(client, app):
     register(client, "supplier", "reject-listing@company.test", "PT Reject Listing")
     with app.app_context():
