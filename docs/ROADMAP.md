@@ -220,3 +220,7 @@ Pengguna dapat mengajukan banding atas event filter kontak miliknya; admin dapat
 
 ### RC21 — Company invitation email delivery
 Undangan organisasi dapat dikirim melalui SMTP STARTTLS atau SSL yang dikonfigurasi pada environment secrets. Pengiriman hanya dilakukan ke tautan HTTPS; bila SMTP tidak tersedia/gagal, tautan satu kali tetap ditampilkan agar dapat dibagikan privat. SMTP secret dan token mentah tidak disimpan di repository. Delivery queue/retry, password recovery email, dan email transaksi masih menjadi pekerjaan lanjutan.
+
+
+### RC22 — PostgreSQL importer schema parity
+Importer and regression coverage are aligned to the current 43-table application schema and all 23 SQLite append-only triggers. The PostgreSQL target includes 43 application tables plus the migration ledger; migration history is seeded through version 25. This is source-level implementation only until the live PostgreSQL integration test and full acceptance suite execute successfully.
