@@ -233,3 +233,8 @@ Set `CLAMAV_HOST` to a reachable Clamd daemon (INSTREAM protocol); `CLAMAV_PORT`
 
 ### Ketepatan penyaringan kontak
 Penyaringan akun media sosial memerlukan pola handle yang eksplisit (misalnya `Instagram: @namaakun` atau `Telegram @namaakun`), bukan sekadar penyebutan nama layanan dalam kalimat operasional. Nomor telepon, alamat email, URL, dan domain eksternal tetap diperiksa secara terpisah. Test regresi mencakup kalimat bisnis normal agar komunikasi pengadaan tidak terhambat oleh false positive. Detektor tetap heuristik dan tidak menjamin seluruh variasi kontak dapat ditemukan.
+
+
+### Runbook deployment staging dan production
+
+Panduan operasional berbahasa Indonesia untuk menyiapkan PostgreSQL, Redis, private object storage, ClamAV, menjalankan migrasi, melakukan acceptance test, dan menetapkan keputusan go/no-go tersedia di [`docs/DEPLOYMENT_RUNBOOK_ID.md`](docs/DEPLOYMENT_RUNBOOK_ID.md). Blueprint Render bukan bukti bahwa infrastruktur sudah diprovisikan atau aplikasi sudah berhasil di-deploy.
