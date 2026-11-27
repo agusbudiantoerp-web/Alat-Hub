@@ -1112,9 +1112,9 @@ def create_app(test_config=None):
             abort(400, description="Ukuran dokumen harus 1 byte sampai 8 MB.")
         signatures = {
             ".pdf": raw.startswith(b"%PDF-"),
-            ".jpg": raw.startswith(b"\xff\xd8\xff),
-            ".jpeg": raw.startswith(b"\xff\xd8\xff),
-            ".png": raw.startswith(b"\x89PNG\r\n\x1a\n),
+            ".jpg": raw.startswith(b"\xff\xd8\xff"),
+            ".jpeg": raw.startswith(b"\xff\xd8\xff"),
+            ".png": raw.startswith(b"\x89PNG\r\n\x1a\n"),
         }
         if extension not in signatures or not signatures[extension]:
             abort(400, description="Format atau isi file tidak valid. Gunakan PDF, JPG, atau PNG asli.")
