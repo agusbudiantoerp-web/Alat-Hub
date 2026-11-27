@@ -1458,8 +1458,8 @@ def test_postgres_migration_ddl_conversion():
     from scripts.migrate_sqlite_to_postgres import APPEND_ONLY_GUARDS, postgres_append_only_guard_ddl
     assert len(APPEND_ONLY_GUARDS) == 13
     trigger_sql = "\\n".join(postgres_append_only_guard_ddl())
-    assert "LANGUAGE plpgsql AS $ BEGIN" in trigger_sql
-    assert "END; $" in trigger_sql
+    assert "LANGUAGE plpgsql AS $alathub_guard$ BEGIN" in trigger_sql
+    assert "END; $alathub_guard$" in trigger_sql
     assert "ERRCODE = '23000'" in trigger_sql
     assert "MESSAGE = '" in trigger_sql
     for trigger_name, table_name, event, _message in APPEND_ONLY_GUARDS:
@@ -1469,6 +1469,8 @@ def test_postgres_migration_ddl_conversion():
     assert "billing invoice events are append-only" in trigger_sql
     assert "commission accruals cannot be deleted" in trigger_sql
     assert "commission invoice links are immutable" in trigger_sql
+    assert "order milestone evidence is append-only" in trigger_sql
+    assert "order milestone acknowledgements are append-only" in trigger_sql
 
 
 def test_database_path_rejects_postgresql_url():
