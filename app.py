@@ -4,6 +4,8 @@ import os
 from datetime import datetime, timezone
 from functools import wraps
 
+import click
+
 from flask import Flask, abort, flash, redirect, render_template_string, request, url_for
 from flask_login import LoginManager, UserMixin, current_user, login_required, login_user, logout_user
 from flask_limiter import Limiter
@@ -471,13 +473,12 @@ def create_app(test_config=None):
         return page("Tidak ditemukan", "<div class='panel'><h1>Halaman tidak ditemukan</h1></div>"), 404
 
     @app.cli.command("create-admin")
-    @__import__("click").option("--email", prompt=True)
+    @click.option("--email", prompt=True)
     @__import__("click").option("--company", prompt="Nama perusahaan admin")
     @__import__("click").option("--province", prompt="Provinsi")
     @__import__("click").option("--city", prompt="Kota/Kabupaten")
     def create_admin_command(email, company, province, city):
         """Create an administrator interactively; no default credentials are shipped."""
-        import click
         email = email.strip().lower()
         if User.query.filter_by(email=email).first():
             raise click.ClickException("Email sudah terdaftar.")
