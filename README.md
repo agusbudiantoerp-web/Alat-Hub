@@ -83,8 +83,9 @@ coverage, and auditable contact disclosure after order award.
 ## Current limitations — not yet production-ready
 
 - Payment collection, escrow, payouts, and commission settlement are not implemented.
-- Order lifecycle beyond initial creation, supplier confirmation, delivery, completion,
-  cancellation, and disputes needs to be completed.
+- Order lifecycle now supports supplier confirmation, in-progress, buyer completion,
+  and limited pre-progress cancellation. Delivery evidence, disputes, and richer status
+  history views remain incomplete.
 - Quote revisions, decline, expiry enforcement, multi-line RFQs, attachments, and
   notifications need to be completed.
 - Admin suspension, rejection reasons, complaint handling, and full audit UI need work.
