@@ -918,12 +918,23 @@ def create_app(test_config=None):
                       supplier_company_id=quote.supplier_company_id)
         db.session.add(order)
         db.session.flush()
+        subtotal = quote.unit_price * rfq.quantity
+        invoice = OrderInvoice(order_id=order.id,
+            invoice_number=f"AH-PRO-{datetime.now(timezone.utc):%Y%m%d}-{order.id:06d}",
+            buyer_name=rfq.buyer_company.name, supplier_name=quote.supplier_company.name,
+            description=rfq.title, quantity=rfq.quantity, unit=rfq.unit,
+            unit_price=quote.unit_price, tax_amount=quote.tax_amount,
+            delivery_charge=quote.delivery_charge, subtotal=subtotal,
+            total_amount=subtotal + quote.tax_amount + quote.delivery_charge, currency=quote.currency)
+        db.session.add(invoice)
+        db.session.add(AuditLog(actor_user_id=current_user.id, event="PROFORMA_INVOICE_CREATED",
+            object_type="order", object_id=order.id, details=f"Proforma {invoice.invoice_number}"))
         db.session.add(AuditLog(actor_user_id=current_user.id, event="QUOTE_ACCEPTED_ORDER_CREATED", object_type="order", object_id=order.id))
         notify_company(order.supplier_company_id, "Penawaran diterima",
             f"Buyer menerima penawaran untuk RFQ: {rfq.title}. Order #{order.id} telah dibuat.",
             url_for("order_detail", order_id=order.id))
         db.session.commit()
-        flash("Penawaran diterima. Order tercatat di AlatHub. Pembayaran/escrow belum ditangani oleh versi ini.")
+        flash("Order dan proforma invoice tercatat. Pembayaran masih diverifikasi manual; payment gateway dan escrow belum aktif.")
         return redirect(url_for("dashboard"))
 
     @app.post("/orders/<int:order_id>/status")
