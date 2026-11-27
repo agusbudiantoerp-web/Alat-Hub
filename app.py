@@ -1291,18 +1291,29 @@ def create_app(test_config=None):
     @role_required("admin")
     def admin_payments():
         payments = PaymentRecord.query.order_by(PaymentRecord.created_at.desc()).limit(200).all()
+        order_ids = [payment.order_id for payment in payments]
+        proof_documents = {}
+        if order_ids:
+            proof_rows = OrderDocument.query.filter(
+                OrderDocument.order_id.in_(order_ids),
+                func.lower(OrderDocument.document_type) == "bukti transfer",
+            ).order_by(OrderDocument.created_at.desc()).all()
+            for proof in proof_rows:
+                proof_documents.setdefault(proof.order_id, proof)
         body = """
         <section class="panel"><h1>Verifikasi pembayaran manual</h1>
-        <p>Admin wajib mencocokkan mutasi bank dan bukti transfer. Aplikasi belum memproses transfer atau escrow otomatis.</p>
+        <p>Admin wajib mencocokkan mutasi bank, nominal proforma, dan bukti transfer. Aplikasi belum memproses transfer atau escrow otomatis.</p>
         {% for p in payments %}<article class="item"><b><a href="/orders/{{ p.order_id }}">Order #{{ p.order_id }}</a> · Rp {{ p.amount }}</b>
-        <p>Referensi: {{ p.transaction_reference }} · Status: {{ p.status }}</p><small>{{ p.created_at }}</small>
+        <p>Referensi: {{ p.transaction_reference }} · Status: {{ p.status }}</p>
+        {% if proof_documents.get(p.order_id) %}<p><a href="/orders/{{ p.order_id }}/documents/{{ proof_documents[p.order_id].id }}">Buka bukti transfer privat</a></p>{% else %}<p class="muted">Bukti transfer tidak ditemukan; jangan verifikasi.</p>{% endif %}
+        <small>{{ p.created_at }}</small>
         {% if p.status == 'submitted' %}<form method="post" action="/admin/payments/{{ p.id }}/review">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input name="admin_note" maxlength="500" placeholder="Catatan verifikasi wajib diisi" required>
         <button name="decision" value="verified">Verifikasi diterima</button>
         <button name="decision" value="rejected">Tolak / tidak cocok</button></form>
         {% else %}<p>{{ p.admin_note }}</p>{% endif %}</article>{% else %}<p>Belum ada pengajuan pembayaran.</p>{% endfor %}</section>"""
-        return page("Verifikasi Pembayaran", body, payments=payments)
+        return page("Verifikasi Pembayaran", body, payments=payments, proof_documents=proof_documents)
 
     @app.post("/admin/payments/<int:payment_id>/review")
     @role_required("admin")
