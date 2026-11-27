@@ -209,3 +209,10 @@ Invoice disputed kini dapat dimediasi admin menjadi acknowledged atau void denga
 
 ### RC18 — Payment provider integration (external dependency)
 Live payment integration remains blocked until the AlatHub legal entity activates a marketplace-capable provider account, supplier KYC, split rules, webhook configuration, and credentials. See [PAYMENT_PROVIDER_READINESS.md](PAYMENT_PROVIDER_READINESS.md). AlatHub must not hold funds informally or mark invoices paid based on browser redirects.
+
+
+### RC19 — Private transaction evidence
+Workspace bukti privat ditambahkan untuk pengiriman, klaim garansi, dan invoice. Foto JPG/PNG/WEBP diproses ulang untuk membuang metadata EXIF/GPS, diberi nama acak, di-hash, dan diakses hanya oleh anggota aktif kedua organisasi pada order terkait atau admin. PDF/Office dan OCR belum tersedia; shared object storage, retention, dan backup terenkripsi masih menjadi release blocker.
+
+### RC20 — Moderation appeals
+Pengguna dapat mengajukan banding atas event filter kontak miliknya; admin dapat meninjau dan memberi keputusan dengan alasan. Riwayat keputusan append-only dan notifikasi dikirim ke pengguna. Input asli yang diblokir tidak disimpan dan banding tidak membuat whitelist global. SLA dan operasi human review masih perlu ditetapkan.
