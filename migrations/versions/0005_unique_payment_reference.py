@@ -15,6 +15,7 @@ depends_on = None
 
 
 INDEX_NAME = "uq_payment_record_transaction_reference_normalized"
+ACTIVE_ORDER_INDEX = "uq_payment_record_active_order"
 
 
 def upgrade():
@@ -46,10 +47,36 @@ def upgrade():
             unique=True,
         )
 
+    active_duplicates = bind.execute(sa.text("""
+        SELECT order_id, count(*) AS row_count
+        FROM payment_record
+        WHERE status IN ('submitted', 'verified')
+        GROUP BY order_id
+        HAVING count(*) > 1
+        LIMIT 10
+    """)).fetchall()
+    if active_duplicates:
+        examples = ", ".join(str(row[0]) for row in active_duplicates)
+        raise RuntimeError(
+            "Cannot enforce one active payment per order: duplicate active payments exist "
+            "for order IDs " + examples + ". Reconcile records manually before retrying."
+        )
+    if ACTIVE_ORDER_INDEX not in existing:
+        op.create_index(
+            ACTIVE_ORDER_INDEX,
+            "payment_record",
+            ["order_id"],
+            unique=True,
+            sqlite_where=sa.text("status IN ('submitted', 'verified')"),
+            postgresql_where=sa.text("status IN ('submitted', 'verified')"),
+        )
+
 
 def downgrade():
     inspector = sa.inspect(op.get_bind())
     if inspector.has_table("payment_record"):
         existing = {item["name"] for item in inspector.get_indexes("payment_record")}
+        if ACTIVE_ORDER_INDEX in existing:
+            op.drop_index(ACTIVE_ORDER_INDEX, table_name="payment_record")
         if INDEX_NAME in existing:
             op.drop_index(INDEX_NAME, table_name="payment_record")
