@@ -209,6 +209,10 @@ def test_buyer_can_close_only_own_open_rfq_and_stop_supplier_quotes(client, app)
         rfq = db.session.get(RFQ, rfq_id)
         assert rfq.status == "closed"
         assert AuditLog.query.filter_by(event="RFQ_CLOSED", object_id=rfq_id).count() == 1
+        supplier_user = User.query.filter_by(email="rfq-close-supplier@company.test").one()
+        notification = Notification.query.filter_by(recipient_user_id=supplier_user.id,
+            title="RFQ ditutup").one()
+        assert "menutup RFQ" in notification.body
 
     other_client = app.test_client()
     other_client.post("/login", data={
