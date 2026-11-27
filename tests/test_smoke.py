@@ -1441,7 +1441,7 @@ def test_postgres_migration_ddl_conversion():
     assert TABLE_ORDER[0] == "schema_migrations"
     assert TABLE_ORDER.index("users") < TABLE_ORDER.index("listings")
     assert TABLE_ORDER.index("orders") < TABLE_ORDER.index("order_disputes")
-    assert len(TABLE_ORDER) == 22
+    assert len(TABLE_ORDER) == 28
     assert {
         "billing_invoices", "billing_invoice_events", "billing_payments",
         "billing_payment_reversals", "platform_commission_policies",
@@ -1456,7 +1456,7 @@ def test_postgres_migration_ddl_conversion():
     assert TABLE_ORDER.index("platform_commission_policies") < TABLE_ORDER.index("order_commission_snapshots")
     assert TABLE_ORDER.index("commission_accruals") < TABLE_ORDER.index("commission_accrual_invoices")
     from scripts.migrate_sqlite_to_postgres import APPEND_ONLY_GUARDS, postgres_append_only_guard_ddl
-    assert len(APPEND_ONLY_GUARDS) == 7
+    assert len(APPEND_ONLY_GUARDS) == 13
     trigger_sql = "\\n".join(postgres_append_only_guard_ddl())
     assert "LANGUAGE plpgsql AS $ BEGIN" in trigger_sql
     assert "END; $" in trigger_sql
@@ -2855,3 +2855,58 @@ def test_completed_order_mutual_reviews_are_private_and_one_time(client):
     assert supplier.post(endpoint,data=supplier_payload,follow_redirects=True).status_code==200
     with flask_app.app_context():
         assert db().execute("SELECT COUNT(*) FROM order_reviews WHERE order_id=?",(order_id,)).fetchone()[0]==2
+
+
+def test_order_milestone_evidence_buyer_acknowledgement_and_dispute(client):
+    register(client,"Milestone Supplier","milestone-supplier@example.com","supplier")
+    supplier=flask_app.test_client()
+    login(supplier,"milestone-supplier@example.com")
+    register(client,"Milestone Buyer","milestone-buyer@example.com","buyer")
+    buyer=flask_app.test_client()
+    login(buyer,"milestone-buyer@example.com")
+    outsider=flask_app.test_client()
+    register(outsider,"Milestone Outsider","milestone-outsider@example.com","buyer")
+    login(outsider,"milestone-outsider@example.com")
+    with flask_app.app_context():
+        supplier_id=db().execute("SELECT id FROM users WHERE email='milestone-supplier@example.com'").fetchone()["id"]
+        buyer_id=db().execute("SELECT id FROM users WHERE email='milestone-buyer@example.com'").fetchone()["id"]
+        now="2026-11-27T00:00:00+00:00"
+        rfq=db().execute("""INSERT INTO rfqs
+            (buyer_id,kind,deal_type,title,category,quantity,unit,location,specification,status,created_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+            (buyer_id,"equipment","sale","Milestone RFQ","Excavator",1,"unit","Bekasi","test","awarded",now))
+        quote=db().execute("""INSERT INTO quotes
+            (rfq_id,supplier_id,price,currency,price_unit,lead_time,valid_until,notes,status,created_at,updated_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+            (rfq.lastrowid,supplier_id,"1000000","IDR","total","3 days","2099-12-31","", "accepted",now,now))
+        order=db().execute("""INSERT INTO orders
+            (rfq_id,quote_id,buyer_id,supplier_id,status,created_at,updated_at)
+            VALUES(?,?,?,?,?,?,?)""",
+            (rfq.lastrowid,quote.lastrowid,buyer_id,supplier_id,"in_progress",now,now))
+        order_id=order.lastrowid
+        db().commit()
+    endpoint=f"/order/{order_id}/milestones"
+    payload={"_csrf":csrf(supplier),"stage":"dispatch","note":"Unit telah diberangkatkan menuju lokasi proyek sesuai jadwal yang disepakati.","reference_code":"SJ-ALH-001"}
+    assert outsider.post(endpoint,data=payload).status_code==403
+    assert supplier.post(endpoint,data=payload,follow_redirects=True).status_code==200
+    with flask_app.app_context():
+        milestone_id=db().execute("SELECT id FROM order_milestones WHERE order_id=?",(order_id,)).fetchone()["id"]
+    ack=f"/order/{order_id}/milestones/{milestone_id}/acknowledge"
+    buyer_payload={"_csrf":csrf(buyer),"decision":"accepted","note":"Bukti pengiriman telah diperiksa dan diterima."}
+    assert outsider.post(ack,data=buyer_payload).status_code==403
+    assert buyer.post(ack,data=buyer_payload,follow_redirects=True).status_code==200
+    assert buyer.post(ack,data=buyer_payload).status_code==409
+    with flask_app.app_context():
+        with pytest.raises(sqlite3.IntegrityError):
+            db().execute("UPDATE order_milestones SET note='tampered' WHERE id=?",(milestone_id,))
+        db().rollback()
+    second={**payload,"_csrf":csrf(supplier),"stage":"arrival","reference_code":"BA-ALH-002"}
+    assert supplier.post(endpoint,data=second,follow_redirects=True).status_code==200
+    with flask_app.app_context():
+        second_id=db().execute("SELECT id FROM order_milestones WHERE order_id=? AND stage='arrival'",(order_id,)).fetchone()["id"]
+    rejected={"_csrf":csrf(buyer),"decision":"rejected","note":"Unit belum tiba di titik serah terima yang tercantum pada kontrak."}
+    assert buyer.post(f"/order/{order_id}/milestones/{second_id}/acknowledge",data=rejected,follow_redirects=True).status_code==200
+    with flask_app.app_context():
+        dispute=db().execute("SELECT category,status FROM order_disputes WHERE order_id=?",(order_id,)).fetchone()
+        assert dispute["category"]=="delivery" and dispute["status"]=="open"
+        assert db().execute("SELECT COUNT(*) FROM order_milestone_acknowledgements WHERE order_id=?",(order_id,)).fetchone()[0]==2
