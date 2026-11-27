@@ -178,6 +178,7 @@ class Quote(db.Model):
     lead_time = db.Column(db.String(100), nullable=False)
     valid_until = db.Column(db.Date, nullable=False)
     notes = db.Column(db.Text, default="")
+    warranty_terms = db.Column(db.String(500), nullable=False, default="Tidak dicantumkan")
     status = db.Column(db.String(24), default="submitted", nullable=False)
     revision = db.Column(db.Integer, default=1, nullable=False)
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
@@ -309,6 +310,38 @@ class OrderDeliveryEvent(db.Model):
     from_status = db.Column(db.String(24))
     to_status = db.Column(db.String(24), nullable=False)
     note = db.Column(db.String(500), nullable=False, default="")
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class WarrantyClaim(db.Model):
+    __tablename__ = "warranty_claim"
+    id = db.Column(db.Integer, primary_key=True)
+    order_id = db.Column(db.Integer, db.ForeignKey("order.id"), nullable=False, index=True)
+    buyer_company_id = db.Column(db.Integer, db.ForeignKey("company.id"), nullable=False)
+    supplier_company_id = db.Column(db.Integer, db.ForeignKey("company.id"), nullable=False)
+    opened_by_user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    category = db.Column(db.String(24), nullable=False)
+    description = db.Column(db.String(2000), nullable=False)
+    status = db.Column(db.String(24), nullable=False, default="open")
+    resolution = db.Column(db.String(1000), nullable=False, default="")
+    resolved_by_user_id = db.Column(db.Integer, db.ForeignKey("user.id"))
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at = db.Column(db.DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+    __table_args__ = (
+        db.CheckConstraint("category IN ('defect','performance','missing_parts','other')", name="ck_warranty_claim_category"),
+        db.CheckConstraint("status IN ('open','under_review','approved','rejected','resolved')", name="ck_warranty_claim_status"),
+    )
+
+
+class WarrantyClaimEvent(db.Model):
+    __tablename__ = "warranty_claim_event"
+    id = db.Column(db.Integer, primary_key=True)
+    claim_id = db.Column(db.Integer, db.ForeignKey("warranty_claim.id"), nullable=False, index=True)
+    actor_user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    event_type = db.Column(db.String(40), nullable=False)
+    from_status = db.Column(db.String(24))
+    to_status = db.Column(db.String(24), nullable=False)
+    note = db.Column(db.String(1000), nullable=False, default="")
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
 
 
@@ -918,7 +951,7 @@ def create_app(test_config=None):
         <p><a href="/supplier/company/{{ q.supplier_company_id }}">Lihat profil dan rekam jejak supplier</a> · {% if q.supplier_company.verification_status == 'verified' %}Perusahaan terverifikasi{% else %}Status verifikasi belum selesai{% endif %}</p>
         <p>Harga satuan Rp {{ q.unit_price }} / {{ rfq.unit }} · pajak Rp {{ q.tax_amount or 0 }} · pengiriman Rp {{ q.delivery_charge or 0 }}</p>
         <p><strong>Estimasi total: Rp {{ q.unit_price * rfq.quantity + (q.tax_amount or 0) + (q.delivery_charge or 0) }}</strong></p>
-        <p>Lead time: {{ q.lead_time }} · Berlaku sampai: {{ q.valid_until }} · Status: {% if q.valid_until < today and q.status in ['submitted','revised'] %}<strong>Kedaluwarsa</strong>{% else %}{{ q.status }}{% endif %}</p><p>{{ q.notes }}</p>
+        <p>Garansi / purna jual: {{ q.warranty_terms }}</p><p>Lead time: {{ q.lead_time }} · Berlaku sampai: {{ q.valid_until }} · Status: {% if q.valid_until < today and q.status in ['submitted','revised'] %}<strong>Kedaluwarsa</strong>{% else %}{{ q.status }}{% endif %}</p><p>{{ q.notes }}</p>
         {% if q.status in ['submitted','revised'] and rfq.status == 'open' and q.valid_until >= today %}<div class="grid">
         <form method="post" action="/buyer/quote/{{ q.id }}/accept"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Terima penawaran</button></form>
         <form method="post" action="/buyer/quote/{{ q.id }}/decision"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button name="decision" value="revision_requested">Minta revisi</button></form>
@@ -953,6 +986,9 @@ def create_app(test_config=None):
                     or max(price, tax_amount, delivery_charge) > 1_000_000_000_000):
                     raise ValueError("Harga dan biaya harus berupa angka positif yang valid.")
                 notes = require_platform_safe_text(request.form.get("notes", "").strip())
+                warranty_terms = require_platform_safe_text(request.form.get("warranty_terms", "").strip())
+                if not warranty_terms or len(warranty_terms) > 500:
+                    raise ValueError("Ketentuan garansi/purna jual wajib diisi (maksimal 500 karakter). Tulis 'Tidak ada garansi' bila tidak berlaku.")
                 valid_until = date.fromisoformat(request.form.get("valid_until", ""))
                 if valid_until < date.today():
                     raise ValueError("Masa berlaku penawaran harus hari ini atau setelahnya.")
@@ -966,6 +1002,7 @@ def create_app(test_config=None):
                     existing_quote.lead_time = lead_time
                     existing_quote.valid_until = valid_until
                     existing_quote.notes = notes
+                    existing_quote.warranty_terms = warranty_terms
                     existing_quote.revision += 1
                     existing_quote.status = "revised"
                     quote = existing_quote
@@ -973,7 +1010,8 @@ def create_app(test_config=None):
                 else:
                     quote = Quote(rfq_id=rfq.id, supplier_company_id=company.id, unit_price=price,
                         tax_amount=tax_amount, delivery_charge=delivery_charge,
-                        lead_time=lead_time, valid_until=valid_until, notes=notes)
+                        lead_time=lead_time, valid_until=valid_until, notes=notes,
+                        warranty_terms=warranty_terms)
                     db.session.add(quote)
                     db.session.flush()
                     event_name = "QUOTE_SUBMITTED"
@@ -992,7 +1030,8 @@ def create_app(test_config=None):
         return page("Kirim penawaran", """<div class="panel"><h1>{{ rfq.title }}</h1><p>{{ rfq.description }}</p><p>Tanggal kebutuhan buyer: {{ rfq.needed_date or "Belum ditentukan" }}</p>{% if expired_existing_quote %}<p class="notice">Penawaran sebelumnya telah kedaluwarsa. Perbarui harga, biaya, lead time, dan masa berlaku untuk mengirim penawaran baru kepada buyer.</p>{% elif existing_quote %}<p>Revisi ke-{{ existing_quote.revision + 1 }} diminta buyer.</p>{% endif %}<form method="post">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Harga satuan (IDR)</label><input name="unit_price" type="number" min="1" value="{{ existing_quote.unit_price if existing_quote else '' }}" required>
         <label>Pajak (IDR)</label><input name="tax_amount" type="number" min="0" step="0.01" value="0"><label>Biaya pengiriman / mobilisasi (IDR)</label><input name="delivery_charge" type="number" min="0" step="0.01" value="0"><label>Lead time / ketersediaan</label><input name="lead_time" required><label>Berlaku sampai</label><input name="valid_until" type="date" required>
-        <label>Catatan penawaran</label><textarea name="notes">{{ existing_quote.notes if existing_quote else '' }}</textarea><button>{{ 'Perbarui penawaran kedaluwarsa' if expired_existing_quote else ('Kirim revisi' if existing_quote else 'Kirim penawaran') }}</button></form></div>""", rfq=rfq, existing_quote=existing_quote, expired_existing_quote=expired_existing_quote)
+        <label>Ketentuan garansi / dukungan purna jual (wajib; tulis “Tidak ada garansi” bila tidak berlaku)</label><input name="warranty_terms" maxlength="500" value="{{ existing_quote.warranty_terms if existing_quote else '' }}" required>
+         <label>Catatan penawaran</label><textarea name="notes">{{ existing_quote.notes if existing_quote else '' }}</textarea><button>{{ 'Perbarui penawaran kedaluwarsa' if expired_existing_quote else ('Kirim revisi' if existing_quote else 'Kirim penawaran') }}</button></form></div>""", rfq=rfq, existing_quote=existing_quote, expired_existing_quote=expired_existing_quote)
 
     @app.route("/rfq/<int:rfq_id>/messages", methods=["GET", "POST"])
     @login_required
@@ -1093,6 +1132,138 @@ def create_app(test_config=None):
         <label>Pesan (kontak pribadi dan tautan eksternal tidak diperbolehkan)</label><textarea name="body" required maxlength="5000"></textarea>
         <button>Kirim pesan melalui AlatHub</button></form></div>
         """, rfq=rfq, messages=messages, is_buyer=is_buyer, supplier_companies=supplier_companies)
+
+    @app.route("/orders/<int:order_id>/warranty", methods=["GET", "POST"])
+    @login_required
+    def order_warranty(order_id):
+        order = db.get_or_404(Order, order_id)
+        is_buyer = current_user.role == "buyer" and current_user.company_id == order.buyer_company_id
+        is_supplier = current_user.role == "supplier" and current_user.company_id == order.supplier_company_id
+        if not (is_buyer or is_supplier):
+            abort(404)
+        quote = db.session.get(Quote, order.quote_id)
+        accepted_receipt = GoodsReceipt.query.filter_by(order_id=order.id, receipt_status="accepted").first()
+        can_open_claim = order.status == "completed" or accepted_receipt is not None
+        claims = WarrantyClaim.query.filter_by(order_id=order.id).order_by(WarrantyClaim.created_at.desc()).all()
+        if request.method == "POST":
+            action = request.form.get("action", "")
+            if action == "open_claim":
+                if not is_buyer:
+                    abort(403)
+                terms = (quote.warranty_terms or "").strip().casefold()
+                if terms in ("tidak ada", "tidak ada garansi", "none", "n/a", "tidak dicantumkan"):
+                    abort(409, description="Penawaran tidak mencantumkan garansi yang dapat diklaim.")
+                if not can_open_claim:
+                    abort(409, description="Klaim garansi dapat dibuka setelah barang diterima atau order diselesaikan.")
+                category = request.form.get("category", "")
+                if category not in ("defect", "performance", "missing_parts", "other"):
+                    abort(400, description="Kategori klaim tidak valid.")
+                try:
+                    description = require_platform_safe_text(request.form.get("description", "").strip())
+                except ValueError as exc:
+                    abort(400, description=str(exc))
+                if not description or len(description) > 2000:
+                    abort(400, description="Uraian klaim wajib diisi (maksimal 2.000 karakter).")
+                claim = WarrantyClaim(order_id=order.id, buyer_company_id=order.buyer_company_id,
+                    supplier_company_id=order.supplier_company_id, opened_by_user_id=current_user.id,
+                    category=category, description=description, status="open")
+                db.session.add(claim)
+                db.session.flush()
+                db.session.add(WarrantyClaimEvent(claim_id=claim.id, actor_user_id=current_user.id,
+                    event_type="claim_opened", from_status=None, to_status="open",
+                    note="Buyer mengajukan klaim melalui AlatHub."))
+                db.session.add(AuditLog(actor_user_id=current_user.id, event="WARRANTY_CLAIM_OPENED",
+                    object_type="warranty_claim", object_id=claim.id))
+                notify_company(order.supplier_company_id, "Klaim garansi baru",
+                    f"Buyer membuka klaim garansi pada order #{order.id}.",
+                    url_for("order_warranty", order_id=order.id))
+                db.session.commit()
+                flash("Klaim garansi tercatat di AlatHub.")
+                return redirect(url_for("order_warranty", order_id=order.id))
+            claim_id = request.form.get("claim_id", type=int)
+            claim = WarrantyClaim.query.filter_by(id=claim_id, order_id=order.id).with_for_update().first()
+            if claim is None:
+                abort(404)
+            if action == "supplier_response":
+                if not is_supplier or claim.status not in ("open", "under_review"):
+                    abort(403)
+                target = request.form.get("status", "")
+                allowed = {"open": ("under_review",), "under_review": ("approved", "rejected")}
+                if target not in allowed.get(claim.status, ()):
+                    abort(409, description="Transisi status klaim tidak valid.")
+            elif action == "buyer_confirm_resolution":
+                if not is_buyer or claim.status != "approved":
+                    abort(403)
+                target = "resolved"
+            else:
+                abort(400, description="Aksi klaim tidak dikenal.")
+            try:
+                resolution = require_platform_safe_text(request.form.get("resolution", "").strip())
+            except ValueError as exc:
+                abort(400, description=str(exc))
+            if not resolution or len(resolution) > 1000:
+                abort(400, description="Tanggapan wajib diisi (maksimal 1.000 karakter).")
+            previous = claim.status
+            claim.status = target
+            claim.resolution = resolution
+            claim.updated_at = utcnow()
+            if target == "resolved":
+                claim.resolved_by_user_id = current_user.id
+            db.session.add(WarrantyClaimEvent(claim_id=claim.id, actor_user_id=current_user.id,
+                event_type="claim_status_changed", from_status=previous, to_status=target, note=resolution))
+            db.session.add(AuditLog(actor_user_id=current_user.id, event="WARRANTY_CLAIM_STATUS_CHANGED",
+                object_type="warranty_claim", object_id=claim.id, details=f"Klaim berubah dari {previous} menjadi {target}."))
+            recipient = order.buyer_company_id if is_supplier else order.supplier_company_id
+            notify_company(recipient, "Pembaruan klaim garansi",
+                f"Klaim garansi order #{order.id} kini berstatus {target}.",
+                url_for("order_warranty", order_id=order.id))
+            try:
+                db.session.commit()
+            except IntegrityError:
+                db.session.rollback()
+                abort(409, description="Status klaim telah berubah. Muat ulang halaman.")
+            flash("Pembaruan klaim garansi tersimpan.")
+            return redirect(url_for("order_warranty", order_id=order.id))
+        event_map = {claim.id: WarrantyClaimEvent.query.filter_by(claim_id=claim.id).order_by(
+            WarrantyClaimEvent.created_at.asc()).all() for claim in claims}
+        body = """
+        <div class="panel"><h1>Klaim garansi / purna jual · Order #{{ order.id }}</h1>
+        <p>Ketentuan pada penawaran: {{ quote.warranty_terms }}</p>
+        {% for claim in claims %}<article class="item"><b>Klaim #{{ claim.id }} · {{ claim.category }} · {{ claim.status }}</b>
+        <p>{{ claim.description }}</p><p>Tanggapan terakhir: {{ claim.resolution or 'Belum ada' }}</p>
+        <small>Dibuat {{ claim.created_at }} · Diperbarui {{ claim.updated_at }}</small>
+        {% if is_supplier and claim.status == 'open' %}
+          <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="supplier_response"><input type="hidden" name="claim_id" value="{{ claim.id }}">
+          <input type="hidden" name="status" value="under_review"><label>Catatan pemeriksaan</label>
+          <textarea name="resolution" maxlength="1000" required></textarea><button>Mulai pemeriksaan</button></form>
+        {% elif is_supplier and claim.status == 'under_review' %}
+          <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="supplier_response"><input type="hidden" name="claim_id" value="{{ claim.id }}">
+          <label>Keputusan supplier</label><select name="status"><option value="approved">Setujui klaim</option><option value="rejected">Tolak klaim</option></select>
+          <label>Alasan / rencana tindak lanjut</label><textarea name="resolution" maxlength="1000" required></textarea><button>Kirim keputusan</button></form>
+        {% elif is_buyer and claim.status == 'approved' %}
+          <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="buyer_confirm_resolution"><input type="hidden" name="claim_id" value="{{ claim.id }}">
+          <label>Konfirmasi hasil penyelesaian</label><textarea name="resolution" maxlength="1000" required></textarea>
+          <button>Konfirmasi klaim selesai</button></form>
+        {% endif %}
+        <h3>Riwayat klaim</h3>{% for event in event_map[claim.id] %}
+          <p>{{ event.event_type }} · {{ event.from_status or '—' }} → {{ event.to_status }} · {{ event.created_at }}</p>
+        {% endfor %}</article>
+        {% else %}<p>Belum ada klaim garansi.</p>{% endfor %}
+        {% if is_buyer and can_open_claim and quote.warranty_terms|lower not in ['tidak ada','tidak ada garansi','none','n/a','tidak dicantumkan'] %}
+          <h2>Ajukan klaim baru</h2><form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="open_claim"><label>Kategori</label><select name="category">
+          <option value="defect">Kerusakan / cacat</option><option value="performance">Kinerja tidak sesuai</option>
+          <option value="missing_parts">Komponen kurang</option><option value="other">Lainnya</option></select>
+          <label>Uraian masalah</label><textarea name="description" maxlength="2000" required></textarea>
+          <button>Ajukan klaim melalui AlatHub</button></form>
+        {% endif %}
+        <p><a href="/orders/{{ order.id }}">Kembali ke order</a></p></div>
+        """
+        return page("Klaim Garansi", body, order=order, quote=quote, claims=claims,
+            event_map=event_map, can_open_claim=can_open_claim, is_buyer=is_buyer, is_supplier=is_supplier)
 
     @app.get("/orders/<int:order_id>/deliveries")
     @login_required
@@ -1310,6 +1481,7 @@ def create_app(test_config=None):
         {% endif %}
         <p><a class="btn" href="/orders/{{ order.id }}/invoice">Buka proforma invoice</a></p>
         <p><a class="btn" href="/orders/{{ order.id }}/deliveries">Kelola pengiriman & penerimaan barang</a></p>
+        <p><a class="btn" href="/orders/{{ order.id }}/warranty">Kelola klaim garansi / purna jual</a></p>
         {% if payment %}<p>Status pembayaran terakhir: <b>{{ payment.status }}</b> · Referensi {{ payment.transaction_reference }}</p>{% endif %}
         {% if refunds %}<h2>Riwayat refund tercatat</h2>
         {% for refund in refunds %}<article class="item"><b>Rp {{ refund.amount }}</b> · Referensi transfer {{ refund.transaction_reference }} · {{ refund.created_at }}<p>{{ refund.admin_note }}</p></article>{% endfor %}
@@ -1320,6 +1492,7 @@ def create_app(test_config=None):
         <label>Referensi transfer bank (unggah dokumen bertipe persis “Bukti transfer” pada bagian dokumen order terlebih dahulu)</label>
         <input name="transaction_reference" maxlength="120" required>
         <button>Kirim konfirmasi pembayaran untuk diverifikasi</button></form>{% endif %}
+        <p>Ketentuan garansi / purna jual: {{ quote.warranty_terms }}</p>
         <p>Harga satuan: Rp {{ quote.unit_price }} per {{ quote.rfq.unit }}</p>
         <p>Estimasi total penawaran termasuk pajak dan mobilisasi: Rp {{ (quote.unit_price * quote.rfq.quantity) + quote.tax_amount + quote.delivery_charge }}</p>
         <p>Pajak: Rp {{ quote.tax_amount }} · Mobilisasi/pengiriman: Rp {{ quote.delivery_charge }}</p>
