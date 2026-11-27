@@ -1,6 +1,6 @@
 # AlatHub — B2B Heavy Equipment & Spare Parts Marketplace
 
-AlatHub adalah marketplace B2B nasional Indonesia untuk alat berat dan spare part. MVP menyediakan listing alat berat untuk jual/sewa dan spare part untuk dijual dengan foto, moderasi admin, pencarian, filter lokasi dan rentang harga, pengurutan, serta sitemap listing publik, RFQ buyer, quotation supplier dengan masa berlaku dan revisi, keputusan buyer, notifikasi in-app, serta order lifecycle tanpa escrow. Buyer dan supplier mendaftarkan nomor kontak yang dapat diperbarui di profil; nomor kontak hanya dibagikan setelah quotation diterima dan order dibuat.
+AlatHub adalah marketplace B2B nasional Indonesia untuk alat berat dan spare part. MVP menyediakan listing alat berat untuk jual/sewa dan spare part untuk dijual dengan foto, moderasi admin, pencarian, filter lokasi dan rentang harga, pengurutan, serta sitemap listing publik, RFQ buyer, quotation supplier dengan masa berlaku dan revisi, keputusan buyer, notifikasi in-app, serta order lifecycle tanpa escrow. Buyer dan supplier dapat mendaftarkan nomor kontak privat untuk kebutuhan administrasi; nomor tersebut tidak ditampilkan otomatis kepada lawan transaksi. Diskusi komersial diarahkan ke percakapan internal yang terikat pada RFQ/order, dengan moderasi awal untuk nomor telepon, email, akun sosial, dan tautan kontak.
 
 ## Status
 Branch `development` berisi implementasi MVP awal. Belum dinyatakan production-ready dan belum di-deploy. Pengujian penerimaan menyeluruh dilakukan setelah seluruh pengembangan selesai.
@@ -68,6 +68,8 @@ Setelah environment aktif, jalankan `flask --app app create-admin` dan ikuti pro
 
 ## Dokumentasi
 - `docs/ARCHITECTURE.md` — arsitektur dan batasan.
+- `docs/COMPANY_ACCOUNTS_RC10.md` — status company account, undangan tim, dan batasan akses organisasi.
+- `docs/ANTI_DISINTERMEDIATION_POLICY.md` — persyaratan wajib untuk meminimalkan transaksi buyer-supplier di luar AlatHub.
 - `docs/BASELINE_REVIEW.md` — review baseline awal.
 - `docs/ROADMAP.md` — roadmap pengembangan.
 - `docs/DEPLOYMENT.md` — panduan deployment.
@@ -91,7 +93,7 @@ Supplier dapat mengirim dokumen NIB/NPWP/akta (PDF/JPG/PNG maksimal 5 MB) melalu
 - Tidak ada billing, langganan otomatis, pembayaran, invoice, atau komisi yang dieksekusi. Paket ini hanya kontrol entitlement internal untuk pengujian dan perencanaan komersial.
 
 ## Fitur yang belum termasuk MVP
-Escrow/pembayaran, chat real-time, verifikasi eksternal perusahaan, notifikasi email/WhatsApp, dan integrasi logistik.
+Escrow/pembayaran, chat real-time/push, lampiran percakapan, pemindaian konten/file lanjutan, verifikasi eksternal perusahaan, notifikasi email/WhatsApp, dan integrasi logistik.
 
 
 ## Next implementation work
@@ -112,3 +114,62 @@ The GitHub Actions workflow preserves a diagnostics artifact on every run, inclu
 ## Release gate
 
 Before any production launch, follow the evidence-based checklist in [docs/RELEASE_GATE.md](docs/RELEASE_GATE.md). The current branch is development and is not certified production-ready.
+
+
+## Percakapan internal dan perlindungan kontak (fondasi)
+Buyer dan supplier yang memiliki quotation pada RFQ, atau menjadi pihak pada order, dapat berkomunikasi melalui menu Pesan. Setiap thread dibatasi pada pasangan buyer-supplier dan konteks RFQ/order. Pesan menyimpan pengirim, isi, dan waktu; pesan tidak dapat dibaca oleh akun yang bukan pihak transaksi. Moderasi awal menolak pola nomor telepon Indonesia, email, akun sosial, dan tautan kontak eksternal; konten yang ditolak tidak disimpan, hanya kode alasan dan metadata moderasi yang dicatat.
+
+**Batasan:** ini fondasi percakapan berbasis halaman (bukan real-time), belum mendukung lampiran, notifikasi push/email, deteksi obfuscation yang komprehensif, antrean banding moderasi, atau akses percakapan berbasis seluruh anggota perusahaan. Deteksi pola dapat menghasilkan false positive/false negative dan tidak boleh dianggap sebagai jaminan bahwa transaksi tidak dapat dilakukan di luar platform. Jadwal inspeksi/kunjungan lokasi yang transparan dan pencatatan tindak lanjut masih perlu dikembangkan.
+
+
+## Jadwal inspeksi dan kunjungan lokasi
+Pada thread RFQ/order, buyer atau supplier yang menjadi pihak transaksi dapat mengajukan jadwal inspeksi/kunjungan dengan lokasi, tanggal/waktu WIB, dan agenda. Usulan disimpan sebagai catatan transaksi dan pihak lawan menerima notifikasi in-app. Kunjungan fisik diperbolehkan dan tidak dianggap pelanggaran anti-bypass. Fitur ini belum mencakup konfirmasi/penjadwalan ulang dua arah, check-in, daftar peserta, atau laporan hasil inspeksi.
+
+
+## Workspace organisasi dan akses berbasis peran — RC13
+AlatHub kini memperluas akses transaksi untuk anggota aktif dalam satu organisasi buyer atau supplier. Dashboard RFQ, quotation, order, riwayat revisi, sengketa, listing, dan invoice supplier menggunakan daftar anggota aktif organisasi. Aksi sensitif diperiksa berdasarkan role di server. Owner/company admin dapat mengubah peran, menangguhkan/mengaktifkan anggota, mencabut undangan, mengalihkan kepemilikan, dan melihat audit aktivitas organisasi.
+
+Quotation supplier dibatasi satu klaim per organisasi untuk setiap RFQ; quotation lama dibackfill ke tabel klaim organisasi. Notifikasi transaksi utama dikirim kepada anggota aktif organisasi, bukan hanya akun pemilik record.
+
+**Batasan:** beberapa operasi administratif dan integrasi eksternal masih perlu acceptance/security review. Satu akun tetap hanya dapat menjadi anggota satu organisasi. Multi-company switching, automated email untuk seluruh jenis notifikasi, dan semua kemungkinan route non-dashboard belum dianggap selesai sampai audit dan pengujian akhir. Email undangan kini tersedia secara opsional melalui SMTP STARTTLS/SSL.
+
+
+### Pengelolaan organisasi lanjutan
+Owner dapat mengalihkan kepemilikan organisasi kepada anggota aktif; owner lama otomatis menjadi Company Admin. Undangan aktif/kedaluwarsa/dicabut dapat dikelola, tautan undangan dapat dibuat ulang dengan token baru (token lama dicabut), dan perubahan dicatat dalam audit organisasi. 
+
+
+## Pengiriman dan goods receipt — RC14
+Supplier dapat mencatat ekspedisi/armada, nomor referensi, estimasi tiba, keberangkatan, dan status tiba. Buyer yang berwenang mencatat goods receipt sebagai diterima, diterima sebagian, atau ditolak beserta catatan pemeriksaan. Riwayat pengiriman bersifat append-only. Penyelesaian order oleh supplier kini mensyaratkan seluruh pengiriman aktif memiliki penerimaan buyer yang tercatat; pengiriman yang ditolak ditutup sebagai cancelled sehingga supplier dapat mengirim pengganti.
+
+
+## Klaim garansi — RC15
+Setelah order selesai, buyer dengan hak akses yang sesuai dapat membuka klaim berdasarkan ketentuan garansi pada quotation yang diterima. Supplier dapat memeriksa, menyetujui, menolak, dan menandai klaim selesai. Seluruh perubahan status dan catatan disimpan dalam event log append-only dan hanya terlihat oleh anggota aktif kedua perusahaan.
+
+
+## Invoice komersial supplier — RC16
+Supplier dapat menerbitkan invoice terkait order dengan nomor invoice, subtotal, pajak, total, dan jatuh tempo. Sistem membatasi akumulasi invoice agar tidak melebihi nilai PO/quotation yang diterima. Buyer dapat mengakui invoice atau mengajukan sengketa; supplier dapat membatalkan invoice yang belum diakui dengan alasan tercatat. Nomor invoice unik pada tingkat organisasi supplier. Fitur ini belum memproses pembayaran dan bukan faktur pajak.
+
+
+## Moderasi kontak lintas alur — RC17
+Pemeriksaan awal informasi kontak kini diterapkan pada listing, RFQ, quotation, pesan, jadwal kunjungan, pengiriman, sengketa, klaim garansi, dan catatan invoice. Sistem menolak sebagian pola nomor telepon, email, akun sosial, dan tautan eksternal sebelum disimpan. Konten yang diblokir tidak disimpan. Pemeriksaan berbasis pola tidak menjamin deteksi sempurna dan belum melakukan OCR/scan seluruh lampiran.
+
+
+Moderation yang memblokir input juga mencatat metadata konteks, akun pelaku, dan kategori deteksi tanpa menyimpan isi yang ditolak. Catatan ini dapat digunakan untuk audit pola penyalahgunaan dan evaluasi false positive.
+Pengguna kini dapat mengajukan banding atas event miliknya melalui menu Banding moderasi. Admin meninjau penjelasan, memberi keputusan dengan alasan, dan sistem mengirim notifikasi. Input asli yang diblokir tetap tidak disimpan; banding yang diterima hanya berlaku untuk kasus tersebut dan tidak otomatis menjadi whitelist.
+
+
+Admin AlatHub juga memiliki antrean mediasi untuk klaim garansi dan sengketa invoice komersial. Keputusan mediasi disimpan dalam riwayat invoice/klaim dan notifikasi dikirim ke kedua organisasi.
+
+
+## Bukti transaksi privat — RC19
+Setiap order memiliki workspace bukti transaksi yang dapat dibuka dari halaman pengiriman, klaim garansi, atau invoice. Buyer dan supplier yang menjadi pihak order dapat mengunggah foto bukti sesuai izin organisasinya; anggota aktif kedua organisasi dan admin dapat melihat lampiran tersebut. Bukti dikaitkan ke record pengiriman, klaim garansi, atau invoice, diberi nama acak, hash SHA-256, dan disimpan pada direktori privat. Unduhan memakai cache-control private/no-store.
+
+Untuk mengurangi risiko file berbahaya dan kebocoran metadata, workflow ini hanya menerima JPG/PNG/WEBP, melakukan decode dan re-encode gambar, serta membuang EXIF/GPS dan metadata tertanam. PDF, dokumen Office, dan file arsip belum diterima sebagai bukti transaksi. OCR belum tersedia sehingga teks nomor telepon, email, QR kontak, atau tautan yang terlihat di dalam foto tetap harus dihindari. Fitur ini tidak mengklaim deteksi bypass 100%.
+
+
+## Pembayaran marketplace — status integrasi
+Pembayaran live belum diaktifkan. AlatHub tidak menahan dana sendiri. Kandidat arsitektur dan prasyarat onboarding provider, sub-account supplier, KYC, split rules, webhook, settlement, refund, dan chargeback dijelaskan di [PAYMENT_PROVIDER_READINESS.md](docs/PAYMENT_PROVIDER_READINESS.md). Nilai API key, webhook token, dan ID split rule tidak boleh ditebak atau disimpan di repository.
+
+
+## Email undangan organisasi — RC21
+Undangan anggota perusahaan dapat dikirim melalui SMTP STARTTLS/SSL yang dikonfigurasi pada environment secret hosting. Jika SMTP belum tersedia, tautan satu kali tetap ditampilkan untuk dibagikan secara privat. Secret SMTP tidak disimpan di repository.

@@ -23,7 +23,7 @@ Status diperbarui berdasarkan source code di branch `development`. Checklist han
 - [ ] Email verification, password reset, MFA, dan rate limit terdistribusi.
 
 ## Phase 2 — Data model and migrations
-- [ ] Normalisasi company terpisah dari user.
+- [x] Fondasi normalisasi company terpisah dari user, company membership/invitation, dan audit organisasi (RC10); shared organization-scoped authorization remains pending.
 - [x] Internal supplier company document review; external verification remains pending.
 - [x] RFQ multi-line (maksimal 20 item) dan multi-item quotation; line items saat ini disimpan dalam payload RFQ, bukan tabel relasional terpisah.
 - [x] Quotation per supplier/RFQ, revisi, dan expiry.
@@ -32,6 +32,17 @@ Status diperbarui berdasarkan source code di branch `development`. Checklist han
 - [x] Rebuild migration untuk mendukung beberapa order attempt per RFQ.
 - [ ] Inventory balance, reservation ledger, dan event audit untuk stok; spesifikasi implementasi ada di `docs/STOCK_RESERVATION_IMPLEMENTATION_CONTRACT.md` (belum diterapkan).
 - [x] Migration framework PostgreSQL versi/checksum dan compatibility/integration test modules tersedia; [ ] eksekusi CI live, route parity, dan acceptance PostgreSQL masih menunggu bukti.
+
+## Phase 2A — Company account foundation (RC10 in progress)
+- [x] Separate company, membership, invitation, and append-only organization audit tables.
+- [x] Backfill legacy buyer/supplier accounts into isolated company records without merging by free-text company name.
+- [x] Create company owner membership on new buyer/supplier registration.
+- [x] Owner/company admin invitation creation with hashed seven-day tokens and email/account-type checks.
+- [x] Invite acceptance and organization member list.
+- [ ] Organization-scoped RFQ, quotation, order, dispute, invoice, listing, and document visibility.
+- [ ] Full membership role permission matrix, invitation revocation, member suspension/removal, and owner transfer.
+- [ ] Cross-company isolation acceptance on SQLite and PostgreSQL.
+- [ ] Verified legal identity workflow and automated email for password recovery/transaction notifications; optional SMTP invitation delivery is implemented.
 
 ## Phase 3 — Marketplace
 - [x] Listing alat berat dan spare part.
@@ -157,3 +168,59 @@ Pre-acceptance revisions archive the prior quote values before the current quote
 - [x] Dashboard supplier menunjukkan indikasi pencocokan katalog per item; part number tepat diprioritaskan, listing generik menjadi fallback.
 - [x] RFQ multi-item meminta deklarasi jumlah stok per baris dan menyimpan potensi kekurangan dalam rincian quotation.
 - [ ] Reservasi/pengurangan stok, inventory ledger, mixed-category RFQ, dan split award belum tersedia.
+
+
+### RC11 — Percakapan transaksi internal
+Fondasi thread RFQ/order dan moderasi kontak awal telah ditambahkan pada branch `codex/company-accounts-foundation`. Lihat [ANTI_DISINTERMEDIATION_POLICY.md](ANTI_DISINTERMEDIATION_POLICY.md) untuk batasan yang belum terselesaikan. Ini belum menjadi fitur anti-bypass yang lengkap dan belum melewati acceptance test.
+
+
+### RC12 — Koordinasi inspeksi lokasi
+Pengajuan jadwal inspeksi/kunjungan kini tersedia pada thread RFQ/order dan dicatat dengan event log. Ini menjaga transparansi pertemuan fisik tanpa melarangnya. Workflow konfirmasi, reschedule, check-in, peserta, dan laporan hasil inspeksi masih menjadi pekerjaan lanjutan.
+
+
+### RC13 — Workspace organisasi dan RBAC
+Dashboard dan operasi utama kini menggunakan keanggotaan organisasi aktif, bukan hanya ID pemilik akun. Role permission diterapkan di server; owner/admin dapat mengelola role, menangguhkan anggota, mencabut undangan, dan melihat audit organisasi. Supplier company dibatasi satu quotation per RFQ. Ini masih tahap fondasi yang harus melewati audit route dan acceptance test sebelum produksi.
+
+
+Owner transfer and invitation token rotation have also been implemented with audit events. Optional SMTP invitation delivery is available; multi-company switching, delivery retry queues, email for other notification types, and permanent member removal remain future work.
+
+
+### RC14 — Delivery tracking dan goods receipt
+Workflow pengiriman supplier dan penerimaan buyer telah ditambahkan ke halaman order. Event pengiriman dicatat secara append-only; order tidak dapat diselesaikan sebelum penerimaan buyer dicatat untuk seluruh pengiriman aktif. Integrasi ekspedisi, BAST/attachment, dan rekonsiliasi kuantitas per item masih menjadi pekerjaan lanjutan.
+
+
+### RC15 — Warranty claims
+Buyer dapat membuka klaim garansi pada order yang telah selesai jika quotation yang diterima mencatat garansi. Supplier dapat meninjau, menyetujui, menolak, dan menandai klaim selesai. Akses dan audit event dibatasi per organisasi. Bukti foto/video, SLA, retur/RMA, dan mediasi admin masih menjadi pekerjaan berikutnya.
+
+
+### RC16 — Invoice komersial supplier
+Supplier dapat menerbitkan invoice order dengan validasi nilai terhadap PO; buyer dapat mengakui atau menyengketakan; supplier dapat membatalkan invoice yang belum diakui. Riwayat perubahan invoice append-only. Pembayaran belum diproses dan integrasi payment provider/settlement masih pekerjaan berikutnya.
+
+
+### RC17 — Contact moderation lintas alur
+Filter awal kontak pribadi/tautan eksternal diperluas ke listing, RFQ, quotation, pesan, kunjungan, pengiriman, sengketa, garansi, dan catatan invoice. Sistem belum melakukan OCR atau pemeriksaan file; pola regex dapat luput atau salah menandai konten teknis.
+
+
+Moderation block events juga dicatat sebagai metadata tanpa menyimpan isi yang ditolak, agar pola dan false positive dapat diaudit.
+
+
+Invoice disputed kini dapat dimediasi admin menjadi acknowledged atau void dengan catatan dan notifikasi kedua perusahaan.
+
+
+### RC18 — Payment provider integration (external dependency)
+Live payment integration remains blocked until the AlatHub legal entity activates a marketplace-capable provider account, supplier KYC, split rules, webhook configuration, and credentials. See [PAYMENT_PROVIDER_READINESS.md](PAYMENT_PROVIDER_READINESS.md). AlatHub must not hold funds informally or mark invoices paid based on browser redirects.
+
+
+### RC19 — Private transaction evidence
+Workspace bukti privat ditambahkan untuk pengiriman, klaim garansi, dan invoice. Foto JPG/PNG/WEBP diproses ulang untuk membuang metadata EXIF/GPS, diberi nama acak, di-hash, dan diakses hanya oleh anggota aktif kedua organisasi pada order terkait atau admin. PDF/Office dan OCR belum tersedia; shared object storage, retention, dan backup terenkripsi masih menjadi release blocker.
+
+### RC20 — Moderation appeals
+Pengguna dapat mengajukan banding atas event filter kontak miliknya; admin dapat meninjau dan memberi keputusan dengan alasan. Riwayat keputusan append-only dan notifikasi dikirim ke pengguna. Input asli yang diblokir tidak disimpan dan banding tidak membuat whitelist global. SLA dan operasi human review masih perlu ditetapkan.
+
+
+### RC21 — Company invitation email delivery
+Undangan organisasi dapat dikirim melalui SMTP STARTTLS atau SSL yang dikonfigurasi pada environment secrets. Pengiriman hanya dilakukan ke tautan HTTPS; bila SMTP tidak tersedia/gagal, tautan satu kali tetap ditampilkan agar dapat dibagikan privat. SMTP secret dan token mentah tidak disimpan di repository. Delivery queue/retry, password recovery email, dan email transaksi masih menjadi pekerjaan lanjutan.
+
+
+### RC22 — PostgreSQL importer schema parity
+Importer and regression coverage are aligned to the current 43-table application schema and all 23 SQLite append-only triggers. The PostgreSQL target includes 43 application tables plus the migration ledger; migration history is seeded through version 25. This is source-level implementation only until the live PostgreSQL integration test and full acceptance suite execute successfully.

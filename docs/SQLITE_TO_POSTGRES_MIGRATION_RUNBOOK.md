@@ -7,13 +7,13 @@ The Flask application has an opt-in PostgreSQL runtime on `development`, but tha
 
 `scripts/migrate_sqlite_to_postgres.py` performs a one-time SQLite-to-PostgreSQL copy:
 - Opens the existing SQLite source read-only and holds a consistent read transaction.
-- Runs SQLite integrity and foreign-key checks, then verifies the exact 22-table allowlist and parent-before-child order.
+- Runs SQLite integrity and foreign-key checks, then verifies the exact 43-table allowlist and parent-before-child order.
 - Refuses a PostgreSQL target containing any base tables in the selected schema.
-- Creates tables in dependency order, copies rows in bounded batches, recreates explicit indexes and seven append-only protections, and synchronizes available identity sequences.
+- Creates tables in dependency order, copies rows in bounded batches, recreates explicit indexes and 23 append-only protections, and synchronizes available identity sequences.
 - Verifies row counts and a streaming SHA-256 content checksum for every table before the PostgreSQL transaction commits.
 - Rolls back the target transaction on an error and closes the source connection on all exits.
 
-The importer migrates database records only. It does not copy listing images, supplier verification documents, other uploaded files, Flask secrets, or production configuration.
+The importer migrates database records only. It does not copy listing images, supplier verification documents, transaction evidence files, other uploaded files, Flask secrets, or production configuration.
 
 ## Windows PowerShell — dry run
 
@@ -51,7 +51,7 @@ The target schema must be empty. The command is transactional; if creation, copy
 ## Acceptance evidence required
 
 Save the complete console output and confirm:
-- All 22 table row counts match.
+- All 43 table row counts match.
 - Each table's SHA-256 verification line appears.
 - The importer exits successfully and the PostgreSQL transaction commits.
 - The live integration test passes on the CI PostgreSQL service.
@@ -62,4 +62,7 @@ Save the complete console output and confirm:
 
 SQLite remains the default runtime. The opt-in PostgreSQL path uses `DATABASE_BACKEND=postgresql` and a validated `DATABASE_URL`; it must fail closed if configuration is missing or invalid. Do not enable it in production, merge/cut over, or delete the SQLite backup until the full route compatibility, security, backup/restore, and staging acceptance gates pass.
 
-After a successful import, the target contains 23 base tables: 22 application tables plus `alathub_schema_migrations`. The importer records the initial schema checksum, and the Flask initializer verifies this baseline without rerunning the schema DDL. It then ensures the application migration-history table has versions 1–14. The end-to-end acceptance test covers this handoff.
+After a successful import, the target contains 44 base tables: 43 application tables plus `alathub_schema_migrations`. The importer records the initial schema checksum, and the Flask initializer verifies this baseline without rerunning the schema DDL. It then ensures the application migration-history table has versions 1–25. The end-to-end acceptance test covers this handoff.
+
+
+Current schema inventory: 43 application tables plus the PostgreSQL migration ledger after initialization. Versioned runtime migrations include company accounts, conversations, site visits, company RFQ quote claims, deliveries/goods receipts, warranty, commercial invoices, contact moderation, transaction attachments (0012), and moderation appeals (0013). The importer recreates all 23 append-only protections found in the current SQLite schema. Full CI execution and live acceptance are still required.

@@ -3,6 +3,17 @@
 ## Environment
 Wajib set SECRET_KEY acak yang panjang. Untuk Render, gunakan environment variable secret yang di-generate platform. COOKIE_SECURE=1 pada HTTPS.
 
+## Email undangan organisasi (opsional)
+Undangan anggota perusahaan dapat dikirim otomatis jika SMTP terkonfigurasi. Simpan seluruh nilai berikut pada environment/secret manager hosting, bukan di repository:
+- SMTP_HOST
+- SMTP_PORT (587 untuk STARTTLS atau 465 untuk SSL)
+- SMTP_SECURITY (wajib starttls atau ssl; pengiriman plaintext tidak didukung)
+- SMTP_USERNAME
+- SMTP_PASSWORD
+- SMTP_FROM
+
+Jika SMTP belum disiapkan atau gagal, undangan tetap dibuat dan tautan satu kali ditampilkan kepada owner/company admin untuk dibagikan secara privat. Jangan menaruh tautan undangan pada kanal publik. Uji pengiriman dengan mailbox sandbox sebelum mengaktifkan undangan nyata.
+
 ## Render
 1. Hubungkan repository GitHub dan pilih branch development untuk staging.
 2. Setelah URL service tersedia, set `PUBLIC_BASE_URL` ke domain HTTPS kanonis; sitemap dan robots akan memakai domain ini.

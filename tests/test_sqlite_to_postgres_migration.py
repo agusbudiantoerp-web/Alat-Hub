@@ -14,11 +14,14 @@ from scripts.migrate_sqlite_to_postgres import (
 )
 
 
-def test_migration_allowlist_contains_all_22_application_tables():
-    assert len(TABLE_ORDER) == 22
+def test_migration_allowlist_contains_all_43_application_tables():
+    assert len(TABLE_ORDER) == 43
     assert len(TABLE_ORDER) == len(set(TABLE_ORDER))
     assert "billing_payment_reversals" in TABLE_ORDER
     assert "commission_accrual_invoices" in TABLE_ORDER
+    assert "companies" in TABLE_ORDER
+    assert "transaction_attachments" in TABLE_ORDER
+    assert "contact_moderation_appeal_events" in TABLE_ORDER
 
 
 def test_sqlite_integer_primary_key_becomes_postgres_identity():
@@ -37,8 +40,8 @@ def test_sqlite_autoincrement_and_real_types_are_converted():
 
 def test_append_only_guard_ddl_covers_all_declared_protections():
     statements = postgres_append_only_guard_ddl()
-    assert len(APPEND_ONLY_GUARDS) == 7
-    assert len(statements) == 14
+    assert len(APPEND_ONLY_GUARDS) == 23
+    assert len(statements) == 46
     assert all("CREATE OR REPLACE FUNCTION" in item or "CREATE TRIGGER" in item for item in statements)
 
 
@@ -47,6 +50,10 @@ def test_table_order_places_parent_tables_before_financial_children():
     assert TABLE_ORDER.index("orders") < TABLE_ORDER.index("billing_invoices")
     assert TABLE_ORDER.index("billing_invoices") < TABLE_ORDER.index("billing_invoice_events")
     assert TABLE_ORDER.index("billing_payments") < TABLE_ORDER.index("billing_payment_reversals")
+    assert TABLE_ORDER.index("companies") < TABLE_ORDER.index("company_memberships")
+    assert TABLE_ORDER.index("orders") < TABLE_ORDER.index("transaction_attachments")
+    assert TABLE_ORDER.index("contact_moderation_events") < TABLE_ORDER.index("contact_moderation_appeals")
+    assert TABLE_ORDER.index("contact_moderation_appeals") < TABLE_ORDER.index("contact_moderation_appeal_events")
 
 
 
@@ -199,25 +206,29 @@ def test_all_application_tables_and_columns_exist_in_postgres_schema():
     import re
     from pathlib import Path
 
-    app_source = Path("app.py").read_text(encoding="utf-8")
-    app_match = re.search(r'SCHEMA\s*=\s*"""([\s\S]*?)"""', app_source)
-    assert app_match, "Could not extract the authoritative SQLite SCHEMA from app.py"
-    app_tables = {
-        match.group(1): match.group(2)
+    application_paths = [
+        Path("app.py"),
+        Path("transaction_attachments.py"),
+        Path("contact_moderation_appeals.py"),
+    ]
+    app_tables = {}
+    for path in application_paths:
+        source = path.read_text(encoding="utf-8")
         for match in re.finditer(
             r"CREATE TABLE IF NOT EXISTS\s+(\w+)\s*\(([\s\S]*?)\n\);",
-            app_match.group(1),
-        )
-    }
+            source,
+        ):
+            app_tables[match.group(1)] = match.group(2)
 
-    postgres_source = Path("migrations/postgres/0001_initial_schema.sql").read_text(encoding="utf-8")
-    postgres_tables = {
-        match.group(1): match.group(2)
+    postgres_tables = {}
+    migration_paths = sorted(Path("migrations/postgres").glob("*.sql"))
+    for path in migration_paths:
+        source = path.read_text(encoding="utf-8")
         for match in re.finditer(
             r"CREATE TABLE IF NOT EXISTS\s+(\w+)\s*\(([\s\S]*?)\n\);",
-            postgres_source,
-        )
-    }
+            source,
+        ):
+            postgres_tables.setdefault(match.group(1), match.group(2))
 
     assert set(app_tables) == set(postgres_tables)
     additive_columns = {
@@ -239,12 +250,16 @@ def test_postgres_append_only_guards_match_all_sqlite_financial_triggers():
     import re
     from pathlib import Path
 
-    app_source = Path("app.py").read_text(encoding="utf-8")
-    app_match = re.search(r'SCHEMA\s*=\s*"""([\s\S]*?)"""', app_source)
-    assert app_match
-    sqlite_names = set(re.findall(
-        r"CREATE TRIGGER IF NOT EXISTS\s+(\w+)", app_match.group(1)
-    ))
+    sqlite_names = set()
+    for path in (
+        Path("app.py"),
+        Path("transaction_attachments.py"),
+        Path("contact_moderation_appeals.py"),
+    ):
+        sqlite_names.update(re.findall(
+            r"CREATE TRIGGER IF NOT EXISTS\s+(\w+)",
+            path.read_text(encoding="utf-8"),
+        ))
     postgres_names = {guard[0] for guard in APPEND_ONLY_GUARDS}
     assert sqlite_names == postgres_names
 
@@ -253,18 +268,23 @@ def test_postgres_indexes_match_all_explicit_application_indexes():
     import re
     from pathlib import Path
 
-    app_source = Path("app.py").read_text(encoding="utf-8")
-    app_match = re.search(r'SCHEMA\s*=\s*"""([\s\S]*?)"""', app_source)
-    assert app_match
-    postgres_source = Path("migrations/postgres/0001_initial_schema.sql").read_text(encoding="utf-8")
-    sqlite_indexes = set(re.findall(
-        r"CREATE INDEX IF NOT EXISTS\s+(\w+)", app_match.group(1)
-    ))
-    postgres_indexes = set(re.findall(
-        r"CREATE INDEX IF NOT EXISTS\s+(\w+)", postgres_source
-    ))
+    sqlite_indexes = set()
+    for path in (
+        Path("app.py"),
+        Path("transaction_attachments.py"),
+        Path("contact_moderation_appeals.py"),
+    ):
+        sqlite_indexes.update(re.findall(
+            r"CREATE INDEX IF NOT EXISTS\s+(\w+)",
+            path.read_text(encoding="utf-8"),
+        ))
+    postgres_indexes = set()
+    for path in Path("migrations/postgres").glob("*.sql"):
+        postgres_indexes.update(re.findall(
+            r"CREATE INDEX IF NOT EXISTS\s+(\w+)",
+            path.read_text(encoding="utf-8"),
+        ))
     assert sqlite_indexes == postgres_indexes
-
 
 
 def test_authoritative_application_schema_respects_foreign_key_creation_order():
@@ -275,10 +295,18 @@ def test_authoritative_application_schema_respects_foreign_key_creation_order():
     app_source = Path("app.py").read_text(encoding="utf-8")
     app_match = re.search(r'SCHEMA\s*=\s*"""([\s\S]*?)"""', app_source)
     assert app_match
+    transaction_source = Path("transaction_attachments.py").read_text(encoding="utf-8")
+    transaction_match = re.search(r'TRANSACTION_ATTACHMENT_SCHEMA\s*=\s*"""([\s\S]*?)"""', transaction_source)
+    assert transaction_match
+    appeals_source = Path("contact_moderation_appeals.py").read_text(encoding="utf-8")
+    appeals_match = re.search(r'CONTACT_APPEALS_SCHEMA\s*=\s*"""([\s\S]*?)"""', appeals_source)
+    assert appeals_match
     connection = sqlite3.connect(":memory:")
     connection.row_factory = sqlite3.Row
     try:
         connection.executescript(app_match.group(1))
+        connection.executescript(transaction_match.group(1))
+        connection.executescript(appeals_match.group(1))
         validate_foreign_key_table_order(connection, TABLE_ORDER)
     finally:
         connection.close()

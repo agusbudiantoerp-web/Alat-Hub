@@ -76,3 +76,54 @@ Catatan: escrow, pembayaran, chat real-time, verifikasi perusahaan eksternal, no
 - [ ] Starter membatasi pembuatan listing pada 10; Growth 50; Enterprise tidak dibatasi.
 - [x] Regression test ditambahkan untuk supplier yang melebihi cap setelah downgrade: listing lama tetap dapat dikelola, sedangkan listing baru diblokir. (Eksekusi CI masih menunggu runner.)
 - [ ] Tidak ada billing/pembayaran otomatis; status paket harus dijelaskan sebagai penetapan admin manual.
+
+
+## RC19 — bukti transaksi privat
+- [ ] Buyer aktif dengan izin receive_goods dapat mengunggah foto JPG/PNG/WEBP ke record pengiriman milik order perusahaannya.
+- [ ] Supplier aktif dengan izin manage_delivery dapat mengunggah foto bukti pengiriman pada order yang sama.
+- [ ] Anggota organisasi lawan dapat melihat dan mengunduh bukti; akun dari organisasi lain menerima 404.
+- [ ] Akun yang tidak memiliki izin transaksi tidak dapat mengunggah meskipun mengetahui order ID dan attachment ID.
+- [ ] File PDF, SVG, HTML, file palsu dengan ekstensi gambar, gambar rusak, dan file lebih dari 5 MB ditolak.
+- [ ] Foto yang diterima diproses ulang; metadata EXIF/GPS tidak ikut disimpan dan filename fisik berupa UUID acak.
+- [ ] Unduhan memakai private/no-store, nosniff, dan Content-Security-Policy sandbox.
+- [ ] Bukti dapat dikaitkan ke delivery, warranty claim, dan invoice dengan pemeriksaan izin masing-masing.
+- [ ] Batas 30 foto per order dan 15 foto per anggota per 24 jam diterapkan secara konsisten.
+- [ ] Admin dapat melihat/unduh bukti secara read-only; admin tidak dapat mengunggah sebagai pihak transaksi.
+- [ ] audit-media mendeteksi file bukti yang hilang/yatim tanpa menghapus file di luar pola nama buatan aplikasi.
+- [ ] Uji lintas organisasi, role, PostgreSQL migration, dan alur upload/download dijalankan pada fase acceptance menyeluruh.
+
+
+## RC20 — banding moderasi kontak
+- [ ] Pengguna hanya dapat melihat event moderasi miliknya sendiri.
+- [ ] Pengguna dapat mengajukan satu banding untuk setiap event miliknya; event milik pengguna lain menghasilkan 404.
+- [ ] Penjelasan kurang dari 30 atau lebih dari 1.500 karakter ditolak.
+- [ ] Penjelasan berisi pola kontak/tautan ditolak dan tidak disimpan.
+- [ ] Duplikasi banding untuk event yang sama ditolak, termasuk dua submit bersamaan (unique constraint + conflict-safe insert).
+- [ ] Admin dapat menerima/menolak banding pending dengan alasan minimal 20 karakter.
+- [ ] Keputusan bersifat conditional; dua keputusan bersamaan tidak boleh menimpa keputusan pertama.
+- [ ] Event banding append-only dan pengguna menerima notifikasi hasil.
+- [ ] Banding diterima tidak mengubah filter global dan tidak memulihkan teks asli yang tidak pernah disimpan.
+- [ ] Uji false positive, false negative, akses lintas akun, dan notifikasi dijalankan pada acceptance menyeluruh.
+
+
+## RC21 — email undangan organisasi
+- [ ] Tanpa SMTP, undangan tetap dibuat dan tautan satu kali ditampilkan; tidak ada kegagalan request.
+- [ ] Dengan SMTP STARTTLS, koneksi melakukan EHLO, STARTTLS, autentikasi, lalu mengirim email.
+- [ ] Dengan SMTP SSL, koneksi memakai TLS implisit.
+- [ ] SMTP plaintext dan konfigurasi tidak valid ditolak.
+- [ ] Tautan undangan HTTP tidak dikirim lewat email; hanya HTTPS yang boleh dikirim.
+- [ ] PUBLIC_BASE_URL yang diset harus menjadi host kanonis pada tautan undangan email.
+- [ ] Alamat email dan header injection CR/LF ditolak sebelum koneksi SMTP.
+- [ ] Token undangan tetap disimpan hanya dalam bentuk hash; token mentah tidak ditulis ke log/database.
+- [ ] Kegagalan SMTP tidak membatalkan undangan yang telah dibuat dan fallback link tetap tersedia.
+- [ ] Pengiriman sandbox diverifikasi dengan mailbox provider sebelum aktivasi produksi.
+
+
+## RC22 — importer PostgreSQL parity
+- [ ] SQLite importer menerima tepat 43 tabel aplikasi dan menolak tabel yang hilang/tidak dikenal.
+- [ ] Urutan pembuatan tabel memenuhi seluruh foreign-key dependencies dari app.py dan dua schema modules.
+- [ ] Semua 23 append-only trigger names, tabel, operasi, dan error messages cocok dengan SQLite source.
+- [ ] Semua 38 explicit index names ada dalam PostgreSQL migration set.
+- [ ] Importer menyalin seluruh tabel dalam batch, memverifikasi row count dan checksum, serta menyelaraskan identity sequences.
+- [ ] Live PostgreSQL importer test menghasilkan 44 base tables termasuk migration ledger dan 23 user-defined triggers.
+- [ ] Runtime migration history seeding mencapai versi 25; second initialization tidak mengulang migrasi.
