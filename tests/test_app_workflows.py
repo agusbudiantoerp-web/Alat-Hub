@@ -1286,3 +1286,48 @@ def test_admin_can_record_supplier_commission_receipt_once(client, app):
         assert ledger.paid_by_user_id is not None
         assert AuditLog.query.filter_by(event="COMMISSION_MARKED_PAID",
             object_type="order", object_id=order_id).count() == 1
+
+def test_supplier_commission_statement_is_private_and_printable(client, app):
+    with app.app_context():
+        buyer_company = Company(name="PT Statement Buyer", province="DKI Jakarta", city="Jakarta")
+        supplier_company = Company(name="PT Statement Supplier", province="DKI Jakarta", city="Jakarta")
+        outsider_company = Company(name="PT Other Supplier", province="DKI Jakarta", city="Jakarta")
+        supplier = User(email="statement-supplier@company.test", role="supplier", company=supplier_company)
+        supplier.set_password("correct-horse-battery-staple")
+        outsider = User(email="statement-outsider@company.test", role="supplier", company=outsider_company)
+        outsider.set_password("correct-horse-battery-staple")
+        rfq = RFQ(buyer_company=buyer_company, title="Excavator 20 ton", category="Excavator",
+            description="Rental unit", quantity=2, unit="unit", province="DKI Jakarta", city="Jakarta")
+        db.session.add_all([buyer_company, supplier_company, outsider_company, supplier, outsider, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=1000000, lead_time="3 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id, buyer_company_id=buyer_company.id,
+            supplier_company_id=supplier_company.id, status="completed")
+        db.session.add(order)
+        db.session.flush()
+        ledger = CommissionLedger(order_id=order.id, supplier_company_id=supplier_company.id,
+            rate_bps=250, basis_amount=2000000, commission_amount=50000, status="due")
+        db.session.add(ledger)
+        db.session.commit()
+        ledger_id = ledger.id
+
+    supplier_client = app.test_client()
+    supplier_client.post("/login", data={
+        "email": "statement-supplier@company.test", "password": "correct-horse-battery-staple"
+    })
+    statement = supplier_client.get(f"/commission/{ledger_id}/invoice")
+    assert statement.status_code == 200
+    assert b"Tagihan Komisi AlatHub" in statement.data
+    assert b"AH-KOM-" in statement.data
+    assert b"Rp 50000" in statement.data
+    assert b"bukan faktur pajak" in statement.data
+
+    outsider_client = app.test_client()
+    outsider_client.post("/login", data={
+        "email": "statement-outsider@company.test", "password": "correct-horse-battery-staple"
+    })
+    assert outsider_client.get(f"/commission/{ledger_id}/invoice").status_code == 404
+    assert client.get(f"/commission/{ledger_id}/invoice").status_code == 302
