@@ -233,6 +233,20 @@ CREATE TABLE IF NOT EXISTS company_verification_documents (
 );
 CREATE INDEX IF NOT EXISTS idx_company_docs_user ON company_verification_documents(user_id,status);
 CREATE INDEX IF NOT EXISTS idx_company_docs_review ON company_verification_documents(status,uploaded_at);
+CREATE TABLE IF NOT EXISTS order_messages (
+ id INTEGER PRIMARY KEY,
+ order_id INTEGER NOT NULL REFERENCES orders(id),
+ sender_id INTEGER NOT NULL REFERENCES users(id),
+ body TEXT NOT NULL CHECK(length(body) BETWEEN 1 AND 4000),
+ created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_order_messages_order ON order_messages(order_id,id);
+CREATE TRIGGER IF NOT EXISTS order_messages_no_update
+ BEFORE UPDATE ON order_messages
+ BEGIN SELECT RAISE(ABORT, 'order messages are append-only'); END;
+CREATE TRIGGER IF NOT EXISTS order_messages_no_delete
+ BEFORE DELETE ON order_messages
+ BEGIN SELECT RAISE(ABORT, 'order messages are append-only'); END;
 CREATE TABLE IF NOT EXISTS notifications (
  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),
  title TEXT NOT NULL, message TEXT NOT NULL, link TEXT DEFAULT '/dashboard',
@@ -520,6 +534,7 @@ def init_db():
         (13,"commission accrual review ledger"),
         (14,"commission accrual invoice issuance links"),
         (15,"append-only quotation revision history"),
+        (16,"order-scoped append-only platform messaging"),
     ]
     for version,name in migration_rows:
         conn.execute(
@@ -2041,6 +2056,48 @@ def admin_billing():
     {% for p in payment_rows %}<tr><td>{{p.invoice_number}}</td><td>{{p.company}}</td><td>{{p.external_reference}}</td><td>Rp {{'{:,.0f}'.format(p.amount)}}</td><td>{{p.payment_method}}</td><td>{% if p.reversal_id %}Dikoreksi: {{p.reversal_reason}}{% else %}<form method=post><input type=hidden name=_csrf value='{{csrf}}'><input type=hidden name=action value=reverse_payment><input type=hidden name=payment_id value={{p.id}}><input name=reversal_reason minlength=10 maxlength=500 placeholder="Alasan koreksi wajib" required><button class=danger>Koreksi penuh</button></form>{% endif %}</td></tr>{% else %}<tr><td colspan=6>Belum ada pembayaran.</td></tr>{% endfor %}</table>
     <h2>Riwayat perubahan</h2><table><tr><th>Invoice</th><th>Perubahan</th><th>Sumber</th><th>Waktu</th></tr>{% for e in events %}<tr><td>{{e.invoice_number}}</td><td>{{e.from_status or '—'}} → {{e.to_status}}</td><td>{{e.source}}</td><td>{{e.created_at[:16]}} UTC</td></tr>{% else %}<tr><td colspan=4>Belum ada riwayat.</td></tr>{% endfor %}</table>"""
     return page("Administrasi invoice",body,invoices=invoices,suppliers=suppliers,events=events,receivables=receivables,payment_rows=payment_rows)
+
+@app.route("/order/<int:order_id>/messages",methods=["GET","POST"])
+@login_required
+def order_messages(order_id):
+    actor=current_user()
+    order=db().execute("SELECT id,buyer_id,supplier_id,status FROM orders WHERE id=?",(order_id,)).fetchone()
+    if not order: abort(404)
+    is_party=actor["id"] in (order["buyer_id"],order["supplier_id"])
+    if actor["role"]!="admin" and not is_party: abort(403)
+    if request.method=="POST":
+        if not is_party: abort(403)
+        body=request.form.get("body","").strip()
+        if not body or len(body)>4000:
+            flash("Pesan wajib diisi, maksimal 4.000 karakter.")
+            return redirect(url_for("order_messages",order_id=order_id))
+        # Keep the platform thread useful while discouraging direct-contact/payment bypass.
+        contact_patterns=[
+            r"(?i)\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b",
+            r"(?i)\\b(?:https?://|www\\.)[^\\s]+",
+            r"(?<!\\d)(?:\\+?62|0)[ .()-]*\\d(?:[ .()-]*\\d){7,}(?!\\d)",
+            r"(?i)\\b(?:rekening|no\\.?\\s*rek|nomor\\s*rekening|transfer\\s*langsung|bayar\\s*langsung|whatsapp|wa\\s*di)\\b",
+        ]
+        if any(re.search(pattern,body) for pattern in contact_patterns):
+            flash("Pesan terdeteksi berisi kontak, tautan, atau instruksi pembayaran di luar platform. Hapus informasi tersebut dan gunakan alur transaksi AlatHub.")
+            return redirect(url_for("order_messages",order_id=order_id))
+        now=datetime.now(timezone.utc)
+        recent=db().execute("SELECT COUNT(*) AS n FROM order_messages WHERE sender_id=? AND created_at>=?",(
+            actor["id"],(now-timedelta(minutes=5)).isoformat()
+        )).fetchone()["n"]
+        if recent>=20:
+            abort(429,"Batas pesan sementara tercapai. Coba lagi beberapa menit.")
+        cur=db().execute("INSERT INTO order_messages(order_id,sender_id,body,created_at) VALUES(?,?,?,?)",
+            (order_id,actor["id"],body,now.isoformat()))
+        message_id=cur.lastrowid
+        counterpart=order["supplier_id"] if actor["id"]==order["buyer_id"] else order["buyer_id"]
+        notify_user(counterpart,"Pesan baru di order AlatHub",f"Pesan baru pada order #{order_id}. Buka percakapan untuk merespons.",url_for("order_messages",order_id=order_id))
+        audit("order_message_created","order_message",message_id,f"order={order_id}")
+        db().commit()
+        return redirect(url_for("order_messages",order_id=order_id))
+    rows=db().execute("SELECT m.id,m.sender_id,m.body,m.created_at,u.company,u.role FROM order_messages m JOIN users u ON u.id=m.sender_id WHERE m.order_id=? ORDER BY m.id LIMIT 500",(order_id,)).fetchall()
+    body="""<h1>Pesan order #{{order.id}}</h1><p class=muted>Thread hanya dapat diakses buyer, supplier terkait, dan admin berwenang. Hindari membagikan nomor telepon, email, tautan, atau instruksi pembayaran eksternal. Pesan disimpan sebagai riwayat audit order.</p><p><a href=/dashboard>Kembali ke dashboard</a></p><div class=grid>{% for m in rows %}<div class=card><b>{{m.company}} · {{'Anda' if m.sender_id==actor.id else m.role}}</b><p style='white-space:pre-wrap'>{{m.body}}</p><small>{{m.created_at[:19]}} UTC · #{{m.id}}</small></div>{% else %}<p>Belum ada pesan. Mulai koordinasi di sini.</p>{% endfor %}</div>{% if is_party and order.status not in ['cancelled','declined'] %}<div class=card><form method=post><input type=hidden name=_csrf value='{{csrf}}'><label>Pesan (maks. 4.000 karakter)</label><textarea name=body required maxlength=4000 rows=5></textarea><button>Kirim pesan melalui AlatHub</button></form></div>{% endif %}"""
+    return page("Pesan order",body,order=order,rows=rows,actor=actor,is_party=is_party)
 
 @app.route("/notifications")
 @login_required
