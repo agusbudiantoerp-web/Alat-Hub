@@ -62,6 +62,12 @@ def test_production_requires_shared_rate_limits_and_private_object_storage(monke
     with pytest.raises(RuntimeError, match="object storage privat"):
         create_app()
 
+    monkeypatch.setenv("OBJECT_STORAGE_BUCKET", "private-test-bucket")
+    monkeypatch.setenv("OBJECT_STORAGE_ACCESS_KEY", "test-access")
+    monkeypatch.setenv("OBJECT_STORAGE_SECRET_KEY", "test-secret")
+    with pytest.raises(RuntimeError, match="CLAMAV_HOST"):
+        create_app()
+
 
 def test_registration_and_role_scoped_dashboard(client):
     response = register(client, "buyer", "buyer@company.test", "PT Buyer")
