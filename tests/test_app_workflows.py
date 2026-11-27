@@ -242,6 +242,65 @@ def test_order_status_transitions_are_role_authorized(client, app):
 
 
 
+
+
+def test_order_cannot_be_completed_while_dispute_is_open_or_under_review(client, app):
+    register(client, "buyer", "dispute-gate-buyer@company.test", "PT Dispute Gate Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="dispute-gate-buyer@company.test").one()
+        supplier_company = Company(name="PT Dispute Gate Supplier", province="Kalimantan Timur",
+            city="Balikpapan", verification_status="verified")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Dispute gate excavator",
+            category="Excavator", description="Dispute completion gate", quantity=1, unit="unit",
+            province="Kalimantan Timur", city="Balikpapan")
+        db.session.add_all([supplier_company, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=1000000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id, buyer_company_id=buyer.company_id,
+            supplier_company_id=supplier_company.id, status="in_progress")
+        db.session.add(order)
+        db.session.flush()
+        dispute = Dispute(order_id=order.id, opened_by_user_id=buyer.id,
+            category="delivery", description="Material delivery is incomplete", status="open")
+        db.session.add_all([dispute, PaymentRecord(order_id=order.id,
+            submitted_by_user_id=buyer.id, amount=1000000,
+            transaction_reference="TRX-DISPUTE-GATE", status="verified")])
+        db.session.commit()
+        order_id, dispute_id = order.id, dispute.id
+
+    blocked = client.post(f"/orders/{order_id}/status", data={
+        "status": "completed", "reason": "Buyer attempted completion while dispute open"
+    })
+    assert blocked.status_code == 409
+    with app.app_context():
+        assert db.session.get(Order, order_id).status == "in_progress"
+        dispute = db.session.get(Dispute, dispute_id)
+        dispute.status = "under_review"
+        db.session.commit()
+
+    still_blocked = client.post(f"/orders/{order_id}/status", data={
+        "status": "completed", "reason": "Dispute remains under review"
+    })
+    assert still_blocked.status_code == 409
+    with app.app_context():
+        dispute = db.session.get(Dispute, dispute_id)
+        dispute.status = "resolved"
+        dispute.resolution_note = "Resolved through AlatHub admin review"
+        dispute.resolved_at = utcnow()
+        db.session.commit()
+
+    completed = client.post(f"/orders/{order_id}/status", data={
+        "status": "completed", "reason": "Dispute resolved and handover accepted"
+    })
+    assert completed.status_code == 302
+    with app.app_context():
+        assert db.session.get(Order, order_id).status == "completed"
+
+
+
 def test_registration_rejects_contact_details_in_company_profile(client, app):
     response = client.post("/register", data={
         "company_name": "PT Vendor WA 0812-3456-7890",
