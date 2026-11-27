@@ -411,7 +411,7 @@ def create_app(test_config=None):
                 flash(str(exc))
         return page("Kirim penawaran", """<div class="panel"><h1>{{ rfq.title }}</h1><p>{{ rfq.description }}</p><form method="post">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Harga satuan (IDR)</label><input name="unit_price" type="number" min="1" required>
-        <label>Lead time / ketersediaan</label><input name="lead_time" required><label>Berlaku sampai</label><input name="valid_until" type="date" required>
+        <label>Pajak (IDR)</label><input name="tax_amount" type="number" min="0" step="0.01" value="0"><label>Biaya pengiriman / mobilisasi (IDR)</label><input name="delivery_charge" type="number" min="0" step="0.01" value="0"><label>Lead time / ketersediaan</label><input name="lead_time" required><label>Berlaku sampai</label><input name="valid_until" type="date" required>
         <label>Catatan penawaran</label><textarea name="notes"></textarea><button>Kirim penawaran</button></form></div>""", rfq=rfq)
 
     @app.get("/orders/<int:order_id>")
