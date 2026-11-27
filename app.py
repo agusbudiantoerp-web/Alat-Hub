@@ -283,6 +283,44 @@ class OrderUpdate(db.Model):
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
 
 
+class OrderDelivery(db.Model):
+    __tablename__ = "order_delivery"
+    id = db.Column(db.Integer, primary_key=True)
+    order_id = db.Column(db.Integer, db.ForeignKey("order.id"), nullable=False, index=True)
+    carrier = db.Column(db.String(100), nullable=False)
+    tracking_reference = db.Column(db.String(120), nullable=False, default="")
+    estimated_arrival = db.Column(db.DateTime(timezone=True))
+    status = db.Column(db.String(24), nullable=False, default="prepared")
+    created_by_user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at = db.Column(db.DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class OrderDeliveryEvent(db.Model):
+    __tablename__ = "order_delivery_event"
+    id = db.Column(db.Integer, primary_key=True)
+    delivery_id = db.Column(db.Integer, db.ForeignKey("order_delivery.id"), nullable=False, index=True)
+    actor_user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    event_type = db.Column(db.String(40), nullable=False)
+    from_status = db.Column(db.String(24))
+    to_status = db.Column(db.String(24), nullable=False)
+    note = db.Column(db.String(500), nullable=False, default="")
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class GoodsReceipt(db.Model):
+    __tablename__ = "goods_receipt"
+    id = db.Column(db.Integer, primary_key=True)
+    delivery_id = db.Column(db.Integer, db.ForeignKey("order_delivery.id"), nullable=False, unique=True)
+    order_id = db.Column(db.Integer, db.ForeignKey("order.id"), nullable=False, index=True)
+    buyer_company_id = db.Column(db.Integer, db.ForeignKey("company.id"), nullable=False)
+    supplier_company_id = db.Column(db.Integer, db.ForeignKey("company.id"), nullable=False)
+    received_by_user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    receipt_status = db.Column(db.String(20), nullable=False)
+    notes = db.Column(db.String(1000), nullable=False)
+    received_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+
+
 def current_commission_bps():
     setting = PlatformSetting.query.filter_by(key="commission_rate_bps").first()
     if setting:
@@ -1048,6 +1086,196 @@ def create_app(test_config=None):
         <button>Kirim pesan melalui AlatHub</button></form></div>
         """, rfq=rfq, messages=messages, is_buyer=is_buyer, supplier_companies=supplier_companies)
 
+    @app.get("/orders/<int:order_id>/deliveries")
+    @login_required
+    def order_deliveries(order_id):
+        order = db.get_or_404(Order, order_id)
+        is_buyer = current_user.company_id == order.buyer_company_id
+        is_supplier = current_user.company_id == order.supplier_company_id
+        if not (is_buyer or is_supplier or current_user.role == "admin"):
+            abort(404)
+        deliveries = OrderDelivery.query.filter_by(order_id=order.id).order_by(
+            OrderDelivery.created_at.desc()
+        ).all()
+        events = OrderDeliveryEvent.query.join(OrderDelivery).filter(
+            OrderDelivery.order_id == order.id
+        ).order_by(OrderDeliveryEvent.created_at.asc()).all()
+        receipts = {row.delivery_id: row for row in GoodsReceipt.query.filter_by(order_id=order.id).all()}
+        body = """
+        <div class="panel"><h1>Pengiriman & penerimaan · Order #{{ order.id }}</h1>
+        <p>RFQ: {{ quote.rfq.title }} · Status order: {{ order.status }}</p>
+        {% for delivery in deliveries %}
+          <article class="item"><b>Pengiriman #{{ delivery.id }} · {{ delivery.status }}</b>
+          <p>Ekspedisi/armada: {{ delivery.carrier }} · Referensi: {{ delivery.tracking_reference or '—' }}</p>
+          <p>Estimasi tiba: {{ delivery.estimated_arrival or 'Belum ditentukan' }}</p>
+          {% if receipts.get(delivery.id) %}
+            <p><b>Penerimaan: {{ receipts[delivery.id].receipt_status }}</b> · {{ receipts[delivery.id].received_at }}</p>
+            <p>{{ receipts[delivery.id].notes }}</p>
+          {% endif %}
+          {% if is_supplier and not receipts.get(delivery.id) %}
+            {% if delivery.status == 'prepared' %}
+              <form method="post" action="/orders/{{ order.id }}/deliveries/{{ delivery.id }}/status">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="status" value="in_transit"><label>Catatan dispatch (opsional)</label>
+              <input name="note" maxlength="500"><button>Tandai dalam perjalanan</button></form>
+            {% elif delivery.status == 'in_transit' %}
+              <form method="post" action="/orders/{{ order.id }}/deliveries/{{ delivery.id }}/status">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="status" value="delivered"><label>Catatan tiba (opsional)</label>
+              <input name="note" maxlength="500"><button>Tandai telah tiba</button></form>
+            {% endif %}
+          {% endif %}
+          {% if is_buyer and delivery.status == 'delivered' and not receipts.get(delivery.id) %}
+            <form method="post" action="/orders/{{ order.id }}/deliveries/{{ delivery.id }}/receipt">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <label>Hasil pemeriksaan</label><select name="receipt_status" required>
+              <option value="accepted">Diterima sesuai</option><option value="partial">Diterima sebagian / ada kekurangan</option>
+              <option value="rejected">Ditolak / tidak sesuai</option></select>
+            <label>Catatan penerimaan</label><textarea name="notes" maxlength="1000" required></textarea>
+            <button>Catat hasil penerimaan</button></form>
+          {% endif %}</article>
+        {% else %}<p>Belum ada pengiriman yang dicatat.</p>{% endfor %}
+        {% if is_supplier and order.status in ['supplier_confirmed','in_progress'] %}
+          <h2>Catat pengiriman baru</h2><form method="post" class="item">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <label>Ekspedisi / armada</label><input name="carrier" maxlength="100" required>
+          <label>Nomor surat jalan / referensi internal (opsional)</label><input name="tracking_reference" maxlength="120">
+          <label>Estimasi tiba</label><input type="datetime-local" name="estimated_arrival">
+          <button>Buat catatan pengiriman</button></form>
+        {% endif %}
+        <h2>Riwayat status pengiriman</h2>
+        {% for event in events %}<article class="item"><b>{{ event.event_type }}</b>
+          <p>{{ event.from_status or '—' }} → {{ event.to_status }} · {{ event.note }}</p>
+          <small>{{ event.created_at }}</small></article>
+        {% else %}<p>Belum ada riwayat.</p>{% endfor %}
+        <p><a href="/orders/{{ order.id }}">Kembali ke detail order</a></p></div>
+        """
+        return page("Pengiriman & Penerimaan", body, order=order,
+            quote=db.session.get(Quote, order.quote_id), deliveries=deliveries,
+            events=events, receipts=receipts, is_buyer=is_buyer, is_supplier=is_supplier)
+
+    @app.post("/orders/<int:order_id>/deliveries")
+    @role_required("supplier")
+    def create_order_delivery(order_id):
+        order = db.get_or_404(Order, order_id)
+        if current_user.company_id != order.supplier_company_id:
+            abort(404)
+        if order.status not in ("supplier_confirmed", "in_progress"):
+            abort(409, description="Supplier harus mengonfirmasi order sebelum membuat pengiriman.")
+        carrier = request.form.get("carrier", "").strip()
+        tracking = request.form.get("tracking_reference", "").strip()
+        eta_raw = request.form.get("estimated_arrival", "").strip()
+        try:
+            carrier = require_platform_safe_text(carrier)
+            tracking = require_platform_safe_text(tracking) if tracking else ""
+            eta = datetime.fromisoformat(eta_raw) if eta_raw else None
+            if eta and eta.tzinfo is None:
+                eta = eta.replace(tzinfo=timezone(timedelta(hours=7)))
+            if eta:
+                eta = eta.astimezone(timezone.utc)
+        except (ValueError, TypeError):
+            flash("Data pengiriman tidak valid atau mengandung kontak eksternal.")
+            return redirect(url_for("order_deliveries", order_id=order.id))
+        if not 2 <= len(carrier) <= 100 or len(tracking) > 120 or (eta and eta <= utcnow()):
+            flash("Nama ekspedisi, referensi, atau estimasi tiba tidak valid.")
+            return redirect(url_for("order_deliveries", order_id=order.id))
+        delivery = OrderDelivery(order_id=order.id, carrier=carrier,
+            tracking_reference=tracking, estimated_arrival=eta, status="prepared",
+            created_by_user_id=current_user.id)
+        db.session.add(delivery)
+        db.session.flush()
+        db.session.add(OrderDeliveryEvent(delivery_id=delivery.id,
+            actor_user_id=current_user.id, event_type="delivery_created",
+            from_status=None, to_status="prepared", note="Pengiriman disiapkan di AlatHub."))
+        db.session.add(AuditLog(actor_user_id=current_user.id, event="ORDER_DELIVERY_CREATED",
+            object_type="order", object_id=order.id, details=f"Pengiriman #{delivery.id} disiapkan."))
+        notify_company(order.buyer_company_id, "Pengiriman order disiapkan",
+            f"Supplier menyiapkan pengiriman untuk order #{order.id}.",
+            url_for("order_deliveries", order_id=order.id))
+        db.session.commit()
+        flash("Pengiriman berhasil dicatat.")
+        return redirect(url_for("order_deliveries", order_id=order.id))
+
+    @app.post("/orders/<int:order_id>/deliveries/<int:delivery_id>/status")
+    @role_required("supplier")
+    def update_order_delivery_status(order_id, delivery_id):
+        order = db.get_or_404(Order, order_id)
+        delivery = db.session.get(OrderDelivery, delivery_id)
+        if current_user.company_id != order.supplier_company_id:
+            abort(404)
+        if delivery is None or delivery.order_id != order.id:
+            abort(404)
+        if GoodsReceipt.query.filter_by(delivery_id=delivery.id).first():
+            abort(409, description="Status pengiriman terkunci setelah penerimaan dicatat.")
+        requested = request.form.get("status", "")
+        transitions = {"prepared": "in_transit", "in_transit": "delivered"}
+        if transitions.get(delivery.status) != requested:
+            abort(409, description="Perubahan status pengiriman tidak valid.")
+        note = request.form.get("note", "").strip()
+        try:
+            note = require_platform_safe_text(note) if note else ""
+        except ValueError:
+            flash("Catatan tidak boleh berisi kontak pribadi atau tautan eksternal.")
+            return redirect(url_for("order_deliveries", order_id=order.id))
+        previous = delivery.status
+        delivery.status = requested
+        delivery.updated_at = utcnow()
+        db.session.add(OrderDeliveryEvent(delivery_id=delivery.id,
+            actor_user_id=current_user.id, event_type="delivery_status_changed",
+            from_status=previous, to_status=requested, note=note))
+        db.session.add(AuditLog(actor_user_id=current_user.id, event="ORDER_DELIVERY_STATUS_CHANGED",
+            object_type="order", object_id=order.id,
+            details=f"Pengiriman #{delivery.id}: {previous} menjadi {requested}."))
+        notify_company(order.buyer_company_id, "Status pengiriman diperbarui",
+            f"Pengiriman order #{order.id} kini berstatus {requested}.",
+            url_for("order_deliveries", order_id=order.id))
+        db.session.commit()
+        flash("Status pengiriman diperbarui.")
+        return redirect(url_for("order_deliveries", order_id=order.id))
+
+    @app.post("/orders/<int:order_id>/deliveries/<int:delivery_id>/receipt")
+    @role_required("buyer")
+    def record_goods_receipt(order_id, delivery_id):
+        order = db.get_or_404(Order, order_id)
+        delivery = db.session.get(OrderDelivery, delivery_id)
+        if current_user.company_id != order.buyer_company_id:
+            abort(404)
+        if delivery is None or delivery.order_id != order.id:
+            abort(404)
+        if delivery.status != "delivered":
+            abort(409, description="Buyer hanya dapat mencatat penerimaan setelah supplier menandai barang tiba.")
+        if GoodsReceipt.query.filter_by(delivery_id=delivery.id).first():
+            abort(409, description="Hasil penerimaan untuk pengiriman ini sudah dicatat.")
+        receipt_status = request.form.get("receipt_status", "")
+        if receipt_status not in ("accepted", "partial", "rejected"):
+            abort(400, description="Status penerimaan tidak valid.")
+        notes = request.form.get("notes", "").strip()
+        try:
+            notes = require_platform_safe_text(notes)
+        except ValueError:
+            flash("Catatan penerimaan tidak boleh berisi kontak pribadi atau tautan eksternal.")
+            return redirect(url_for("order_deliveries", order_id=order.id))
+        if not notes or len(notes) > 1000:
+            flash("Catatan penerimaan wajib diisi dan maksimal 1.000 karakter.")
+            return redirect(url_for("order_deliveries", order_id=order.id))
+        receipt = GoodsReceipt(delivery_id=delivery.id, order_id=order.id,
+            buyer_company_id=order.buyer_company_id, supplier_company_id=order.supplier_company_id,
+            received_by_user_id=current_user.id, receipt_status=receipt_status, notes=notes)
+        db.session.add(receipt)
+        db.session.add(OrderDeliveryEvent(delivery_id=delivery.id,
+            actor_user_id=current_user.id, event_type="goods_receipt_recorded",
+            from_status="delivered", to_status="received",
+            note=f"Hasil pemeriksaan: {receipt_status}."))
+        db.session.add(AuditLog(actor_user_id=current_user.id, event="GOODS_RECEIPT_RECORDED",
+            object_type="order", object_id=order.id,
+            details=f"Pengiriman #{delivery.id}; hasil penerimaan: {receipt_status}."))
+        notify_company(order.supplier_company_id, "Buyer mencatat penerimaan barang",
+            f"Buyer mencatat hasil penerimaan untuk order #{order.id}: {receipt_status}.",
+            url_for("order_deliveries", order_id=order.id))
+        db.session.commit()
+        flash("Hasil penerimaan barang berhasil dicatat.")
+        return redirect(url_for("order_deliveries", order_id=order.id))
+
     @app.get("/orders/<int:order_id>")
     @login_required
     def order_detail(order_id):
@@ -1069,6 +1297,7 @@ def create_app(test_config=None):
         {% if commission %}<p>Komisi AlatHub: Rp {{ commission.commission_amount }} · {{ commission.status }} (tarif snapshot {{ '%.2f'|format(commission.rate_bps / 100) }}%) · <a href="{{ url_for('supplier_commission_invoice', ledger_id=commission.id) }}">Lihat tagihan</a></p>{% endif %}
         {% endif %}
         <p><a class="btn" href="/orders/{{ order.id }}/invoice">Buka proforma invoice</a></p>
+        <p><a class="btn" href="/orders/{{ order.id }}/deliveries">Kelola pengiriman & penerimaan barang</a></p>
         {% if payment %}<p>Status pembayaran terakhir: <b>{{ payment.status }}</b> · Referensi {{ payment.transaction_reference }}</p>{% endif %}
         {% if refunds %}<h2>Riwayat refund tercatat</h2>
         {% for refund in refunds %}<article class="item"><b>Rp {{ refund.amount }}</b> · Referensi transfer {{ refund.transaction_reference }} · {{ refund.created_at }}<p>{{ refund.admin_note }}</p></article>{% endfor %}
