@@ -1869,7 +1869,12 @@ def create_app(test_config=None):
             abort(403)
         # A quote may remain in the database after supplier verification is revoked.
         # Re-check the supplier's current eligibility at award time, not only at submission.
-        supplier_company = db.session.get(Company, quote.supplier_company_id)
+        # Refresh and lock supplier compliance state after the RFQ lock. This
+        # prevents an ORM identity-map value loaded earlier in the request from
+        # being used to award a quote after an administrator suspends the company.
+        supplier_company = Company.query.filter_by(
+            id=quote.supplier_company_id
+        ).with_for_update().populate_existing().first()
         if (supplier_company is None or supplier_company.id == rfq.buyer_company_id
             or supplier_company.verification_status != "verified"):
             abort(409, description="Supplier tidak lagi memenuhi status verifikasi AlatHub; penawaran tidak dapat dimenangkan.")
