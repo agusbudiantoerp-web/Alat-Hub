@@ -1030,6 +1030,10 @@ def test_admin_can_suspend_and_restore_supplier_company(client, app):
         supplier = User.query.filter_by(email="suspend@company.test").one()
         assert supplier.is_active is True
         assert supplier.company.verification_status == "verified"
+        restored_event = AuditLog.query.filter_by(
+            event="COMPANY_RESTORED", object_id=company_id
+        ).one()
+        assert "verified" in restored_event.details
 
 
 def test_admin_cannot_publish_rejected_listing_or_reverify_suspended_company(client, app):
