@@ -6,7 +6,7 @@ import secrets
 import csv
 from pathlib import Path
 from io import BytesIO, StringIO
-from datetime import datetime, timezone, timedelta
+from datetime import date, datetime, timezone, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from functools import wraps
 
