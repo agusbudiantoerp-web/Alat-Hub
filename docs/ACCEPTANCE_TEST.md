@@ -87,6 +87,7 @@ Catatan: escrow, pembayaran, chat real-time, verifikasi perusahaan eksternal, no
 - [ ] Foto yang diterima diproses ulang; metadata EXIF/GPS tidak ikut disimpan dan filename fisik berupa UUID acak.
 - [ ] Unduhan memakai private/no-store, nosniff, dan Content-Security-Policy sandbox.
 - [ ] Bukti dapat dikaitkan ke delivery, warranty claim, dan invoice dengan pemeriksaan izin masing-masing.
+- [ ] Batas 30 foto per order dan 15 foto per anggota per 24 jam diterapkan secara konsisten.
 - [ ] Admin dapat melihat/unduh bukti secara read-only; admin tidak dapat mengunggah sebagai pihak transaksi.
 - [ ] audit-media mendeteksi file bukti yang hilang/yatim tanpa menghapus file di luar pola nama buatan aplikasi.
 - [ ] Uji lintas organisasi, role, PostgreSQL migration, dan alur upload/download dijalankan pada fase acceptance menyeluruh.
@@ -97,7 +98,7 @@ Catatan: escrow, pembayaran, chat real-time, verifikasi perusahaan eksternal, no
 - [ ] Pengguna dapat mengajukan satu banding untuk setiap event miliknya; event milik pengguna lain menghasilkan 404.
 - [ ] Penjelasan kurang dari 30 atau lebih dari 1.500 karakter ditolak.
 - [ ] Penjelasan berisi pola kontak/tautan ditolak dan tidak disimpan.
-- [ ] Duplikasi banding untuk event yang sama ditolak.
+- [ ] Duplikasi banding untuk event yang sama ditolak, termasuk dua submit bersamaan (unique constraint + conflict-safe insert).
 - [ ] Admin dapat menerima/menolak banding pending dengan alasan minimal 20 karakter.
 - [ ] Keputusan bersifat conditional; dua keputusan bersamaan tidak boleh menimpa keputusan pertama.
 - [ ] Event banding append-only dan pengguna menerima notifikasi hasil.
@@ -116,3 +117,13 @@ Catatan: escrow, pembayaran, chat real-time, verifikasi perusahaan eksternal, no
 - [ ] Token undangan tetap disimpan hanya dalam bentuk hash; token mentah tidak ditulis ke log/database.
 - [ ] Kegagalan SMTP tidak membatalkan undangan yang telah dibuat dan fallback link tetap tersedia.
 - [ ] Pengiriman sandbox diverifikasi dengan mailbox provider sebelum aktivasi produksi.
+
+
+## RC22 — importer PostgreSQL parity
+- [ ] SQLite importer menerima tepat 43 tabel aplikasi dan menolak tabel yang hilang/tidak dikenal.
+- [ ] Urutan pembuatan tabel memenuhi seluruh foreign-key dependencies dari app.py dan dua schema modules.
+- [ ] Semua 23 append-only trigger names, tabel, operasi, dan error messages cocok dengan SQLite source.
+- [ ] Semua 38 explicit index names ada dalam PostgreSQL migration set.
+- [ ] Importer menyalin seluruh tabel dalam batch, memverifikasi row count dan checksum, serta menyelaraskan identity sequences.
+- [ ] Live PostgreSQL importer test menghasilkan 44 base tables termasuk migration ledger dan 23 user-defined triggers.
+- [ ] Runtime migration history seeding mencapai versi 25; second initialization tidak mengulang migrasi.
