@@ -225,7 +225,7 @@ def test_all_application_tables_and_columns_exist_in_postgres_schema():
     for path in migration_paths:
         source = path.read_text(encoding="utf-8")
         for match in re.finditer(
-            r"CREATE TABLE IF NOT EXISTS\\s+(\\w+)\\s*\\(([\\s\\S]*?)\\n\\);",
+            r"CREATE TABLE IF NOT EXISTS\s+(\w+)\s*\(([\s\S]*?)\n\);",
             source,
         ):
             postgres_tables.setdefault(match.group(1), match.group(2))
