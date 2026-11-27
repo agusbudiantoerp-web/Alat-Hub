@@ -177,6 +177,48 @@ def test_unverified_buyer_cannot_publish_rfq_or_expose_it_to_suppliers(client, a
         buyer = User.query.filter_by(email="pending-buyer@company.test").one()
         assert RFQ.query.filter_by(buyer_company_id=buyer.company_id).count() == 0
 
+def test_buyer_can_close_only_own_open_rfq_and_stop_supplier_quotes(client, app):
+    register(client, "buyer", "rfq-close-buyer@company.test", "PT RFQ Close Buyer")
+    register(client, "buyer", "rfq-close-other@company.test", "PT Other Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="rfq-close-buyer@company.test").one()
+        other = User.query.filter_by(email="rfq-close-other@company.test").one()
+        supplier_company = Company(name="PT RFQ Close Supplier", province="Kalimantan Timur",
+            city="Balikpapan", verification_status="verified")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Rental Excavator 20 Ton",
+            category="Excavator", description="Kebutuhan proyek", quantity=1, unit="unit",
+            province="Kalimantan Timur", city="Balikpapan")
+        db.session.add_all([supplier_company, rfq])
+        db.session.flush()
+        listing = Listing(company_id=supplier_company.id, listing_type="rental",
+            title="Rental Excavator", category="Excavator", description="Unit siap kerja",
+            province="Kalimantan Timur", city="Balikpapan", status="published")
+        db.session.add(listing)
+        db.session.commit()
+        rfq_id = rfq.id
+        other_id = other.id
+
+    assert client.post(f"/buyer/rfq/{rfq_id}/close").status_code == 302
+    with app.app_context():
+        rfq = db.session.get(RFQ, rfq_id)
+        assert rfq.status == "closed"
+        assert AuditLog.query.filter_by(event="RFQ_CLOSED", object_id=rfq_id).count() == 1
+
+    other_client = app.test_client()
+    other_client.post("/login", data={
+        "email": "rfq-close-other@company.test", "password": "correct-horse-battery-staple"
+    })
+    assert other_client.post(f"/buyer/rfq/{rfq_id}/close").status_code == 404
+
+    supplier_client = app.test_client()
+    supplier_client.post("/login", data={
+        "email": "supplier@company.test", "password": "correct-horse-battery-staple"
+    })
+    # A supplier cannot quote against a closed RFQ, even if its listing and coverage match.
+    assert supplier_client.get(f"/supplier/rfq/{rfq_id}").status_code == 404
+    assert client.post(f"/buyer/rfq/{rfq_id}/close").status_code == 409
+
+
 def test_accepting_quote_creates_single_order(client, app):
     register(client, "buyer", "buyer@company.test", "PT Buyer")
     with app.app_context():
