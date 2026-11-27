@@ -963,6 +963,11 @@ def test_listing_image_upload_validation_and_visibility(client,tmp_path):
     public=flask_app.test_client()
     assert public.get(f"/media/{filename}").status_code == 404
     with flask_app.app_context():
+        supplier_id=db().execute("SELECT id FROM users WHERE email='supplier@example.com'").fetchone()["id"]
+        db().execute("""INSERT INTO company_verification_documents
+            (user_id,document_type,stored_filename,original_filename,mime_type,status,uploaded_at)
+            VALUES(?,'nib',?,?,?,'approved',?)""",
+            (supplier_id,uuid.uuid4().hex+".pdf","approved-test-nib.pdf","application/pdf","2026-01-01T00:00:00Z"))
         db().execute("UPDATE listings SET status='approved' WHERE id=?",(listing_id,))
         db().commit()
     approved_public=public.get(f"/media/{filename}")
