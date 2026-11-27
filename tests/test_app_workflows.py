@@ -78,6 +78,27 @@ def test_registration_and_role_scoped_dashboard(client):
     assert client.get("/supplier/listing/new").status_code == 403
 
 
+def test_admin_moderation_reason_rejects_external_contact_details(client, app):
+    with app.app_context():
+        pending = Company(name="PT Pending Review", province="DKI Jakarta", city="Jakarta")
+        db.session.add(pending)
+        db.session.commit()
+        company_id = pending.id
+
+    login = client.post("/login", data={
+        "email": "admin@alathub.test",
+        "password": "admin-password-very-long",
+    })
+    assert login.status_code == 302
+
+    response = client.post(f"/admin/company/{company_id}/reject", data={
+        "reason": "Hubungi admin melalui wa dot me slash 6281234567890",
+    })
+    assert response.status_code == 400
+    with app.app_context():
+        assert db.session.get(Company, company_id).verification_status == "pending"
+
+
 def test_marketplace_filters_by_keyword_category_and_province(client, app):
     with app.app_context():
         company = Company(name="PT Verified Market", province="DKI Jakarta", city="Jakarta", verification_status="verified")
