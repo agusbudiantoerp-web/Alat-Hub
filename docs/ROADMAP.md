@@ -28,7 +28,7 @@ bukan pernyataan bahwa aplikasi telah lolos uji produksi.
 
 ## Prioritas pengembangan berikutnya
 
-1. **Migrasi database:** siapkan dan uji riwayat Alembic/Flask-Migrate untuk database kosong dan database yang sudah memiliki data. Jangan mengandalkan `create_all` untuk mengubah tabel yang sudah ada.
+1. **Migrasi database:** Flask-Migrate/Alembic dan baseline untuk database baru sudah ditambahkan. Audit skema database lama dan buat migrasi perubahan kolom secara eksplisit sebelum mengaktifkan migrasi pada database yang sudah berisi data.
 2. **Uji kualitas:** jalankan seluruh test suite secara lokal/CI, tambah pengujian PostgreSQL, otorisasi negatif lintas perusahaan, dan alur end-to-end buyer–supplier–admin. Pengujian baru untuk ranking penawaran, tanggal kebutuhan, dan variasi kontak sudah ditambahkan tetapi belum dapat dijalankan oleh runner CI.
 3. **Anti-circumvention:** perluas uji bypass terhadap teks tersamarkan dan domain eksternal; bangun moderasi serta pencatatan percobaan yang tidak menyimpan string kontak mentah. Deteksi domain mandiri kini ditambahkan, tetapi QR/OCR, ejaan nomor dengan kata, dan kanal komunikasi visual masih belum ditangani. Penyaringan teks bukan jaminan transaksi tidak berpindah ke luar platform.
 4. **Dokumen dan bukti transaksi:** implementasikan penyimpanan privat, batas ukuran/jenis file, pemeriksaan konten, akses berdasarkan peserta order, serta OCR sebelum menerima lampiran.
@@ -59,6 +59,7 @@ operasional dan legal selesai diverifikasi.
 ## Invoice dan pembayaran
 - [x] Proforma invoice otomatis dengan snapshot harga/kuantitas/pajak/mobilisasi dan akses peserta order.
 - [x] Pengajuan referensi transfer manual oleh buyer, status pending, verifikasi admin, audit trail, notifikasi.
+- [x] Pemeriksaan nominal pembayaran terhadap proforma, pencegahan pembayaran terverifikasi ganda, akses privat bukti transfer pada antrean admin, dan gerbang pembayaran sebelum pelaksanaan/penyelesaian order.
 - [ ] Integrasi payment gateway berizin (virtual account/QRIS) dan webhook idempotent.
 - [ ] Escrow/penahanan dana, settlement supplier, refund, dan rekonsiliasi setelah kajian legal, komersial, dan kemitraan penyedia pembayaran.
 - [ ] Faktur pajak resmi melalui integrasi penyedia/otoritas yang sesuai; proforma saat ini bukan faktur pajak.
