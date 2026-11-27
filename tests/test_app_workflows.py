@@ -2130,3 +2130,22 @@ def test_admin_can_record_bounded_audited_refund_only_for_verified_payment(clien
     assert b"Riwayat refund tercatat" in order_page.data
     assert b"REFUND-PART-1" in order_page.data
     assert b"REFUND-PART-2" in order_page.data
+
+
+def test_health_endpoint_checks_database_and_returns_service_status(client):
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.get_json() == {
+        "status": "ok",
+        "service": "alathub",
+        "database": "ready",
+    }
+
+
+def test_security_headers_are_applied_to_public_health_endpoint(client):
+    response = client.get("/health")
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert response.headers["X-Frame-Options"] == "DENY"
+    assert response.headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
+    assert "frame-ancestors 'none'" in response.headers["Content-Security-Policy"]
+    assert "object-src 'none'" in response.headers["Content-Security-Policy"]
