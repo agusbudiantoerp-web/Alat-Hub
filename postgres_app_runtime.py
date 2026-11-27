@@ -86,7 +86,13 @@ def initialize_postgres_database(
         "append-only quotation revision history",
         quote_history_path.read_text(encoding="utf-8"),
     )
-    applied = apply_migrations(connection, [migration, active_disputes_migration, quote_history_migration])
+    order_messages_path=Path(__file__).resolve().parent / "migrations" / "postgres" / "0004_order_scoped_messaging.sql"
+    order_messages_migration=Migration(
+        4,
+        "order-scoped append-only messaging",
+        order_messages_path.read_text(encoding="utf-8"),
+    )
+    applied = apply_migrations(connection, [migration, active_disputes_migration, quote_history_migration, order_messages_migration])
 
     timestamp = datetime.now(timezone.utc).isoformat()
     with connection.transaction():
