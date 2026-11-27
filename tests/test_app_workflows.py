@@ -6,7 +6,7 @@ from decimal import Decimal
 import pytest
 import app as app_module
 
-from app import AuditLog, CommissionLedger, Company, CompanyServiceArea, Dispute, GoodsReceipt, Listing, Notification, Order, OrderDelivery, OrderDeliveryEvent, OrderDocument, OrderInvoice, OrderMessage, OrderUpdate, PaymentRecord, PaymentRefund, PlatformSetting, Quote, RFQ, User, WarrantyClaim, WarrantyClaimEvent, create_app, db
+from app import AuditLog, CommissionLedger, Company, CompanyServiceArea, Dispute, GoodsReceipt, Listing, Notification, Order, OrderDelivery, OrderDeliveryEvent, OrderDocument, OrderInvoice, OrderMessage, OrderUpdate, PaymentRecord, PaymentRefund, PlatformSetting, Quote, RFQ, RFQInvitation, User, WarrantyClaim, WarrantyClaimEvent, create_app, db
 
 
 @pytest.fixture()
@@ -207,6 +207,67 @@ def test_supplier_cannot_see_rfq_without_matching_category(client, app):
     response = client.get("/dashboard")
     assert response.status_code == 200
     assert b"Belum ada RFQ yang cocok" in response.data
+
+
+def test_buyer_can_invite_only_eligible_supplier_to_rfq_inside_platform(client, app):
+    register(client, "buyer", "invite-buyer@company.test", "PT Invite Buyer")
+    register(client, "supplier", "invite-supplier@company.test", "PT Invite Supplier")
+    with app.app_context():
+        buyer = User.query.filter_by(email="invite-buyer@company.test").one()
+        buyer.company.verification_status = "verified"
+        supplier = User.query.filter_by(email="invite-supplier@company.test").one()
+        supplier.company.verification_status = "verified"
+        db.session.add(Listing(
+            company_id=supplier.company_id, listing_type="rental",
+            title="Excavator 20 ton", category="Excavator",
+            description="Unit siap kerja", province="Kalimantan Timur",
+            city="Balikpapan", status="published",
+        ))
+        rfq = RFQ(
+            buyer_company_id=buyer.company_id, title="Sewa Excavator 20 Ton",
+            category="Excavator", description="Kebutuhan proyek tambang",
+            quantity=1, unit="unit", province="Kalimantan Timur", city="Balikpapan",
+        )
+        db.session.add(rfq)
+        db.session.commit()
+        rfq_id = rfq.id
+        supplier_company_id = supplier.company_id
+        supplier_user_id = supplier.id
+
+    login = client.post("/login", data={
+        "email": "invite-buyer@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    assert login.status_code == 302
+
+    invited = client.post(f"/buyer/rfq/{rfq_id}/invite/{supplier_company_id}")
+    assert invited.status_code == 302
+    duplicate = client.post(f"/buyer/rfq/{rfq_id}/invite/{supplier_company_id}")
+    assert duplicate.status_code == 409
+
+    with app.app_context():
+        invitation = RFQInvitation.query.filter_by(
+            rfq_id=rfq_id, supplier_company_id=supplier_company_id
+        ).one()
+        assert invitation.status == "invited"
+        assert invitation.invited_by_user_id == User.query.filter_by(
+            email="invite-buyer@company.test"
+        ).one().id
+        assert AuditLog.query.filter_by(event="RFQ_SUPPLIER_INVITED", object_id=rfq_id).count() == 1
+        notification = Notification.query.filter_by(
+            recipient_user_id=supplier_user_id, title="Undangan RFQ khusus"
+        ).one()
+        assert notification.target_url == f"/supplier/rfq/{rfq_id}"
+
+    supplier_login = client.post("/logout")
+    assert supplier_login.status_code == 302
+    client.post("/login", data={
+        "email": "invite-supplier@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    supplier_page = client.get(f"/supplier/rfq/{rfq_id}")
+    assert supplier_page.status_code == 200
+    assert b"Sewa Excavator 20 Ton" in supplier_page.data
 
 
 def test_new_rfq_notifies_only_verified_matching_suppliers(client, app):
