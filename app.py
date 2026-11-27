@@ -291,6 +291,26 @@ CREATE TABLE IF NOT EXISTS order_events (
  note TEXT DEFAULT '', created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS order_milestones (
+ id INTEGER PRIMARY KEY,
+ order_id INTEGER NOT NULL REFERENCES orders(id),
+ created_by INTEGER NOT NULL REFERENCES users(id),
+ stage TEXT NOT NULL CHECK(stage IN ('mobilization','dispatch','arrival','inspection','handover')),
+ note TEXT NOT NULL CHECK(length(note) BETWEEN 20 AND 1000),
+ reference_code TEXT NOT NULL DEFAULT '' CHECK(length(reference_code)<=100),
+ created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_order_milestones_order ON order_milestones(order_id,created_at,id);
+CREATE TABLE IF NOT EXISTS order_milestone_acknowledgements (
+ id INTEGER PRIMARY KEY,
+ milestone_id INTEGER NOT NULL UNIQUE REFERENCES order_milestones(id),
+ order_id INTEGER NOT NULL REFERENCES orders(id),
+ acknowledged_by INTEGER NOT NULL REFERENCES users(id),
+ decision TEXT NOT NULL CHECK(decision IN ('accepted','rejected')),
+ note TEXT NOT NULL DEFAULT '' CHECK(length(note)<=1000),
+ created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_order_milestone_ack_order ON order_milestone_acknowledgements(order_id,created_at);
 CREATE TABLE IF NOT EXISTS order_reviews (
  id INTEGER PRIMARY KEY,
  order_id INTEGER NOT NULL REFERENCES orders(id),
@@ -564,6 +584,7 @@ def init_db():
         (16,"order-scoped append-only platform messaging"),
         (17,"order message abuse reports and admin moderation"),
         (18,"completed-order mutual ratings"),
+        (19,"order milestone evidence and buyer acknowledgement"),
     ]
     for version,name in migration_rows:
         conn.execute(
@@ -2086,6 +2107,82 @@ def admin_billing():
     <h2>Riwayat perubahan</h2><table><tr><th>Invoice</th><th>Perubahan</th><th>Sumber</th><th>Waktu</th></tr>{% for e in events %}<tr><td>{{e.invoice_number}}</td><td>{{e.from_status or '—'}} → {{e.to_status}}</td><td>{{e.source}}</td><td>{{e.created_at[:16]}} UTC</td></tr>{% else %}<tr><td colspan=4>Belum ada riwayat.</td></tr>{% endfor %}</table>"""
     return page("Administrasi invoice",body,invoices=invoices,suppliers=suppliers,events=events,receivables=receivables,payment_rows=payment_rows)
 
+@app.route("/order/<int:order_id>/milestones",methods=["POST"])
+@login_required
+def create_order_milestone(order_id):
+    actor=current_user()
+    order=db().execute("SELECT * FROM orders WHERE id=?",(order_id,)).fetchone()
+    if not order: abort(404)
+    if actor["role"]!="supplier" or actor["id"]!=order["supplier_id"]:
+        abort(403)
+    if order["status"] not in ("confirmed","in_progress"):
+        abort(409,"Bukti progres hanya dapat dicatat pada order yang sudah dikonfirmasi.")
+    stage=request.form.get("stage","")
+    allowed={"mobilization","dispatch","arrival","inspection","handover"}
+    if stage not in allowed: abort(400)
+    note=request.form.get("note","").strip()
+    reference_code=request.form.get("reference_code","").strip()
+    if len(note)<20 or len(note)>1000 or len(reference_code)>100:
+        flash("Catatan wajib 20–1.000 karakter; nomor referensi maksimal 100 karakter.")
+        return redirect(url_for("dashboard"))
+    now=datetime.now(timezone.utc).isoformat()
+    cur=db().execute("""INSERT INTO order_milestones
+        (order_id,created_by,stage,note,reference_code,created_at) VALUES(?,?,?,?,?,?)""",
+        (order_id,actor["id"],stage,note,reference_code,now))
+    milestone_id=cur.lastrowid
+    notify_user(order["buyer_id"],"Pembaruan progres order",
+        f"Supplier mencatat progres {stage} untuk order #{order_id}. Periksa bukti di dashboard AlatHub.","/dashboard")
+    audit("order_milestone_created","order_milestone",milestone_id,stage)
+    db().commit()
+    flash("Bukti progres berhasil dicatat dan dikirim kepada buyer.")
+    return redirect(url_for("dashboard"))
+
+
+@app.route("/order/<int:order_id>/milestones/<int:milestone_id>/acknowledge",methods=["POST"])
+@login_required
+def acknowledge_order_milestone(order_id,milestone_id):
+    actor=current_user()
+    order=db().execute("SELECT * FROM orders WHERE id=?",(order_id,)).fetchone()
+    if not order: abort(404)
+    if actor["role"]!="buyer" or actor["id"]!=order["buyer_id"]:
+        abort(403)
+    milestone=db().execute("SELECT * FROM order_milestones WHERE id=? AND order_id=?",(milestone_id,order_id)).fetchone()
+    if not milestone: abort(404)
+    if db().execute("SELECT id FROM order_milestone_acknowledgements WHERE milestone_id=?",(milestone_id,)).fetchone():
+        abort(409,"Bukti progres ini sudah ditanggapi.")
+    decision=request.form.get("decision","")
+    if decision not in ("accepted","rejected"): abort(400)
+    note=request.form.get("note","").strip()
+    if decision=="rejected" and len(note)<20:
+        flash("Alasan keberatan minimal 20 karakter.")
+        return redirect(url_for("dashboard"))
+    if len(note)>1000: abort(400)
+    active=db().execute("SELECT id FROM order_disputes WHERE order_id=? AND status IN ('open','investigating')",(order_id,)).fetchone()
+    if decision=="rejected" and active:
+        flash("Order sudah memiliki sengketa aktif. Tambahkan keberatan melalui proses sengketa yang sedang berjalan.")
+        return redirect(url_for("dashboard"))
+    now=datetime.now(timezone.utc).isoformat()
+    cur=db().execute("""INSERT INTO order_milestone_acknowledgements
+        (milestone_id,order_id,acknowledged_by,decision,note,created_at) VALUES(?,?,?,?,?,?)""",
+        (milestone_id,order_id,actor["id"],decision,note,now))
+    if decision=="rejected":
+        description=f"Buyer menolak bukti progres {milestone['stage']}: {note}"
+        db().execute("""INSERT INTO order_disputes
+            (order_id,opened_by,category,description,status,created_at,updated_at)
+            VALUES(?,?, 'delivery',?,'open',?,?)""",(order_id,actor["id"],description,now,now))
+        notify_admins=db().execute("SELECT id FROM users WHERE role='admin' AND active=1").fetchall()
+        for admin_row in notify_admins:
+            notify_user(admin_row["id"],"Keberatan bukti progres order",
+                f"Buyer mengajukan keberatan atas bukti progres order #{order_id}.","/admin/disputes")
+    else:
+        notify_user(order["supplier_id"],"Bukti progres diterima buyer",
+            f"Buyer menerima bukti progres {milestone['stage']} pada order #{order_id}.","/dashboard")
+    audit("order_milestone_"+decision,"order_milestone",milestone_id,note)
+    db().commit()
+    flash("Keberatan dicatat dan diteruskan ke admin." if decision=="rejected" else "Bukti progres diterima.")
+    return redirect(url_for("dashboard"))
+
+
 @app.route("/order/<int:order_id>/review",methods=["POST"])
 @login_required
 def review_order(order_id):
@@ -2368,7 +2465,7 @@ def health():
             "company_verification_documents","listing_reports","order_disputes",
             "billing_invoices","billing_invoice_events","billing_payments",
             "billing_payment_reversals","platform_commission_policies",
-            "commission_accruals","commission_accrual_invoices","quote_revision_history","order_messages","order_message_reports","order_reviews",
+            "commission_accruals","commission_accrual_invoices","quote_revision_history","order_messages","order_message_reports","order_reviews","order_milestones","order_milestone_acknowledgements",
         }
         missing=sorted(required-available)
         if missing:
