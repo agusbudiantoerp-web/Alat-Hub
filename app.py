@@ -10,6 +10,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from PIL import Image, UnidentifiedImageError
 from database_backend import connect_database, PostgresConnectionFacade
 from postgres_app_runtime import initialize_postgres_database
+from transaction_attachments import initialize_transaction_attachment_schema, register_transaction_attachment_routes
 
 APP_TZ = ZoneInfo('Asia/Jakarta')
 
@@ -744,6 +745,7 @@ def init_db():
         return
     conn=db()
     conn.executescript(SCHEMA)
+    initialize_transaction_attachment_schema(conn)
     migrate_legacy_company_accounts(conn)
     # One commercial quotation per buyer/supplier organization, including legacy quotations.
     conn.execute("""INSERT OR IGNORE INTO company_rfq_quote_claims
@@ -3051,6 +3053,7 @@ def order_commercial_invoices(order_id):
         abort(400)
     body="""<div class=card><h1>Invoice komersial order</h1>
     <p>Order #{{order.id}} · Status {{order.status}} · Nilai quotation/PO IDR {{'{:,.0f}'.format(order_total)}}</p>
+    <p><a href="{{url_for('transaction_evidence_workspace',order_id=order.id)}}">Dokumen &amp; bukti transaksi</a></p>
     <p>Invoice ini diterbitkan supplier kepada buyer. AlatHub mencatat dan memfasilitasi pengakuan/sengketa invoice; pembayaran tetap melalui kanal pembayaran yang sah dan bukan dana titipan AlatHub.</p>
     {% if can_issue %}<h2>Terbitkan invoice</h2><form method=post><input type=hidden name=_csrf value="{{csrf}}"><input type=hidden name=action value=issue_invoice>
     <label>Nomor invoice supplier</label><input name=invoice_number minlength=3 maxlength=80 required>
@@ -3193,6 +3196,7 @@ def order_warranty_workspace(order_id):
             return redirect(request.url)
         abort(400)
     body="""<div class=card><h1>Klaim garansi</h1><p>Order #{{order.id}} · {{order.status}}</p>
+    <p><a href="{{url_for('transaction_evidence_workspace',order_id=order.id)}}">Dokumen &amp; bukti transaksi</a></p>
     <p>Ketentuan garansi pada quotation yang diterima: {{warranty_terms or 'Tidak tercatat'}}.</p>
     {% if can_open and order.status=='completed' and warranty_allowed %}<h2>Buka klaim garansi</h2>
     <form method=post><input type=hidden name=_csrf value="{{csrf}}"><input type=hidden name=action value=open_claim>
@@ -3364,6 +3368,7 @@ def order_delivery_workspace(order_id):
         abort(400)
     body="""<div class=card><h1>Pengiriman dan penerimaan barang</h1>
     <p><b>Order #{{order.id}}</b> · {{order.status}} · RFQ #{{order.rfq_id}}</p>
+    <p><a href="{{url_for('transaction_evidence_workspace',order_id=order.id)}}">Dokumen &amp; bukti transaksi</a></p>
     <p>Data pengiriman, status perjalanan, dan goods receipt menjadi bagian dari riwayat transaksi AlatHub.</p>
     {% if can_create and order.status in ['confirmed','in_progress'] %}<h2>Tambah pengiriman</h2>
     <form method=post><input type=hidden name=_csrf value="{{csrf}}"><input type=hidden name=action value=create_delivery>
@@ -4693,6 +4698,14 @@ def seed_demo():
     if click_rows:
         db().execute("INSERT INTO listings(supplier_id,kind,deal_type,title,description,category,brand,model,location,price,price_unit,status,created_at) SELECT ?,?,'rent',?,?,?,?,?,?,?,?,'approved',? WHERE NOT EXISTS(SELECT 1 FROM listings)",(click_rows["id"],"equipment","Excavator 20 Ton","Unit siap kerja","Excavator","Komatsu","PC200","Bekasi, Jawa Barat",1250000,"per hari",datetime.now(timezone.utc).isoformat()))
         db().commit()
+
+register_transaction_attachment_routes(
+    app, db=db, current_user=current_user,
+    company_membership_for_user=company_membership_for_user,
+    same_company_member=same_company_member, company_permission=company_permission,
+    contact_sharing_reason=contact_sharing_reason,
+    record_contact_moderation=record_contact_moderation, audit=audit, page=page,
+)
 
 if __name__=="__main__":
     app.run(host="0.0.0.0",port=int(os.environ.get("PORT",5000)),debug=os.environ.get("FLASK_DEBUG")=="1")
