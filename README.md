@@ -13,7 +13,7 @@ verification, qualified RFQs, supplier quotations, and platform-recorded orders.
 - Public marketplace only displays approved listings from verified companies.
 - Buyer RFQs and category/province-based supplier matching, with company registration restricted to canonical Indonesian province names.
 - Supplier quotations with unit price, tax, delivery charge, lead time, and validity date.
-- Buyer can request a quotation revision, decline, or accept; supplier revisions update the quotation revision counter and audit trail.
+- Buyer can compare quotations by estimated total cost (unit price × quantity + tax + delivery), request a revision, decline, or accept; supplier revisions update the quotation revision counter and audit trail.
 - Buyer quote acceptance creates an order record and audit event.
 - Buyer/supplier can open an order dispute inside AlatHub; admin can move it to review, resolve, or reject it with an audited resolution note.
 - Order detail displays the quotation cost breakdown and chronological order audit activity.
