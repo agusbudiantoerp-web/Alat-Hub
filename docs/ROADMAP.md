@@ -18,7 +18,7 @@ Status repository: 28 November 2026. Ini adalah ringkasan implementasi yang terl
 ## Kontrol bypass transaksi dan batasnya
 
 - Profil/listing publik tidak menampilkan kontak langsung; komunikasi RFQ/order diarahkan melalui platform.
-- Filter teks kontak diperluas untuk variasi tautan pesan tersamar (mis. `wa dot me` / `t dot me`) dan format Unicode.
+- Filter teks kontak diperluas untuk variasi tautan pesan tersamar (mis. `wa dot me` / `t dot me`), format Unicode/HTML/percent-encoding, serta nomor telepon yang dieja sebagai rangkaian kata angka Indonesia/Inggris dengan awalan nomor yang masuk akal. Ini tetap kontrol heuristic dan perlu pengujian adversarial berkelanjutan.
 - Buyer dapat mengundang supplier yang terverifikasi, memiliki listing kategori yang cocok, dan melayani provinsi RFQ. Undangan dicatat unik per RFQ/supplier, status lifecycle memiliki timestamp, diaudit, dan dikirim sebagai notifikasi internal; supplier dapat menolak, buyer dapat membatalkan undangan belum dijawab, dan penutupan RFQ mengakhiri undangan yang masih pending tanpa membuka kontak langsung.
 - Alasan moderasi administrator disaring sebelum disimpan; notifikasi disaring terpusat dan hanya boleh menaut ke path internal aplikasi.
 - Filter teks kontak berlaku pada field yang sudah dipasang, termasuk nama pengangkut, referensi pelacakan, catatan status pengiriman, dan catatan penerimaan barang. Regresi pengujian menolak kontak pada empat field fulfillment tersebut sebelum data disimpan. Filter adalah heuristic, bukan jaminan; field baru harus ditinjau dan diberi filter serta authorization.
