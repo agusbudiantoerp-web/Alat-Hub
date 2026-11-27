@@ -900,7 +900,7 @@ def create_app(test_config=None):
         if request.method == "POST":
             try:
                 title = bounded_platform_text(request.form.get("title"), "Nama listing", 180, required=True)
-                description = require_platform_safe_text(request.form.get("description", "").strip())
+                description = bounded_platform_text(request.form.get("description"), "Deskripsi", 5000)
                 category = bounded_platform_text(request.form.get("category"), "Kategori listing", 100, required=True)
                 brand = bounded_platform_text(request.form.get("brand"), "Brand", 100)
                 model = bounded_platform_text(request.form.get("model"), "Model", 100)
@@ -969,7 +969,7 @@ def create_app(test_config=None):
         if request.method == "POST":
             try:
                 title = bounded_platform_text(request.form.get("title"), "Judul RFQ", 180, required=True)
-                description = require_platform_safe_text(request.form.get("description", "").strip())
+                description = bounded_platform_text(request.form.get("description"), "Deskripsi", 5000)
                 quantity = float(request.form.get("quantity", "0"))
                 if not math.isfinite(quantity) or quantity <= 0 or quantity > 1_000_000_000:
                     raise ValueError("Kuantitas harus berupa angka positif yang valid.")
@@ -1237,7 +1237,7 @@ def create_app(test_config=None):
                     or price <= 0 or tax_amount < 0 or delivery_charge < 0
                     or max(price, tax_amount, delivery_charge) > 1_000_000_000_000):
                     raise ValueError("Harga dan biaya harus berupa angka positif yang valid.")
-                notes = require_platform_safe_text(request.form.get("notes", "").strip())
+                notes = bounded_platform_text(request.form.get("notes"), "Catatan penawaran", 2000)
                 warranty_terms = bounded_platform_text(request.form.get("warranty_terms"), "Ketentuan garansi", 500, required=True)
                 if not warranty_terms or len(warranty_terms) > 500:
                     raise ValueError("Ketentuan garansi/purna jual wajib diisi (maksimal 500 karakter). Tulis 'Tidak ada garansi' bila tidak berlaku.")
@@ -1316,7 +1316,7 @@ def create_app(test_config=None):
             abort(404)
         if request.method == "POST":
             try:
-                body = require_platform_safe_text(request.form.get("body", "").strip())
+                body = bounded_platform_text(request.form.get("body"), "Pesan", 2000, required=True)
                 if not body:
                     raise ValueError("Pesan tidak boleh kosong.")
                 recipient_company_id = (
@@ -1422,7 +1422,7 @@ def create_app(test_config=None):
                 if category not in ("defect", "performance", "missing_parts", "other"):
                     abort(400, description="Kategori klaim tidak valid.")
                 try:
-                    description = require_platform_safe_text(request.form.get("description", "").strip())
+                    description = bounded_platform_text(request.form.get("description"), "Deskripsi", 5000)
                 except ValueError as exc:
                     abort(400, description=str(exc))
                 if not description or len(description) > 2000:
@@ -1610,8 +1610,8 @@ def create_app(test_config=None):
         tracking = request.form.get("tracking_reference", "").strip()
         eta_raw = request.form.get("estimated_arrival", "").strip()
         try:
-            carrier = require_platform_safe_text(carrier)
-            tracking = require_platform_safe_text(tracking) if tracking else ""
+            carrier = bounded_platform_text(carrier, "Nama pengangkut", 120, required=True)
+            tracking = bounded_platform_text(tracking, "Referensi pelacakan", 120) if tracking else ""
             eta = datetime.fromisoformat(eta_raw) if eta_raw else None
             if eta and eta.tzinfo is None:
                 eta = eta.replace(tzinfo=timezone(timedelta(hours=7)))
@@ -1657,7 +1657,7 @@ def create_app(test_config=None):
             abort(409, description="Perubahan status pengiriman tidak valid.")
         note = request.form.get("note", "").strip()
         try:
-            note = require_platform_safe_text(note) if note else ""
+            note = bounded_platform_text(note, "Catatan pengiriman", 1000) if note else ""
         except ValueError:
             flash("Catatan tidak boleh berisi kontak pribadi atau tautan eksternal.")
             return redirect(url_for("order_deliveries", order_id=order.id))
@@ -1695,7 +1695,7 @@ def create_app(test_config=None):
             abort(400, description="Status penerimaan tidak valid.")
         notes = request.form.get("notes", "").strip()
         try:
-            notes = require_platform_safe_text(notes)
+            notes = bounded_platform_text(notes, "Catatan penerimaan", 2000)
         except ValueError:
             flash("Catatan penerimaan tidak boleh berisi kontak pribadi atau tautan eksternal.")
             return redirect(url_for("order_deliveries", order_id=order.id))
@@ -1872,7 +1872,7 @@ def create_app(test_config=None):
         ):
             abort(404)
         try:
-            body = require_platform_safe_text(request.form.get("body", "").strip())
+            body = bounded_platform_text(request.form.get("body"), "Pesan", 2000, required=True)
         except ValueError as exc:
             abort(400, description=str(exc))
         if not body or len(body) > 2000:
@@ -1932,7 +1932,7 @@ def create_app(test_config=None):
             abort(409, description="Proforma invoice belum tersedia.")
         reference = request.form.get("transaction_reference", "").strip()
         try:
-            reference = require_platform_safe_text(reference)
+            reference = bounded_platform_text(reference, "Referensi transaksi", 120, required=True)
         except ValueError as exc:
             abort(400, description=str(exc))
         if not reference or len(reference) > 120:
@@ -2094,7 +2094,7 @@ def create_app(test_config=None):
         if ledger.status not in ("due", "pending_completion"):
             abort(409, description="Komisi tidak dapat dibebaskan pada status ini.")
         try:
-            reason = require_platform_safe_text(request.form.get("reason", "").strip())
+            reason = bounded_platform_text(request.form.get("reason"), "Alasan perubahan", 1000)
         except ValueError as exc:
             abort(400, description=str(exc))
         if not reason or len(reason) > 500:
@@ -2160,7 +2160,7 @@ def create_app(test_config=None):
         decision = request.form.get("decision")
         note = request.form.get("admin_note", "").strip()
         try:
-            note = require_platform_safe_text(note)
+            note = bounded_platform_text(note, "Catatan admin", 1000)
         except ValueError as exc:
             abort(400, description=str(exc))
         if decision not in ("verified", "rejected") or not note or len(note) > 500:
@@ -2249,7 +2249,7 @@ def create_app(test_config=None):
         order = db.get_or_404(Order, order_id)
         target = request.form.get("status", "")
         try:
-            reason = require_platform_safe_text(request.form.get("reason", "").strip())
+            reason = bounded_platform_text(request.form.get("reason"), "Alasan perubahan", 1000)
         except ValueError as exc:
             abort(400, description=str(exc))
         is_buyer = current_user.company_id == order.buyer_company_id
@@ -2433,7 +2433,7 @@ def create_app(test_config=None):
         if milestone not in allowed:
             abort(400, description="Tahapan update tidak sesuai dengan peran perusahaan.")
         try:
-            description = require_platform_safe_text(request.form.get("description", "").strip())
+            description = bounded_platform_text(request.form.get("description"), "Deskripsi", 5000)
             if not description:
                 raise ValueError("Catatan pelaksanaan wajib diisi.")
             if len(description) > 2000:
@@ -2462,7 +2462,7 @@ def create_app(test_config=None):
         if request.method == "POST":
             try:
                 category = require_platform_safe_text(request.form.get("category", "").strip())
-                description = require_platform_safe_text(request.form.get("description", "").strip())
+                description = bounded_platform_text(request.form.get("description"), "Deskripsi", 5000)
                 if not category or not description:
                     raise ValueError("Kategori dan uraian kendala wajib diisi.")
                 if len(description) > 5000:
