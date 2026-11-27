@@ -388,7 +388,9 @@ def create_app(test_config=None):
                 if Quote.query.filter_by(rfq_id=rfq.id, supplier_company_id=company.id).first():
                     raise ValueError("Penawaran sudah dikirim. Hubungi admin untuk proses revisi.")
                 price = float(request.form.get("unit_price", "0"))
-                if price <= 0:
+                tax_amount = float(request.form.get("tax_amount", "0") or 0)
+                delivery_charge = float(request.form.get("delivery_charge", "0") or 0)
+                if price <= 0 or tax_amount < 0 or delivery_charge < 0:
                     raise ValueError("Harga satuan harus lebih besar dari nol.")
                 notes = require_platform_safe_text(request.form.get("notes", "").strip())
                 from datetime import date
@@ -396,6 +398,7 @@ def create_app(test_config=None):
                 if valid_until < date.today():
                     raise ValueError("Masa berlaku penawaran harus hari ini atau setelahnya.")
                 quote = Quote(rfq_id=rfq.id, supplier_company_id=company.id, unit_price=price,
+                    tax_amount=tax_amount, delivery_charge=delivery_charge,
                     lead_time=request.form.get("lead_time", "").strip(), valid_until=valid_until, notes=notes)
                 db.session.add(quote)
                 db.session.flush()
