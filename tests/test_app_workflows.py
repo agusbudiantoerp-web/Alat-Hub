@@ -1008,7 +1008,9 @@ def test_admin_can_suspend_and_restore_supplier_company(client, app):
     register(client, "supplier", "suspend@company.test", "PT Suspend")
     with app.app_context():
         supplier = User.query.filter_by(email="suspend@company.test").one()
+        supplier.company.verification_status = "verified"
         company_id = supplier.company_id
+        db.session.commit()
     admin_client = app.test_client()
     admin_client.post("/login", data={"email": "admin@alathub.test", "password": "admin-password-very-long"})
     response = admin_client.post(f"/admin/company/{company_id}/suspend", data={"reason": "Dokumen legal tidak valid"})
@@ -2848,3 +2850,23 @@ def test_quote_cannot_be_awarded_after_supplier_verification_is_revoked(client, 
         assert Order.query.count() == 0
         assert RFQ.query.one().status == "open"
         assert Quote.query.one().status == "submitted"
+
+
+def test_restoring_suspended_pending_company_does_not_grant_verification(client, app):
+    register(client, "supplier", "pending-restore@company.test", "PT Pending Restore")
+    with app.app_context():
+        supplier = User.query.filter_by(email="pending-restore@company.test").one()
+        company_id = supplier.company_id
+        assert supplier.company.verification_status == "pending"
+    admin_client = app.test_client()
+    admin_client.post("/login", data={
+        "email": "admin@alathub.test", "password": "admin-password-very-long"
+    })
+    assert admin_client.post(f"/admin/company/{company_id}/suspend", data={
+        "reason": "Pemeriksaan kepatuhan"
+    }).status_code == 302
+    assert admin_client.post(f"/admin/company/{company_id}/restore").status_code == 302
+    with app.app_context():
+        supplier = User.query.filter_by(email="pending-restore@company.test").one()
+        assert supplier.company.verification_status == "pending"
+        assert supplier.is_active is False
