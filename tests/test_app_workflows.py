@@ -244,6 +244,49 @@ def test_order_status_transitions_are_role_authorized(client, app):
 
 
 
+def test_admin_cannot_bypass_verified_payment_gate(client, app):
+    register(client, "buyer", "admin-payment-gate@company.test", "PT Admin Payment Gate Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="admin-payment-gate@company.test").one()
+        supplier_company = Company(name="PT Admin Payment Gate Supplier",
+            province="DKI Jakarta", city="Jakarta", verification_status="verified")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Payment gate rental",
+            category="Excavator", description="Payment gate", quantity=1, unit="unit",
+            province="DKI Jakarta", city="Jakarta")
+        db.session.add_all([supplier_company, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=2000000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id, buyer_company_id=buyer.company_id,
+            supplier_company_id=supplier_company.id, status="supplier_confirmed")
+        db.session.add(order)
+        db.session.commit()
+        order_id = order.id
+
+    admin_client = app.test_client()
+    admin_client.post("/login", data={
+        "email": "admin@alathub.test", "password": "admin-password-very-long"
+    })
+    start_attempt = admin_client.post(f"/orders/{order_id}/status", data={
+        "status": "in_progress", "reason": "Admin attempted override"
+    })
+    assert start_attempt.status_code == 409
+    with app.app_context():
+        order = db.session.get(Order, order_id)
+        assert order.status == "supplier_confirmed"
+        order.status = "in_progress"
+        db.session.commit()
+
+    completion_attempt = admin_client.post(f"/orders/{order_id}/status", data={
+        "status": "completed", "reason": "Admin attempted completion without verified funds"
+    })
+    assert completion_attempt.status_code == 409
+    with app.app_context():
+        assert db.session.get(Order, order_id).status == "in_progress"
+
+
 def test_order_cannot_be_completed_while_dispute_is_open_or_under_review(client, app):
     register(client, "buyer", "dispute-gate-buyer@company.test", "PT Dispute Gate Buyer")
     with app.app_context():
