@@ -1144,6 +1144,9 @@ def create_app(test_config=None):
         quote = db.session.get(Quote, order.quote_id)
         accepted_receipt = GoodsReceipt.query.filter_by(order_id=order.id, receipt_status="accepted").first()
         can_open_claim = order.status == "completed" or accepted_receipt is not None
+        has_warranty = (quote.warranty_terms or "").strip().casefold() not in (
+            "tidak ada", "tidak ada garansi", "none", "n/a", "tidak dicantumkan"
+        )
         claims = WarrantyClaim.query.filter_by(order_id=order.id).order_by(WarrantyClaim.created_at.desc()).all()
         if request.method == "POST":
             action = request.form.get("action", "")
@@ -1252,7 +1255,7 @@ def create_app(test_config=None):
           <p>{{ event.event_type }} · {{ event.from_status or '—' }} → {{ event.to_status }} · {{ event.created_at }}</p>
         {% endfor %}</article>
         {% else %}<p>Belum ada klaim garansi.</p>{% endfor %}
-        {% if is_buyer and can_open_claim and quote.warranty_terms|lower not in ['tidak ada','tidak ada garansi','none','n/a','tidak dicantumkan'] %}
+        {% if is_buyer and can_open_claim and has_warranty %}
           <h2>Ajukan klaim baru</h2><form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="action" value="open_claim"><label>Kategori</label><select name="category">
           <option value="defect">Kerusakan / cacat</option><option value="performance">Kinerja tidak sesuai</option>
@@ -1263,7 +1266,8 @@ def create_app(test_config=None):
         <p><a href="/orders/{{ order.id }}">Kembali ke order</a></p></div>
         """
         return page("Klaim Garansi", body, order=order, quote=quote, claims=claims,
-            event_map=event_map, can_open_claim=can_open_claim, is_buyer=is_buyer, is_supplier=is_supplier)
+            event_map=event_map, can_open_claim=can_open_claim, has_warranty=has_warranty,
+            is_buyer=is_buyer, is_supplier=is_supplier)
 
     @app.get("/orders/<int:order_id>/deliveries")
     @login_required
