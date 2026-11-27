@@ -208,3 +208,7 @@ Order tidak dapat ditandai selesai selama masih memiliki sengketa berstatus **op
 - Total refund kumulatif tidak boleh melebihi nominal pembayaran terverifikasi. Referensi refund yang telah dipakai tidak dapat digunakan ulang.
 - Catatan ini bukan instruksi transfer, bukan payment gateway, dan bukan konfirmasi otomatis dari bank. Admin wajib mencocokkan mutasi bank sebelum mencatat refund.
 - Riwayat pembayaran asli tetap berstatus verified agar jejak penerimaan dana tidak dihapus; refund dicatat sebagai entitas terpisah.
+
+
+- Jika refund telah mulai dicatat, order tidak dapat dilanjutkan ke pelaksanaan/penyelesaian sampai admin menyelesaikan penanganan kasus.
+- Order dengan pembayaran terverifikasi baru dapat dibatalkan setelah total refund yang tercatat untuk setiap pembayaran terverifikasi mencapai penuh nominal pembayaran. Pembayaran awal tetap tersimpan sebagai verified dan seluruh refund tampil pada detail order.
