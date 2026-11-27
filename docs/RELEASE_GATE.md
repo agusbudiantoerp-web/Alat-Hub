@@ -331,3 +331,8 @@ Implemented supplier-submitted milestones for mobilization, dispatch, arrival, i
 
 
 The SQLite-to-PostgreSQL importer allowlist was reconciled against the live SQLite schema: all 28 tables are now included, with 13 append-only guards carried into PostgreSQL. A structural consistency check confirmed zero missing/extra tables and the expected guard/migration ledger entries. Latest Actions run [45929914627](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/45929914627) still failed before runner allocation (runner_id=0, no runner name, no steps), so this structural check is not a substitute for executing pytest.
+
+
+## 2026-11-27 — Private order evidence attachments
+
+Milestone records now support private PDF/JPG/PNG attachments up to 5 MiB. The application checks the file signature or decodes image content, stores generated UUID names under `UPLOAD_FOLDER/private/order-evidence`, and exposes a download endpoint only to the order parties or an admin. Responses are forced downloads with private/no-store, nosniff, and sandbox headers. Attachment metadata is append-only. PostgreSQL migration [0008_order_milestone_attachments.sql](https://github.com/agusbudiantoerp-web/Alat-Hub/blob/development/migrations/postgres/0008_order_milestone_attachments.sql) is registered as application migration version 20; SQLite-to-PostgreSQL migration coverage is now 29/29 tables and 15 append-only guards. Automated coverage was extended for upload, party-only download, and immutable metadata. **Production blocker:** configure durable private object storage; local filesystem storage is not sufficient on ephemeral hosting. Test execution remains pending until GitHub allocates a runner.
