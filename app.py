@@ -1072,7 +1072,7 @@ def create_app(test_config=None):
     @limiter.limit("10 per hour")
     def accept_company_invitation(token):
         token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
-        invitation = CompanyInvitation.query.filter_by(token_hash=token_hash).first()
+        invitation = CompanyInvitation.query.filter_by(token_hash=token_hash).with_for_update().first()
         if not invitation or invitation.status != "pending" or not is_future_utc(invitation.expires_at):
             if invitation and invitation.status == "pending":
                 invitation.status = "expired"
