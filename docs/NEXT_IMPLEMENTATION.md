@@ -135,3 +135,12 @@ Do not advertise AlatHub as production-ready or invite real transactions until C
 - [x] Admin dapat meninjau invoice disputed dan memutuskan acknowledged atau void dengan alasan.
 - [x] Keputusan dicatat dalam event log invoice append-only.
 - [x] Kedua organisasi menerima notifikasi.
+
+
+## RC18 — payment provider readiness (blocked by external onboarding)
+- [x] Payment architecture and control requirements documented.
+- [x] Candidate provider model: marketplace sub-accounts, split rules, verified server-side webhook.
+- [ ] Activate AlatHub master merchant account and marketplace/platform product.
+- [ ] Complete supplier sub-account KYC and configure split rule.
+- [ ] Obtain sandbox/live credentials and webhook token through secure secret storage.
+- [ ] Implement provider adapter, idempotent webhooks, refunds, payout/split reconciliation after account onboarding.
