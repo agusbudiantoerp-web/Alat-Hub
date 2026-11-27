@@ -17,7 +17,7 @@ concurrency:
 jobs:
   contact-guard-tests:
     name: Python ${{ matrix.python-version }} · migration + tests
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
