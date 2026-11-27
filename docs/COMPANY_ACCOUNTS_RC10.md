@@ -24,7 +24,7 @@ The legacy `users.role` continues to control current buyer/supplier route access
 
 ## Operational limitations
 
-- Invitations are copy-and-share links; outbound email delivery is not integrated.
+- Invitations support optional SMTP delivery using STARTTLS/SSL; when SMTP is unavailable, the one-time link remains available for private manual sharing.
 - A user belongs to one company in this release. Existing account-to-company transfer, multi-company memberships, and active-organization switching are not implemented.
 - Company verification remains internal document review. No external registry API or government verification is implied.
 - Company status and membership state must be checked server-side on every organization-sensitive operation.
@@ -59,7 +59,7 @@ Implemented in the continuing development branch:
 - An invited member sees only rows owned by members of the same active organization. Equal free-text company names never grant access.
 - Suspended membership immediately removes dashboard scope and fails authorization checks.
 - Role enforcement is applied to the primary RFQ, listing, quote, order, dispute, invoice, document, messaging, and site-visit paths. Full route-by-route acceptance/security review is still required before production.
-- Member removal (beyond suspension), multi-company accounts, email delivery, and advanced delegation are not implemented.
+- Member removal (beyond suspension), multi-company accounts, delivery retry queues, email for password recovery/transaction notifications, and advanced delegation are not implemented.
 - These changes have regression tests added but not run yet, per the build-first/testing-at-end sequence.
 
 
