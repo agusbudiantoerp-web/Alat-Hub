@@ -401,7 +401,7 @@ def test_supplier_service_area_matches_rfqs_outside_home_province(client, app):
             city="Jakarta Selatan", verification_status="verified")
         rfq = RFQ(buyer_company=buyer_company, title="Rental excavator Jakarta",
             category="Excavator", description="Kebutuhan proyek Jakarta", quantity=1,
-            unit="unit", province="DKI Jakarta", city="Jakarta Selatan")
+            unit="unit", province="dki jakarta", city="Jakarta Selatan")
         db.session.add_all([buyer_company, rfq])
         db.session.commit()
         rfq_id = rfq.id
