@@ -51,7 +51,9 @@ move a transaction off-platform.
 - Keep company verification, listing approval, supplier invitation, RFQ visibility,
   and quotation/order authorization enforced server-side. Buyer supplier invitations are
   unique per RFQ/company, limited to verified category- and province-matched suppliers,
-  audited, and delivered only through internal notifications.
+  audited, and delivered only through internal notifications. Suppliers can decline an
+  unanswered invitation; buyers can withdraw an unanswered invitation; closing an RFQ
+  expires unanswered invitations. Each lifecycle transition is authorized and audited.
 - Do not reveal buyer/supplier contact details merely because a user is logged in.
 - Use unique in-platform order IDs, status history, downloadable platform documents,
   and dispute handling so the platform remains useful after quotation acceptance.
