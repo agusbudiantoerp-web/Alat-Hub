@@ -3,7 +3,7 @@ from io import BytesIO
 
 import pytest
 
-from app import AuditLog, CommissionLedger, Company, CompanyServiceArea, Listing, Notification, Order, OrderDocument, OrderInvoice, OrderMessage, OrderUpdate, PaymentRecord, PlatformSetting, Quote, RFQ, User, create_app, db
+from app import AuditLog, CommissionLedger, Company, CompanyServiceArea, Dispute, Listing, Notification, Order, OrderDocument, OrderInvoice, OrderMessage, OrderUpdate, PaymentRecord, PlatformSetting, Quote, RFQ, User, create_app, db
 
 
 @pytest.fixture()
@@ -1360,3 +1360,66 @@ def test_supplier_commission_statement_is_private_and_printable(client, app):
     })
     assert outsider_client.get(f"/commission/{ledger_id}/invoice").status_code == 404
     assert client.get(f"/commission/{ledger_id}/invoice").status_code == 302
+
+
+
+def test_admin_operational_csv_report_is_private_filtered_and_formula_safe(client, app):
+    with app.app_context():
+        buyer_company = Company(name="PT Report Buyer", province="DKI Jakarta", city="Jakarta",
+            verification_status="verified")
+        supplier_company = Company(name="=2+2", province="DKI Jakarta", city="Jakarta",
+            verification_status="verified")
+        buyer = User(email="report-buyer@company.test", role="buyer", company=buyer_company)
+        buyer.set_password("correct-horse-battery-staple")
+        rfq = RFQ(buyer_company=buyer_company, title="Rental excavator report",
+            category="Excavator", description="Kebutuhan report", quantity=1, unit="unit",
+            province="DKI Jakarta", city="Jakarta")
+        db.session.add_all([buyer_company, supplier_company, buyer, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=2500000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id, buyer_company_id=buyer_company.id,
+            supplier_company_id=supplier_company.id, status="created")
+        db.session.add(order)
+        db.session.flush()
+        db.session.add_all([
+            OrderInvoice(order_id=order.id, invoice_number="AH-PRO-REPORT-0001",
+                buyer_name=buyer_company.name, supplier_name=supplier_company.name,
+                description=rfq.title, quantity=1, unit="unit", unit_price=2500000,
+                tax_amount=0, delivery_charge=0, subtotal=2500000, total_amount=2500000,
+                currency="IDR"),
+            PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id, amount=2500000,
+                transaction_reference="TRX-REPORT-0001", status="submitted"),
+            CommissionLedger(order_id=order.id, supplier_company_id=supplier_company.id,
+                rate_bps=250, basis_amount=2500000, commission_amount=62500, status="pending_completion"),
+            Dispute(order_id=order.id, opened_by_user_id=buyer.id, category="quality",
+                description="PRIVATE_DISPUTE_DESCRIPTION_MUST_NOT_EXPORT", status="open"),
+        ])
+        db.session.commit()
+
+    admin_client = app.test_client()
+    admin_client.post("/login", data={
+        "email": "admin@alathub.test", "password": "admin-password-very-long"
+    })
+    page_response = admin_client.get("/admin/reports")
+    assert page_response.status_code == 200
+    exported = admin_client.get("/admin/reports/export.csv")
+    assert exported.status_code == 200
+    assert "text/csv" in exported.content_type
+    content = exported.get_data(as_text=True)
+    assert content.startswith("\\ufeffrecord_type")
+    assert "order" in content and "payment" in content and "commission" in content and "dispute" in content
+    assert "'=2+2" in content
+    assert "PRIVATE_DISPUTE_DESCRIPTION_MUST_NOT_EXPORT" not in content
+
+    invalid_range = admin_client.get("/admin/reports/export.csv?date_from=2026-12-02&date_to=2026-12-01")
+    assert invalid_range.status_code == 400
+
+    buyer_client = app.test_client()
+    buyer_client.post("/login", data={
+        "email": "report-buyer@company.test", "password": "correct-horse-battery-staple"
+    })
+    assert buyer_client.get("/admin/reports").status_code == 403
+    assert buyer_client.get("/admin/reports/export.csv").status_code == 403
