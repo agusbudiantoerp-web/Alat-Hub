@@ -152,3 +152,6 @@ Supplier dapat menerbitkan invoice terkait order dengan nomor invoice, subtotal,
 
 ## Moderasi kontak lintas alur — RC17
 Pemeriksaan awal informasi kontak kini diterapkan pada listing, RFQ, quotation, pesan, jadwal kunjungan, pengiriman, sengketa, klaim garansi, dan catatan invoice. Sistem menolak sebagian pola nomor telepon, email, akun sosial, dan tautan eksternal sebelum disimpan. Konten yang diblokir tidak disimpan. Pemeriksaan berbasis pola tidak menjamin deteksi sempurna dan belum melakukan OCR/scan seluruh lampiran.
+
+
+Moderation yang memblokir input juga mencatat metadata konteks, akun pelaku, dan kategori deteksi tanpa menyimpan isi yang ditolak. Catatan ini dapat digunakan untuk audit pola penyalahgunaan dan evaluasi false positive.
