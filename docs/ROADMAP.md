@@ -65,3 +65,6 @@ operasional dan legal selesai diverifikasi.
 
 - [x] Adapter object storage privat S3-compatible, akses melalui aplikasi, dan penyimpanan lokal untuk development.
 - [ ] Konfigurasi bucket privat production, kebijakan retensi/backup, dan antivirus scanning sebelum go-live.
+
+- [x] Percakapan order buyer-supplier di dalam platform, pembatasan kontak eksternal, rate limit, audit trail, dan notifikasi.
+- [ ] Moderasi lampiran visual (OCR/QR) dan deteksi pola penyamaran kontak lanjutan.
