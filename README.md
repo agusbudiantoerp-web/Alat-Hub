@@ -240,3 +240,18 @@ Penyaringan akun media sosial memerlukan pola handle yang eksplisit (misalnya `I
 ### Runbook deployment staging dan production
 
 Panduan operasional berbahasa Indonesia untuk menyiapkan PostgreSQL, Redis, private object storage, ClamAV, menjalankan migrasi, melakukan acceptance test, dan menetapkan keputusan go/no-go tersedia di [`docs/DEPLOYMENT_RUNBOOK_ID.md`](docs/DEPLOYMENT_RUNBOOK_ID.md). Blueprint Render bukan bukti bahwa infrastruktur sudah diprovisikan atau aplikasi sudah berhasil di-deploy.
+
+
+## Multi-user tim perusahaan
+
+AlatHub mendukung beberapa akun dalam satu perusahaan. Jabatan internal perusahaan dipisahkan dari peran bisnis platform (buyer/supplier/admin), sehingga penambahan anggota tidak mengubah tipe akun perusahaan.
+
+- **Owner**: pemilik akun perusahaan; dapat mengelola undangan dan seluruh proses perusahaan.
+- **Admin**: dapat mengelola undangan serta proses perusahaan yang diizinkan.
+- **Procurement**: dapat mengelola listing, RFQ, undangan supplier, penawaran, dan keputusan pengadaan.
+- **Finance**: dapat mengirim pengajuan pembayaran dan mengakses alur keuangan sesuai peran bisnisnya.
+- **Staff**: dapat melihat workspace tim dan membantu pencatatan fulfillment; tidak dapat mengelola anggota, RFQ, listing, atau penawaran.
+
+Owner/Admin membuat undangan melalui **Dashboard → Tim perusahaan**. Undangan berlaku 3 hari, menggunakan token acak yang hanya disimpan dalam bentuk hash, dan dapat dibatalkan sebelum diterima. Anggota menetapkan password sendiri saat menerima tautan. Pembuatan, penerimaan, dan pembatalan undangan dicatat pada audit trail.
+
+Role ini merupakan fondasi kontrol akses perusahaan. Cakupan otorisasi untuk seluruh endpoint pasca-award, dokumen, pesan, dan laporan masih harus dilengkapi serta diuji secara menyeluruh sebelum production release.
