@@ -1454,3 +1454,56 @@ def test_admin_audit_csv_export_is_private_filterable_and_formula_safe(client, a
     buyer_client = app.test_client()
     register(buyer_client, "buyer", "audit-export-buyer@company.test", "PT Audit Export Buyer")
     assert buyer_client.get("/admin/audit/export.csv").status_code == 403
+
+
+def test_admin_operational_pulse_counts_work_queues_and_is_private(client, app):
+    with app.app_context():
+        buyer_company = Company(name="PT Pulse Buyer", province="DKI Jakarta", city="Jakarta",
+            verification_status="verified")
+        supplier_company = Company(name="PT Pulse Supplier", province="DKI Jakarta", city="Jakarta",
+            verification_status="verified")
+        buyer = User(email="pulse-buyer@company.test", role="buyer", company=buyer_company)
+        buyer.set_password("correct-horse-battery-staple")
+        rfq = RFQ(buyer_company=buyer_company, title="RFQ Pulse", category="Excavator",
+            description="Operational metric fixture", quantity=1, unit="unit",
+            province="DKI Jakarta", city="Jakarta", status="open")
+        pending_listing = Listing(company=supplier_company, listing_type="rental",
+            title="Pending Pulse Listing", category="Excavator", description="Review",
+            province="DKI Jakarta", city="Jakarta", status="pending_review")
+        db.session.add_all([buyer_company, supplier_company, buyer, rfq, pending_listing])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=1000000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7),
+            status="accepted")
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id, buyer_company_id=buyer_company.id,
+            supplier_company_id=supplier_company.id, status="in_progress")
+        db.session.add(order)
+        db.session.flush()
+        db.session.add_all([
+            PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+                amount=1000000, transaction_reference="PULSE-TRANSFER", status="submitted"),
+            Dispute(order_id=order.id, opened_by_user_id=buyer.id, category="delivery",
+                description="Private dispute content", status="open"),
+        ])
+        db.session.commit()
+
+    admin_client = app.test_client()
+    admin_client.post("/login", data={
+        "email": "admin@alathub.test", "password": "admin-password-very-long"
+    })
+    response = admin_client.get("/admin/operations")
+    assert response.status_code == 200
+    assert b"Ringkasan Operasional" in response.data
+    assert b"RFQ terbuka: <b>1</b>" in response.data
+    assert b"Order aktif: <b>1</b>" in response.data
+    assert b"Pembayaran menunggu review: <b>1</b>" in response.data
+    assert b"Sengketa terbuka: <b>1</b>" in response.data
+    assert b"Private dispute content" not in response.data
+
+    buyer_client = app.test_client()
+    buyer_client.post("/login", data={
+        "email": "pulse-buyer@company.test", "password": "correct-horse-battery-staple"
+    })
+    assert buyer_client.get("/admin/operations").status_code == 403
