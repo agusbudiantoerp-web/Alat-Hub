@@ -99,9 +99,12 @@ PDF/JPG/PNG order attachments are scanned by ClamAV before storage; OCR and imag
 shown in the web UI; email/SMS/push delivery is not configured. Suppliers can manage additional provinces they actually serve; service-area input is normalized to the 38 official province names and unknown names are rejected. RFQ matching remains category- and verification-gated. The health endpoint
 checks database connectivity, and baseline browser security headers are enabled.
 
-Supplier RFQ visibility is currently matched by listing category and province. A
-future release should add explicit supplier invitations, more granular service
-coverage, and auditable contact disclosure after order award.
+Supplier RFQ visibility is matched by listing category and province, with supplier
+service-area coverage. Buyers can send explicit invitations only to verified,
+eligible suppliers; invitations, declines, buyer withdrawals, and closure of
+unanswered invitations are recorded in-platform and in the audit trail. Direct
+contact disclosure is intentionally not exposed after award; parties continue
+to communicate through the order workspace.
 
 ## Current limitations — not yet production-ready
 
