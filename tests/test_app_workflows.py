@@ -162,7 +162,7 @@ def test_accepting_quote_creates_single_order(client, app):
         rfq = RFQ(buyer_company_id=buyer.company_id, title="Excavator 20 ton",
             category="Excavator", description="Sewa excavator", quantity=1, unit="unit",
             province="Kalimantan Timur", city="Balikpapan")
-        db.session.add_all([supplier_company, rfq])
+        db.session.add_all([supplier_company, supplier_user, rfq])
         db.session.flush()
         quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
             unit_price=1000000, lead_time="3 hari", valid_until=date.today()+timedelta(days=7))
@@ -1136,6 +1136,8 @@ def test_order_chat_keeps_negotiation_on_platform_and_blocks_contact_details(cli
         buyer = User.query.filter_by(email="chat-buyer@company.test").one()
         supplier_company = Company(name="PT Chat Supplier", province="Kalimantan Timur",
             city="Balikpapan", verification_status="verified")
+        supplier_user = User(email="chat-supplier@company.test", role="supplier", company=supplier_company)
+        supplier_user.set_password("correct-horse-battery-staple")
         rfq = RFQ(buyer_company_id=buyer.company_id, title="Excavator 20 ton",
             category="Excavator", description="Rental excavator", quantity=1, unit="unit",
             province="Kalimantan Timur", city="Balikpapan")
