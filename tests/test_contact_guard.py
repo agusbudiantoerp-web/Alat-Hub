@@ -1,6 +1,6 @@
 import pytest
 
-from app.services.contact_guard import require_platform_safe_text, scan_contact_text
+from services.contact_guard import require_platform_safe_text, scan_contact_text
 
 
 def test_plain_business_message_is_allowed():
