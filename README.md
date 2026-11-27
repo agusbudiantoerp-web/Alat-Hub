@@ -156,3 +156,8 @@ Bucket harus privat, tanpa public access. AlatHub tidak membuat URL publik atau 
 ## Dashboard kinerja supplier
 
 Supplier yang login dapat melihat ringkasan berbasis catatan AlatHub pada `/supplier/performance`: penawaran yang dibuat dan diterima/ditolak, rasio penerimaan, order selesai/aktif, serta sengketa pada order perusahaannya. Dashboard hanya menampilkan data milik perusahaan yang sedang login. Metrik ini bukan rating eksternal, bukan jaminan mutu, dan perlu dibaca dengan mempertimbangkan jumlah transaksi.
+
+
+## Profil supplier publik
+
+Marketplace menautkan listing ke profil perusahaan supplier yang telah terverifikasi. Profil menampilkan lokasi perusahaan, area layanan, listing publik aktif, dan jumlah order selesai yang tercatat di AlatHub. Kontak langsung tidak ditampilkan; buyer diarahkan untuk memulai RFQ dan komunikasi di platform. Profil supplier yang belum terverifikasi tidak dapat diakses publik.
