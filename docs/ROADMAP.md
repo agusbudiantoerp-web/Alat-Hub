@@ -7,7 +7,7 @@ Status repository: 27 November 2026. Ini adalah ringkasan implementasi yang terl
 - Registrasi/login buyer dan supplier, password hashing, role authorization, CSRF, rate limit login, secure cookies, dan production secret enforcement.
 - Verifikasi, penolakan, suspend/restore perusahaan dan member; listing hanya dipublikasikan setelah review admin dan perusahaan terverifikasi.
 - Katalog alat berat, rental, dump truck, dan spare part; pencarian/filter; harga indikatif/stok; area layanan supplier.
-- RFQ buyer, supplier matching, penawaran/revisi/validity, quote comparison, keputusan buyer, dan pembuatan order.
+- RFQ buyer, supplier matching, undangan supplier khusus yang tervalidasi dan diaudit, penawaran/revisi/validity, quote comparison, keputusan buyer, dan pembuatan order.
 - Pesan RFQ/order dalam platform, notifikasi internal, audit trail, status order, milestone, sengketa, proforma invoice, dan dokumen privat peserta order.
 - Pembayaran manual: buyer submit referensi dan bukti, admin mencocokkan mutasi lalu verifikasi/menolak. Refund manual dicatat setelah transfer aktual; order/milestone dikunci setelah refund dimulai. Tidak ada gateway, escrow, payout, atau transfer otomatis.
 - Ledger komisi supplier dengan snapshot tarif, status due, waiver, dan pencatatan pembayaran manual.
@@ -19,6 +19,7 @@ Status repository: 27 November 2026. Ini adalah ringkasan implementasi yang terl
 
 - Profil/listing publik tidak menampilkan kontak langsung; komunikasi RFQ/order diarahkan melalui platform.
 - Filter teks kontak diperluas untuk variasi tautan pesan tersamar (mis. `wa dot me` / `t dot me`) dan format Unicode.
+- Buyer dapat mengundang supplier yang terverifikasi, memiliki listing kategori yang cocok, dan melayani provinsi RFQ. Undangan dicatat unik per RFQ/supplier, diaudit, dan dikirim sebagai notifikasi internal; tidak membuka kontak langsung.
 - Alasan moderasi administrator disaring sebelum disimpan; notifikasi disaring terpusat dan hanya boleh menaut ke path internal aplikasi.
 - Filter teks kontak berlaku pada field yang sudah dipasang. Filter adalah heuristic, bukan jaminan; field baru harus ditinjau dan diberi filter serta authorization.
 - OCR/QR, analisis gambar/PDF untuk kontak, dan moderasi visual belum tersedia. Pengguna tetap dapat berusaha bertransaksi di luar platform; mitigasi perlu insentif, layanan, dispute support, dan nilai transaksi platform, bukan filter saja.
