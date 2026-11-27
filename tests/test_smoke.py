@@ -143,6 +143,29 @@ def test_supplier_requires_admin_approved_nib_before_marketplace_and_quotes(clie
     assert visitor.get(f"/listing/{listing_id}").status_code==200
 
 
+
+def test_latest_pending_nib_temporarily_revokes_supplier_verified_state(client):
+    register(client,"NIB Renewal Supplier","nib-renewal@example.com","supplier")
+    listing_id=add_listing("nib-renewal@example.com",status="approved")
+    visitor=flask_app.test_client()
+    assert visitor.get(f"/listing/{listing_id}").status_code==200
+    with flask_app.app_context():
+        supplier=db().execute("SELECT id FROM users WHERE email='nib-renewal@example.com'").fetchone()
+        cur=db().execute("""INSERT INTO company_verification_documents
+            (user_id,document_type,stored_filename,original_filename,mime_type,status,uploaded_at)
+            VALUES(?,'nib',?,?,?,'pending',?)""",
+            (supplier["id"],uuid.uuid4().hex+".pdf","renewed-nib.pdf","application/pdf","2026-11-27T00:00:00Z"))
+        db().commit()
+        document_id=cur.lastrowid
+    assert visitor.get(f"/listing/{listing_id}").status_code==404
+    add_admin()
+    admin=flask_app.test_client()
+    login(admin,"admin@example.com")
+    approved=admin.post(f"/admin/company-document/{document_id}/approved",data={"_csrf":csrf(admin)},follow_redirects=True)
+    assert approved.status_code==200
+    assert visitor.get(f"/listing/{listing_id}").status_code==200
+
+
 def test_supplier_matching_and_quote_decision(client):
     # Supplier 1 and the alternative supplier offer sale; supplier 2 has a different category.
     register(client,"Supplier One","supplier1@example.com","supplier",phone="+6281234567890")
