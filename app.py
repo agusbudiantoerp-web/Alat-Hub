@@ -1180,7 +1180,7 @@ def create_app(test_config=None):
         if rfq.buyer_company_id != current_user.company_id:
             abort(404)
         quotes = sorted(rfq.quotes, key=lambda q: (
-            q.unit_price * rfq.quantity + (q.tax_amount or 0) + (q.delivery_charge or 0),
+            quote_items_subtotal(q) + (q.tax_amount or 0) + (q.delivery_charge or 0),
             q.valid_until,
         ))
         today = __import__("datetime").date.today()
@@ -1203,7 +1203,8 @@ def create_app(test_config=None):
                         rfq_id=rfq.id, supplier_company_id=supplier_company.id
                     ).first()
                     eligible_suppliers.append((supplier_company, invitation))
-        return page("Penawaran RFQ", """<h1>{{ rfq.title }}</h1><p>{{ rfq.category }} · {{ rfq.quantity }} {{ rfq.unit }} · Tanggal kebutuhan: {{ rfq.needed_date or "Belum ditentukan" }}</p>
+        return page("Penawaran RFQ", """<h1>{{ rfq.title }}</h1><p>{{ rfq.category }} · Tanggal kebutuhan: {{ rfq.needed_date or "Belum ditentukan" }}</p>
+        <h2>Daftar item yang diminta</h2><ul>{% for line in rfq.items %}<li>{{ line.description }} — {{ line.quantity }} {{ line.unit }}</li>{% endfor %}</ul>
         {% if rfq.status == 'open' %}<form method="post" action="/buyer/rfq/{{ rfq.id }}/close"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button name="confirm" value="yes">Tutup RFQ dan hentikan penawaran</button></form>{% else %}<p class="pill">RFQ tidak lagi menerima penawaran baru</p>{% endif %}
         <p>Penawaran diurutkan berdasarkan estimasi total biaya (harga × jumlah + pajak + pengiriman/mobilisasi). Perbandingan ini membantu evaluasi; pastikan spesifikasi dan ruang lingkup setara sebelum memilih.</p>
         {% if eligible_suppliers %}<section class="panel"><h2>Undang supplier yang sesuai</h2>
@@ -1214,13 +1215,13 @@ def create_app(test_config=None):
         {% if invitation.status == 'invited' %}<form method="post" action="/buyer/rfq/{{ rfq.id }}/invite/{{ supplier.id }}/withdraw"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="secondary">Batalkan undangan</button></form>{% endif %}
         {% else %}<form method="post" action="/buyer/rfq/{{ rfq.id }}/invite/{{ supplier.id }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Kirim undangan RFQ</button></form>{% endif %}
         </article>{% endfor %}</section>{% endif %}
-        {% if quotes %}<div class="panel"><h2>Perbandingan penawaran</h2><div style="overflow-x:auto"><table><thead><tr><th>Supplier</th><th>Verifikasi</th><th>Harga satuan</th><th>Pajak</th><th>Pengiriman/mobilisasi</th><th>Estimasi total</th><th>Lead time</th><th>Berlaku sampai</th><th>Status</th></tr></thead><tbody>
-        {% for q in quotes %}<tr><td><a href="/supplier/company/{{ q.supplier_company_id }}">{{ q.supplier_company.name }}</a></td><td>{% if q.supplier_company.verification_status == 'verified' %}Terverifikasi{% else %}Belum terverifikasi{% endif %}</td><td>Rp {{ q.unit_price }}</td><td>Rp {{ q.tax_amount or 0 }}</td><td>Rp {{ q.delivery_charge or 0 }}</td><td><strong>Rp {{ q.unit_price * rfq.quantity + (q.tax_amount or 0) + (q.delivery_charge or 0) }}</strong></td><td>{{ q.lead_time }}</td><td>{{ q.valid_until }}</td><td>{% if q.valid_until < today and q.status in ['submitted','revised'] %}Kedaluwarsa{% else %}{{ q.status }}{% endif %}</td></tr>{% endfor %}
+        {% if quotes %}<div class="panel"><h2>Perbandingan penawaran</h2><div style="overflow-x:auto"><table><thead><tr><th>Supplier</th><th>Verifikasi</th><th>Subtotal item</th><th>Pajak</th><th>Pengiriman/mobilisasi</th><th>Estimasi total</th><th>Lead time</th><th>Berlaku sampai</th><th>Status</th></tr></thead><tbody>
+        {% for q in quotes %}<tr><td><a href="/supplier/company/{{ q.supplier_company_id }}">{{ q.supplier_company.name }}</a></td><td>{% if q.supplier_company.verification_status == 'verified' %}Terverifikasi{% else %}Belum terverifikasi{% endif %}</td><td>Rp {{ quote_items_subtotal(q) }}</td><td>Rp {{ q.tax_amount or 0 }}</td><td>Rp {{ q.delivery_charge or 0 }}</td><td><strong>Rp {{ quote_items_subtotal(q) + (q.tax_amount or 0) + (q.delivery_charge or 0) }}</strong></td><td>{{ q.lead_time }}</td><td>{{ q.valid_until }}</td><td>{% if q.valid_until < today and q.status in ['submitted','revised'] %}Kedaluwarsa{% else %}{{ q.status }}{% endif %}</td></tr>{% endfor %}
         </tbody></table></div><p class="muted">Profil supplier hanya menampilkan informasi perusahaan dan rekam jejak transaksi AlatHub; nomor telepon dan email langsung tidak ditampilkan. Lanjutkan klarifikasi melalui kanal pesan AlatHub.</p></div>{% endif %}
         {% for q in quotes %}<article class="item"><h3>{{ loop.index }}. {{ q.supplier_company.name }}</h3>
         <p><a href="/supplier/company/{{ q.supplier_company_id }}">Lihat profil dan rekam jejak supplier</a> · {% if q.supplier_company.verification_status == 'verified' %}Perusahaan terverifikasi{% else %}Status verifikasi belum selesai{% endif %}</p>
-        <p>Harga satuan Rp {{ q.unit_price }} / {{ rfq.unit }} · pajak Rp {{ q.tax_amount or 0 }} · pengiriman Rp {{ q.delivery_charge or 0 }}</p>
-        <p><strong>Estimasi total: Rp {{ q.unit_price * rfq.quantity + (q.tax_amount or 0) + (q.delivery_charge or 0) }}</strong></p>
+        <p>Subtotal item Rp {{ quote_items_subtotal(q) }} · pajak Rp {{ q.tax_amount or 0 }} · pengiriman Rp {{ q.delivery_charge or 0 }}</p>
+        <p><strong>Estimasi total: Rp {{ quote_items_subtotal(q) + (q.tax_amount or 0) + (q.delivery_charge or 0) }}</strong></p>
         <h4>Rincian harga item</h4><ul>{% for line in q.items %}<li>{{ line.description }} — {{ line.quantity }} {{ line.unit }} × Rp {{ line.unit_price }} = <b>Rp {{ line.line_total }}</b></li>{% endfor %}</ul>
         <p>Garansi / purna jual: {{ q.warranty_terms }}</p><p>Lead time: {{ q.lead_time }} · Berlaku sampai: {{ q.valid_until }} · Status: {% if q.valid_until < today and q.status in ['submitted','revised'] %}<strong>Kedaluwarsa</strong>{% else %}{{ q.status }}{% endif %}</p><p>{{ q.notes }}</p>
         {% if q.status in ['submitted','revised'] and rfq.status == 'open' and q.valid_until >= today %}<div class="grid">
