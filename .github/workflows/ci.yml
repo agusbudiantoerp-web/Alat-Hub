@@ -19,6 +19,20 @@ jobs:
     name: Python ${{ matrix.python-version }} · migration + tests
     runs-on: ubuntu-22.04
     timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: alathub_ci
+          POSTGRES_USER: alathub_ci
+          POSTGRES_PASSWORD: ci-only-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U alathub_ci -d alathub_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     strategy:
       fail-fast: false
       matrix:
@@ -39,8 +53,8 @@ jobs:
       - name: Verify fresh database migration
         env:
           SECRET_KEY: ci-only-secret
-          DATABASE_URL: sqlite:///ci-migrations.db
-        run: flask --app wsgi db upgrade
+          DATABASE_URL: postgresql+psycopg://alathub_ci:ci-only-password@localhost:5432/alathub_ci
+        run: flask --app wsgi db upgrade && flask --app wsgi db upgrade
       - name: Compile Python source
         run: python -m compileall -q app.py wsgi.py services tests
       - name: Run automated tests
