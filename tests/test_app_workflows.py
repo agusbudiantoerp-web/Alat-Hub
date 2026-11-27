@@ -2939,6 +2939,10 @@ def test_request_payload_limits_are_configured(app):
 
 def test_rfq_rejects_oversized_description_before_persisting(client, app):
     register(client, "buyer", "long-rfq-description@company.test", "PT Long RFQ")
+    with app.app_context():
+        buyer = User.query.filter_by(email="long-rfq-description@company.test").one()
+        buyer.company.verification_status = "verified"
+        db.session.commit()
     response = client.post("/buyer/rfq/new", data={
         "title": "Kebutuhan excavator", "category": "Excavator",
         "description": "R" * 5001, "quantity": "1", "unit": "unit",
