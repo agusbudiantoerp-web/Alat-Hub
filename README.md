@@ -148,3 +148,7 @@ Setelah order selesai, buyer dengan hak akses yang sesuai dapat membuka klaim be
 
 ## Invoice komersial supplier — RC16
 Supplier dapat menerbitkan invoice terkait order dengan nomor invoice, subtotal, pajak, total, dan jatuh tempo. Sistem membatasi akumulasi invoice agar tidak melebihi nilai PO/quotation yang diterima. Buyer dapat mengakui invoice atau mengajukan sengketa; supplier dapat membatalkan invoice yang belum diakui dengan alasan tercatat. Nomor invoice unik pada tingkat organisasi supplier. Fitur ini belum memproses pembayaran dan bukan faktur pajak.
+
+
+## Moderasi kontak lintas alur — RC17
+Pemeriksaan awal informasi kontak kini diterapkan pada listing, RFQ, quotation, pesan, jadwal kunjungan, pengiriman, sengketa, klaim garansi, dan catatan invoice. Sistem menolak sebagian pola nomor telepon, email, akun sosial, dan tautan eksternal sebelum disimpan. Konten yang diblokir tidak disimpan. Pemeriksaan berbasis pola tidak menjamin deteksi sempurna dan belum melakukan OCR/scan seluruh lampiran.
