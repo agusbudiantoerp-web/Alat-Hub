@@ -42,7 +42,7 @@ Status diperbarui berdasarkan source code di branch `development`. Checklist han
 - [ ] Organization-scoped RFQ, quotation, order, dispute, invoice, listing, and document visibility.
 - [ ] Full membership role permission matrix, invitation revocation, member suspension/removal, and owner transfer.
 - [ ] Cross-company isolation acceptance on SQLite and PostgreSQL.
-- [ ] Email delivery and verified legal identity workflow.
+- [ ] Verified legal identity workflow and automated email for password recovery/transaction notifications; optional SMTP invitation delivery is implemented.
 
 ## Phase 3 — Marketplace
 - [x] Listing alat berat dan spare part.
@@ -182,7 +182,7 @@ Pengajuan jadwal inspeksi/kunjungan kini tersedia pada thread RFQ/order dan dica
 Dashboard dan operasi utama kini menggunakan keanggotaan organisasi aktif, bukan hanya ID pemilik akun. Role permission diterapkan di server; owner/admin dapat mengelola role, menangguhkan anggota, mencabut undangan, dan melihat audit organisasi. Supplier company dibatasi satu quotation per RFQ. Ini masih tahap fondasi yang harus melewati audit route dan acceptance test sebelum produksi.
 
 
-Owner transfer and invitation token rotation have also been implemented with audit events. Multi-company switching, automated email delivery, and permanent member removal remain future work.
+Owner transfer and invitation token rotation have also been implemented with audit events. Optional SMTP invitation delivery is available; multi-company switching, delivery retry queues, email for other notification types, and permanent member removal remain future work.
 
 
 ### RC14 — Delivery tracking dan goods receipt
@@ -216,3 +216,7 @@ Workspace bukti privat ditambahkan untuk pengiriman, klaim garansi, dan invoice.
 
 ### RC20 — Moderation appeals
 Pengguna dapat mengajukan banding atas event filter kontak miliknya; admin dapat meninjau dan memberi keputusan dengan alasan. Riwayat keputusan append-only dan notifikasi dikirim ke pengguna. Input asli yang diblokir tidak disimpan dan banding tidak membuat whitelist global. SLA dan operasi human review masih perlu ditetapkan.
+
+
+### RC21 — Company invitation email delivery
+Undangan organisasi dapat dikirim melalui SMTP STARTTLS atau SSL yang dikonfigurasi pada environment secrets. Pengiriman hanya dilakukan ke tautan HTTPS; bila SMTP tidak tersedia/gagal, tautan satu kali tetap ditampilkan agar dapat dibagikan privat. SMTP secret dan token mentah tidak disimpan di repository. Delivery queue/retry, password recovery email, dan email transaksi masih menjadi pekerjaan lanjutan.
