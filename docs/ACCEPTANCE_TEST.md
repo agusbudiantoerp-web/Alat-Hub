@@ -103,3 +103,14 @@ Catatan: escrow, pembayaran, chat real-time, verifikasi perusahaan eksternal, no
 - [ ] Event banding append-only dan pengguna menerima notifikasi hasil.
 - [ ] Banding diterima tidak mengubah filter global dan tidak memulihkan teks asli yang tidak pernah disimpan.
 - [ ] Uji false positive, false negative, akses lintas akun, dan notifikasi dijalankan pada acceptance menyeluruh.
+
+
+## RC21 — email undangan organisasi
+- [ ] Tanpa SMTP, undangan tetap dibuat dan tautan satu kali ditampilkan; tidak ada kegagalan request.
+- [ ] Dengan SMTP STARTTLS, koneksi melakukan EHLO, STARTTLS, autentikasi, lalu mengirim email.
+- [ ] Dengan SMTP SSL, koneksi memakai TLS implisit.
+- [ ] SMTP plaintext dan konfigurasi tidak valid ditolak.
+- [ ] Alamat email dan header injection CR/LF ditolak sebelum koneksi SMTP.
+- [ ] Token undangan tetap disimpan hanya dalam bentuk hash; token mentah tidak ditulis ke log/database.
+- [ ] Kegagalan SMTP tidak membatalkan undangan yang telah dibuat dan fallback link tetap tersedia.
+- [ ] Pengiriman sandbox diverifikasi dengan mailbox provider sebelum aktivasi produksi.
