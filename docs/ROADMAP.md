@@ -22,6 +22,7 @@ Implemented in this increment:
 - [x] Buyer quotation acceptance creates an order and audit event.
 - [x] Order detail access restricted to the buyer company, supplier company, or admin.
 - [x] Supplier confirmation, in-progress, buyer completion, and limited cancellation transitions are server-authorized and audit-logged.
+- [x] Buyer/supplier order dispute intake and admin review/resolution with audit trail.
 - [x] CSRF protection, login rate limits, secure session cookie configuration, and production secret enforcement.
 - [x] Contact-text screening integrated into registration, listing, RFQ, quotation, order-note, and RFQ-message text inputs.
 - [x] In-platform RFQ messaging with buyer/supplier eligibility checks and server-side contact screening.
