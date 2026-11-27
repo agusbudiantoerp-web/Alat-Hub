@@ -112,3 +112,10 @@ python scripts/migrate_private_evidence_to_s3.py
 ```
 
 Skrip membaca metadata order, mengunggah objek dengan nama UUID yang sama, lalu mengunduh ulang dan membandingkan SHA-256. File sumber lokal tidak dihapus. Perbaiki setiap baris FAILED dan jalankan ulang sampai seluruh objek berstatus VERIFIED sebelum memindahkan aplikasi ke hosting yang hanya memakai bucket. Jalankan dalam maintenance window agar tidak ada upload baru saat migrasi.
+
+
+### Company verification documents
+
+NIB, NPWP, akta, and supporting documents are stored through the same private storage adapter as order evidence, using the isolated `private/company-documents/*` object prefix. Downloads remain behind an authenticated owner/admin route; no public or presigned URL is created. The S3 IAM policy must grant least-privilege access to both `private/order-evidence/*` and `private/company-documents/*`.
+
+The migration script `scripts/migrate_private_evidence_to_s3.py` now migrates both document tables, downloads each object back for SHA-256 verification, and retains local source files. Do not switch the app to S3 until every existing file in both namespaces has a VERIFIED result.
