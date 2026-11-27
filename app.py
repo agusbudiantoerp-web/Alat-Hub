@@ -735,7 +735,7 @@ def faq():
     return page("FAQ", """<div class=card><h1>Pertanyaan umum</h1>
     <h3>Bagaimana cara membeli atau menyewa?</h3><p>Buat akun buyer, terbitkan RFQ berisi jenis kebutuhan, spesifikasi, jumlah, dan lokasi. Pemasok yang cocok dapat mengirim quotation.</p>
     <h3>Bagaimana cara menjadi pemasok?</h3><p>Daftar sebagai supplier, lengkapi profil perusahaan, lalu kirim listing alat berat atau spare part untuk dimoderasi admin.</p>
-    <h3>Apakah AlatHub menerima pembayaran?</h3><p>Tidak pada tahap MVP. Pembayaran dan pelaksanaan kontrak diatur langsung antara buyer dan pemasok.</p>
+    <h3>Apakah AlatHub menerima pembayaran?</h3><p>AlatHub belum memproses atau menahan dana. Pembayaran kontrak buyer–supplier masih dilakukan sesuai kesepakatan para pihak; catatan billing internal bukan bukti pembayaran bank. Nomor telepon counterpart tidak ditampilkan. Gunakan RFQ, catatan quotation, status order, notifikasi, dan sengketa AlatHub untuk menjaga riwayat koordinasi.</p>
     <h3>Apakah semua listing langsung tampil?</h3><p>Tidak. Listing baru berstatus pending sampai disetujui admin.</p></div>""")
 
 @app.route("/terms")
@@ -745,7 +745,7 @@ def terms():
     <h3>2. Tanggung jawab pengguna</h3><p>Buyer dan pemasok wajib memberikan informasi yang benar, memeriksa spesifikasi, legalitas, kondisi unit/barang, harga, pajak, pengiriman, dan syarat kontrak sebelum menyepakati transaksi.</p>
     <h3>3. Moderasi</h3><p>AlatHub dapat meninjau, menolak, menonaktifkan, atau menghapus listing dan akun yang melanggar kebijakan platform. Moderasi listing bukan jaminan kualitas atau kebenaran seluruh informasi pemasok.</p>
     <h3>4. Pembayaran dan escrow</h3><p>AlatHub tidak menerima, menahan, atau menyalurkan dana pada tahap MVP. Pembayaran dilakukan langsung antara pihak yang bertransaksi berdasarkan perjanjian mereka.</p>
-    <h3>5. Pembatasan</h3><p>Pengguna dilarang menyalahgunakan platform, mengunggah informasi palsu, mengakses data tanpa izin, atau mengganggu keamanan dan ketersediaan layanan.</p></div>""")
+    <h3>5. Pembatasan</h3><p>Pengguna dilarang menyalahgunakan platform, mengunggah informasi palsu, mengakses data tanpa izin, atau mengganggu keamanan dan ketersediaan layanan.</p><h3>6. Perlindungan transaksi dan data lead</h3><p>Pengguna wajib menggunakan informasi RFQ, quotation, dan order yang diperoleh melalui AlatHub secara wajar dan tidak menggunakannya untuk menghindari biaya platform yang telah disepakati secara sah. Kontak pribadi tidak ditampilkan pada dashboard counterpart. AlatHub dapat meninjau laporan penyalahgunaan dan membatasi akun sesuai prosedur moderasi. Ketentuan biaya hanya berlaku jika tarif, dasar pengenaan, dan kewajibannya telah diinformasikan serta disetujui; sistem tidak menganggap komisi otomatis terutang hanya karena order tercatat.</p></div>""")
 
 @app.route("/privacy")
 def privacy():
