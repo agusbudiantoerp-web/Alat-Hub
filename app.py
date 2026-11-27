@@ -1016,6 +1016,11 @@ def create_app(test_config=None):
         if Order.query.filter_by(rfq_id=rfq.id).first():
             abort(409, description="RFQ yang sudah menjadi order tidak dapat ditutup.")
         rfq.status = "closed"
+        pending_invitation_ids = [
+            row.supplier_company_id for row in RFQInvitation.query.filter_by(
+                rfq_id=rfq.id, status="invited"
+            ).all()
+        ]
         RFQInvitation.query.filter_by(rfq_id=rfq.id, status="invited").update(
             {"status": "expired"}, synchronize_session=False
         )
@@ -1025,6 +1030,10 @@ def create_app(test_config=None):
         for supplier_id in supplier_ids:
             notify_company(supplier_id, "RFQ ditutup",
                 f"Buyer telah menutup RFQ: {rfq.title}. Penawaran baru tidak lagi diterima.",
+                url_for("dashboard"))
+        for supplier_id in set(pending_invitation_ids) - supplier_ids:
+            notify_company(supplier_id, "Undangan RFQ kedaluwarsa",
+                "RFQ telah ditutup oleh buyer. Undangan yang belum dijawab otomatis kedaluwarsa.",
                 url_for("dashboard"))
         db.session.commit()
         flash("RFQ berhasil ditutup. Supplier tidak dapat mengirim penawaran baru.")
