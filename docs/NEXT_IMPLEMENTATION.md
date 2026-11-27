@@ -115,3 +115,11 @@ Do not advertise AlatHub as production-ready or invite real transactions until C
 - [x] Event invoice append-only; regression test ditambahkan.
 - [ ] Belum diuji; menunggu acceptance menyeluruh.
 - [ ] Payment provider, settlement, refund, tax invoice, dan rekonsiliasi bank masih belum terintegrasi.
+
+
+## RC17 — contact moderation across commercial workflows
+- [x] Pemeriksaan kontak pada listing, RFQ, quotation, pesan, jadwal kunjungan, pengiriman, sengketa, klaim garansi, dan catatan invoice.
+- [x] Konten yang ditolak tidak disimpan; pesan moderasi hanya menyebut kategori umum.
+- [ ] OCR dan pemindaian file/attachment belum ada.
+- [ ] Deteksi obfuscation multi-lingual, human review, appeal, dan moderation dashboard masih perlu dikembangkan.
+- [ ] False positive/negative harus dievaluasi dalam acceptance test.
