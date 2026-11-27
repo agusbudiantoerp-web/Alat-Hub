@@ -429,6 +429,47 @@ def test_rfq_rejects_non_finite_quantity(client, app):
 
 
 
+def test_admin_can_suspend_and_restore_supplier_company(client, app):
+    register(client, "supplier", "suspend@company.test", "PT Suspend")
+    with app.app_context():
+        supplier = User.query.filter_by(email="suspend@company.test").one()
+        company_id = supplier.company_id
+    admin_client = app.test_client()
+    admin_client.post("/login", data={"email": "admin@alathub.test", "password": "admin-password-very-long"})
+    response = admin_client.post(f"/admin/company/{company_id}/suspend", data={"reason": "Dokumen legal tidak valid"})
+    assert response.status_code == 302
+    with app.app_context():
+        supplier = User.query.filter_by(email="suspend@company.test").one()
+        assert supplier.is_active is False
+        assert supplier.company.verification_status == "suspended"
+        event = AuditLog.query.filter_by(event="COMPANY_SUSPENDED", object_id=company_id).one()
+        assert event.details == "Dokumen legal tidak valid"
+    admin_client.post(f"/admin/company/{company_id}/restore")
+    with app.app_context():
+        supplier = User.query.filter_by(email="suspend@company.test").one()
+        assert supplier.is_active is True
+        assert supplier.company.verification_status == "verified"
+
+
+def test_admin_can_reject_pending_listing_with_reason(client, app):
+    register(client, "supplier", "reject-listing@company.test", "PT Reject Listing")
+    with app.app_context():
+        supplier = User.query.filter_by(email="reject-listing@company.test").one()
+        supplier.company.verification_status = "verified"
+        listing = Listing(company_id=supplier.company_id, listing_type="part", title="Filter Reject",
+            category="Spare Part", description="Filter", province="Kalimantan Timur", city="Balikpapan")
+        db.session.add(listing)
+        db.session.commit()
+        listing_id = listing.id
+    admin_client = app.test_client()
+    admin_client.post("/login", data={"email": "admin@alathub.test", "password": "admin-password-very-long"})
+    response = admin_client.post(f"/admin/listing/{listing_id}/reject", data={"reason": "Foto dan spesifikasi tidak memadai"})
+    assert response.status_code == 302
+    with app.app_context():
+        assert db.session.get(Listing, listing_id).status == "rejected"
+        event = AuditLog.query.filter_by(event="LISTING_REJECTED", object_id=listing_id).one()
+        assert event.details == "Foto dan spesifikasi tidak memadai"
+
 def test_admin_audit_trail_is_admin_only_and_filterable(client, app):
     with app.app_context():
         db.session.add(AuditLog(event="TEST_AUDIT_EVENT", object_type="test", object_id=42, details="Aktivitas uji"))
