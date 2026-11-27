@@ -1,3 +1,5 @@
+> **Catatan:** Dokumen ini adalah catatan historis atas arsip MVP awal yang diperiksa sebelum pengembangan lanjutan. Temuan di bawah tidak menggambarkan seluruh kondisi repository saat ini; banyak kontrol dan alur yang disebut belum tersedia telah dibangun setelah baseline tersebut. Gunakan README.md, docs/ROADMAP.md, dan pengujian terkini untuk status implementasi sekarang.
+
 # Local MVP Baseline Review
 
 Source inspected: AlatHub_Marketplace_MVP_Deploy ZIP archive supplied in this conversation.
