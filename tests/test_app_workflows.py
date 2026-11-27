@@ -175,3 +175,39 @@ def test_listing_contact_details_are_rejected_in_structured_fields(client, app):
     assert b"memuat informasi kontak" in response.data
     with app.app_context():
         assert Listing.query.filter_by(company_id=User.query.filter_by(email="supplier@company.test").one().company_id).count() == 0
+
+
+
+def test_rfq_messages_stay_in_platform_and_block_contact_exchange(client, app):
+    register(client, "buyer", "buyer@company.test", "PT Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="buyer@company.test").one()
+        supplier_company = Company(name="PT Supplier", province="Kalimantan Timur",
+                                   city="Balikpapan", verification_status="verified")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Rental excavator",
+            category="Excavator", description="Rental unit", quantity=1, unit="unit",
+            province="Kalimantan Timur", city="Balikpapan")
+        db.session.add_all([supplier_company, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=1000000, lead_time="3 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.commit()
+        rfq_id, supplier_id = rfq.id, supplier_company.id
+
+    blocked = client.post(f"/rfq/{rfq_id}/messages", data={
+        "recipient_company_id": str(supplier_id),
+        "body": "Silakan hubungi WA 0812-3456-7890",
+    }, follow_redirects=True)
+    assert blocked.status_code == 200
+    assert b"memuat informasi kontak" in blocked.data
+
+    sent = client.post(f"/rfq/{rfq_id}/messages", data={
+        "recipient_company_id": str(supplier_id),
+        "body": "Mohon konfirmasi ketersediaan unit dan jadwal mobilisasi.",
+    }, follow_redirects=True)
+    assert sent.status_code == 200
+    assert b"Pesan tersimpan di kanal komunikasi AlatHub" in sent.data
+    with app.app_context():
+        from app import RFQMessage
+        assert RFQMessage.query.filter_by(rfq_id=rfq_id).count() == 1
