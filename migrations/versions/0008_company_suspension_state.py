@@ -26,9 +26,9 @@ def upgrade():
             sa.Column("suspended_from_status", sa.String(length=24), nullable=True),
         )
     # Existing suspended companies cannot be unambiguously reconstructed.
-    # Use verified as the legacy restoration behavior for those records only.
+    # Use pending as a fail-safe for legacy records without a recoverable prior status.
     op.execute(sa.text(
-        "UPDATE company SET suspended_from_status = 'verified' "
+        "UPDATE company SET suspended_from_status = 'pending' "
         "WHERE verification_status = 'suspended' AND suspended_from_status IS NULL"
     ))
 
