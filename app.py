@@ -2903,7 +2903,8 @@ def create_app(test_config=None):
                     and latest_account_event.event == "USER_ACCOUNT_SUSPENDED")
             )
         db.session.add(AuditLog(actor_user_id=current_user.id, event="COMPANY_RESTORED",
-            object_type="company", object_id=company.id))
+            object_type="company", object_id=company.id,
+            details=f"Status kepatuhan dipulihkan ke: {prior_status}."))
         db.session.commit()
         return redirect(url_for("admin_dashboard"))
 
