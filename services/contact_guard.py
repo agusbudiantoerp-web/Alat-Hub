@@ -1,6 +1,7 @@
 """Heuristic guard against exchanging contact details outside AlatHub."""
 from __future__ import annotations
 import re
+import unicodedata
 from dataclasses import dataclass
 
 PATTERNS = (
@@ -18,15 +19,31 @@ class ContactScan:
     masked_text: str
 
 
+def _normalize_for_contact_scan(value: str | None) -> str:
+    """Normalize common Unicode and bracketed-contact evasions before scanning."""
+    normalized = unicodedata.normalize("NFKC", value or "")
+    # Remove zero-width and directional formatting characters often used to split tokens.
+    normalized = "".join(
+        char for char in normalized
+        if unicodedata.category(char) != "Cf"
+    )
+    normalized = re.sub(r"(?i)\\s*[\\[(\\{]\\s*at\\s*[\\])\\}]\\s*", "@", normalized)
+    normalized = re.sub(r"(?i)\\s*[\\[(\\{]\\s*dot\\s*[\\])\\}]\\s*", ".", normalized)
+    return normalized
+
+
 def scan_contact_text(value: str | None) -> ContactScan:
-    masked = value or ""
+    original = value or ""
+    normalized = _normalize_for_contact_scan(original)
     found = []
+    masked = normalized
     for category, pattern in PATTERNS:
-        if pattern.search(masked):
+        if pattern.search(normalized):
             found.append(category)
             masked = pattern.sub("[kontak disembunyikan]", masked)
-    return ContactScan(bool(found), tuple(dict.fromkeys(found)), masked)
-
+    # Keep the returned text safe even if normalization changed its representation.
+    return ContactScan(bool(found), tuple(dict.fromkeys(found)),
+        "[kontak disembunyikan]" if found else original)
 
 def require_platform_safe_text(value: str | None) -> str:
     result = scan_contact_text(value)
