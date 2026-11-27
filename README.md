@@ -23,6 +23,7 @@ verification, qualified RFQs, supplier quotations, and platform-recorded orders.
 - User-scoped in-app notifications for incoming quotations, quote decisions, accepted orders, messages, order status changes, and disputes.
 - Supplier-managed service-area provinces, normalized against Indonesia's 38 official province names, to match RFQs beyond the supplier's home province.
 - Database-readiness health endpoint and baseline HTTP security headers.
+- Admin-only audit trail page with event-type filtering and a bounded latest-200 activity view.
 - Render deployment blueprint and automated test workflow.
 
 ## Local setup
@@ -96,7 +97,7 @@ coverage, and auditable contact disclosure after order award.
 - Payment collection, escrow, payouts, and commission settlement are not implemented.
 - Order lifecycle supports supplier confirmation, in-progress, buyer completion, and limited pre-progress cancellation. In-platform dispute intake and admin resolution are implemented; delivery evidence, SLA handling, and richer status history views remain incomplete.
 - Multi-line RFQs, quotation comparison tools, attachments, and external notification delivery remain incomplete.
-- Admin suspension, rejection reasons, complaint handling, and a complete searchable audit interface remain incomplete.
+- Admin suspension, rejection reasons, and complaint handling remain incomplete. The audit interface currently shows the latest 200 events with event-type filtering; date ranges, export, and deeper search remain incomplete.
 - Database migrations and comprehensive PostgreSQL integration tests are still required.
 - Uploaded document/image scanning and object storage are not implemented.
 - Privacy policy, terms, supplier/buyer agreements, and operational support procedures
