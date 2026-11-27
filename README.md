@@ -25,6 +25,7 @@ verification, qualified RFQs, supplier quotations, and platform-recorded orders.
 - Database-readiness health endpoint and baseline HTTP security headers.
 - Admin-only audit trail page with event-type filtering and a bounded latest-200 activity view.
 - Admin moderation dashboard supports keyword search across company/listing/location, status filters, and bounded result sets to keep the review queue manageable.
+- Admin can manage individual non-admin member accounts without suspending the entire verified company; every account status change is recorded in the audit trail.
 - Render deployment blueprint and automated test workflow.
 
 ## Local setup
@@ -98,7 +99,7 @@ coverage, and auditable contact disclosure after order award.
 - Payment collection, escrow, payouts, and commission settlement are not implemented.
 - Order lifecycle supports supplier confirmation, in-progress, buyer completion, and limited pre-progress cancellation. In-platform dispute intake and admin resolution are implemented; delivery evidence, SLA handling, and richer status history views remain incomplete.
 - Multi-line RFQs, quotation comparison tools, attachments, and external notification delivery remain incomplete.
-- Admin company rejection/suspension/restoration and listing rejection with mandatory audited reasons are implemented. Company-level suspension deactivates company users; active sessions are forced to log out. Dedicated account-level suspension and complaint SLA management remain incomplete. The audit interface currently shows the latest 200 events with event-type filtering; date ranges, export, and deeper search remain incomplete.
+- Admin company rejection/suspension/restoration and listing rejection with mandatory audited reasons are implemented. Company-level suspension deactivates company users; active sessions are forced to log out. Admin can also suspend/restore an individual non-admin member of a verified company with an audited reason; the affected session is forced to log out on its next request. Administrator accounts are protected from this ordinary moderation route. Complaint SLA management remains incomplete. The audit interface currently shows the latest 200 events with event-type filtering; date ranges, export, and deeper search remain incomplete.
 - Database migrations and comprehensive PostgreSQL integration tests are still required.
 - Uploaded document/image scanning and object storage are not implemented.
 - Privacy policy, terms, supplier/buyer agreements, and operational support procedures
