@@ -1439,7 +1439,7 @@ def create_app(test_config=None):
                 db.session.commit()
                 flash(("Penawaran kedaluwarsa berhasil diperbarui di AlatHub." if expired_existing_quote else "Revisi penawaran tersimpan di AlatHub.") if existing_quote else "Penawaran terkirim melalui AlatHub.")
                 return redirect(url_for("dashboard"))
-            except (ValueError, TypeError) as exc:
+            except (ValueError, TypeError, InvalidOperation) as exc:
                 db.session.rollback()
                 flash(str(exc))
         existing_quote = Quote.query.filter_by(rfq_id=rfq.id, supplier_company_id=company.id).first()
