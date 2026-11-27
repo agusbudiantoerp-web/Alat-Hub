@@ -494,6 +494,13 @@ def current_commission_bps():
         return 0
 
 
+def quote_items_subtotal(quote):
+    lines = list(quote.items)
+    if lines:
+        return sum((Decimal(str(line.line_total)) for line in lines), Decimal("0.00"))
+    return Decimal(str(quote.unit_price)) * Decimal(str(quote.rfq.quantity))
+
+
 def ensure_commission_snapshot(order, actor_user_id=None):
     existing = CommissionLedger.query.filter_by(order_id=order.id).first()
     if existing:
@@ -501,7 +508,7 @@ def ensure_commission_snapshot(order, actor_user_id=None):
     quote = db.session.get(Quote, order.quote_id)
     if quote is None:
         return None
-    basis = Decimal(str(quote.unit_price)) * Decimal(str(quote.rfq.quantity))
+    basis = quote_items_subtotal(quote)
     bps = current_commission_bps()
     amount = (basis * Decimal(bps) / Decimal(10000)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     ledger = CommissionLedger(order_id=order.id, supplier_company_id=order.supplier_company_id,
@@ -523,7 +530,7 @@ def ensure_order_invoice(order, actor_user_id=None):
     if quote is None:
         return None
     rfq = quote.rfq
-    subtotal = quote.unit_price * rfq.quantity
+    subtotal = quote_items_subtotal(quote)
     invoice = OrderInvoice(order_id=order.id,
         invoice_number=f"AH-PRO-{datetime.now(timezone.utc):%Y%m%d}-{order.id:06d}",
         buyer_name=rfq.buyer_company.name, supplier_name=quote.supplier_company.name,
@@ -533,6 +540,15 @@ def ensure_order_invoice(order, actor_user_id=None):
         total_amount=subtotal + quote.tax_amount + quote.delivery_charge, currency=quote.currency)
     db.session.add(invoice)
     db.session.flush()
+    if quote.items:
+        for line in quote.items:
+            db.session.add(OrderItem(order_id=order.id, position=line.position,
+                description=line.description, quantity=line.quantity, unit=line.unit,
+                unit_price=line.unit_price, line_total=line.line_total))
+    else:
+        db.session.add(OrderItem(order_id=order.id, position=1, description=rfq.title,
+            quantity=rfq.quantity, unit=rfq.unit, unit_price=quote.unit_price,
+            line_total=subtotal))
     db.session.add(AuditLog(actor_user_id=actor_user_id, event="PROFORMA_INVOICE_CREATED",
         object_type="order", object_id=order.id, details=f"Proforma {invoice.invoice_number}"))
     return invoice
@@ -1041,9 +1057,30 @@ def create_app(test_config=None):
             try:
                 title = bounded_platform_text(request.form.get("title"), "Judul RFQ", 180, required=True)
                 description = bounded_platform_text(request.form.get("description"), "Deskripsi", 5000)
-                quantity = float(request.form.get("quantity", "0"))
-                if not math.isfinite(quantity) or quantity <= 0 or quantity > 1_000_000_000:
-                    raise ValueError("Kuantitas harus berupa angka positif yang valid.")
+                item_descriptions = request.form.getlist("item_description")
+                item_quantities = request.form.getlist("item_quantity")
+                item_units = request.form.getlist("item_unit")
+                parsed_items = []
+                if item_descriptions:
+                    if not (len(item_descriptions) == len(item_quantities) == len(item_units)):
+                        raise ValueError("Rincian item RFQ tidak lengkap.")
+                    for index, (raw_desc, raw_qty, raw_unit) in enumerate(zip(item_descriptions, item_quantities, item_units), 1):
+                        if not raw_desc.strip() and not raw_qty.strip() and not raw_unit.strip():
+                            continue
+                        item_desc = bounded_platform_text(raw_desc, f"Nama item {index}", 240, required=True)
+                        item_qty = Decimal(raw_qty)
+                        item_unit = bounded_platform_text(raw_unit, f"Satuan item {index}", 40, required=True)
+                        if not item_qty.is_finite() or item_qty <= 0 or item_qty > Decimal("1000000000"):
+                            raise ValueError(f"Kuantitas item {index} harus positif dan valid.")
+                        parsed_items.append((item_desc, item_qty, item_unit))
+                if not parsed_items:
+                    quantity = Decimal(request.form.get("quantity", "0"))
+                    if not quantity.is_finite() or quantity <= 0 or quantity > Decimal("1000000000"):
+                        raise ValueError("Minimal satu item RFQ dengan kuantitas positif wajib diisi.")
+                    parsed_items = [(title, quantity, bounded_platform_text(request.form.get("unit", "unit"), "Satuan RFQ", 40, required=True))]
+                if len(parsed_items) > 10:
+                    raise ValueError("Maksimal 10 item dalam satu RFQ.")
+                quantity = sum((row[1] for row in parsed_items), Decimal("0"))
                 needed_date_raw = request.form.get("needed_date", "").strip()
                 needed_date = None
                 if needed_date_raw:
@@ -1059,6 +1096,9 @@ def create_app(test_config=None):
                     raise ValueError("Kategori dan satuan wajib diisi.")
                 db.session.add(rfq)
                 db.session.flush()
+                for position, (item_desc, item_qty, item_unit) in enumerate(parsed_items, 1):
+                    db.session.add(RFQItem(rfq_id=rfq.id, position=position,
+                        description=item_desc, quantity=item_qty, unit=item_unit))
                 db.session.add(AuditLog(actor_user_id=current_user.id, event="RFQ_CREATED", object_type="rfq", object_id=rfq.id))
                 # Notify only verified supplier companies with a published listing
                 # in the requested category and coverage for the buyer's province.
@@ -1089,10 +1129,14 @@ def create_app(test_config=None):
                 db.session.rollback()
                 flash(str(exc))
         return page("Buat RFQ", """<div class="panel"><h1>Buat RFQ</h1><form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <label>Kebutuhan</label><input name="title" required><label>Kategori (samakan dengan kategori supplier)</label><input name="category" required>
-        <label>Jumlah</label><input name="quantity" type="number" min="0.01" step="0.01" required><label>Satuan</label><input name="unit" value="unit" required>
+        <label>Judul kebutuhan</label><input name="title" required><label>Kategori utama (samakan dengan kategori supplier)</label><input name="category" required>
+        <h3>Daftar kebutuhan (maksimal 10 item)</h3><p>Isi minimal satu baris; baris kosong diabaikan.</p>
+        {% for i in range(10) %}<fieldset class="item"><legend>Item {{ i + 1 }}</legend>
+        <label>Nama / spesifikasi item</label><input name="item_description" maxlength="240" {% if i == 0 %}required{% endif %}>
+        <label>Kuantitas</label><input name="item_quantity" type="number" min="0.01" step="0.01" {% if i == 0 %}required{% endif %}>
+        <label>Satuan</label><input name="item_unit" maxlength="40" value="{% if i == 0 %}unit{% endif %}" {% if i == 0 %}required{% endif %}></fieldset>{% endfor %}
         <label>Tanggal kebutuhan (opsional)</label><input name="needed_date" type="date" min="{{ today }}">
-        <label>Spesifikasi / ruang lingkup</label><textarea name="description" required></textarea><button>Publikasikan RFQ</button></form></div>""", today=__import__("datetime").date.today().isoformat())
+        <label>Spesifikasi / ruang lingkup umum</label><textarea name="description" required></textarea><button>Publikasikan RFQ</button></form></div>""", today=__import__("datetime").date.today().isoformat())
 
     @app.post("/buyer/rfq/<int:rfq_id>/close")
     @role_required("buyer")
@@ -1320,13 +1364,28 @@ def create_app(test_config=None):
                 )
                 if existing_quote and existing_quote.status != "revision_requested" and not expired_existing_quote:
                     raise ValueError("Penawaran sudah ada dan masih berlaku; tunggu keputusan atau permintaan revisi buyer.")
-                price = float(request.form.get("unit_price", "0"))
-                tax_amount = float(request.form.get("tax_amount", "0") or 0)
-                delivery_charge = float(request.form.get("delivery_charge", "0") or 0)
-                if (not all(math.isfinite(value) for value in (price, tax_amount, delivery_charge))
-                    or price <= 0 or tax_amount < 0 or delivery_charge < 0
-                    or max(price, tax_amount, delivery_charge) > 1_000_000_000_000):
-                    raise ValueError("Harga dan biaya harus berupa angka positif yang valid.")
+                rfq_items = list(rfq.items)
+                if not rfq_items:
+                    rfq_items = [RFQItem(rfq_id=rfq.id, position=1, description=rfq.title,
+                        quantity=rfq.quantity, unit=rfq.unit)]
+                    db.session.add(rfq_items[0])
+                    db.session.flush()
+                quote_lines = []
+                for line in rfq_items:
+                    raw_price = request.form.get(f"item_price_{line.id}", "").strip()
+                    line_price = Decimal(raw_price or "0")
+                    if not line_price.is_finite() or line_price <= 0 or line_price > Decimal("1000000000000"):
+                        raise ValueError(f"Harga item '{line.description}' harus lebih dari nol dan valid.")
+                    line_total = (line_price * Decimal(str(line.quantity))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                    quote_lines.append((line, line_price, line_total))
+                subtotal = sum((row[2] for row in quote_lines), Decimal("0.00"))
+                price = (subtotal / Decimal(str(rfq.quantity))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                tax_amount = Decimal(request.form.get("tax_amount", "0") or "0")
+                delivery_charge = Decimal(request.form.get("delivery_charge", "0") or "0")
+                if (not tax_amount.is_finite() or not delivery_charge.is_finite()
+                    or tax_amount < 0 or delivery_charge < 0
+                    or max(tax_amount, delivery_charge) > Decimal("1000000000000")):
+                    raise ValueError("Pajak dan biaya pengiriman harus nol atau lebih dan valid.")
                 notes = bounded_platform_text(request.form.get("notes"), "Catatan penawaran", 2000)
                 warranty_terms = bounded_platform_text(request.form.get("warranty_terms"), "Ketentuan garansi", 500, required=True)
                 if not warranty_terms or len(warranty_terms) > 500:
@@ -1338,6 +1397,7 @@ def create_app(test_config=None):
                 if not lead_time:
                     raise ValueError("Lead time wajib diisi.")
                 if existing_quote:
+                    QuoteItem.query.filter_by(quote_id=existing_quote.id).delete(synchronize_session=False)
                     existing_quote.unit_price = price
                     existing_quote.tax_amount = tax_amount
                     existing_quote.delivery_charge = delivery_charge
@@ -1348,6 +1408,7 @@ def create_app(test_config=None):
                     existing_quote.revision += 1
                     existing_quote.status = "revised"
                     quote = existing_quote
+                    db.session.flush()
                     event_name = "QUOTE_RENEWED" if expired_existing_quote else "QUOTE_REVISED"
                 else:
                     quote = Quote(rfq_id=rfq.id, supplier_company_id=company.id, unit_price=price,
@@ -1357,6 +1418,10 @@ def create_app(test_config=None):
                     db.session.add(quote)
                     db.session.flush()
                     event_name = "QUOTE_SUBMITTED"
+                for position, (line, line_price, line_total) in enumerate(quote_lines, 1):
+                    db.session.add(QuoteItem(quote_id=quote.id, rfq_item_id=line.id,
+                        position=position, description=line.description, quantity=line.quantity,
+                        unit=line.unit, unit_price=line_price, line_total=line_total))
                 invitation = RFQInvitation.query.filter_by(
                     rfq_id=rfq.id, supplier_company_id=company.id
                 ).first()
@@ -1376,10 +1441,14 @@ def create_app(test_config=None):
         from datetime import date
         expired_existing_quote = bool(existing_quote and existing_quote.status in ("submitted", "revised") and existing_quote.valid_until < date.today())
         return page("Kirim penawaran", """<div class="panel"><h1>{{ rfq.title }}</h1><p>{{ rfq.description }}</p><p>Tanggal kebutuhan buyer: {{ rfq.needed_date or "Belum ditentukan" }}</p>
+        <h3>Harga per item</h3>
         {% if invitation and invitation.status == 'invited' %}<form method="post" action="{{ url_for('decline_rfq_invitation', rfq_id=rfq.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="secondary">Tolak undangan</button></form>{% endif %}
         {% if expired_existing_quote %}<p class="notice">Penawaran sebelumnya telah kedaluwarsa. Perbarui harga, biaya, lead time, dan masa berlaku untuk mengirim penawaran baru kepada buyer.</p>{% elif existing_quote %}<p>Revisi ke-{{ existing_quote.revision + 1 }} diminta buyer.</p>{% endif %}<form method="post">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Harga satuan (IDR)</label><input name="unit_price" type="number" min="1" value="{{ existing_quote.unit_price if existing_quote else '' }}" required>
-        <label>Pajak (IDR)</label><input name="tax_amount" type="number" min="0" step="0.01" value="0"><label>Biaya pengiriman / mobilisasi (IDR)</label><input name="delivery_charge" type="number" min="0" step="0.01" value="0"><label>Lead time / ketersediaan</label><input name="lead_time" required><label>Berlaku sampai</label><input name="valid_until" type="date" required>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% for line in rfq.items %}<fieldset class="item"><legend>{{ loop.index }}. {{ line.description }}</legend><p>Kebutuhan: {{ line.quantity }} {{ line.unit }}</p>
+        {% set prior = (existing_quote.items | selectattr('rfq_item_id', 'equalto', line.id) | list | first) if existing_quote else none %}
+        <label>Harga satuan item (IDR)</label><input name="item_price_{{ line.id }}" type="number" min="1" step="0.01" value="{{ prior.unit_price if prior else '' }}" required></fieldset>{% endfor %}
+        <label>Pajak total (IDR)</label><input name="tax_amount" type="number" min="0" step="0.01" value="0"><label>Biaya pengiriman / mobilisasi (IDR)</label><input name="delivery_charge" type="number" min="0" step="0.01" value="0"><label>Lead time / ketersediaan</label><input name="lead_time" required><label>Berlaku sampai</label><input name="valid_until" type="date" required>
         <label>Ketentuan garansi / dukungan purna jual (wajib; tulis “Tidak ada garansi” bila tidak berlaku)</label><input name="warranty_terms" maxlength="500" value="{{ existing_quote.warranty_terms if existing_quote else '' }}" required>
          <label>Catatan penawaran</label><textarea name="notes">{{ existing_quote.notes if existing_quote else '' }}</textarea><button>{{ 'Perbarui penawaran kedaluwarsa' if expired_existing_quote else ('Kirim revisi' if existing_quote else 'Kirim penawaran') }}</button></form></div>""", rfq=rfq, existing_quote=existing_quote, expired_existing_quote=expired_existing_quote, invitation=invitation)
 
