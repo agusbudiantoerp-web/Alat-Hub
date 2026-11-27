@@ -13,6 +13,7 @@ verification, qualified RFQs, supplier quotations, and platform-recorded orders.
 - Public marketplace only displays approved listings from verified companies.
 - Buyer RFQs and category/province-based supplier matching.
 - Supplier quotations with unit price, tax, delivery charge, lead time, and validity date.
+- Buyer can request a quotation revision, decline, or accept; supplier revisions update the quotation revision counter and audit trail.
 - Buyer quote acceptance creates an order record and audit event.
 - CSRF protection, login rate limits, secure cookie settings, and production SECRET_KEY enforcement.
 - Heuristic contact-detail detection on company registration, listing, RFQ, quotation, order-note, and RFQ-message text fields.
