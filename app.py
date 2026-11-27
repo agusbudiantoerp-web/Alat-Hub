@@ -1023,7 +1023,7 @@ def create_app(test_config=None):
             ).all()
         ]
         RFQInvitation.query.filter_by(rfq_id=rfq.id, status="invited").update(
-            {"status": "expired"}, synchronize_session=False
+            {"status": "expired", "status_changed_at": utcnow()}, synchronize_session=False
         )
         db.session.add(AuditLog(actor_user_id=current_user.id, event="RFQ_CLOSED",
             object_type="rfq", object_id=rfq.id, details="Buyer menutup RFQ; penawaran baru dihentikan dan undangan yang belum dijawab dikedaluwarsakan."))
