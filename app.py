@@ -38,11 +38,11 @@ def utcnow():
     return datetime.now(timezone.utc)
 
 
-def safe_form_text(field: str, default: str = "") -> str:
-    """Read and validate free-form text before it reaches records, logs, or notifications."""
+def safe_form_text(field: str, default: str = "", maximum: int = 400) -> str:
+    """Read, contact-screen, and bound moderation text before audit persistence."""
     value = request.form.get(field, default).strip()
     try:
-        return require_platform_safe_text(value)
+        return bounded_platform_text(value, field.replace("_", " ").capitalize(), maximum)
     except ValueError as exc:
         abort(400, description=str(exc))
 
