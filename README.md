@@ -158,3 +158,7 @@ Moderation yang memblokir input juga mencatat metadata konteks, akun pelaku, dan
 
 
 Admin AlatHub juga memiliki antrean mediasi untuk klaim garansi dan sengketa invoice komersial. Keputusan mediasi disimpan dalam riwayat invoice/klaim dan notifikasi dikirim ke kedua organisasi.
+
+
+## Pembayaran marketplace — status integrasi
+Pembayaran live belum diaktifkan. AlatHub tidak menahan dana sendiri. Kandidat arsitektur dan prasyarat onboarding provider, sub-account supplier, KYC, split rules, webhook, settlement, refund, dan chargeback dijelaskan di [PAYMENT_PROVIDER_READINESS.md](docs/PAYMENT_PROVIDER_READINESS.md). Nilai API key, webhook token, dan ID split rule tidak boleh ditebak atau disimpan di repository.
