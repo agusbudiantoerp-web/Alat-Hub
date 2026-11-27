@@ -196,6 +196,7 @@ class RFQInvitation(db.Model):
     invited_by_user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
     status = db.Column(db.String(24), nullable=False, default="invited")
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+    status_changed_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=True)
     __table_args__ = (
         db.UniqueConstraint("rfq_id", "supplier_company_id", name="uq_rfq_invitation_supplier"),
     )
@@ -1154,6 +1155,7 @@ def create_app(test_config=None):
         if invitation.status != "invited":
             abort(409, description="Undangan yang sudah dijawab atau diproses tidak dapat dibatalkan.")
         invitation.status = "withdrawn"
+        invitation.status_changed_at = utcnow()
         db.session.add(AuditLog(actor_user_id=current_user.id, event="RFQ_INVITATION_WITHDRAWN",
             object_type="rfq", object_id=rfq.id,
             details=f"Buyer membatalkan undangan supplier #{supplier_company_id}."))
@@ -1175,6 +1177,7 @@ def create_app(test_config=None):
         if rfq.status != "open" or invitation.status != "invited":
             abort(409, description="Undangan tidak lagi dapat ditolak.")
         invitation.status = "declined"
+        invitation.status_changed_at = utcnow()
         db.session.add(AuditLog(actor_user_id=current_user.id, event="RFQ_INVITATION_DECLINED",
             object_type="rfq", object_id=rfq.id,
             details=f"Supplier #{current_user.company_id} menolak undangan RFQ."))
@@ -1251,6 +1254,7 @@ def create_app(test_config=None):
                 ).first()
                 if invitation:
                     invitation.status = "quoted"
+                    invitation.status_changed_at = utcnow()
                 db.session.add(AuditLog(actor_user_id=current_user.id, event=event_name, object_type="quote", object_id=quote.id))
                 notify_company(rfq.buyer_company_id, "Penawaran baru" if not existing_quote else "Revisi penawaran",
                     f"Supplier mengirim penawaran untuk RFQ: {rfq.title}", url_for("buyer_rfq", rfq_id=rfq.id))
