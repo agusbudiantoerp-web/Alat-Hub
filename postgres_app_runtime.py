@@ -32,6 +32,7 @@ APPLICATION_MIGRATIONS = (
     (21, "warranty claims and append-only claim event history"),
     (22, "supplier commercial invoices and buyer acknowledgement events"),
     (23, "cross-workflow contact moderation metadata audit"),
+    (24, "private immutable transaction evidence attachments"),
 )
 
 
@@ -142,9 +143,15 @@ def initialize_postgres_database(
         "cross-workflow contact moderation metadata audit",
         contact_moderation_path.read_text(encoding="utf-8"),
     )
+    transaction_attachments_path=Path(__file__).resolve().parent / "migrations" / "postgres" / "0012_transaction_attachments.sql"
+    transaction_attachments_migration=Migration(
+        12,
+        "private immutable transaction evidence attachments",
+        transaction_attachments_path.read_text(encoding="utf-8"),
+    )
     applied = apply_migrations(
         connection,
-        [migration, active_disputes_migration, quote_history_migration, company_accounts_migration, conversations_migration, site_visits_migration, company_quote_claims_migration, order_deliveries_migration, warranty_claims_migration, commercial_invoices_migration, contact_moderation_migration],
+        [migration, active_disputes_migration, quote_history_migration, company_accounts_migration, conversations_migration, site_visits_migration, company_quote_claims_migration, order_deliveries_migration, warranty_claims_migration, commercial_invoices_migration, contact_moderation_migration, transaction_attachments_migration],
     )
 
     timestamp = datetime.now(timezone.utc).isoformat()
