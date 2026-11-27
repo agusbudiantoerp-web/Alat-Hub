@@ -80,3 +80,22 @@ Penetapan entitlement listing supplier oleh admin.
 - `plan_code`: starter (default jika belum ada row, 10 listing), growth (50 listing), enterprise (tanpa batas).
 - `changed_by`, `changed_at`, `note`: admin penetap, waktu, dan catatan audit.
 Ini bukan sistem subscription billing. Tidak ada penagihan atau komisi otomatis.
+
+
+## transaction_attachments
+Bukti foto privat yang dikaitkan ke order dan record delivery, warranty claim, atau commercial invoice.
+- `order_id`, `scope_type`, `scope_id`: konteks transaksi dan record tujuan.
+- `company_id`, `uploader_id`: organisasi dan anggota pengunggah.
+- `stored_filename`: nama acak pada penyimpanan privat.
+- `original_filename`, `mime_type`, `byte_size`, `sha256`: metadata bukti yang sudah diproses ulang.
+- Record attachment immutable; file hanya diakses pihak aktif dari kedua organisasi pada order atau admin.
+
+## contact_moderation_appeals
+Banding pengguna terhadap event filter kontak yang dibuat atas input miliknya.
+- `moderation_event_id`, `appellant_id`: event yang diajukan banding dan pemiliknya.
+- `explanation`: konteks penjelasan tanpa menyalin informasi kontak.
+- `status`: pending, accepted, rejected.
+- `reviewer_id`, `decision_note`, `reviewed_at`: keputusan admin.
+
+## contact_moderation_appeal_events
+Riwayat pengajuan dan keputusan banding yang append-only; tidak menyimpan konten input asli yang diblokir.
