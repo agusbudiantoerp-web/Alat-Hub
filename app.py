@@ -1029,6 +1029,7 @@ def create_app(test_config=None):
         updates = OrderUpdate.query.filter_by(order_id=order.id).order_by(OrderUpdate.created_at.desc()).all()
         documents = OrderDocument.query.filter_by(order_id=order.id).order_by(OrderDocument.created_at.desc()).all()
         messages = OrderMessage.query.filter_by(order_id=order.id).order_by(OrderMessage.created_at.asc()).all()
+        refunds = PaymentRefund.query.join(PaymentRecord).filter(PaymentRecord.order_id == order.id).order_by(PaymentRefund.created_at.asc()).all()
         body = """
         <div class="panel"><h1>Order #{{ order.id }}</h1>
         <p>Status: {{ order.status }}</p><p>RFQ: {{ quote.rfq.title }}</p>
@@ -1037,6 +1038,9 @@ def create_app(test_config=None):
         {% endif %}
         <p><a class="btn" href="/orders/{{ order.id }}/invoice">Buka proforma invoice</a></p>
         {% if payment %}<p>Status pembayaran terakhir: <b>{{ payment.status }}</b> · Referensi {{ payment.transaction_reference }}</p>{% endif %}
+        {% if refunds %}<h2>Riwayat refund tercatat</h2>
+        {% for refund in refunds %}<article class="item"><b>Rp {{ refund.amount }}</b> · Referensi transfer {{ refund.transaction_reference }} · {{ refund.created_at }}<p>{{ refund.admin_note }}</p></article>{% endfor %}
+        {% endif %}
         {% if current_user.role == 'buyer' and not payment_locked and order.status != 'cancelled' %}
         <form method="post" action="/orders/{{ order.id }}/payments" class="item">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -1081,7 +1085,7 @@ def create_app(test_config=None):
         {% if order.status in ['created','supplier_confirmed'] %}<button name="status" value="cancelled">Batalkan order</button>{% endif %}
         </form>{% endif %}</div>
         """
-        return page("Detail Order", body, order=order, quote=quote, timeline=timeline, updates=updates, documents=documents, messages=messages, commission=CommissionLedger.query.filter_by(order_id=order.id).first(), payment=PaymentRecord.query.filter_by(order_id=order.id).order_by(PaymentRecord.created_at.desc()).first(), payment_locked=PaymentRecord.query.filter(PaymentRecord.order_id == order.id, PaymentRecord.status.in_(("submitted", "verified"))).first())
+        return page("Detail Order", body, order=order, quote=quote, timeline=timeline, updates=updates, documents=documents, messages=messages, commission=CommissionLedger.query.filter_by(order_id=order.id).first(), payment=PaymentRecord.query.filter_by(order_id=order.id).order_by(PaymentRecord.created_at.desc()).first(), payment_locked=PaymentRecord.query.filter(PaymentRecord.order_id == order.id, PaymentRecord.status.in_(("submitted", "verified"))).first(), refunds=refunds)
 
     @app.post("/buyer/quote/<int:quote_id>/decision")
     @role_required("buyer")
