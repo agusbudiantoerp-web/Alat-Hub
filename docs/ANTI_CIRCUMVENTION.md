@@ -38,6 +38,9 @@ move a transaction off-platform.
   in depth, not a guarantee against circumvention.
 - Store scan outcome, category, actor, object type, and timestamp in an audit/moderation
   event. Do not store the rejected raw contact string in ordinary logs.
+- Notification titles/bodies are screened centrally before persistence; unsafe payloads
+  are replaced with a generic in-platform message, and notification destinations must
+  be local application paths. Administrator moderation reasons use the same text guard.
 - Apply rate limits and moderation escalation to repeated attempts.
 - Validate administrator free-text rejection/suspension reasons with the same contact guard before storing them in audit history; privileged roles must not become an unfiltered path for contact details or external links.
 - Order PDF/JPG/PNG uploads are signature-checked and scanned with ClamAV INSTREAM before private storage. Scanner outage or invalid response fails closed; malware rejections create an audit event without storing the file. Production startup requires a configured ClamAV host.
