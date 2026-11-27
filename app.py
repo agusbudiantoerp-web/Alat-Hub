@@ -303,7 +303,7 @@ small,.muted{color:#667586}.flash{background:#fff3cd;padding:10px;border-radius:
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
 label{font-weight:600}.pill{font-size:12px;background:#eaf2fa;padding:4px 8px;border-radius:20px}
 </style></head><body><header><a class="brand" href="/">AlatHub</a><a href="/marketplace">Marketplace</a>
-{% if current_user.is_authenticated %}<a href="/dashboard">Dashboard</a>{% if current_user.role == 'supplier' %}<a href="/supplier/service-areas">Cakupan layanan</a>{% endif %}<a href="/notifications">Notifikasi{% if unread_notifications %} ({{ unread_notifications }}){% endif %}</a><form method="post" action="/logout" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Keluar</button></form>{% else %}<a href="/login">Masuk</a><a href="/register">Daftar</a>{% endif %}</header>
+{% if current_user.is_authenticated %}<a href="/dashboard">Dashboard</a>{% if current_user.role == "admin" %}<a href="/admin/payments">Verifikasi pembayaran</a>{% endif %}{% if current_user.role == 'supplier' %}<a href="/supplier/service-areas">Cakupan layanan</a>{% endif %}<a href="/notifications">Notifikasi{% if unread_notifications %} ({{ unread_notifications }}){% endif %}</a><form method="post" action="/logout" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Keluar</button></form>{% else %}<a href="/login">Masuk</a><a href="/register">Daftar</a>{% endif %}</header>
 <main>{% for message in get_flashed_messages() %}<div class="flash">{{ message }}</div>{% endfor %}{{ body|safe }}</main></body></html>
 """
 
@@ -847,6 +847,14 @@ def create_app(test_config=None):
         body = """
         <div class="panel"><h1>Order #{{ order.id }}</h1>
         <p>Status: {{ order.status }}</p><p>RFQ: {{ quote.rfq.title }}</p>
+        <p><a class="btn" href="/orders/{{ order.id }}/invoice">Buka proforma invoice</a></p>
+        {% if payment %}<p>Status pembayaran terakhir: <b>{{ payment.status }}</b> · Referensi {{ payment.transaction_reference }}</p>{% endif %}
+        {% if current_user.role == 'buyer' and not pending_payment and order.status != 'cancelled' %}
+        <form method="post" action="/orders/{{ order.id }}/payments" class="item">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>Referensi transfer bank (unggah bukti pada bagian dokumen order)</label>
+        <input name="transaction_reference" maxlength="120" required>
+        <button>Kirim konfirmasi pembayaran untuk diverifikasi</button></form>{% endif %}
         <p>Harga satuan: Rp {{ quote.unit_price }} per {{ quote.rfq.unit }}</p>
         <p>Estimasi total penawaran termasuk pajak dan mobilisasi: Rp {{ (quote.unit_price * quote.rfq.quantity) + quote.tax_amount + quote.delivery_charge }}</p>
         <p>Pajak: Rp {{ quote.tax_amount }} · Mobilisasi/pengiriman: Rp {{ quote.delivery_charge }}</p>
@@ -878,7 +886,7 @@ def create_app(test_config=None):
         {% if order.status in ['created','supplier_confirmed'] %}<button name="status" value="cancelled">Batalkan order</button>{% endif %}
         </form>{% endif %}</div>
         """
-        return page("Detail Order", body, order=order, quote=quote, timeline=timeline, updates=updates, documents=documents)
+        return page("Detail Order", body, order=order, quote=quote, timeline=timeline, updates=updates, documents=documents, payment=PaymentRecord.query.filter_by(order_id=order.id).order_by(PaymentRecord.created_at.desc()).first(), pending_payment=PaymentRecord.query.filter_by(order_id=order.id, status="submitted").first())
 
     @app.post("/buyer/quote/<int:quote_id>/decision")
     @role_required("buyer")
