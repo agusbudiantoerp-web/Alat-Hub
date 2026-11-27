@@ -7,7 +7,7 @@ Status repository: 28 November 2026. Ini adalah ringkasan implementasi yang terl
 - Registrasi/login buyer dan supplier, password hashing, role authorization, CSRF, rate limit login, secure cookies, dan production secret enforcement. Bootstrap administrator CLI memvalidasi email dan membatasi panjang nama perusahaan/kota sebelum meminta password atau menulis data.
 - Verifikasi, penolakan, suspend/restore perusahaan dan member; listing hanya dipublikasikan setelah review admin dan perusahaan terverifikasi.
 - Katalog alat berat, rental, dump truck, dan spare part; pencarian/filter; harga indikatif/stok; area layanan supplier.
-- RFQ buyer, supplier matching, undangan supplier khusus yang tervalidasi dan diaudit, penawaran/revisi/validity, quote comparison, keputusan buyer, dan pembuatan order.
+- RFQ buyer, supplier matching, undangan supplier khusus yang tervalidasi dan diaudit, penawaran/revisi/validity, quote comparison, keputusan buyer, dan pembuatan order. Pengiriman/revisi penawaran serta keputusan buyer memakai penguncian RFQ-first yang sama dengan penutupan dan award untuk mencegah race condition pada PostgreSQL.
 - Pesan RFQ/order dalam platform, notifikasi internal, audit trail, status order, milestone, sengketa, proforma invoice, dan dokumen privat peserta order.
 - Pembayaran manual: buyer submit referensi dan bukti, admin mencocokkan mutasi lalu verifikasi/menolak. Refund manual dicatat setelah transfer aktual; order/milestone dikunci setelah refund dimulai. Tidak ada gateway, escrow, payout, atau transfer otomatis.
 - Ledger komisi supplier dengan snapshot tarif, status due, waiver, dan pencatatan pembayaran manual.
