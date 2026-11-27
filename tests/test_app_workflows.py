@@ -185,10 +185,12 @@ def test_buyer_can_close_only_own_open_rfq_and_stop_supplier_quotes(client, app)
         other = User.query.filter_by(email="rfq-close-other@company.test").one()
         supplier_company = Company(name="PT RFQ Close Supplier", province="Kalimantan Timur",
             city="Balikpapan", verification_status="verified")
+        supplier = User(email="rfq-close-supplier@company.test", role="supplier", company=supplier_company)
+        supplier.set_password("correct-horse-battery-staple")
         rfq = RFQ(buyer_company_id=buyer.company_id, title="Rental Excavator 20 Ton",
             category="Excavator", description="Kebutuhan proyek", quantity=1, unit="unit",
             province="Kalimantan Timur", city="Balikpapan")
-        db.session.add_all([supplier_company, rfq])
+        db.session.add_all([supplier_company, supplier, rfq])
         db.session.flush()
         listing = Listing(company_id=supplier_company.id, listing_type="rental",
             title="Rental Excavator", category="Excavator", description="Unit siap kerja",
@@ -196,7 +198,6 @@ def test_buyer_can_close_only_own_open_rfq_and_stop_supplier_quotes(client, app)
         db.session.add(listing)
         db.session.commit()
         rfq_id = rfq.id
-        other_id = other.id
 
     assert client.post(f"/buyer/rfq/{rfq_id}/close").status_code == 302
     with app.app_context():
@@ -212,7 +213,7 @@ def test_buyer_can_close_only_own_open_rfq_and_stop_supplier_quotes(client, app)
 
     supplier_client = app.test_client()
     supplier_client.post("/login", data={
-        "email": "supplier@company.test", "password": "correct-horse-battery-staple"
+        "email": "rfq-close-supplier@company.test", "password": "correct-horse-battery-staple"
     })
     # A supplier cannot quote against a closed RFQ, even if its listing and coverage match.
     assert supplier_client.get(f"/supplier/rfq/{rfq_id}").status_code == 404
