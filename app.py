@@ -1068,7 +1068,7 @@ def create_app(test_config=None):
         <button>Unggah dokumen privat</button></form>{% endif %}
         <h2>Update pelaksanaan / serah terima</h2>
         {% for update in updates %}<article class="item"><b>{{ update.milestone }}</b><p>{{ update.description }}</p><small>{{ update.created_at }}</small></article>{% else %}<p>Belum ada update pelaksanaan.</p>{% endfor %}
-        {% if order.status not in ['cancelled'] %}<form method="post" action="/orders/{{ order.id }}/updates" class="item">
+        {% if order.status not in ['cancelled'] and not refunds %}<form method="post" action="/orders/{{ order.id }}/updates" class="item">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>Tahapan</label><select name="milestone" required>
         {% if current_user.company_id == order.supplier_company_id %}
@@ -1675,6 +1675,10 @@ def create_app(test_config=None):
             abort(404)
         if order.status == "cancelled":
             abort(409, description="Order yang dibatalkan tidak menerima update.")
+        if PaymentRefund.query.join(PaymentRecord).filter(
+            PaymentRecord.order_id == order.id
+        ).first() is not None:
+            abort(409, description="Update pelaksanaan dibekukan setelah refund mulai dicatat. Gunakan percakapan dan sengketa AlatHub untuk menyelesaikan kasus.")
         milestone = request.form.get("milestone", "").strip()
         supplier_milestones = {"mobilization", "dispatched", "arrived", "work_started", "handover"}
         buyer_milestones = {"received", "acceptance"}
