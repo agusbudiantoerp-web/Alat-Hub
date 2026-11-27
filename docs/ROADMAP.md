@@ -202,3 +202,6 @@ Filter awal kontak pribadi/tautan eksternal diperluas ke listing, RFQ, quotation
 
 
 Moderation block events juga dicatat sebagai metadata tanpa menyimpan isi yang ditolak, agar pola dan false positive dapat diaudit.
+
+
+Invoice disputed kini dapat dimediasi admin menjadi acknowledged atau void dengan catatan dan notifikasi kedua perusahaan.
