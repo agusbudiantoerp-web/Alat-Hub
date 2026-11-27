@@ -1402,7 +1402,7 @@ def company_create_invitation():
     buyer_roles={"company_admin","procurement_manager","procurement_staff","finance","viewer"}
     supplier_roles={"company_admin","supplier_manager","supplier_staff","finance","viewer"}
     allowed=buyer_roles if membership["account_type"]=="buyer" else supplier_roles
-    if (not re.fullmatch(r"[^@\s]+@[^\s@]+\.[^\s@]+,email)
+    if (not re.fullmatch(r"[^@\s]+@[^\s@]+\.[^\s@]+",email)
             or len(email)>254 or any(ch in email for ch in "\r\n") or role not in allowed):
         flash("Email atau hak akses undangan tidak valid.")
         return redirect(url_for("company_home"))
