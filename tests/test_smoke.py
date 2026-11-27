@@ -2744,9 +2744,9 @@ def test_order_message_reporting_and_admin_moderation(client):
         buyer_id=db().execute("SELECT id FROM users WHERE email='buyer-abuse@example.com'").fetchone()["id"]
         now="2026-11-27T00:00:00+00:00"
         rfq=db().execute("""INSERT INTO rfqs
-            (buyer_id,kind,deal_type,title,description,category,quantity,unit,location,specification,status,created_at)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (buyer_id,"equipment","sale","RFQ report test","test","Excavator",1,"unit","Bekasi","test","awarded",now))
+            (buyer_id,kind,deal_type,title,category,quantity,unit,location,specification,status,created_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+            (buyer_id,"equipment","sale","RFQ report test","Excavator",1,"unit","Bekasi","test","awarded",now))
         quote=db().execute("""INSERT INTO quotes
             (rfq_id,supplier_id,price,currency,price_unit,lead_time,valid_until,notes,status,created_at,updated_at)
             VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
