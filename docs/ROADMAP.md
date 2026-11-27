@@ -195,3 +195,7 @@ Buyer dapat membuka klaim garansi pada order yang telah selesai jika quotation y
 
 ### RC16 — Invoice komersial supplier
 Supplier dapat menerbitkan invoice order dengan validasi nilai terhadap PO; buyer dapat mengakui atau menyengketakan; supplier dapat membatalkan invoice yang belum diakui. Riwayat perubahan invoice append-only. Pembayaran belum diproses dan integrasi payment provider/settlement masih pekerjaan berikutnya.
+
+
+### RC17 — Contact moderation lintas alur
+Filter awal kontak pribadi/tautan eksternal diperluas ke listing, RFQ, quotation, pesan, kunjungan, pengiriman, sengketa, garansi, dan catatan invoice. Sistem belum melakukan OCR atau pemeriksaan file; pola regex dapat luput atau salah menandai konten teknis.
