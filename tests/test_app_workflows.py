@@ -3253,3 +3253,36 @@ def test_multi_item_rfq_quote_award_preserves_line_totals_in_order_and_invoice(a
         assert invoice.total_amount == Decimal("405.00")
         ledger = CommissionLedger.query.filter_by(order_id=order.id).one()
         assert ledger.basis_amount == Decimal("350.00")
+
+
+def test_refund_reference_is_unique_case_insensitively_at_database_layer(app):
+    with app.app_context():
+        company = Company(name="PT Refund Index Buyer", province="DKI Jakarta", city="Jakarta")
+        supplier = Company(name="PT Refund Index Supplier", province="DKI Jakarta", city="Jakarta")
+        buyer = User(email="refund-index-buyer@company.test", role="buyer", company=company)
+        rfq = RFQ(buyer_company=company, title="Refund reference uniqueness",
+            category="Spare Part", description="Database uniqueness test", quantity=1,
+            unit="pcs", province="DKI Jakarta", city="Jakarta")
+        db.session.add_all([company, supplier, buyer, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.id,
+            unit_price=100000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=company.id, supplier_company_id=supplier.id)
+        db.session.add(order)
+        db.session.flush()
+        payment = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=100000, transaction_reference="REFUND-INDEX-PAYMENT", status="verified")
+        db.session.add(payment)
+        db.session.flush()
+        db.session.add(PaymentRefund(payment_id=payment.id, recorded_by_user_id=buyer.id,
+            amount=1000, transaction_reference="BANK-REF-ABC", admin_note="First refund"))
+        db.session.commit()
+
+        db.session.add(PaymentRefund(payment_id=payment.id, recorded_by_user_id=buyer.id,
+            amount=1000, transaction_reference=" bank-ref-abc ", admin_note="Duplicate normalized ref"))
+        with pytest.raises(IntegrityError):
+            db.session.commit()
+        db.session.rollback()
