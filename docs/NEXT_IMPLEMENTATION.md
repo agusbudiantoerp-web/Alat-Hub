@@ -40,3 +40,16 @@ Do not advertise AlatHub as production-ready or invite real transactions until C
 - [x] Supplier dashboard reports indicative item match count using part-number preference and generic listing fallback.
 - [x] Multi-item quotation captures stock availability per requested line and records shortfall.
 - [ ] Stock reservation and decrement are not implemented; stock is a supplier declaration snapshot.
+
+
+## Work package 6 — Platform-mediated coordination and anti-bypass
+
+- [x] Remove buyer/supplier phone fields from counterpart quotation/order dashboard queries; render a clear private-contact message instead.
+- [x] Add regression assertions that accepted quotations and order transitions do not disclose counterpart phone numbers.
+- [x] Align README and security notes with the implemented privacy behavior; add a draft platform-use clause against deliberate circumvention of fees that were transparently agreed.
+- [ ] Build an authenticated, order-scoped message thread so users can coordinate without needing direct phone disclosure. Messages must be visible only to the order parties and authorized admin, append-only for audit, CSRF-protected, rate-limited, and notify the counterpart.
+- [ ] Add safe contact/URL detection and warning/blocking rules for phone numbers, emails, external payment instructions, and links in marketplace messages; allow an admin-reviewed exception process for legitimate delivery documents and contract details.
+- [ ] Add abuse reports, evidence retention, moderation actions, and a transparent policy before enabling any commercial anti-circumvention enforcement.
+- [ ] Run buyer/supplier privacy and order-message tests on an executing CI runner; test public listing, RFQ, quote, accepted order, order lifecycle, admin visibility, and data export boundaries.
+
+Contact masking is implemented as a friction and privacy control, not a guarantee against external discovery or off-platform negotiation. The MVP still does not hold funds or process supplier-buyer payments.
