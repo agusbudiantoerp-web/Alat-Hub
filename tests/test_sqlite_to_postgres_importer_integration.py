@@ -28,6 +28,20 @@ def test_full_sqlite_importer_migrates_and_verifies_a_real_database(tmp_path, mo
     source = sqlite3.connect(source_path)
     source.execute("PRAGMA foreign_keys=ON")
     source.executescript(schema_match.group(1))
+    transaction_source = Path("transaction_attachments.py").read_text(encoding="utf-8")
+    transaction_match = re.search(
+        r'TRANSACTION_ATTACHMENT_SCHEMA\\s*=\\s*"""([\\s\\S]*?)"""',
+        transaction_source,
+    )
+    assert transaction_match
+    source.executescript(transaction_match.group(1))
+    appeals_source = Path("contact_moderation_appeals.py").read_text(encoding="utf-8")
+    appeals_match = re.search(
+        r'CONTACT_APPEALS_SCHEMA\\s*=\\s*"""([\\s\\S]*?)"""',
+        appeals_source,
+    )
+    assert appeals_match
+    source.executescript(appeals_match.group(1))
     source.execute(
         "INSERT INTO users (id,email,password_hash,role,company,created_at) "
         "VALUES (41,'migration-probe@example.test','test-hash','buyer','Probe Co','2026-11-26')"
@@ -67,7 +81,7 @@ def test_full_sqlite_importer_migrates_and_verifies_a_real_database(tmp_path, mo
         # migration checksum and only seeds the legacy app migration history.
         # The importer records immutable schema baseline v1; runtime then
         # applies the separately versioned active-dispute index migration v2.
-        assert initialize_postgres_database(target) == [2]
+        assert initialize_postgres_database(target) == list(range(2, 14))
         assert initialize_postgres_database(target) == []
         active_dispute_index = target.execute(
             "SELECT indexname FROM pg_indexes WHERE schemaname=%s "
@@ -75,7 +89,7 @@ def test_full_sqlite_importer_migrates_and_verifies_a_real_database(tmp_path, mo
             (schema_name,),
         ).fetchone()
         assert active_dispute_index is not None
-        assert target.execute("SELECT count(*) FROM schema_migrations").fetchone()[0] == 14
+        assert target.execute("SELECT count(*) FROM schema_migrations").fetchone()[0] == 25
         assert target.execute(
             "SELECT email FROM users WHERE id=41"
         ).fetchone() == ("migration-probe@example.test",)
@@ -91,14 +105,14 @@ def test_full_sqlite_importer_migrates_and_verifies_a_real_database(tmp_path, mo
             "WHERE table_schema=%s AND table_type='BASE TABLE'",
             (schema_name,),
         ).fetchone()[0]
-        assert table_count == 23  # application schema plus migration ledger
+        assert table_count == 44  # 43 application tables plus migration ledger
         trigger_count = target.execute(
             "SELECT count(*) FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid "
             "JOIN pg_namespace n ON n.oid=c.relnamespace "
             "WHERE n.nspname=%s AND NOT t.tgisinternal",
             (schema_name,),
         ).fetchone()[0]
-        assert trigger_count == 7
+        assert trigger_count == 23
         ledger = target.execute(
             "SELECT version, checksum FROM alathub_schema_migrations"
         ).fetchone()
