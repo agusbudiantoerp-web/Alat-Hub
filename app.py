@@ -2152,6 +2152,7 @@ def render_conversation(scope_type,scope_id,other_user_id):
                    (scope_type,scope_id,actor_id,reason_code,created_at) VALUES(?,?,?,?,?)""",
                 (scope_type,scope_id,actor["id"],reason,now)
             )
+            record_contact_moderation("conversation",scope_id,reason)
             audit("conversation_contact_blocked",scope_type,scope_id,reason)
             db().commit()
             flash("Pesan tidak dikirim karena terdeteksi informasi kontak atau tautan di luar AlatHub. Hapus informasi kontak dan kirim ulang.")
@@ -2791,7 +2792,12 @@ def order_commercial_invoices(order_id):
                 flash("Nomor invoice, subtotal, pajak, atau tanggal jatuh tempo tidak valid.")
                 return redirect(request.url)
             total=subtotal+tax
-            if (not 3<=len(invoice_number)<=80 or contact_sharing_reason(invoice_number)
+            blocked_reason=contact_sharing_reason(invoice_number)
+            if blocked_reason:
+                record_contact_moderation("commercial_invoice",order_id,blocked_reason)
+                flash("Nomor invoice tidak boleh berisi informasi kontak atau tautan.")
+                return redirect(request.url)
+            if (not 3<=len(invoice_number)<=80
                     or not subtotal.is_finite() or not tax.is_finite()
                     or subtotal<=0 or tax<0 or total<=0 or total>Decimal("1e15")
                     or due_date<today_local() or due_date>(today_local()+timedelta(days=365))
@@ -3130,7 +3136,9 @@ def order_delivery_workspace(order_id):
                     or (eta is not None and eta<=datetime.now(timezone.utc))):
                 flash("Nama ekspedisi/armada, nomor referensi, atau estimasi tiba tidak valid. Estimasi tiba harus berada di masa depan.")
                 return redirect(request.url)
-            if contact_sharing_reason(carrier) or contact_sharing_reason(tracking):
+            blocked_reason=first_contact_reason((carrier,tracking))
+            if blocked_reason:
+                record_contact_moderation("order_delivery",order_id,blocked_reason)
                 flash("Kolom ekspedisi dan nomor referensi tidak boleh berisi nomor kontak, email, atau tautan pribadi.")
                 return redirect(request.url)
             cur=db().execute(
