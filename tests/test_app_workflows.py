@@ -289,7 +289,7 @@ def test_order_cannot_be_completed_while_dispute_is_open_or_under_review(client,
         dispute = db.session.get(Dispute, dispute_id)
         dispute.status = "resolved"
         dispute.resolution_note = "Resolved through AlatHub admin review"
-        dispute.resolved_at = utcnow()
+        dispute.resolved_at = datetime.now(timezone.utc)
         db.session.commit()
 
     completed = client.post(f"/orders/{order_id}/status", data={
