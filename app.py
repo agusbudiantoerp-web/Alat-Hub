@@ -1644,6 +1644,10 @@ def create_app(test_config=None):
         try:
             scan_upload(raw, app.config)
         except ValueError as exc:
+            db.session.add(AuditLog(actor_user_id=current_user.id, event="ORDER_DOCUMENT_MALWARE_REJECTED",
+                object_type="order", object_id=order.id,
+                details=f"Unggahan ditolak pemindai malware; ekstensi {extension}; ukuran {len(raw)} byte"))
+            db.session.commit()
             abort(400, description=str(exc))
         except RuntimeError as exc:
             app.logger.exception("Order document malware scan unavailable")
