@@ -14,3 +14,6 @@ The current migration chain includes `0005_unique_payment_reference`. It creates
 
 
 Revision `0006_rfq_invitations` adds a unique buyer-to-supplier invitation record for each RFQ/company pair. It records the inviting user and invitation state; the buyer can invite only verified suppliers with an approved matching-category listing and coverage for the RFQ province. Notifications stay inside AlatHub and do not expose buyer contact details.
+
+
+Revision `0007_rfq_invitation_status_timestamp` adds `status_changed_at` to RFQ invitations and backfills existing rows from `created_at`. New lifecycle transitions update this timestamp so invitation history can be audited chronologically.
