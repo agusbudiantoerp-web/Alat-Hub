@@ -1203,11 +1203,15 @@ def create_app(test_config=None):
     @role_required("supplier")
     @limiter.limit("20 per hour")
     def decline_rfq_invitation(rfq_id):
-        rfq = db.get_or_404(RFQ, rfq_id)
+        # Keep the RFQ-first lock order consistent with close, quote submission,
+        # and award so a decline cannot race past RFQ closure on PostgreSQL.
+        rfq = RFQ.query.filter_by(id=rfq_id).with_for_update().populate_existing().first_or_404()
+        if rfq.status != "open":
+            abort(409, description="RFQ sudah ditutup; undangan tidak lagi dapat ditolak.")
         invitation = RFQInvitation.query.filter_by(
             rfq_id=rfq.id, supplier_company_id=current_user.company_id
-        ).with_for_update().first_or_404()
-        if rfq.status != "open" or invitation.status != "invited":
+        ).with_for_update().populate_existing().first_or_404()
+        if invitation.status != "invited":
             abort(409, description="Undangan tidak lagi dapat ditolak.")
         invitation.status = "declined"
         invitation.status_changed_at = utcnow()
