@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import math
 import secrets
+import hashlib
 import csv
 from pathlib import Path
 from io import BytesIO, StringIO
@@ -113,7 +114,8 @@ class User(UserMixin, db.Model):
     company = db.relationship("Company", backref="users")
     email = db.Column(db.String(255), unique=True, nullable=False, index=True)
     password_hash = db.Column(db.String(255), nullable=False)
-    role = db.Column(db.String(20), nullable=False)
+    role = db.Column(db.String(20), nullable=False)  # buyer, supplier, admin: platform/business role
+    company_role = db.Column(db.String(20), nullable=False, default="owner")  # owner/admin/procurement/finance/staff
     is_active = db.Column(db.Boolean, default=True, nullable=False)
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
 
@@ -122,6 +124,22 @@ class User(UserMixin, db.Model):
 
     def check_password(self, password):
         return check_password_hash(self.password_hash, password)
+
+
+class CompanyInvitation(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    company_id = db.Column(db.Integer, db.ForeignKey("company.id"), nullable=False, index=True)
+    invited_by_user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    email = db.Column(db.String(255), nullable=False, index=True)
+    company_role = db.Column(db.String(20), nullable=False)
+    token_hash = db.Column(db.String(64), nullable=False, unique=True)
+    status = db.Column(db.String(20), nullable=False, default="pending")
+    expires_at = db.Column(db.DateTime(timezone=True), nullable=False)
+    accepted_by_user_id = db.Column(db.Integer, db.ForeignKey("user.id"))
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+    __table_args__ = (
+        db.UniqueConstraint("company_id", "email", "status", name="uq_company_invitation_email_status"),
+    )
 
 
 class Notification(db.Model):
@@ -618,6 +636,18 @@ def role_required(*roles):
     return decorator
 
 
+def company_role_required(*roles):
+    def decorator(fn):
+        @wraps(fn)
+        @login_required
+        def wrapped(*args, **kwargs):
+            if current_user.company_role not in roles:
+                abort(403)
+            return fn(*args, **kwargs)
+        return wrapped
+    return decorator
+
+
 BASE = """
 <!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{{ title }} · AlatHub</title><style>
@@ -631,7 +661,7 @@ small,.muted{color:#667586}.flash{background:#fff3cd;padding:10px;border-radius:
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
 label{font-weight:600}.pill{font-size:12px;background:#eaf2fa;padding:4px 8px;border-radius:20px}
 </style></head><body><header><a class="brand" href="/">AlatHub</a><a href="/marketplace">Marketplace</a>
-{% if current_user.is_authenticated %}<a href="/dashboard">Dashboard</a>{% if current_user.role == "admin" %}<a href="/admin/payments">Verifikasi pembayaran</a><a href="/admin/commission">Komisi AlatHub</a>{% endif %}{% if current_user.role == 'supplier' %}<a href="/supplier/service-areas">Cakupan layanan</a>{% endif %}<a href="/notifications">Notifikasi{% if unread_notifications %} ({{ unread_notifications }}){% endif %}</a><form method="post" action="/logout" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Keluar</button></form>{% else %}<a href="/login">Masuk</a><a href="/register">Daftar</a>{% endif %}</header>
+{% if current_user.is_authenticated %}<a href="/dashboard">Dashboard</a><a href="/company/team">Tim perusahaan</a>{% if current_user.role == "admin" %}<a href="/admin/payments">Verifikasi pembayaran</a><a href="/admin/commission">Komisi AlatHub</a>{% endif %}{% if current_user.role == 'supplier' %}<a href="/supplier/service-areas">Cakupan layanan</a>{% endif %}<a href="/notifications">Notifikasi{% if unread_notifications %} ({{ unread_notifications }}){% endif %}</a><form method="post" action="/logout" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Keluar</button></form>{% else %}<a href="/login">Masuk</a><a href="/register">Daftar</a>{% endif %}</header>
 <main>{% for message in get_flashed_messages() %}<div class="flash">{{ message }}</div>{% endfor %}{{ body|safe }}</main></body></html>
 """
 
@@ -760,7 +790,7 @@ def create_app(test_config=None):
                 flash("Email sudah terdaftar.")
             else:
                 company = Company(name=company_name, province=province, city=city)
-                user = User(email=email, role=role, company=company)
+                user = User(email=email, role=role, company=company, company_role="owner")
                 user.set_password(password)
                 db.session.add_all([company, user])
                 db.session.commit()
@@ -926,6 +956,138 @@ def create_app(test_config=None):
         <label>Provinsi tambahan</label><textarea name="provinces" rows="10" placeholder="DKI Jakarta&#10;Jawa Barat&#10;Kalimantan Selatan">{% for area in areas %}{{ area.province }}{% if not loop.last %}{{ '\n' }}{% endif %}{% endfor %}</textarea>
         <button>Simpan cakupan layanan</button></form></div>
         """, company=company, areas=areas)
+
+    @app.get("/company/team")
+    @login_required
+    def company_team():
+        members = User.query.filter_by(company_id=current_user.company_id).order_by(User.created_at.asc()).all()
+        invitations = CompanyInvitation.query.filter_by(
+            company_id=current_user.company_id, status="pending"
+        ).order_by(CompanyInvitation.created_at.desc()).all()
+        can_manage = current_user.company_role in ("owner", "admin")
+        return page("Tim Perusahaan", """
+        <section class="panel"><h1>Tim perusahaan</h1>
+        <p>Peran bisnis akun (buyer/supplier/admin) tetap terpisah dari jabatan internal perusahaan.</p>
+        <p>Jabatan internal: <b>{{ current_user.company_role }}</b></p>
+        {% if can_manage %}
+        <h2>Undang anggota</h2><form method="post" action="/company/team/invite">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>Email kerja anggota</label><input type="email" name="email" maxlength="254" required>
+        <label>Jabatan</label><select name="company_role">
+        <option value="admin">Admin perusahaan</option><option value="procurement">Procurement</option>
+        <option value="finance">Finance</option><option value="staff">Staff</option></select>
+        <button>Kirim undangan</button></form>
+        {% endif %}
+        <h2>Anggota aktif</h2>{% for member in members %}
+        <article class="item"><b>{{ member.email }}</b> · {{ member.company_role }} ·
+        {% if member.id == current_user.id %}Anda{% else %}{{ "Aktif" if member.is_active else "Nonaktif" }}{% endif %}
+        </article>{% endfor %}
+        <h2>Undangan menunggu</h2>{% for invitation in invitations %}
+        <article class="item">{{ invitation.email }} · {{ invitation.company_role }} · berlaku sampai {{ invitation.expires_at }}
+        {% if can_manage %}<form method="post" action="/company/team/invitation/{{ invitation.id }}/revoke">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Batalkan undangan</button></form>{% endif %}
+        </article>{% else %}<p class="muted">Tidak ada undangan aktif.</p>{% endfor %}
+        </section>
+        """, members=members, invitations=invitations, can_manage=can_manage)
+
+    @app.post("/company/team/invite")
+    @company_role_required("owner", "admin")
+    @limiter.limit("20 per hour")
+    def invite_company_member():
+        email_input = request.form.get("email", "").strip()
+        try:
+            if len(email_input) > 254:
+                raise ValueError("Email maksimal 254 karakter.")
+            email = validate_email(email_input, check_deliverability=False).normalized.lower()
+            invited_role = request.form.get("company_role", "")
+            if invited_role not in ("admin", "procurement", "finance", "staff"):
+                raise ValueError("Jabatan undangan tidak valid.")
+            if User.query.filter(func.lower(User.email) == email).first():
+                raise ValueError("Email sudah terdaftar sebagai pengguna AlatHub.")
+            pending = CompanyInvitation.query.filter_by(
+                company_id=current_user.company_id, email=email, status="pending"
+            ).first()
+            if pending and pending.expires_at > utcnow():
+                raise ValueError("Undangan untuk email tersebut masih aktif.")
+            if pending:
+                pending.status = "expired"
+            token = secrets.token_urlsafe(32)
+            invitation = CompanyInvitation(
+                company_id=current_user.company_id,
+                invited_by_user_id=current_user.id,
+                email=email,
+                company_role=invited_role,
+                token_hash=hashlib.sha256(token.encode("utf-8")).hexdigest(),
+                expires_at=utcnow() + timedelta(days=3),
+            )
+            db.session.add(invitation)
+            db.session.flush()
+            db.session.add(AuditLog(actor_user_id=current_user.id, event="COMPANY_MEMBER_INVITED",
+                object_type="company_invitation", object_id=invitation.id,
+                details=f"Undangan {invited_role} dikirim untuk {email}."))
+            db.session.commit()
+            invite_url = url_for("accept_company_invitation", token=token, _external=True)
+            flash("Undangan dibuat. Bagikan tautan privat berikut kepada anggota yang dituju: " + invite_url)
+        except (ValueError, EmailNotValidError) as exc:
+            db.session.rollback()
+            flash(str(exc))
+        return redirect(url_for("company_team"))
+
+    @app.post("/company/team/invitation/<int:invitation_id>/revoke")
+    @company_role_required("owner", "admin")
+    def revoke_company_invitation(invitation_id):
+        invitation = db.get_or_404(CompanyInvitation, invitation_id)
+        if invitation.company_id != current_user.company_id or invitation.status != "pending":
+            abort(404)
+        invitation.status = "revoked"
+        db.session.add(AuditLog(actor_user_id=current_user.id, event="COMPANY_INVITATION_REVOKED",
+            object_type="company_invitation", object_id=invitation.id,
+            details=f"Undangan untuk {invitation.email} dibatalkan."))
+        db.session.commit()
+        flash("Undangan dibatalkan.")
+        return redirect(url_for("company_team"))
+
+    @app.route("/company/invitation/<token>", methods=["GET", "POST"])
+    @limiter.limit("10 per hour")
+    def accept_company_invitation(token):
+        token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        invitation = CompanyInvitation.query.filter_by(token_hash=token_hash).first()
+        if not invitation or invitation.status != "pending" or invitation.expires_at <= utcnow():
+            if invitation and invitation.status == "pending":
+                invitation.status = "expired"
+                db.session.commit()
+            abort(404)
+        if request.method == "POST":
+            password = request.form.get("password", "")
+            if len(password) < 12:
+                flash("Password minimal 12 karakter.")
+            elif User.query.filter(func.lower(User.email) == invitation.email.lower()).first():
+                flash("Email sudah memiliki akun. Hubungi pemilik perusahaan untuk proses penggabungan akun.")
+            else:
+                company = db.session.get(Company, invitation.company_id)
+                user = User(email=invitation.email, role="buyer" if company and any(
+                    member.role == "buyer" for member in company.users
+                ) else "supplier", company_id=invitation.company_id,
+                    company_role=invitation.company_role)
+                user.set_password(password)
+                db.session.add(user)
+                db.session.flush()
+                invitation.status = "accepted"
+                invitation.accepted_by_user_id = user.id
+                db.session.add(AuditLog(actor_user_id=user.id, event="COMPANY_INVITATION_ACCEPTED",
+                    object_type="company_invitation", object_id=invitation.id,
+                    details=f"Anggota bergabung dengan jabatan {invitation.company_role}."))
+                db.session.commit()
+                login_user(user)
+                flash("Undangan diterima. Selamat bergabung dengan tim perusahaan.")
+                return redirect(url_for("company_team"))
+        return page("Terima Undangan", """
+        <section class="panel"><h1>Gabung ke {{ company.name }}</h1>
+        <p>Undangan untuk {{ invitation.email }} · Jabatan {{ invitation.company_role }}</p>
+        <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>Buat password (minimal 12 karakter)</label><input type="password" name="password" minlength="12" required>
+        <button>Terima undangan</button></form></section>
+        """, company=db.session.get(Company, invitation.company_id), invitation=invitation)
 
     @app.get("/dashboard")
     @login_required
