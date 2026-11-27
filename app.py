@@ -373,15 +373,29 @@ def create_app(test_config=None):
     @app.get("/marketplace")
     def marketplace():
         query = Listing.query.join(Company).filter(Listing.status == "published", Company.verification_status == "verified")
-        kind = request.args.get("type")
+        kind = request.args.get("type", "").strip()
+        category = request.args.get("category", "").strip()[:100]
+        province = request.args.get("province", "").strip()[:100]
+        search_text = request.args.get("q", "").strip()[:100]
         if kind in ("equipment", "rental", "truck", "part"):
             query = query.filter(Listing.listing_type == kind)
+        if category:
+            query = query.filter(func.lower(Listing.category) == category.lower())
+        if province:
+            query = query.filter(func.lower(Listing.province) == province.lower())
+        if search_text:
+            pattern = "%" + search_text.replace("%", "\\%").replace("_", "\\_") + "%"
+            query = query.filter(db.or_(Listing.title.ilike(pattern), Listing.description.ilike(pattern),
+                Listing.brand.ilike(pattern), Listing.model.ilike(pattern)))
         listings = query.order_by(Listing.created_at.desc()).limit(100).all()
         return page("Marketplace", """<h1>Marketplace</h1><p>Hanya listing aktif dari perusahaan terverifikasi yang ditampilkan.</p>
+        <form method="get" class="panel"><label>Kata kunci</label><input name="q" value="{{ search_text }}" placeholder="Excavator, hydraulic filter, dump truck">
+        <label>Jenis listing</label><select name="type"><option value="">Semua jenis</option><option value="equipment" {% if kind == 'equipment' %}selected{% endif %}>Jual alat berat</option><option value="rental" {% if kind == 'rental' %}selected{% endif %}>Rental</option><option value="truck" {% if kind == 'truck' %}selected{% endif %}>Dump truck</option><option value="part" {% if kind == 'part' %}selected{% endif %}>Spare part</option></select>
+        <label>Kategori</label><input name="category" value="{{ category }}"><label>Provinsi</label><input name="province" value="{{ province }}"><button>Cari listing</button> <a href="/marketplace">Reset</a></form>
         <div class="grid">{% for x in listings %}<article class="item"><span class="pill">{{ x.listing_type }}</span><h3>{{ x.title }}</h3>
         <p>{{ x.description }}</p><p>{{ x.category }} · {{ x.city }}, {{ x.province }}</p>
         {% if x.price_amount is not none %}<p><b>Harga indikatif: Rp {{ x.price_amount }}{% if x.price_unit %} / {{ x.price_unit }}{% endif %}</b></p>{% else %}<p><b>Harga melalui permintaan penawaran (RFQ)</b></p>{% endif %}
-        <small>{{ x.company.name }} · {{ x.condition or '—' }} · Stok/unit: {{ x.stock_qty }}</small></article>{% else %}<p>Belum ada listing tersedia.</p>{% endfor %}</div>""", listings=listings)
+        <small>{{ x.company.name }} · {{ x.condition or '—' }} · Stok/unit: {{ x.stock_qty }}</small></article>{% else %}<p>Belum ada listing tersedia.</p>{% endfor %}</div>""", listings=listings, kind=kind, category=category, province=province, search_text=search_text)
 
     @app.get("/notifications")
     @login_required
