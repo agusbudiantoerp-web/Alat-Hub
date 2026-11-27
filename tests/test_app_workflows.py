@@ -3540,3 +3540,28 @@ def test_company_finance_member_cannot_create_rfq_or_send_rfq_messages(client, a
     assert client.post(f"/rfq/{rfq_id}/messages", data={
         "body": "Mohon konfirmasi kebutuhan unit.",
     }).status_code == 403
+
+
+def test_company_invitation_cannot_be_accepted_after_company_suspension(client, app):
+    import re
+
+    register(client, "supplier", "suspended-invite-owner@company.test", "PT Suspended Invite")
+    response = client.post("/company/team/invite", data={
+        "email": "future-member@company.test", "company_role": "staff",
+    }, follow_redirects=True)
+    match = re.search(
+        r"http://localhost/company/invitation/([A-Za-z0-9_-]+)",
+        response.get_data(as_text=True),
+    )
+    assert match
+    token = match.group(1)
+
+    with app.app_context():
+        owner = User.query.filter_by(email="suspended-invite-owner@company.test").one()
+        owner.company.verification_status = "suspended"
+        db.session.commit()
+
+    assert app.test_client().get(f"/company/invitation/{token}").status_code == 404
+    with app.app_context():
+        assert User.query.filter_by(email="future-member@company.test").count() == 0
+        assert CompanyInvitation.query.one().status == "pending"
