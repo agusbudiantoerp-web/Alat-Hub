@@ -120,3 +120,8 @@ operasional dan legal selesai diverifikasi.
 - [x] Menolak referensi transfer yang sudah pernah dipakai pada pengajuan pembayaran lain setelah normalisasi spasi dan kapitalisasi.
 - [x] Memeriksa ulang referensi sebelum admin mengesahkan pembayaran untuk mencegah satu referensi bank disahkan pada dua order.
 - [x] Regression test untuk referensi yang sama dengan variasi huruf besar/kecil dan spasi.
+
+
+## Gerbang pembayaran order (implemented)
+- [x] Admin tidak dapat melewati verifikasi pembayaran untuk memulai atau menyelesaikan order.
+- [x] Regression test memastikan transisi `in_progress` dan `completed` ditolak bila tidak ada pembayaran terverifikasi.
