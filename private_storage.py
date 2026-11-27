@@ -101,7 +101,7 @@ def delete_private_object(filename, root, namespace="order-evidence"):
     if _backend() == "s3":
         _s3_client().delete_object(Bucket=_bucket(), Key=key)
         return
-    folder = (Path(root).resolve() / "private" / "order-evidence").resolve()
+    folder = (Path(root).resolve() / "private" / namespace).resolve()
     target = (folder / filename).resolve()
     if target.parent != folder:
         raise ValueError("Private object path escaped storage root")
