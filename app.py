@@ -1016,8 +1016,11 @@ def create_app(test_config=None):
         if Order.query.filter_by(rfq_id=rfq.id).first():
             abort(409, description="RFQ yang sudah menjadi order tidak dapat ditutup.")
         rfq.status = "closed"
+        RFQInvitation.query.filter_by(rfq_id=rfq.id, status="invited").update(
+            {"status": "expired"}, synchronize_session=False
+        )
         db.session.add(AuditLog(actor_user_id=current_user.id, event="RFQ_CLOSED",
-            object_type="rfq", object_id=rfq.id, details="Buyer menutup RFQ; penawaran baru dihentikan."))
+            object_type="rfq", object_id=rfq.id, details="Buyer menutup RFQ; penawaran baru dihentikan dan undangan yang belum dijawab dikedaluwarsakan."))
         supplier_ids = {quote.supplier_company_id for quote in rfq.quotes}
         for supplier_id in supplier_ids:
             notify_company(supplier_id, "RFQ ditutup",
