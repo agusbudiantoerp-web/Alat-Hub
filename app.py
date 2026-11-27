@@ -38,6 +38,22 @@ class Company(db.Model):
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
 
 
+class CompanyServiceArea(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    company_id = db.Column(db.Integer, db.ForeignKey("company.id"), nullable=False, index=True)
+    province = db.Column(db.String(100), nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+    __table_args__ = (db.UniqueConstraint("company_id", "province", name="uq_company_service_province"),)
+
+
+def supplier_covers_province(company_id, base_province, target_province):
+    if base_province.strip().casefold() == target_province.strip().casefold():
+        return True
+    return CompanyServiceArea.query.filter_by(
+        company_id=company_id, province=target_province
+    ).first() is not None
+
+
 class User(UserMixin, db.Model):
     id = db.Column(db.Integer, primary_key=True)
     company_id = db.Column(db.Integer, db.ForeignKey("company.id"), nullable=False)
@@ -209,7 +225,7 @@ small,.muted{color:#667586}.flash{background:#fff3cd;padding:10px;border-radius:
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
 label{font-weight:600}.pill{font-size:12px;background:#eaf2fa;padding:4px 8px;border-radius:20px}
 </style></head><body><header><a class="brand" href="/">AlatHub</a><a href="/marketplace">Marketplace</a>
-{% if current_user.is_authenticated %}<a href="/dashboard">Dashboard</a><a href="/notifications">Notifikasi{% if unread_notifications %} ({{ unread_notifications }}){% endif %}</a><form method="post" action="/logout" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Keluar</button></form>{% else %}<a href="/login">Masuk</a><a href="/register">Daftar</a>{% endif %}</header>
+{% if current_user.is_authenticated %}<a href="/dashboard">Dashboard</a>{% if current_user.role == 'supplier' %}<a href="/supplier/service-areas">Cakupan layanan</a>{% endif %}<a href="/notifications">Notifikasi{% if unread_notifications %} ({{ unread_notifications }}){% endif %}</a><form method="post" action="/logout" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Keluar</button></form>{% else %}<a href="/login">Masuk</a><a href="/register">Daftar</a>{% endif %}</header>
 <main>{% for message in get_flashed_messages() %}<div class="flash">{{ message }}</div>{% endfor %}{{ body|safe }}</main></body></html>
 """
 
@@ -366,6 +382,47 @@ def create_app(test_config=None):
         db.session.commit()
         return redirect(url_for("notifications"))
 
+    @app.route("/supplier/service-areas", methods=["GET", "POST"])
+    @role_required("supplier")
+    def supplier_service_areas():
+        company = current_user.company
+        if request.method == "POST":
+            raw = request.form.get("provinces", "")
+            if len(raw) > 4000:
+                flash("Daftar provinsi terlalu panjang.")
+                return redirect(url_for("supplier_service_areas"))
+            provinces = list(dict.fromkeys(
+                item.strip() for item in raw.splitlines() if item.strip()
+            ))
+            if len(provinces) > 38 or any(len(item) > 100 for item in provinces):
+                flash("Maksimal 38 provinsi, masing-masing maksimal 100 karakter.")
+                return redirect(url_for("supplier_service_areas"))
+            try:
+                cleaned = [require_platform_safe_text(item) for item in provinces]
+            except ValueError as exc:
+                flash(str(exc))
+                return redirect(url_for("supplier_service_areas"))
+            CompanyServiceArea.query.filter_by(company_id=company.id).delete()
+            for province in cleaned:
+                if province.casefold() != company.province.casefold():
+                    db.session.add(CompanyServiceArea(company_id=company.id, province=province))
+            db.session.add(AuditLog(actor_user_id=current_user.id, event="SUPPLIER_SERVICE_AREAS_UPDATED",
+                object_type="company", object_id=company.id))
+            db.session.commit()
+            flash("Cakupan layanan supplier diperbarui.")
+            return redirect(url_for("supplier_service_areas"))
+        areas = CompanyServiceArea.query.filter_by(company_id=company.id).order_by(
+            CompanyServiceArea.province.asc()
+        ).all()
+        return page("Cakupan Layanan", """
+        <div class="panel"><h1>Cakupan layanan nasional</h1>
+        <p>Provinsi domisili perusahaan otomatis termasuk. Tambahkan provinsi lain yang benar-benar dapat dilayani, satu provinsi per baris.</p>
+        <p><b>Provinsi utama:</b> {{ company.province }}</p>
+        <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>Provinsi tambahan</label><textarea name="provinces" rows="10" placeholder="DKI Jakarta&#10;Jawa Barat&#10;Kalimantan Selatan">{% for area in areas %}{{ area.province }}{% if not loop.last %}{{ '\n' }}{% endif %}{% endfor %}</textarea>
+        <button>Simpan cakupan layanan</button></form></div>
+        """, company=company, areas=areas)
+
     @app.get("/dashboard")
     @login_required
     def dashboard():
@@ -378,7 +435,9 @@ def create_app(test_config=None):
             company = current_user.company
             rfqs = RFQ.query.filter(RFQ.status == "open", RFQ.category.in_(
                 db.session.query(Listing.category).filter_by(company_id=company.id, status="published")
-            ), RFQ.province == company.province, company.verification_status == "verified").order_by(RFQ.created_at.desc()).all()
+            ), db.or_(RFQ.province == company.province, RFQ.province.in_(
+                db.session.query(CompanyServiceArea.province).filter_by(company_id=company.id)
+            )), company.verification_status == "verified").order_by(RFQ.created_at.desc()).all()
             listings = Listing.query.filter_by(company_id=company.id).all()
             return page("Dashboard Supplier", """<h1>Dashboard Supplier</h1><p>Status perusahaan: {{ company.verification_status }}</p>
             <a class="btn" href="/supplier/listing/new">Tambah listing</a><h2>RFQ yang cocok</h2>
@@ -475,7 +534,7 @@ def create_app(test_config=None):
         rfq = db.get_or_404(RFQ, rfq_id)
         company = current_user.company
         eligible = Listing.query.filter_by(company_id=company.id, category=rfq.category, status="published").first()
-        if not eligible or company.province != rfq.province or rfq.status != "open" or company.verification_status != "verified":
+        if not eligible or not supplier_covers_province(company.id, company.province, rfq.province) or rfq.status != "open" or company.verification_status != "verified":
             abort(404)
         if request.method == "POST":
             try:
@@ -545,7 +604,7 @@ def create_app(test_config=None):
         is_eligible_supplier = (
             current_user.role == "supplier"
             and current_user.company.verification_status == "verified"
-            and current_user.company.province == rfq.province
+            and supplier_covers_province(current_user.company_id, current_user.company.province, rfq.province)
             and eligible_listing is not None
             and rfq.status == "open"
         )
