@@ -52,6 +52,41 @@ def test_registration_and_role_scoped_dashboard(client):
     assert client.get("/supplier/listing/new").status_code == 403
 
 
+def test_supplier_listing_accepts_indicative_price_and_stock(client, app):
+    register(client, "supplier", "listing-supplier@company.test", "PT Listing Supplier")
+    with app.app_context():
+        supplier = User.query.filter_by(email="listing-supplier@company.test").one()
+        supplier.company.verification_status = "verified"
+        db.session.commit()
+    response = client.post("/supplier/listing/new", data={
+        "title": "Excavator 20 ton", "listing_type": "rental", "category": "Excavator",
+        "description": "Rental excavator untuk proyek.", "price_amount": "2500000",
+        "price_unit": "per hari", "stock_qty": "3",
+    }, follow_redirects=True)
+    assert response.status_code == 200
+    with app.app_context():
+        listing = Listing.query.filter_by(title="Excavator 20 ton").one()
+        assert float(listing.price_amount) == 2500000
+        assert listing.price_unit == "per hari"
+        assert listing.stock_qty == 3
+        assert listing.status == "pending_review"
+
+
+def test_supplier_listing_rejects_invalid_stock(client, app):
+    register(client, "supplier", "invalid-stock@company.test", "PT Invalid Stock")
+    with app.app_context():
+        supplier = User.query.filter_by(email="invalid-stock@company.test").one()
+        supplier.company.verification_status = "verified"
+        db.session.commit()
+    response = client.post("/supplier/listing/new", data={
+        "title": "Hydraulic Filter", "listing_type": "part", "category": "Filter",
+        "description": "Filter hydraulic.", "stock_qty": "0",
+    }, follow_redirects=True)
+    assert response.status_code == 200
+    assert b"Jumlah unit/stok harus antara" in response.data
+    with app.app_context():
+        assert Listing.query.filter_by(title="Hydraulic Filter").count() == 0
+
 def test_supplier_cannot_see_rfq_without_matching_category(client, app):
     register(client, "supplier", "supplier@company.test", "PT Supplier")
     with app.app_context():
