@@ -1452,7 +1452,5 @@ def test_admin_audit_csv_export_is_private_filterable_and_formula_safe(client, a
     assert invalid.status_code == 400
 
     buyer_client = app.test_client()
-    buyer_client.post("/login", data={
-        "email": "buyer@company.test", "password": "correct-horse-battery-staple"
-    })
+    register(buyer_client, "buyer", "audit-export-buyer@company.test", "PT Audit Export Buyer")
     assert buyer_client.get("/admin/audit/export.csv").status_code == 403
