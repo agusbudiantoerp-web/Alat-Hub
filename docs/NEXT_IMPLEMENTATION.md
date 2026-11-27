@@ -123,3 +123,9 @@ Do not advertise AlatHub as production-ready or invite real transactions until C
 - [ ] OCR dan pemindaian file/attachment belum ada.
 - [ ] Deteksi obfuscation multi-lingual, human review, appeal, dan moderation dashboard masih perlu dikembangkan.
 - [ ] False positive/negative harus dievaluasi dalam acceptance test.
+
+
+### RC17.1 — audit metadata moderasi
+- [x] Tabel contact_moderation_events dan migrasi SQLite/PostgreSQL.
+- [x] Konteks, actor, dan reason code dicatat; teks kontak yang ditolak tidak disimpan.
+- [x] Regression test memverifikasi event metadata pada percakapan.
