@@ -60,3 +60,13 @@ Contact masking is implemented as a friction and privacy control, not a guarante
 - [x] Message abuse report creation now relies on the partial unique index with an atomic `INSERT ... ON CONFLICT ... DO NOTHING RETURNING`, preventing concurrent duplicate submissions from surfacing as an unhandled database exception.
 - [x] The focused smoke fixture now matches the actual RFQ schema, creates the admin only once, verifies admin notification creation, and asserts that buyer/outsider accounts cannot access the admin moderation queue.
 - [ ] Execute the regression suite. GitHub Actions run [45928758894](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/45928758894) ended before allocating a runner (runner_id=0, no runner name, no steps); no pytest result exists.
+
+
+## 2026-11-27 — Completed-order mutual reputation
+
+- [x] Added one-time buyer/supplier ratings for completed orders only, with separate punctuality, quality, and communication scores (1–5).
+- [x] Both parties may rate the other party; outsiders and repeat submissions are rejected. A database unique constraint enforces one rating per reviewer/order.
+- [x] Optional review text is capped at 500 characters and screened for phone numbers, email, links, off-platform contact/payment terms, invisible formatting characters, and digit-obfuscation patterns.
+- [x] Buyer and supplier dashboards show a reputation average and rating count; completed orders show the rating form only until the user has submitted their rating.
+- [x] Added SQLite schema migration ledger version 18 and PostgreSQL migration 0006.
+- [ ] Execute full SQLite and PostgreSQL regression suites. GitHub Actions has not yet produced a runner-backed test result for the current implementation.
