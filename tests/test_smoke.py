@@ -188,7 +188,8 @@ def test_supplier_matching_and_quote_decision(client):
     decision=buyer.post("/quote/1/decision/accepted",data={"_csrf":token},follow_redirects=True)
     assert decision.status_code == 200
     assert b"Supplier One" in decision.data
-    assert b"+6281234567890" in decision.data
+    assert b"+6281234567890" not in decision.data
+    assert b"Nomor kontak tetap privat" in decision.data
     assert b"total" in decision.data
     assert b"Termasuk mobilisasi dan operator" in decision.data
     assert b"2,400,000" in decision.data
@@ -257,7 +258,8 @@ def test_supplier_matching_and_quote_decision(client):
     second_decision=buyer.post("/quote/2/decision/accepted",data={"_csrf":token},follow_redirects=True)
     assert second_decision.status_code == 200
     assert b"Alternative Supplier" in second_decision.data
-    assert b"+628555666777" in second_decision.data
+    assert b"+628555666777" not in second_decision.data
+    assert b"Nomor kontak tetap privat" in second_decision.data
     with flask_app.app_context():
         order2=db().execute("SELECT id,status FROM orders WHERE quote_id=2").fetchone()
         assert order2["status"] == "awaiting_supplier_confirmation"
@@ -269,7 +271,8 @@ def test_supplier_matching_and_quote_decision(client):
         result=alternative.post(f"/order/{order2_id}/transition/{action}",data={"_csrf":token},follow_redirects=True)
         assert result.status_code == 200
         if action=="confirm":
-            assert b"+628111222333" in result.data
+            assert b"+628111222333" not in result.data
+            assert b"Kontak langsung tidak ditampilkan" in result.data
     assert b"Pekerjaan ditandai selesai" in buyer.get("/notifications").data
     with flask_app.app_context():
         statuses={row["id"]:row["status"] for row in db().execute("SELECT id,status FROM orders WHERE rfq_id=?",(rfq_id,)).fetchall()}
