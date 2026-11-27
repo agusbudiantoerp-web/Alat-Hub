@@ -284,3 +284,12 @@ These changes are defense-in-depth, not a guarantee that users cannot exchange e
 ## CI execution status — 2026-11-27
 
 GitHub Actions run [45924196900](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/45924196900) concluded `failure`, but its job record shows `runner_id=0`, no runner name, and no executed steps. This indicates the job did not reach test execution. Treat it as a GitHub Actions runner allocation/availability failure; it provides no pytest pass/fail evidence. Retry when a runner is available and inspect the job log before changing application code based on this run.
+
+
+## CI runner check — 2026-11-27 (latest inspected)
+
+Latest run inspected: [45926364548](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/45926364548), commit `2d6385a578cc9b670f9c3956517fcddbfa0c32b7`. Job metadata again reports `runner_id=0`, an empty runner name, and `steps=[]`; it finished in approximately two seconds. A retry of the earlier run was also attempted, but the newest push-triggered run has the same pre-step result. No pytest output or JUnit artifact is evidence of execution. This remains an Actions runner allocation/availability blocker, not a code-test verdict.
+
+## Message-level moderation follow-up — 2026-11-27
+
+The order-message moderation specification is committed at [docs/ORDER_MESSAGE_MODERATION.md](ORDER_MESSAGE_MODERATION.md) (`e57f3f2ab838d071414d66681a198133e35a02af`). Dedicated message reports and their admin queue are **not implemented yet**. The order thread's contact filter and the separate listing-report queue do not substitute for message-specific report handling. The implementation must include SQLite/PostgreSQL migration parity and focused authorization/privacy/concurrency tests before this item can be marked complete.
