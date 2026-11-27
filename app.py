@@ -1,0 +1,477 @@
+from __future__ import annotations
+
+import os
+from datetime import datetime, timezone
+from functools import wraps
+
+from flask import Flask, abort, flash, redirect, render_template_string, request, url_for
+from flask_login import LoginManager, UserMixin, current_user, login_required, login_user, logout_user
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
+from flask_sqlalchemy import SQLAlchemy
+from flask_wtf.csrf import CSRFProtect
+from werkzeug.security import check_password_hash, generate_password_hash
+
+from services.contact_guard import require_platform_safe_text
+
+db = SQLAlchemy()
+login_manager = LoginManager()
+csrf = CSRFProtect()
+limiter = Limiter(key_func=get_remote_address, default_limits=[])
+
+
+def utcnow():
+    return datetime.now(timezone.utc)
+
+
+class Company(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(180), nullable=False)
+    legal_name = db.Column(db.String(220))
+    province = db.Column(db.String(100), nullable=False)
+    city = db.Column(db.String(100), nullable=False)
+    verification_status = db.Column(db.String(24), nullable=False, default="pending")
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class User(UserMixin, db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    company_id = db.Column(db.Integer, db.ForeignKey("company.id"), nullable=False)
+    company = db.relationship("Company", backref="users")
+    email = db.Column(db.String(255), unique=True, nullable=False, index=True)
+    password_hash = db.Column(db.String(255), nullable=False)
+    role = db.Column(db.String(20), nullable=False)
+    is_active = db.Column(db.Boolean, default=True, nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+
+    def set_password(self, password):
+        self.password_hash = generate_password_hash(password)
+
+    def check_password(self, password):
+        return check_password_hash(self.password_hash, password)
+
+
+class Listing(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    company_id = db.Column(db.Integer, db.ForeignKey("company.id"), nullable=False, index=True)
+    company = db.relationship("Company")
+    listing_type = db.Column(db.String(20), nullable=False)  # equipment, rental, truck, part
+    title = db.Column(db.String(180), nullable=False)
+    category = db.Column(db.String(100), nullable=False)
+    description = db.Column(db.Text, nullable=False)
+    brand = db.Column(db.String(100))
+    model = db.Column(db.String(100))
+    capacity = db.Column(db.String(100))
+    condition = db.Column(db.String(40))
+    province = db.Column(db.String(100), nullable=False)
+    city = db.Column(db.String(100), nullable=False)
+    price_amount = db.Column(db.Numeric(18, 2))
+    price_unit = db.Column(db.String(40))
+    stock_qty = db.Column(db.Integer, default=1, nullable=False)
+    status = db.Column(db.String(24), default="pending_review", nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class RFQ(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    buyer_company_id = db.Column(db.Integer, db.ForeignKey("company.id"), nullable=False, index=True)
+    buyer_company = db.relationship("Company")
+    title = db.Column(db.String(180), nullable=False)
+    category = db.Column(db.String(100), nullable=False)
+    description = db.Column(db.Text, nullable=False)
+    quantity = db.Column(db.Numeric(14, 2), nullable=False)
+    unit = db.Column(db.String(40), nullable=False)
+    province = db.Column(db.String(100), nullable=False)
+    city = db.Column(db.String(100), nullable=False)
+    needed_date = db.Column(db.Date)
+    status = db.Column(db.String(24), default="open", nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class Quote(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    rfq_id = db.Column(db.Integer, db.ForeignKey("rfq.id"), nullable=False, index=True)
+    rfq = db.relationship("RFQ", backref="quotes")
+    supplier_company_id = db.Column(db.Integer, db.ForeignKey("company.id"), nullable=False)
+    supplier_company = db.relationship("Company")
+    unit_price = db.Column(db.Numeric(18, 2), nullable=False)
+    currency = db.Column(db.String(3), default="IDR", nullable=False)
+    tax_amount = db.Column(db.Numeric(18, 2), default=0, nullable=False)
+    delivery_charge = db.Column(db.Numeric(18, 2), default=0, nullable=False)
+    lead_time = db.Column(db.String(100), nullable=False)
+    valid_until = db.Column(db.Date, nullable=False)
+    notes = db.Column(db.Text, default="")
+    status = db.Column(db.String(24), default="submitted", nullable=False)
+    revision = db.Column(db.Integer, default=1, nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+    __table_args__ = (db.UniqueConstraint("rfq_id", "supplier_company_id", name="uq_quote_supplier_rfq"),)
+
+
+class Order(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    rfq_id = db.Column(db.Integer, db.ForeignKey("rfq.id"), nullable=False, unique=True)
+    quote_id = db.Column(db.Integer, db.ForeignKey("quote.id"), nullable=False, unique=True)
+    buyer_company_id = db.Column(db.Integer, db.ForeignKey("company.id"), nullable=False)
+    supplier_company_id = db.Column(db.Integer, db.ForeignKey("company.id"), nullable=False)
+    status = db.Column(db.String(30), default="created", nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class AuditLog(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    actor_user_id = db.Column(db.Integer, db.ForeignKey("user.id"))
+    event = db.Column(db.String(80), nullable=False)
+    object_type = db.Column(db.String(60), nullable=False)
+    object_id = db.Column(db.Integer)
+    details = db.Column(db.String(500), default="")
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+@login_manager.user_loader
+def load_user(user_id):
+    return db.session.get(User, int(user_id))
+
+
+def role_required(*roles):
+    def decorator(fn):
+        @wraps(fn)
+        @login_required
+        def wrapped(*args, **kwargs):
+            if current_user.role not in roles:
+                abort(403)
+            return fn(*args, **kwargs)
+        return wrapped
+    return decorator
+
+
+BASE = """
+<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{ title }} · AlatHub</title><style>
+:root{font-family:Inter,system-ui,sans-serif;color:#18212f;background:#f4f6f8}body{margin:0}
+header{background:#10243a;color:white;padding:16px max(20px,calc((100% - 1100px)/2));display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+header a{color:white;text-decoration:none}.brand{font-weight:800;font-size:22px;margin-right:auto}
+main{max-width:1100px;margin:28px auto;padding:0 18px}.panel,.item{background:white;border:1px solid #e3e8ee;border-radius:12px;padding:18px;margin:12px 0}
+input,textarea,select{box-sizing:border-box;width:100%;padding:11px;border:1px solid #cbd5df;border-radius:7px;margin:5px 0 13px}
+button,.btn{background:#1263a5;color:white;padding:10px 15px;border:0;border-radius:7px;text-decoration:none;cursor:pointer}
+small,.muted{color:#667586}.flash{background:#fff3cd;padding:10px;border-radius:8px;margin:8px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+label{font-weight:600}.pill{font-size:12px;background:#eaf2fa;padding:4px 8px;border-radius:20px}
+</style></head><body><header><a class="brand" href="/">AlatHub</a><a href="/marketplace">Marketplace</a>
+{% if current_user.is_authenticated %}<a href="/dashboard">Dashboard</a><a href="/logout">Keluar</a>{% else %}<a href="/login">Masuk</a><a href="/register">Daftar</a>{% endif %}</header>
+<main>{% for message in get_flashed_messages() %}<div class="flash">{{ message }}</div>{% endfor %}{{ body|safe }}</main></body></html>
+"""
+
+
+def page(title, body, **context):
+    inner = render_template_string(body, **context)
+    return render_template_string(BASE, title=title, body=inner)
+
+
+def create_app(test_config=None):
+    app = Flask(__name__)
+    app.config.update(
+        SECRET_KEY=os.getenv("SECRET_KEY"),
+        SQLALCHEMY_DATABASE_URI=os.getenv("DATABASE_URL", "sqlite:///alathub.db").replace("postgres://", "postgresql://", 1),
+        SQLALCHEMY_TRACK_MODIFICATIONS=False,
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax",
+        SESSION_COOKIE_SECURE=os.getenv("FLASK_ENV") == "production",
+        MAX_CONTENT_LENGTH=8 * 1024 * 1024,
+    )
+    if test_config:
+        app.config.update(test_config)
+    if not app.config.get("SECRET_KEY"):
+        if app.config.get("TESTING"):
+            app.config["SECRET_KEY"] = "test-only-secret"
+        elif os.getenv("FLASK_ENV") == "production":
+            raise RuntimeError("SECRET_KEY wajib diatur pada environment production.")
+        else:
+            app.config["SECRET_KEY"] = "local-development-only-change-me"
+
+    db.init_app(app)
+    login_manager.init_app(app)
+    login_manager.login_view = "login"
+    csrf.init_app(app)
+    limiter.init_app(app)
+
+    @app.get("/")
+    def home():
+        listings = Listing.query.join(Company).filter(
+            Listing.status == "published", Company.verification_status == "verified"
+        ).order_by(Listing.created_at.desc()).limit(8).all()
+        body = """
+        <section class="panel"><h1>Pengadaan alat berat lebih terstruktur.</h1>
+        <p>Temukan alat berat, dump truck, rental, dan spare part melalui RFQ serta penawaran supplier terverifikasi.</p>
+        <a class="btn" href="/marketplace">Jelajahi marketplace</a> <a class="btn" href="/register">Mulai sebagai perusahaan</a></section>
+        <h2>Listing terverifikasi</h2><div class="grid">{% for x in listings %}
+        <article class="item"><span class="pill">{{ x.listing_type }}</span><h3>{{ x.title }}</h3>
+        <p>{{ x.category }} · {{ x.city }}, {{ x.province }}</p><small>{{ x.company.name }}</small></article>
+        {% else %}<p class="muted">Belum ada listing yang dipublikasikan.</p>{% endfor %}</div>"""
+        return page("Beranda", body, listings=listings)
+
+    @app.route("/register", methods=["GET", "POST"])
+    @limiter.limit("5 per hour", methods=["POST"])
+    def register():
+        if request.method == "POST":
+            email = request.form.get("email", "").strip().lower()
+            password = request.form.get("password", "")
+            company_name = request.form.get("company_name", "").strip()
+            role = request.form.get("role", "")
+            province = request.form.get("province", "").strip()
+            city = request.form.get("city", "").strip()
+            if not all((email, password, company_name, province, city)) or role not in ("buyer", "supplier"):
+                flash("Lengkapi data pendaftaran dengan benar.")
+            elif len(password) < 12:
+                flash("Password minimal 12 karakter.")
+            elif User.query.filter_by(email=email).first():
+                flash("Email sudah terdaftar.")
+            else:
+                company = Company(name=company_name, province=province, city=city)
+                user = User(email=email, role=role, company=company)
+                user.set_password(password)
+                db.session.add_all([company, user])
+                db.session.commit()
+                db.session.add(AuditLog(actor_user_id=user.id, event="ACCOUNT_REGISTERED", object_type="company", object_id=company.id))
+                db.session.commit()
+                login_user(user)
+                flash("Akun dibuat. Perusahaan menunggu verifikasi sebelum listing tampil publik.")
+                return redirect(url_for("dashboard"))
+        body = """<div class="panel"><h1>Daftar perusahaan</h1><form method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>Nama perusahaan</label><input name="company_name" required>
+        <label>Email kerja</label><input name="email" type="email" required>
+        <label>Password (minimal 12 karakter)</label><input name="password" type="password" minlength="12" required>
+        <label>Peran</label><select name="role"><option value="buyer">Buyer</option><option value="supplier">Supplier</option></select>
+        <label>Provinsi</label><input name="province" required><label>Kota/Kabupaten</label><input name="city" required>
+        <button>Daftar</button></form></div>"""
+        return page("Daftar", body)
+
+    @app.route("/login", methods=["GET", "POST"])
+    @limiter.limit("10 per 15 minutes", methods=["POST"])
+    def login():
+        if request.method == "POST":
+            user = User.query.filter_by(email=request.form.get("email", "").strip().lower(), is_active=True).first()
+            if user and user.check_password(request.form.get("password", "")):
+                login_user(user)
+                return redirect(url_for("dashboard"))
+            flash("Email atau password tidak valid.")
+        return page("Masuk", """<div class="panel"><h1>Masuk AlatHub</h1><form method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>Email</label><input name="email" type="email" required><label>Password</label><input name="password" type="password" required>
+        <button>Masuk</button></form></div>""")
+
+    @app.get("/logout")
+    @login_required
+    def logout():
+        logout_user()
+        return redirect(url_for("home"))
+
+    @app.get("/marketplace")
+    def marketplace():
+        query = Listing.query.join(Company).filter(Listing.status == "published", Company.verification_status == "verified")
+        kind = request.args.get("type")
+        if kind in ("equipment", "rental", "truck", "part"):
+            query = query.filter(Listing.listing_type == kind)
+        listings = query.order_by(Listing.created_at.desc()).limit(100).all()
+        return page("Marketplace", """<h1>Marketplace</h1><p>Hanya listing aktif dari perusahaan terverifikasi yang ditampilkan.</p>
+        <div class="grid">{% for x in listings %}<article class="item"><span class="pill">{{ x.listing_type }}</span><h3>{{ x.title }}</h3>
+        <p>{{ x.description }}</p><p>{{ x.category }} · {{ x.city }}, {{ x.province }}</p>
+        <small>{{ x.company.name }} · {{ x.condition or '—' }}</small></article>{% else %}<p>Belum ada listing tersedia.</p>{% endfor %}</div>""", listings=listings)
+
+    @app.get("/dashboard")
+    @login_required
+    def dashboard():
+        if current_user.role == "buyer":
+            rfqs = RFQ.query.filter_by(buyer_company_id=current_user.company_id).order_by(RFQ.created_at.desc()).all()
+            return page("Dashboard Buyer", """<h1>Dashboard Buyer</h1><a class="btn" href="/buyer/rfq/new">Buat RFQ</a>
+            {% for r in rfqs %}<article class="item"><h3>{{ r.title }}</h3><p>{{ r.category }} · {{ r.quantity }} {{ r.unit }} · {{ r.city }}</p>
+            <p>Status: {{ r.status }} · {{ r.quotes|length }} penawaran</p><a href="/buyer/rfq/{{ r.id }}">Lihat penawaran</a></article>{% else %}<p>Belum ada RFQ.</p>{% endfor %}""", rfqs=rfqs)
+        if current_user.role == "supplier":
+            company = current_user.company
+            rfqs = RFQ.query.filter(RFQ.status == "open", RFQ.category.in_(
+                db.session.query(Listing.category).filter_by(company_id=company.id)
+            ), RFQ.province == company.province).order_by(RFQ.created_at.desc()).all()
+            listings = Listing.query.filter_by(company_id=company.id).all()
+            return page("Dashboard Supplier", """<h1>Dashboard Supplier</h1><p>Status perusahaan: {{ company.verification_status }}</p>
+            <a class="btn" href="/supplier/listing/new">Tambah listing</a><h2>RFQ yang cocok</h2>
+            {% for r in rfqs %}<article class="item"><h3>{{ r.title }}</h3><p>{{ r.category }} · {{ r.quantity }} {{ r.unit }} · {{ r.city }}</p><a href="/supplier/rfq/{{ r.id }}">Buat penawaran</a></article>{% else %}<p>Belum ada RFQ yang cocok dengan kategori dan provinsi perusahaan.</p>{% endfor %}
+            <h2>Listing saya</h2>{% for x in listings %}<p>{{ x.title }} — {{ x.status }}</p>{% endfor %}""", rfqs=rfqs, listings=listings, company=company)
+        return page("Dashboard", "<h1>Dashboard</h1><p>Peran tidak dikenal.</p>")
+
+    @app.route("/supplier/listing/new", methods=["GET", "POST"])
+    @role_required("supplier")
+    def new_listing():
+        if current_user.company.verification_status != "verified":
+            abort(403, description="Perusahaan harus diverifikasi sebelum membuat listing publik.")
+        if request.method == "POST":
+            try:
+                title = require_platform_safe_text(request.form.get("title", "").strip())
+                description = require_platform_safe_text(request.form.get("description", "").strip())
+                kind = request.form.get("listing_type")
+                if kind not in ("equipment", "rental", "truck", "part"):
+                    raise ValueError("Jenis listing tidak valid.")
+                item = Listing(company_id=current_user.company_id, title=title, description=description,
+                    listing_type=kind, category=request.form.get("category", "").strip(),
+                    province=current_user.company.province, city=current_user.company.city,
+                    brand=request.form.get("brand", "").strip(), model=request.form.get("model", "").strip(),
+                    capacity=request.form.get("capacity", "").strip(), condition=request.form.get("condition", "").strip())
+                if not item.category:
+                    raise ValueError("Kategori wajib diisi.")
+                db.session.add(item)
+                db.session.flush()
+                db.session.add(AuditLog(actor_user_id=current_user.id, event="LISTING_SUBMITTED", object_type="listing", object_id=item.id))
+                db.session.commit()
+                flash("Listing dikirim untuk pemeriksaan admin.")
+                return redirect(url_for("dashboard"))
+            except ValueError as exc:
+                db.session.rollback()
+                flash(str(exc))
+        body = """<div class="panel"><h1>Tambah listing</h1><form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>Nama listing</label><input name="title" required><label>Jenis</label><select name="listing_type"><option value="equipment">Jual alat berat</option><option value="rental">Rental alat berat</option><option value="truck">Dump truck</option><option value="part">Spare part</option></select>
+        <label>Kategori</label><input name="category" required><label>Brand</label><input name="brand"><label>Model</label><input name="model"><label>Kapasitas</label><input name="capacity"><label>Kondisi</label><input name="condition"><label>Deskripsi</label><textarea name="description" required></textarea><button>Kirim untuk review</button></form></div>"""
+        return page("Tambah listing", body)
+
+    @app.route("/buyer/rfq/new", methods=["GET", "POST"])
+    @role_required("buyer")
+    def new_rfq():
+        if request.method == "POST":
+            try:
+                title = require_platform_safe_text(request.form.get("title", "").strip())
+                description = require_platform_safe_text(request.form.get("description", "").strip())
+                quantity = float(request.form.get("quantity", "0"))
+                if quantity <= 0:
+                    raise ValueError("Kuantitas harus lebih besar dari nol.")
+                rfq = RFQ(buyer_company_id=current_user.company_id, title=title, description=description,
+                    category=request.form.get("category", "").strip(), quantity=quantity,
+                    unit=request.form.get("unit", "unit").strip(), province=current_user.company.province,
+                    city=current_user.company.city)
+                if not rfq.category:
+                    raise ValueError("Kategori wajib diisi.")
+                db.session.add(rfq)
+                db.session.flush()
+                db.session.add(AuditLog(actor_user_id=current_user.id, event="RFQ_CREATED", object_type="rfq", object_id=rfq.id))
+                db.session.commit()
+                flash("RFQ dibuat. Supplier yang cocok akan melihat permintaan ini.")
+                return redirect(url_for("dashboard"))
+            except (ValueError, TypeError) as exc:
+                db.session.rollback()
+                flash(str(exc))
+        return page("Buat RFQ", """<div class="panel"><h1>Buat RFQ</h1><form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>Kebutuhan</label><input name="title" required><label>Kategori (samakan dengan kategori supplier)</label><input name="category" required>
+        <label>Jumlah</label><input name="quantity" type="number" min="0.01" step="0.01" required><label>Satuan</label><input name="unit" value="unit" required>
+        <label>Spesifikasi / ruang lingkup</label><textarea name="description" required></textarea><button>Publikasikan RFQ</button></form></div>""")
+
+    @app.get("/buyer/rfq/<int:rfq_id>")
+    @role_required("buyer")
+    def buyer_rfq(rfq_id):
+        rfq = db.get_or_404(RFQ, rfq_id)
+        if rfq.buyer_company_id != current_user.company_id:
+            abort(404)
+        return page("Penawaran RFQ", """<h1>{{ rfq.title }}</h1><p>{{ rfq.category }} · {{ rfq.quantity }} {{ rfq.unit }}</p>
+        {% for q in rfq.quotes %}<article class="item"><h3>{{ q.supplier_company.name }}</h3><p>Rp {{ q.unit_price }} / {{ rfq.unit }} · pajak Rp {{ q.tax_amount }} · pengiriman Rp {{ q.delivery_charge }}</p>
+        <p>Lead time: {{ q.lead_time }} · Berlaku sampai: {{ q.valid_until }} · Status: {{ q.status }}</p><p>{{ q.notes }}</p>
+        {% if q.status in ['submitted','revised'] and rfq.status == 'open' %}<form method="post" action="/buyer/quote/{{ q.id }}/accept"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Terima penawaran</button></form>{% endif %}</article>
+        {% else %}<p>Belum ada penawaran.</p>{% endfor %}""", rfq=rfq)
+
+    @app.route("/supplier/rfq/<int:rfq_id>", methods=["GET", "POST"])
+    @role_required("supplier")
+    def supplier_rfq(rfq_id):
+        rfq = db.get_or_404(RFQ, rfq_id)
+        company = current_user.company
+        eligible = Listing.query.filter_by(company_id=company.id, category=rfq.category).first()
+        if not eligible or company.province != rfq.province or rfq.status != "open" or company.verification_status != "verified":
+            abort(404)
+        if request.method == "POST":
+            try:
+                if Quote.query.filter_by(rfq_id=rfq.id, supplier_company_id=company.id).first():
+                    raise ValueError("Penawaran sudah dikirim. Hubungi admin untuk proses revisi.")
+                price = float(request.form.get("unit_price", "0"))
+                if price <= 0:
+                    raise ValueError("Harga satuan harus lebih besar dari nol.")
+                notes = require_platform_safe_text(request.form.get("notes", "").strip())
+                from datetime import date
+                valid_until = date.fromisoformat(request.form.get("valid_until", ""))
+                quote = Quote(rfq_id=rfq.id, supplier_company_id=company.id, unit_price=price,
+                    lead_time=request.form.get("lead_time", "").strip(), valid_until=valid_until, notes=notes)
+                db.session.add(quote)
+                db.session.flush()
+                db.session.add(AuditLog(actor_user_id=current_user.id, event="QUOTE_SUBMITTED", object_type="quote", object_id=quote.id))
+                db.session.commit()
+                flash("Penawaran terkirim melalui AlatHub.")
+                return redirect(url_for("dashboard"))
+            except (ValueError, TypeError) as exc:
+                db.session.rollback()
+                flash(str(exc))
+        return page("Kirim penawaran", """<div class="panel"><h1>{{ rfq.title }}</h1><p>{{ rfq.description }}</p><form method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Harga satuan (IDR)</label><input name="unit_price" type="number" min="1" required>
+        <label>Lead time / ketersediaan</label><input name="lead_time" required><label>Berlaku sampai</label><input name="valid_until" type="date" required>
+        <label>Catatan penawaran</label><textarea name="notes"></textarea><button>Kirim penawaran</button></form></div>""", rfq=rfq)
+
+    @app.post("/buyer/quote/<int:quote_id>/accept")
+    @role_required("buyer")
+    def accept_quote(quote_id):
+        quote = db.get_or_404(Quote, quote_id)
+        rfq = quote.rfq
+        if rfq.buyer_company_id != current_user.company_id or rfq.status != "open" or quote.status not in ("submitted", "revised"):
+            abort(403)
+        if Order.query.filter_by(rfq_id=rfq.id).first():
+            abort(409)
+        quote.status = "accepted"
+        rfq.status = "awarded"
+        order = Order(rfq_id=rfq.id, quote_id=quote.id, buyer_company_id=rfq.buyer_company_id,
+                      supplier_company_id=quote.supplier_company_id)
+        db.session.add(order)
+        db.session.flush()
+        db.session.add(AuditLog(actor_user_id=current_user.id, event="QUOTE_ACCEPTED_ORDER_CREATED", object_type="order", object_id=order.id))
+        db.session.commit()
+        flash("Penawaran diterima. Order tercatat di AlatHub. Pembayaran/escrow belum ditangani oleh versi ini.")
+        return redirect(url_for("dashboard"))
+
+    @app.get("/admin")
+    @role_required("admin")
+    def admin_dashboard():
+        companies = Company.query.order_by(Company.created_at.desc()).all()
+        listings = Listing.query.order_by(Listing.created_at.desc()).all()
+        return page("Admin", """<h1>Admin Control Center</h1><h2>Perusahaan</h2>{% for c in companies %}
+        <article class="item"><b>{{ c.name }}</b> — {{ c.verification_status }} · {{ c.city }}, {{ c.province }}
+        {% if c.verification_status == 'pending' %}<form method="post" action="/admin/company/{{ c.id }}/verify"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Verifikasi</button></form>{% endif %}</article>{% endfor %}
+        <h2>Listing</h2>{% for x in listings %}<article class="item">{{ x.title }} — {{ x.status }}
+        {% if x.status == 'pending_review' %}<form method="post" action="/admin/listing/{{ x.id }}/publish"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Setujui</button></form>{% endif %}</article>{% endfor %}""", companies=companies, listings=listings)
+
+    @app.post("/admin/company/<int:company_id>/verify")
+    @role_required("admin")
+    def verify_company(company_id):
+        company = db.get_or_404(Company, company_id)
+        company.verification_status = "verified"
+        db.session.add(AuditLog(actor_user_id=current_user.id, event="COMPANY_VERIFIED", object_type="company", object_id=company.id))
+        db.session.commit()
+        return redirect(url_for("admin_dashboard"))
+
+    @app.post("/admin/listing/<int:listing_id>/publish")
+    @role_required("admin")
+    def publish_listing(listing_id):
+        listing = db.get_or_404(Listing, listing_id)
+        if listing.company.verification_status != "verified":
+            abort(409, description="Verifikasi perusahaan diperlukan.")
+        listing.status = "published"
+        db.session.add(AuditLog(actor_user_id=current_user.id, event="LISTING_PUBLISHED", object_type="listing", object_id=listing.id))
+        db.session.commit()
+        return redirect(url_for("admin_dashboard"))
+
+    @app.get("/health")
+    def health():
+        return {"status": "ok", "service": "alathub"}, 200
+
+    @app.errorhandler(403)
+    def forbidden(error):
+        return page("Akses ditolak", "<div class='panel'><h1>Akses ditolak</h1><p>{{ message }}</p></div>", message=getattr(error, "description", "Anda tidak memiliki izin.")), 403
+
+    @app.errorhandler(404)
+    def not_found(error):
+        return page("Tidak ditemukan", "<div class='panel'><h1>Halaman tidak ditemukan</h1></div>"), 404
+
+    with app.app_context():
+        if app.config.get("AUTO_CREATE_DB") or app.config.get("TESTING"):
+            db.create_all()
+
+    return app
