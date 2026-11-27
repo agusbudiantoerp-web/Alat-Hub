@@ -27,7 +27,7 @@ Status repository: 28 November 2026. Ini adalah ringkasan implementasi yang terl
 
 ## Masih menjadi release blockers
 
-1. Jalankan seluruh pytest/compile suite pada runner yang benar-benar dialokasikan; tambahkan integration tests PostgreSQL dan buyer–supplier–admin E2E.
+1. Jalankan seluruh pytest/compile suite pada runner yang benar-benar dialokasikan; workflow sekarang memeriksa migrasi fresh PostgreSQL 16 dua kali, tetapi hasil run setelah perubahan ini tetap harus sukses diverifikasi. Tambahkan integration tests PostgreSQL dan buyer–supplier–admin E2E.
 2. Audit migrasi dan schema pada database target; baseline migration hanya membuat tabel yang belum ada dan bukan retrofit kolom untuk database lama.
 3. Provision Redis, private S3-compatible storage, ClamAV yang reachable, PostgreSQL, secrets, backup, retention, monitoring, dan alerting.
 4. Uji deploy Render dari awal, migrasi, health check, upload/download, dan restore backup; dokumentasikan rollback.
@@ -37,6 +37,6 @@ Status repository: 28 November 2026. Ini adalah ringkasan implementasi yang terl
 
 ## Status CI dan deployment
 
-GitHub Actions run #491 pada commit `02e728875714acfd226f4e8faff2215ad44465d4` berakhir `failure` pada kedua matrix job. Run tersebut sudah di-retry (attempt 2) dan kembali berakhir `failure`; GitHub tidak menyediakan `runner_id`, `logs_url`, atau `steps` pada job, sehingga kegagalan terjadi sebelum ada bukti langkah instalasi, migrasi, compile, atau pytest yang dapat diperiksa. Ini bukan hasil yang boleh ditafsirkan sebagai test suite lulus maupun sebagai bukti bug aplikasi. Tindak lanjut: periksa Actions runner/entitlement dan billing pada pengaturan repository/account, lalu jalankan workflow_dispatch setelah runner benar-benar tersedia. Sampai saat itu, status CI adalah BLOCKED/UNVERIFIED.
+GitHub Actions run #491 dan dua commit dokumentasi sesudahnya sebelumnya berakhir `failure` tanpa runner/log/steps yang dapat diperiksa; kondisi itu tidak membuktikan test suite lulus atau gagal. Perbaikan berikutnya membuat migrasi 0009 kompatibel dengan baseline `metadata.create_all()` dan idempotent saat backfill, serta mengubah workflow agar menguji fresh PostgreSQL 16 migration dua kali sebelum compile dan pytest. Perubahan workflow baru harus tetap dianggap UNVERIFIED sampai GitHub mengalokasikan runner dan semua job selesai sukses. Jika job kembali tanpa runner/log, periksa Actions runner/entitlement dan billing pada pengaturan repository/account.
 
 `render.yaml` adalah blueprint konfigurasi, bukan bukti layanan telah diprovisikan atau deploy sukses. Aplikasi belum boleh disebut production-ready sampai release blockers di atas diverifikasi.
