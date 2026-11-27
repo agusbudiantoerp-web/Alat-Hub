@@ -94,3 +94,46 @@ def test_accepting_quote_creates_single_order(client, app):
         assert Order.query.count() == 1
         assert db.session.get(RFQ, 1).status == "awarded"
         assert db.session.get(Quote, quote_id).status == "accepted"
+
+
+def test_order_status_transitions_are_role_authorized(client, app):
+    register(client, "buyer", "buyer@company.test", "PT Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="buyer@company.test").one()
+        supplier_company = Company(name="PT Supplier", province="Kalimantan Timur",
+                                   city="Balikpapan", verification_status="verified")
+        supplier = User(email="supplier@company.test", role="supplier", company=supplier_company)
+        supplier.set_password("correct-horse-battery-staple")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Rental excavator",
+            category="Excavator", description="Rental unit", quantity=1, unit="unit",
+            province="Kalimantan Timur", city="Balikpapan")
+        db.session.add_all([supplier_company, supplier, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=1000000, lead_time="3 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer.company_id, supplier_company_id=supplier_company.id)
+        db.session.add(order)
+        db.session.commit()
+        order_id = order.id
+
+    # Buyer cannot perform a supplier-only confirmation.
+    denied = client.post(f"/orders/{order_id}/status", data={"status": "supplier_confirmed"})
+    assert denied.status_code == 403
+
+    supplier_client = app.test_client()
+    supplier_client.post("/login", data={
+        "email": "supplier@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    assert supplier_client.post(f"/orders/{order_id}/status",
+        data={"status": "supplier_confirmed"}).status_code == 302
+    assert supplier_client.post(f"/orders/{order_id}/status",
+        data={"status": "in_progress"}).status_code == 302
+
+    assert client.post(f"/orders/{order_id}/status",
+        data={"status": "completed"}).status_code == 302
+    with app.app_context():
+        assert db.session.get(Order, order_id).status == "completed"
