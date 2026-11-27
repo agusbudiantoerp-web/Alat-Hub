@@ -25,6 +25,10 @@ def upgrade():
         sa.Column("created_by_user_id", sa.Integer(), sa.ForeignKey("user.id"), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
+        sa.CheckConstraint(
+            "status IN ('prepared','in_transit','delivered')",
+            name="ck_order_delivery_status",
+        ),
     )
     op.create_index("ix_order_delivery_order_id", "order_delivery", ["order_id"])
 
