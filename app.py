@@ -38,6 +38,15 @@ def utcnow():
     return datetime.now(timezone.utc)
 
 
+def safe_form_text(field: str, default: str = "") -> str:
+    """Read and validate free-form text before it reaches records, logs, or notifications."""
+    value = request.form.get(field, default).strip()
+    try:
+        return require_platform_safe_text(value)
+    except ValueError as exc:
+        abort(400, description=str(exc))
+
+
 class Company(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(180), nullable=False)
@@ -2632,7 +2641,7 @@ def create_app(test_config=None):
             abort(409, description="Hanya perusahaan yang menunggu verifikasi dapat ditolak.")
         if any(member.role == "admin" for member in company.users):
             abort(409, description="Akun administrator tidak dapat ditolak melalui alur ini.")
-        reason = request.form.get("reason", "").strip()
+        reason = safe_form_text("reason")
         if not reason or len(reason) > 400:
             abort(400, description="Alasan penolakan wajib diisi (maksimal 400 karakter).")
         company.verification_status = "rejected"
@@ -2647,7 +2656,7 @@ def create_app(test_config=None):
     @role_required("admin")
     def suspend_company(company_id):
         company = db.get_or_404(Company, company_id)
-        reason = request.form.get("reason", "").strip()
+        reason = safe_form_text("reason")
         if company.verification_status == "suspended":
             abort(409, description="Perusahaan sudah dinonaktifkan.")
         if any(member.role == "admin" for member in company.users):
@@ -2696,7 +2705,7 @@ def create_app(test_config=None):
             abort(409, description="Akun hanya dapat dikelola saat perusahaan berstatus verified.")
         action = request.form.get("action", "")
         if action == "suspend":
-            reason = request.form.get("reason", "").strip()
+            reason = safe_form_text("reason")
             if not reason or len(reason) > 400:
                 abort(400, description="Alasan penonaktifan wajib diisi (maksimal 400 karakter).")
             if not member.is_active:
@@ -2723,7 +2732,7 @@ def create_app(test_config=None):
         listing = db.get_or_404(Listing, listing_id)
         if listing.status != "pending_review":
             abort(409, description="Hanya listing yang menunggu review dapat ditolak.")
-        reason = request.form.get("reason", "").strip()
+        reason = safe_form_text("reason")
         if not reason or len(reason) > 400:
             abort(400, description="Alasan penolakan wajib diisi (maksimal 400 karakter).")
         listing.status = "rejected"
