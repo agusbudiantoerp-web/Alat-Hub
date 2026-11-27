@@ -21,7 +21,7 @@ verification, qualified RFQs, supplier quotations, and platform-recorded orders.
 - Heuristic contact-detail detection on company registration, listing, RFQ, quotation, order-note, and RFQ-message text fields.
 - In-platform RFQ messaging with participant authorization and contact-detail blocking.
 - User-scoped in-app notifications for incoming quotations, quote decisions, accepted orders, messages, order status changes, and disputes.
-- Supplier-managed service-area provinces to match RFQs beyond the supplier's home province.
+- Supplier-managed service-area provinces, normalized against Indonesia's 38 official province names, to match RFQs beyond the supplier's home province.
 - Database-readiness health endpoint and baseline HTTP security headers.
 - Render deployment blueprint and automated test workflow.
 
@@ -84,7 +84,7 @@ RFQ, quotation, order-note, and RFQ-message fields. Internal RFQ messages are li
 to the buyer and eligible/awarded suppliers, with server-side contact screening.
 Attachments, OCR, and any new free-text fields still need separate scanning and
 authorization before release. In-app notifications are currently database-backed and
-shown in the web UI; email/SMS/push delivery is not configured. Suppliers can manage additional provinces they actually serve; RFQ matching remains category- and verification-gated. The health endpoint
+shown in the web UI; email/SMS/push delivery is not configured. Suppliers can manage additional provinces they actually serve; service-area input is normalized to the 38 official province names and unknown names are rejected. RFQ matching remains category- and verification-gated. The health endpoint
 checks database connectivity, and baseline browser security headers are enabled.
 
 Supplier RFQ visibility is currently matched by listing category and province. A
