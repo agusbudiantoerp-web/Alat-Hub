@@ -5,7 +5,7 @@ from decimal import Decimal
 import pytest
 import app as app_module
 
-from app import AuditLog, CommissionLedger, Company, CompanyServiceArea, Dispute, Listing, Notification, Order, OrderDocument, OrderInvoice, OrderMessage, OrderUpdate, PaymentRecord, PaymentRefund, PlatformSetting, Quote, RFQ, User, create_app, db
+from app import AuditLog, CommissionLedger, Company, CompanyServiceArea, Dispute, GoodsReceipt, Listing, Notification, Order, OrderDelivery, OrderDeliveryEvent, OrderDocument, OrderInvoice, OrderMessage, OrderUpdate, PaymentRecord, PaymentRefund, PlatformSetting, Quote, RFQ, User, create_app, db
 
 
 @pytest.fixture()
@@ -2232,3 +2232,81 @@ def test_awarded_rfq_messages_are_restricted_to_winning_supplier(client, app):
         messages = RFQMessage.query.filter_by(rfq_id=rfq_id).all()
         assert len(messages) == 1
         assert messages[0].recipient_company_id == winner_id
+
+def test_order_delivery_and_buyer_goods_receipt_are_tracked(client, app):
+    register(client, "buyer", "delivery-buyer@company.test", "PT Delivery Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="delivery-buyer@company.test").one()
+        supplier_company = Company(name="PT Delivery Supplier", province="Kalimantan Timur",
+            city="Balikpapan", verification_status="verified")
+        supplier = User(email="delivery-supplier@company.test", role="supplier",
+            company=supplier_company)
+        supplier.set_password("correct-horse-battery-staple")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Pengadaan hydraulic filter",
+            category="Spare Part", description="Filter untuk excavator",
+            quantity=10, unit="pcs", province="Kalimantan Timur", city="Balikpapan")
+        db.session.add_all([supplier_company, supplier, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=250000, lead_time="5 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer.company_id, supplier_company_id=supplier_company.id,
+            status="in_progress")
+        db.session.add(order)
+        db.session.commit()
+        order_id = order.id
+        supplier_company_id = supplier_company.id
+
+    supplier_client = app.test_client()
+    login_response = supplier_client.post("/login", data={
+        "email": "delivery-supplier@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    assert login_response.status_code == 302
+
+    created = supplier_client.post(f"/orders/{order_id}/deliveries", data={
+        "carrier": "Armada internal PT Supplier",
+        "tracking_reference": "SJ-ALH-0001",
+    })
+    assert created.status_code == 302
+    with app.app_context():
+        delivery = OrderDelivery.query.filter_by(order_id=order_id).one()
+        delivery_id = delivery.id
+        assert delivery.status == "prepared"
+
+    dispatched = supplier_client.post(
+        f"/orders/{order_id}/deliveries/{delivery_id}/status",
+        data={"status": "in_transit", "note": "Armada berangkat menuju lokasi proyek."},
+    )
+    assert dispatched.status_code == 302
+    arrived = supplier_client.post(
+        f"/orders/{order_id}/deliveries/{delivery_id}/status",
+        data={"status": "delivered", "note": "Barang tiba di area penerimaan proyek."},
+    )
+    assert arrived.status_code == 302
+
+    workspace = client.get(f"/orders/{order_id}/deliveries")
+    assert workspace.status_code == 200
+    assert b"Pengiriman #"+str(delivery_id).encode() in workspace.data
+    received = client.post(
+        f"/orders/{order_id}/deliveries/{delivery_id}/receipt",
+        data={"receipt_status": "accepted", "notes": "Sepuluh unit diterima dan sesuai spesifikasi."},
+    )
+    assert received.status_code == 302
+
+    with app.app_context():
+        receipt = GoodsReceipt.query.filter_by(delivery_id=delivery_id).one()
+        assert receipt.receipt_status == "accepted"
+        assert receipt.buyer_company_id == User.query.filter_by(
+            email="delivery-buyer@company.test").one().company_id
+        assert OrderDeliveryEvent.query.filter_by(delivery_id=delivery_id).count() == 4
+        assert OrderDelivery.query.filter_by(id=delivery_id).one().status == "delivered"
+
+    duplicate = client.post(
+        f"/orders/{order_id}/deliveries/{delivery_id}/receipt",
+        data={"receipt_status": "partial", "notes": "Penerimaan kedua tidak boleh dibuat."},
+    )
+    assert duplicate.status_code == 409
+    supplier_company_id  # retain explicit company-scope fixture value
