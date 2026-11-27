@@ -169,3 +169,8 @@ The buyer RFQ detail page presents supplier offers side by side, including verif
 
 ### Penawaran kedaluwarsa
 Penawaran yang melewati tanggal berlaku ditandai sebagai **Kedaluwarsa** dan tidak dapat diterima, ditolak, atau diminta revisi dari sisi buyer. Pemeriksaan masa berlaku diterapkan di tampilan dan endpoint server; supplier perlu mengirim penawaran baru agar buyer dapat mengambil keputusan.
+
+
+### Pembaruan penawaran supplier yang kedaluwarsa
+
+Jika penawaran supplier melewati tanggal berlaku sementara RFQ masih terbuka, supplier yang sama dapat memperbarui harga, pajak, biaya mobilisasi, lead time, dan masa berlaku melalui AlatHub tanpa menunggu buyer meminta revisi. Pembaruan menaikkan nomor revisi dan tercatat sebagai audit event tersendiri. Penawaran kedaluwarsa sebelumnya tetap tidak dapat diterima atau diputuskan buyer; buyer hanya dapat mengambil keputusan setelah penawaran baru dikirim.
