@@ -1559,3 +1559,62 @@ def test_admin_dispute_queue_filters_by_age_and_status_and_is_private(client, ap
         "email": "dispute-queue-buyer@company.test", "password": "correct-horse-battery-staple"
     })
     assert buyer_client.get("/admin/disputes").status_code == 403
+
+
+
+def test_supplier_performance_dashboard_uses_only_company_transaction_metrics(client, app):
+    register(client, "supplier", "performance-supplier@company.test", "PT Performance Supplier")
+    with app.app_context():
+        supplier = User.query.filter_by(email="performance-supplier@company.test").one()
+        supplier.company.verification_status = "verified"
+        buyer_company = Company(name="PT Performance Buyer", province="Kalimantan Timur",
+            city="Balikpapan", verification_status="verified")
+        other_supplier = Company(name="PT Other Supplier", province="Kalimantan Timur",
+            city="Balikpapan", verification_status="verified")
+        db.session.add_all([buyer_company, other_supplier])
+        db.session.flush()
+        rfq1 = RFQ(buyer_company_id=buyer_company.id, title="Perf RFQ accepted",
+            category="Excavator", description="Performance fixture", quantity=1, unit="unit",
+            province="Kalimantan Timur", city="Balikpapan")
+        rfq2 = RFQ(buyer_company_id=buyer_company.id, title="Perf RFQ rejected",
+            category="Excavator", description="Performance fixture", quantity=1, unit="unit",
+            province="Kalimantan Timur", city="Balikpapan")
+        rfq3 = RFQ(buyer_company_id=buyer_company.id, title="Other supplier RFQ",
+            category="Excavator", description="Private other supplier fixture", quantity=1, unit="unit",
+            province="Kalimantan Timur", city="Balikpapan")
+        db.session.add_all([rfq1, rfq2, rfq3])
+        db.session.flush()
+        q1 = Quote(rfq_id=rfq1.id, supplier_company_id=supplier.company_id,
+            unit_price=1000000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7), status="accepted")
+        q2 = Quote(rfq_id=rfq2.id, supplier_company_id=supplier.company_id,
+            unit_price=1200000, lead_time="3 hari", valid_until=date.today()+timedelta(days=7), status="rejected")
+        q3 = Quote(rfq_id=rfq3.id, supplier_company_id=other_supplier.id,
+            unit_price=900000, lead_time="1 hari", valid_until=date.today()+timedelta(days=7), status="accepted")
+        db.session.add_all([q1, q2, q3])
+        db.session.flush()
+        order1 = Order(rfq_id=rfq1.id, quote_id=q1.id, buyer_company_id=buyer_company.id,
+            supplier_company_id=supplier.company_id, status="completed")
+        order2 = Order(rfq_id=rfq2.id, quote_id=q2.id, buyer_company_id=buyer_company.id,
+            supplier_company_id=supplier.company_id, status="in_progress")
+        other_order = Order(rfq_id=rfq3.id, quote_id=q3.id, buyer_company_id=buyer_company.id,
+            supplier_company_id=other_supplier.id, status="completed")
+        db.session.add_all([order1, order2, other_order])
+        db.session.flush()
+        db.session.add(Dispute(order_id=order2.id, opened_by_user_id=supplier.id,
+            category="delivery", description="Supplier performance dispute fixture", status="open"))
+        db.session.commit()
+
+    response = client.get("/supplier/performance")
+    assert response.status_code == 200
+    assert b"Kinerja &amp; Rekam Jejak Supplier" in response.data
+    assert b"Total penawaran: <b>2</b>" in response.data
+    assert b"Rasio penerimaan: <b>50.0%</b>" in response.data
+    assert b"Total order: <b>2</b>" in response.data
+    assert b"Order selesai: <b>1</b>" in response.data
+    assert b"Sengketa terbuka: <b>1</b>" in response.data
+    assert b"PT Other Supplier" not in response.data
+    assert b"Private other supplier fixture" not in response.data
+
+    buyer_client = app.test_client()
+    register(buyer_client, "buyer", "performance-buyer@company.test", "PT Performance Buyer Login")
+    assert buyer_client.get("/supplier/performance").status_code == 403
