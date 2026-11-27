@@ -122,19 +122,34 @@ class Notification(db.Model):
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
 
 
+def _safe_notification_payload(title, body, target_url):
+    # Notifications are a secondary display surface: never let them become a
+    # contact/URL leak even when a future workflow forgets to screen its source field.
+    try:
+        safe_title = require_platform_safe_text(str(title or "").strip())
+        safe_body = require_platform_safe_text(str(body or "").strip())
+    except ValueError:
+        safe_title = "Pembaruan AlatHub"
+        safe_body = "Ada pembaruan transaksi. Silakan buka detail melalui dashboard AlatHub."
+    safe_target = target_url if isinstance(target_url, str) and target_url.startswith("/") and not target_url.startswith("//") else "/dashboard"
+    return safe_title[:160], safe_body[:500], safe_target[:500]
+
+
 def notify_company(company_id, title, body, target_url, exclude_user_id=None):
+    title, body, target_url = _safe_notification_payload(title, body, target_url)
     recipients = User.query.filter_by(company_id=company_id, is_active=True).all()
     for recipient in recipients:
         if recipient.id != exclude_user_id:
             db.session.add(Notification(recipient_user_id=recipient.id, title=title,
-                body=body[:500], target_url=target_url))
+                body=body, target_url=target_url))
 
 
 def notify_admins(title, body, target_url):
+    title, body, target_url = _safe_notification_payload(title, body, target_url)
     recipients = User.query.filter_by(role="admin", is_active=True).all()
     for recipient in recipients:
         db.session.add(Notification(recipient_user_id=recipient.id, title=title,
-            body=body[:500], target_url=target_url))
+            body=body, target_url=target_url))
 
 
 class Listing(db.Model):
