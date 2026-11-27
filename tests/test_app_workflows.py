@@ -804,3 +804,36 @@ def test_admin_cannot_suspend_another_admin_account(client, app):
     with app.app_context():
         assert db.session.get(User, admin_id).is_active is True
 
+def test_company_restore_preserves_prior_individual_account_suspension(client, app):
+    register(client, "supplier", "preserve-status@company.test", "PT Preserve Status")
+    with app.app_context():
+        member = User.query.filter_by(email="preserve-status@company.test").one()
+        member.company.verification_status = "verified"
+        member_id = member.id
+        company_id = member.company_id
+        db.session.commit()
+
+    admin = app.test_client()
+    admin.post("/login", data={
+        "email": "admin@alathub.test",
+        "password": "admin-password-very-long",
+    })
+    assert admin.post(f"/admin/user/{member_id}/status", data={
+        "action": "suspend", "reason": "Pemeriksaan kepatuhan individual.",
+    }).status_code == 302
+    assert admin.post(f"/admin/company/{company_id}/suspend", data={
+        "reason": "Pemeriksaan kepatuhan perusahaan.",
+    }).status_code == 302
+    assert admin.post(f"/admin/company/{company_id}/restore").status_code == 302
+
+    with app.app_context():
+        member = db.session.get(User, member_id)
+        assert member.company.verification_status == "verified"
+        assert member.is_active is False
+
+    assert admin.post(f"/admin/user/{member_id}/status", data={
+        "action": "restore",
+    }).status_code == 302
+    with app.app_context():
+        assert db.session.get(User, member_id).is_active is True
+
