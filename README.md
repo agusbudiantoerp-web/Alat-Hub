@@ -54,6 +54,7 @@ $env:FLASK_ENV = "development"
 Initialize a new local database and create the first administrator:
 
 ```bash
+flask --app wsgi db upgrade
 flask --app wsgi init-db
 flask --app wsgi create-admin
 flask --app wsgi run
