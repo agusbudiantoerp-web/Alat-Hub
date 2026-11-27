@@ -8,13 +8,15 @@ import re
 from pathlib import Path
 
 _KEY_RE = re.compile(r"^[0-9a-f]{32}\.(?:pdf|jpg|jpeg|png)$")
-_PREFIX = "private/order-evidence/"
+_PREFIXES = {"order-evidence": "private/order-evidence/", "company-documents": "private/company-documents/"}
 
 
-def _key(filename):
+def _key(filename, namespace):
+    if namespace not in _PREFIXES:
+        raise ValueError("Invalid private object namespace")
     if not isinstance(filename, str) or not _KEY_RE.fullmatch(filename):
         raise ValueError("Invalid private evidence object key")
-    return _PREFIX + filename
+    return _PREFIXES[namespace] + filename
 
 
 def _backend():
@@ -48,8 +50,8 @@ def _bucket():
     return value
 
 
-def put_private_object(filename, payload, content_type, root):
-    key = _key(filename)
+def put_private_object(filename, payload, content_type, root, namespace="order-evidence"):
+    key = _key(filename, namespace)
     if not isinstance(payload, bytes) or not payload:
         raise ValueError("Private object payload must be non-empty bytes")
     if content_type not in ("application/pdf", "image/jpeg", "image/png"):
@@ -61,7 +63,7 @@ def put_private_object(filename, payload, content_type, root):
             ServerSideEncryption="AES256",
         )
         return key
-    folder = Path(root).resolve() / "private" / "order-evidence"
+    folder = Path(root).resolve() / "private" / namespace
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / filename
     with target.open("xb") as stream:
@@ -69,8 +71,8 @@ def put_private_object(filename, payload, content_type, root):
     return str(target)
 
 
-def get_private_object(filename, root):
-    key = _key(filename)
+def get_private_object(filename, root, namespace="order-evidence"):
+    key = _key(filename, namespace)
     if _backend() == "s3":
         try:
             response = _s3_client().get_object(Bucket=_bucket(), Key=key)
@@ -94,8 +96,8 @@ def get_private_object(filename, root):
         raise
 
 
-def delete_private_object(filename, root):
-    key = _key(filename)
+def delete_private_object(filename, root, namespace="order-evidence"):
+    key = _key(filename, namespace)
     if _backend() == "s3":
         _s3_client().delete_object(Bucket=_bucket(), Key=key)
         return
