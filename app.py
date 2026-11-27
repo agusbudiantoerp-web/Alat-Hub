@@ -687,7 +687,7 @@ def create_app(test_config=None):
         <div class="panel"><h1>Order #{{ order.id }}</h1>
         <p>Status: {{ order.status }}</p><p>RFQ: {{ quote.rfq.title }}</p>
         <p>Harga satuan: Rp {{ quote.unit_price }} per {{ quote.rfq.unit }}</p>
-        <p>Estimasi nilai sebelum biaya lain: Rp {{ (quote.unit_price * quote.rfq.quantity) + quote.tax_amount + quote.delivery_charge }}</p>
+        <p>Estimasi total penawaran termasuk pajak dan mobilisasi: Rp {{ (quote.unit_price * quote.rfq.quantity) + quote.tax_amount + quote.delivery_charge }}</p>
         <p>Pajak: Rp {{ quote.tax_amount }} · Mobilisasi/pengiriman: Rp {{ quote.delivery_charge }}</p>
         <p>Supplier: {{ quote.supplier_company.name }}</p><p>Buyer: {{ quote.rfq.buyer_company.name }}</p>
         <h2>Riwayat aktivitas order</h2>{% for event in timeline %}<article class="item"><b>{{ event.event }}</b><p>{{ event.details or 'Aktivitas tercatat di AlatHub.' }}</p><small>{{ event.created_at }}</small></article>{% else %}<p>Belum ada aktivitas.</p>{% endfor %}
