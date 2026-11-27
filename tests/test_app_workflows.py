@@ -166,6 +166,40 @@ def test_supplier_cannot_see_rfq_without_matching_category(client, app):
     assert b"Belum ada RFQ yang cocok" in response.data
 
 
+def test_new_rfq_notifies_only_verified_matching_suppliers(client, app):
+    register(client, "buyer", "rfq-notify-buyer@company.test", "PT RFQ Notify Buyer")
+    register(client, "supplier", "rfq-notify-supplier@company.test", "PT RFQ Notify Supplier")
+    register(client, "supplier", "rfq-notify-unmatched@company.test", "PT RFQ Unmatched Supplier")
+    with app.app_context():
+        buyer = User.query.filter_by(email="rfq-notify-buyer@company.test").one()
+        buyer.company.verification_status = "verified"
+        supplier = User.query.filter_by(email="rfq-notify-supplier@company.test").one()
+        supplier.company.verification_status = "verified"
+        db.session.add(Listing(company_id=supplier.company_id, listing_type="rental",
+            title="Excavator 20 ton", category="Excavator", description="Unit siap kerja",
+            province="Kalimantan Timur", city="Balikpapan", status="published"))
+        unmatched = User.query.filter_by(email="rfq-notify-unmatched@company.test").one()
+        unmatched.company.verification_status = "verified"
+        db.session.add(Listing(company_id=unmatched.company_id, listing_type="part",
+            title="Filter oli", category="Spare part", description="Filter",
+            province="Kalimantan Timur", city="Balikpapan", status="published"))
+        db.session.commit()
+
+    response = client.post("/buyer/rfq/new", data={
+        "title": "Sewa Excavator 20 ton", "category": "Excavator",
+        "quantity": "2", "unit": "unit", "description": "Untuk pekerjaan proyek",
+    }, follow_redirects=True)
+    assert response.status_code == 200
+    with app.app_context():
+        supplier = User.query.filter_by(email="rfq-notify-supplier@company.test").one()
+        unmatched = User.query.filter_by(email="rfq-notify-unmatched@company.test").one()
+        assert Notification.query.filter_by(recipient_user_id=supplier.id,
+            title="RFQ baru yang sesuai").count() == 1
+        assert Notification.query.filter_by(recipient_user_id=unmatched.id,
+            title="RFQ baru yang sesuai").count() == 0
+        assert AuditLog.query.filter_by(event="RFQ_CREATED").count() == 1
+
+
 def test_unverified_buyer_cannot_publish_rfq_or_expose_it_to_suppliers(client, app):
     register(client, "buyer", "pending-buyer@company.test", "PT Pending Buyer")
     blocked = client.post("/buyer/rfq/new", data={
