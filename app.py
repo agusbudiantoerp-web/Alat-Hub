@@ -1382,15 +1382,22 @@ def create_app(test_config=None):
                     if not line_price.is_finite() or line_price <= 0 or line_price > Decimal("1000000000000"):
                         raise ValueError(f"Harga item '{line.description}' harus lebih dari nol dan valid.")
                     line_total = (line_price * Decimal(str(line.quantity))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                    if line_total > Decimal("9999999999999999.99"):
+                        raise ValueError(f"Nilai item '{line.description}' melampaui batas transaksi.")
                     quote_lines.append((line, line_price, line_total))
                 subtotal = sum((row[2] for row in quote_lines), Decimal("0.00"))
-                price = (subtotal / Decimal(str(rfq.quantity))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                # Keep the legacy unit_price field meaningful for one-line RFQs;
+                # multi-line RFQs store the aggregate subtotal in that legacy field.
+                price = subtotal if len(quote_lines) > 1 else (
+                    subtotal / Decimal(str(rfq.quantity))
+                ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
                 tax_amount = Decimal(request.form.get("tax_amount", "0") or "0")
                 delivery_charge = Decimal(request.form.get("delivery_charge", "0") or "0")
                 if (not tax_amount.is_finite() or not delivery_charge.is_finite()
                     or tax_amount < 0 or delivery_charge < 0
-                    or max(tax_amount, delivery_charge) > Decimal("1000000000000")):
-                    raise ValueError("Pajak dan biaya pengiriman harus nol atau lebih dan valid.")
+                    or max(tax_amount, delivery_charge) > Decimal("1000000000000")
+                    or subtotal + tax_amount + delivery_charge > Decimal("9999999999999999.99")):
+                    raise ValueError("Pajak, pengiriman, atau total transaksi melampaui batas nilai yang diizinkan.")
                 notes = bounded_platform_text(request.form.get("notes"), "Catatan penawaran", 2000)
                 warranty_terms = bounded_platform_text(request.form.get("warranty_terms"), "Ketentuan garansi", 500, required=True)
                 if not warranty_terms or len(warranty_terms) > 500:
