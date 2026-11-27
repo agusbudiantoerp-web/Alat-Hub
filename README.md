@@ -20,6 +20,7 @@ verification, qualified RFQs, supplier quotations, and platform-recorded orders.
 - Heuristic contact-detail detection on company registration, listing, RFQ, quotation, order-note, and RFQ-message text fields.
 - In-platform RFQ messaging with participant authorization and contact-detail blocking.
 - User-scoped in-app notifications for incoming quotations, quote decisions, accepted orders, messages, order status changes, and disputes.
+- Database-readiness health endpoint and baseline HTTP security headers.
 - Render deployment blueprint and automated test workflow.
 
 ## Local setup
@@ -81,7 +82,8 @@ RFQ, quotation, order-note, and RFQ-message fields. Internal RFQ messages are li
 to the buyer and eligible/awarded suppliers, with server-side contact screening.
 Attachments, OCR, and any new free-text fields still need separate scanning and
 authorization before release. In-app notifications are currently database-backed and
-shown in the web UI; email/SMS/push delivery is not configured.
+shown in the web UI; email/SMS/push delivery is not configured. The health endpoint
+checks database connectivity, and baseline browser security headers are enabled.
 
 Supplier RFQ visibility is currently matched by listing category and province. A
 future release should add explicit supplier invitations, more granular service
