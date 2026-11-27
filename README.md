@@ -19,6 +19,7 @@ verification, qualified RFQs, supplier quotations, and platform-recorded orders.
 - CSRF protection, login rate limits, secure cookie settings, and production SECRET_KEY enforcement.
 - Heuristic contact-detail detection on company registration, listing, RFQ, quotation, order-note, and RFQ-message text fields.
 - In-platform RFQ messaging with participant authorization and contact-detail blocking.
+- User-scoped in-app notifications for incoming quotations, quote decisions, accepted orders, messages, order status changes, and disputes.
 - Render deployment blueprint and automated test workflow.
 
 ## Local setup
@@ -79,7 +80,8 @@ details and may produce false positives. Current checks cover registration, list
 RFQ, quotation, order-note, and RFQ-message fields. Internal RFQ messages are limited
 to the buyer and eligible/awarded suppliers, with server-side contact screening.
 Attachments, OCR, and any new free-text fields still need separate scanning and
-authorization before release.
+authorization before release. In-app notifications are currently database-backed and
+shown in the web UI; email/SMS/push delivery is not configured.
 
 Supplier RFQ visibility is currently matched by listing category and province. A
 future release should add explicit supplier invitations, more granular service
