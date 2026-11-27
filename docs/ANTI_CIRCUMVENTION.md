@@ -37,8 +37,8 @@ move a transaction off-platform.
 - Store scan outcome, category, actor, object type, and timestamp in an audit/moderation
   event. Do not store the rejected raw contact string in ordinary logs.
 - Apply rate limits and moderation escalation to repeated attempts.
-- Validate and scan uploaded documents/images separately; OCR and image moderation
-  are required before any claim that attachments are covered.
+- Order PDF/JPG/PNG uploads are signature-checked and scanned with ClamAV INSTREAM before private storage. Scanner outage or invalid response fails closed; malware rejections create an audit event without storing the file. Production startup requires a configured ClamAV host.
+- OCR, QR extraction, image-based contact detection, and document content moderation are not implemented; text scanning does not inspect embedded images or contact details inside attachments.
 - Block or review external links in listing descriptions and uploaded documents.
 - Keep company verification, listing approval, supplier invitation, RFQ visibility,
   and quotation/order authorization enforced server-side.
@@ -59,7 +59,5 @@ move a transaction off-platform.
 
 The detector is heuristic and may produce false positives or miss obfuscated, encoded,
 image-based, audio, or newly invented contact formats. It must not be treated as a
-complete anti-circumvention system. Before production release, add attachment scanning/OCR, expand adversarial bypass
-coverage, independently verify all write routes, and implement audited contact
-disclosure only for accepted orders. No contact-disclosure workflow is enabled in the
+complete anti-circumvention system. Before production release, configure and verify a reachable ClamAV service, add OCR/QR and image-based contact detection, expand adversarial bypass coverage, independently verify all write routes, and implement audited contact disclosure only for accepted orders. No contact-disclosure workflow is enabled in the
 current MVP. Do not claim that text filtering alone prevents off-platform transactions.
