@@ -1022,7 +1022,9 @@ def create_app(test_config=None):
         <article class="item"><b>{{ c.name }}</b> — {{ c.verification_status }} · {{ c.city }}, {{ c.province }}
         {% if c.verification_status == 'pending' %}<form method="post" action="/admin/company/{{ c.id }}/verify"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Verifikasi</button></form>
         <form method="post" action="/admin/company/{{ c.id }}/reject"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input name="reason" maxlength="400" placeholder="Alasan penolakan" required><button>Tolak perusahaan</button></form>{% endif %}
-        {% if c.verification_status != 'suspended' %}<form method="post" action="/admin/company/{{ c.id }}/suspend"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input name="reason" maxlength="400" placeholder="Alasan penangguhan" required><button>Nonaktifkan perusahaan</button></form>{% else %}<form method="post" action="/admin/company/{{ c.id }}/restore"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Aktifkan kembali</button></form>{% endif %}</article>{% else %}<p>Tidak ada perusahaan yang cocok dengan filter.</p>{% endfor %}
+        {% if c.verification_status != 'suspended' %}<form method="post" action="/admin/company/{{ c.id }}/suspend"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input name="reason" maxlength="400" placeholder="Alasan penangguhan" required><button>Nonaktifkan perusahaan</button></form>{% else %}<form method="post" action="/admin/company/{{ c.id }}/restore"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Aktifkan kembali</button></form>{% endif %}
+        <details><summary>Kelola akun anggota ({{ c.users|length }})</summary>{% for member in c.users %}<div class="item"><b>{{ member.email }}</b> · {{ member.role }} · {% if member.is_active %}Aktif{% else %}Nonaktif{% endif %}
+        {% if member.role != 'admin' and c.verification_status == 'verified' %}<form method="post" action="/admin/user/{{ member.id }}/status"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% if member.is_active %}<input type="hidden" name="action" value="suspend"><input name="reason" maxlength="400" placeholder="Alasan penonaktifan akun" required><button>Nonaktifkan akun</button>{% else %}<input type="hidden" name="action" value="restore"><button>Aktifkan akun</button>{% endif %}</form>{% endif %}</div>{% endfor %}</details></article>{% else %}<p>Tidak ada perusahaan yang cocok dengan filter.</p>{% endfor %}
         <h2>Listing ({{ listings|length }})</h2>{% for x in listings %}<article class="item">{{ x.title }} — {{ x.status }} · {{ x.city }}, {{ x.province }}
         {% if x.status == 'pending_review' %}<form method="post" action="/admin/listing/{{ x.id }}/publish"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Setujui</button></form>
         <form method="post" action="/admin/listing/{{ x.id }}/reject"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input name="reason" maxlength="400" placeholder="Alasan penolakan" required><button>Tolak listing</button></form>{% endif %}</article>{% else %}<p>Tidak ada listing yang cocok dengan filter.</p>{% endfor %}
@@ -1094,6 +1096,37 @@ def create_app(test_config=None):
             member.is_active = True
         db.session.add(AuditLog(actor_user_id=current_user.id, event="COMPANY_RESTORED",
             object_type="company", object_id=company.id))
+        db.session.commit()
+        return redirect(url_for("admin_dashboard"))
+
+    @app.post("/admin/user/<int:user_id>/status")
+    @role_required("admin")
+    def set_user_account_status(user_id):
+        member = db.get_or_404(User, user_id)
+        if member.role == "admin":
+            abort(409, description="Akun administrator memerlukan prosedur pemulihan khusus.")
+        if member.company.verification_status != "verified":
+            abort(409, description="Akun hanya dapat dikelola saat perusahaan berstatus verified.")
+        action = request.form.get("action", "")
+        if action == "suspend":
+            reason = request.form.get("reason", "").strip()
+            if not reason or len(reason) > 400:
+                abort(400, description="Alasan penonaktifan wajib diisi (maksimal 400 karakter).")
+            if not member.is_active:
+                abort(409, description="Akun sudah nonaktif.")
+            member.is_active = False
+            event = "USER_ACCOUNT_SUSPENDED"
+            details = reason
+        elif action == "restore":
+            if member.is_active:
+                abort(409, description="Akun sudah aktif.")
+            member.is_active = True
+            event = "USER_ACCOUNT_RESTORED"
+            details = "Akun diaktifkan kembali oleh administrator."
+        else:
+            abort(400, description="Aksi status akun tidak valid.")
+        db.session.add(AuditLog(actor_user_id=current_user.id, event=event,
+            object_type="user", object_id=member.id, details=details))
         db.session.commit()
         return redirect(url_for("admin_dashboard"))
 
