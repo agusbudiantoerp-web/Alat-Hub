@@ -165,3 +165,7 @@ Marketplace menautkan listing ke profil perusahaan supplier yang telah terverifi
 
 ### Buyer quote comparison
 The buyer RFQ detail page presents supplier offers side by side, including verification status, unit price, tax, delivery/mobilization, estimated total, lead time, validity, and quote status. Supplier profile links provide company trust information without publishing direct phone or email details. Buyers should continue clarification and negotiation through AlatHub's in-platform messaging.
+
+
+### Penawaran kedaluwarsa
+Penawaran yang melewati tanggal berlaku ditandai sebagai **Kedaluwarsa** dan tidak dapat diterima, ditolak, atau diminta revisi dari sisi buyer. Pemeriksaan masa berlaku diterapkan di tampilan dan endpoint server; supplier perlu mengirim penawaran baru agar buyer dapat mengambil keputusan.
