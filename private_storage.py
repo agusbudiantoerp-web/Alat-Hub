@@ -86,7 +86,7 @@ def get_private_object(filename, root, namespace="order-evidence"):
             return body.read()
         finally:
             body.close()
-    folder = (Path(root).resolve() / "private" / "order-evidence").resolve()
+    folder = (Path(root).resolve() / "private" / namespace).resolve()
     target = (folder / filename).resolve()
     if target.parent != folder:
         raise ValueError("Private object path escaped storage root")
