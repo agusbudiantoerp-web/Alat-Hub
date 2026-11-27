@@ -76,12 +76,12 @@ def upgrade():
 
     if bind.dialect.name == "sqlite":
         op.execute("""
-            CREATE TRIGGER warranty_claim_event_no_update
+            CREATE TRIGGER IF NOT EXISTS warranty_claim_event_no_update
             BEFORE UPDATE ON warranty_claim_event
             BEGIN SELECT RAISE(ABORT, 'warranty claim events are append-only'); END;
         """)
         op.execute("""
-            CREATE TRIGGER warranty_claim_event_no_delete
+            CREATE TRIGGER IF NOT EXISTS warranty_claim_event_no_delete
             BEFORE DELETE ON warranty_claim_event
             BEGIN SELECT RAISE(ABORT, 'warranty claim events are append-only'); END;
         """)
@@ -94,6 +94,7 @@ def upgrade():
             END;
             $$;
         """)
+        op.execute("DROP TRIGGER IF EXISTS warranty_claim_event_no_mutation ON warranty_claim_event")
         op.execute("""
             CREATE TRIGGER warranty_claim_event_no_mutation
             BEFORE UPDATE OR DELETE ON warranty_claim_event
