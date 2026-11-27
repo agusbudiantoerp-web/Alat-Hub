@@ -83,3 +83,5 @@ operasional dan legal selesai diverifikasi.
 
 - [x] Pencatatan penerimaan komisi supplier secara manual dengan referensi transfer, pencegahan pencatatan ganda, dan audit trail.
 - [x] Laporan operasional CSV khusus admin untuk order, pembayaran, komisi, dan sengketa dengan filter tanggal UTC dan perlindungan formula spreadsheet.
+
+- [x] Profil supplier publik untuk perusahaan terverifikasi: lokasi dan area layanan, katalog aktif, jumlah order selesai; tidak menampilkan kontak langsung dan menyaring listing non-publik.
