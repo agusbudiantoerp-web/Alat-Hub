@@ -70,6 +70,7 @@ operasional dan legal selesai diverifikasi.
 - [ ] Moderasi lampiran visual (OCR/QR) dan deteksi pola penyamaran kontak lanjutan.
 
 - [x] Tarif komisi supplier yang dapat dikonfigurasi admin, snapshot per order, ledger jatuh tempo setelah order selesai, pembebasan dengan alasan, dan audit trail.
-- [ ] Penagihan komisi supplier, invoice komisi, rekonsiliasi, dan settlement otomatis melalui penyedia pembayaran.
+- [x] Tampilan tagihan komisi supplier yang dapat dicetak, memuat dasar/tarif snapshot dan status, dengan akses terbatas pada supplier terkait/admin.
+- [ ] Rekonsiliasi otomatis dan settlement melalui penyedia pembayaran; tagihan saat ini merupakan dokumen internal, bukan faktur pajak.
 
 - [x] Pencatatan penerimaan komisi supplier secara manual dengan referensi transfer, pencegahan pencatatan ganda, dan audit trail.
