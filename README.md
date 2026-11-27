@@ -227,3 +227,7 @@ Jika admin mulai mencatat refund pada pembayaran order, endpoint server menolak 
 ### Malware scanning order documents
 
 Set `CLAMAV_HOST` to a reachable Clamd daemon (INSTREAM protocol); `CLAMAV_PORT` defaults to 3310 and `CLAMAV_TIMEOUT` to 8 seconds. The application scans the uploaded bytes before writing them to private object storage. A malware detection rejects the upload; an unavailable or invalid scanner response returns a service error and does not save the file. Production startup is blocked until `CLAMAV_HOST` is configured. OCR, QR extraction, and contact-detail detection inside images/PDFs remain outside this release.
+
+
+### Ketepatan penyaringan kontak
+Penyaringan akun media sosial memerlukan pola handle yang eksplisit (misalnya `Instagram: @namaakun` atau `Telegram @namaakun`), bukan sekadar penyebutan nama layanan dalam kalimat operasional. Nomor telepon, alamat email, URL, dan domain eksternal tetap diperiksa secara terpisah. Test regresi mencakup kalimat bisnis normal agar komunikasi pengadaan tidak terhambat oleh false positive. Detektor tetap heuristik dan tidak menjamin seluruh variasi kontak dapat ditemukan.
