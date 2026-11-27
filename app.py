@@ -217,10 +217,14 @@ def create_app(test_config=None):
         if request.method == "POST":
             email = request.form.get("email", "").strip().lower()
             password = request.form.get("password", "")
-            company_name = request.form.get("company_name", "").strip()
+            try:
+                company_name = require_platform_safe_text(request.form.get("company_name", "").strip())
+                province = require_platform_safe_text(request.form.get("province", "").strip())
+                city = require_platform_safe_text(request.form.get("city", "").strip())
+            except ValueError as exc:
+                flash(str(exc))
+                return redirect(url_for("register"))
             role = request.form.get("role", "")
-            province = request.form.get("province", "").strip()
-            city = request.form.get("city", "").strip()
             if not all((email, password, company_name, province, city)) or role not in ("buyer", "supplier"):
                 flash("Lengkapi data pendaftaran dengan benar.")
             elif len(password) < 12:
@@ -291,8 +295,8 @@ def create_app(test_config=None):
         if current_user.role == "supplier":
             company = current_user.company
             rfqs = RFQ.query.filter(RFQ.status == "open", RFQ.category.in_(
-                db.session.query(Listing.category).filter_by(company_id=company.id)
-            ), RFQ.province == company.province).order_by(RFQ.created_at.desc()).all()
+                db.session.query(Listing.category).filter_by(company_id=company.id, status="published")
+            ), RFQ.province == company.province, company.verification_status == "verified").order_by(RFQ.created_at.desc()).all()
             listings = Listing.query.filter_by(company_id=company.id).all()
             return page("Dashboard Supplier", """<h1>Dashboard Supplier</h1><p>Status perusahaan: {{ company.verification_status }}</p>
             <a class="btn" href="/supplier/listing/new">Tambah listing</a><h2>RFQ yang cocok</h2>
@@ -309,14 +313,18 @@ def create_app(test_config=None):
             try:
                 title = require_platform_safe_text(request.form.get("title", "").strip())
                 description = require_platform_safe_text(request.form.get("description", "").strip())
+                category = require_platform_safe_text(request.form.get("category", "").strip())
+                brand = require_platform_safe_text(request.form.get("brand", "").strip())
+                model = require_platform_safe_text(request.form.get("model", "").strip())
+                capacity = require_platform_safe_text(request.form.get("capacity", "").strip())
+                condition = require_platform_safe_text(request.form.get("condition", "").strip())
                 kind = request.form.get("listing_type")
                 if kind not in ("equipment", "rental", "truck", "part"):
                     raise ValueError("Jenis listing tidak valid.")
                 item = Listing(company_id=current_user.company_id, title=title, description=description,
-                    listing_type=kind, category=request.form.get("category", "").strip(),
+                    listing_type=kind, category=category,
                     province=current_user.company.province, city=current_user.company.city,
-                    brand=request.form.get("brand", "").strip(), model=request.form.get("model", "").strip(),
-                    capacity=request.form.get("capacity", "").strip(), condition=request.form.get("condition", "").strip())
+                    brand=brand, model=model, capacity=capacity, condition=condition)
                 if not item.category:
                     raise ValueError("Kategori wajib diisi.")
                 db.session.add(item)
@@ -344,11 +352,11 @@ def create_app(test_config=None):
                 if quantity <= 0:
                     raise ValueError("Kuantitas harus lebih besar dari nol.")
                 rfq = RFQ(buyer_company_id=current_user.company_id, title=title, description=description,
-                    category=request.form.get("category", "").strip(), quantity=quantity,
-                    unit=request.form.get("unit", "unit").strip(), province=current_user.company.province,
+                    category=require_platform_safe_text(request.form.get("category", "").strip()), quantity=quantity,
+                    unit=require_platform_safe_text(request.form.get("unit", "unit").strip()), province=current_user.company.province,
                     city=current_user.company.city)
-                if not rfq.category:
-                    raise ValueError("Kategori wajib diisi.")
+                if not rfq.category or not rfq.unit:
+                    raise ValueError("Kategori dan satuan wajib diisi.")
                 db.session.add(rfq)
                 db.session.flush()
                 db.session.add(AuditLog(actor_user_id=current_user.id, event="RFQ_CREATED", object_type="rfq", object_id=rfq.id))
@@ -397,9 +405,12 @@ def create_app(test_config=None):
                 valid_until = date.fromisoformat(request.form.get("valid_until", ""))
                 if valid_until < date.today():
                     raise ValueError("Masa berlaku penawaran harus hari ini atau setelahnya.")
+                lead_time = require_platform_safe_text(request.form.get("lead_time", "").strip())
+                if not lead_time:
+                    raise ValueError("Lead time wajib diisi.")
                 quote = Quote(rfq_id=rfq.id, supplier_company_id=company.id, unit_price=price,
                     tax_amount=tax_amount, delivery_charge=delivery_charge,
-                    lead_time=request.form.get("lead_time", "").strip(), valid_until=valid_until, notes=notes)
+                    lead_time=lead_time, valid_until=valid_until, notes=notes)
                 db.session.add(quote)
                 db.session.flush()
                 db.session.add(AuditLog(actor_user_id=current_user.id, event="QUOTE_SUBMITTED", object_type="quote", object_id=quote.id))
