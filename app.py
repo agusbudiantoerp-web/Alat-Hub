@@ -3,15 +3,16 @@ from __future__ import annotations
 import os
 import math
 import secrets
+import csv
 from pathlib import Path
-from io import BytesIO
-from datetime import datetime, timezone
+from io import BytesIO, StringIO
+from datetime import datetime, timezone, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from functools import wraps
 
 import click
 
-from flask import Flask, abort, flash, redirect, render_template_string, request, url_for, send_file
+from flask import Flask, Response, abort, flash, redirect, render_template_string, request, url_for, send_file
 from flask_login import LoginManager, UserMixin, current_user, login_required, login_user, logout_user
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
@@ -1615,6 +1616,85 @@ def create_app(test_config=None):
         {% if event.details %}<p>{{ event.details }}</p>{% endif %}<small>{{ event.created_at }}</small></article>
         {% else %}<p>Belum ada aktivitas yang tercatat.</p>{% endfor %}</div>
         """, events=events, event_types=event_types, event_filter=event_filter)
+    @app.get("/admin/reports")
+    @role_required("admin")
+    def admin_reports():
+        return page("Laporan Operasional", """
+        <section class="panel"><h1>Laporan Operasional AlatHub</h1>
+        <p>Unduh rekap order, pembayaran, komisi, dan sengketa untuk rekonsiliasi internal. File CSV tidak memuat isi pesan privat atau dokumen.</p>
+        <form method="get" action="/admin/reports/export.csv">
+        <label>Tanggal mulai (UTC)</label><input type="date" name="date_from">
+        <label>Tanggal akhir (UTC)</label><input type="date" name="date_to">
+        <button>Unduh laporan CSV</button></form>
+        <p>Rentang tanggal bersifat inklusif. Kosongkan kedua tanggal untuk seluruh riwayat.</p>
+        <p><a href="/admin">Kembali ke control center</a></p></section>
+        """)
+
+    @app.get("/admin/reports/export.csv")
+    @role_required("admin")
+    def export_admin_reports():
+        try:
+            start_text = request.args.get("date_from", "").strip()
+            end_text = request.args.get("date_to", "").strip()
+            start = datetime.strptime(start_text, "%Y-%m-%d").replace(tzinfo=timezone.utc) if start_text else None
+            end = datetime.strptime(end_text, "%Y-%m-%d").replace(tzinfo=timezone.utc) if end_text else None
+            if start and end and end < start:
+                raise ValueError("Tanggal akhir tidak boleh sebelum tanggal mulai.")
+        except ValueError as exc:
+            abort(400, description=str(exc) or "Format tanggal harus YYYY-MM-DD.")
+
+        def within_range(query, model):
+            if start:
+                query = query.filter(model.created_at >= start)
+            if end:
+                exclusive_end = end.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+                query = query.filter(model.created_at < exclusive_end)
+            return query
+
+        def safe_cell(value):
+            value = "" if value is None else str(value)
+            if value.startswith(("=", "+", "-", "@", "\t", "\r")):
+                return "'" + value
+            return value
+
+        output = StringIO(newline="")
+        writer = csv.writer(output)
+        writer.writerow(["record_type", "record_id", "created_at_utc", "order_id", "buyer_company",
+            "supplier_company", "status", "amount_idr", "reference_or_category", "notes"])
+        orders = within_range(Order.query, Order).order_by(Order.created_at.asc()).all()
+        for order in orders:
+            invoice = OrderInvoice.query.filter_by(order_id=order.id).first()
+            buyer = db.session.get(Company, order.buyer_company_id)
+            supplier = db.session.get(Company, order.supplier_company_id)
+            writer.writerow([safe_cell("order"), order.id, order.created_at.isoformat(), order.id,
+                safe_cell(buyer.name if buyer else ""), safe_cell(supplier.name if supplier else ""),
+                safe_cell(order.status), safe_cell(invoice.total_amount if invoice else ""),
+                "", ""])
+        payments = within_range(PaymentRecord.query, PaymentRecord).order_by(PaymentRecord.created_at.asc()).all()
+        for payment in payments:
+            order = db.session.get(Order, payment.order_id)
+            writer.writerow([safe_cell("payment"), payment.id, payment.created_at.isoformat(),
+                payment.order_id, "", "", safe_cell(payment.status), safe_cell(payment.amount),
+                safe_cell(payment.transaction_reference), safe_cell(payment.admin_note)])
+        commissions = within_range(CommissionLedger.query, CommissionLedger).order_by(CommissionLedger.created_at.asc()).all()
+        for ledger in commissions:
+            supplier = db.session.get(Company, ledger.supplier_company_id)
+            writer.writerow([safe_cell("commission"), ledger.id, ledger.created_at.isoformat(),
+                ledger.order_id, "", safe_cell(supplier.name if supplier else ""), safe_cell(ledger.status),
+                safe_cell(ledger.commission_amount), safe_cell(ledger.payment_reference),
+                safe_cell(ledger.admin_note)])
+        disputes = within_range(Dispute.query, Dispute).order_by(Dispute.created_at.asc()).all()
+        for dispute in disputes:
+            order = db.session.get(Order, dispute.order_id)
+            writer.writerow([safe_cell("dispute"), dispute.id, dispute.created_at.isoformat(),
+                dispute.order_id, "", "", safe_cell(dispute.status), "",
+                safe_cell(dispute.category), safe_cell(dispute.resolution_note)])
+        filename = f"alathub-operational-report-{start_text or 'all'}-{end_text or 'all'}.csv"
+        response = Response("\\ufeff" + output.getvalue(), mimetype="text/csv; charset=utf-8")
+        response.headers["Content-Disposition"] = f'attachment; filename="{filename}"'
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
     @app.get("/admin")
     @role_required("admin")
     def admin_dashboard():
