@@ -1,3 +1,4 @@
+from sqlalchemy.exc import IntegrityError
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 from decimal import Decimal
@@ -1349,6 +1350,17 @@ def test_buyer_payment_submission_and_admin_manual_review(client, app):
         payment = PaymentRecord.query.filter_by(order_id=order_id).one()
         assert payment.status == "submitted"
         payment_id = payment.id
+        duplicate = PaymentRecord(
+            order_id=order_id,
+            submitted_by_user_id=payment.submitted_by_user_id,
+            amount=payment.amount,
+            transaction_reference="  trx-alathub-0001  ",
+        )
+        db.session.add(duplicate)
+        with pytest.raises(IntegrityError):
+            db.session.commit()
+        db.session.rollback()
+        assert PaymentRecord.query.filter_by(order_id=order_id).count() == 1
 
     admin_client = app.test_client()
     admin_client.post("/login", data={
