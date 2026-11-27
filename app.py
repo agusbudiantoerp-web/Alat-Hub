@@ -138,7 +138,13 @@ class CompanyInvitation(db.Model):
     accepted_by_user_id = db.Column(db.Integer, db.ForeignKey("user.id"))
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
     __table_args__ = (
-        db.UniqueConstraint("company_id", "email", "status", name="uq_company_invitation_email_status"),
+        db.Index(
+            "uq_company_invitation_pending_email",
+            "company_id", "email",
+            unique=True,
+            sqlite_where=db.text("status = 'pending'"),
+            postgresql_where=db.text("status = 'pending'"),
+        ),
     )
 
 
