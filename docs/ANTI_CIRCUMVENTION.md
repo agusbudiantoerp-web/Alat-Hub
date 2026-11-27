@@ -47,6 +47,23 @@ move a transaction off-platform.
 - Use unique in-platform order IDs, status history, downloadable platform documents,
   and dispute handling so the platform remains useful after quotation acceptance.
 
+## Aturan komunikasi setelah RFQ dimenangkan
+
+- Selama RFQ masih terbuka, buyer hanya dapat memulai percakapan dengan supplier
+  yang telah mengirim quotation atau supplier yang telah memulai thread RFQ.
+- Setelah buyer menerima satu quotation dan order terbentuk, daftar penerima pesan
+  RFQ dibatasi hanya pada supplier pemenang yang tercatat pada order tersebut.
+- Supplier yang tidak memenangkan RFQ tidak lagi dapat membuka kanal percakapan RFQ
+  setelah status berubah menjadi awarded; buyer juga tidak dapat mengirim pesan baru
+  kepada supplier yang kalah melalui endpoint RFQ.
+- Percakapan order tetap tersedia bagi buyer dan supplier pemenang melalui kanal order.
+  Aturan ini menjaga diskusi komersial dan bukti komunikasi tetap berada di AlatHub.
+
+Regression test memeriksa bahwa pesan kepada supplier yang kalah ditolak setelah award,
+sedangkan pesan kepada supplier pemenang tetap dapat disimpan. Kontrol ini mengurangi
+jalur komunikasi pasca-award di luar platform, tetapi tidak mencegah para pihak bertukar
+kontak melalui kanal lain di luar kendali AlatHub.
+
 ## Commercial levers
 
 - Supplier subscriptions should provide measurable platform value (qualified RFQs,
