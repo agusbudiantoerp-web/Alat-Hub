@@ -12,6 +12,7 @@ from database_backend import connect_database, PostgresConnectionFacade
 from postgres_app_runtime import initialize_postgres_database
 from transaction_attachments import initialize_transaction_attachment_schema, register_transaction_attachment_routes
 from contact_moderation_appeals import initialize_contact_appeals_schema, register_contact_appeal_routes
+from mail_delivery import send_company_invitation
 
 APP_TZ = ZoneInfo('Asia/Jakarta')
 
@@ -1431,11 +1432,16 @@ def company_create_invitation():
     audit("company_member_invited","company",membership["company_id"],email+" | "+role)
     conn.commit()
     invite_url=url_for("company_accept_invitation",token=raw_token,_external=True)
+    email_sent,_mail_status=send_company_invitation(
+        recipient=email,company_name=membership["legal_name"],role=role.replace("_"," "),
+        invitation_url=invite_url,expires_at=expires[:19])
     return page("Undangan AlatHub","""<div class=card><h1>Undangan berhasil dibuat</h1>
-      <p>Berikan tautan ini hanya kepada {{email}}. Tautan berlaku sampai {{expires}}.</p>
+      <p>Undangan untuk {{email}} berlaku sampai {{expires}}.</p>
+      {% if email_sent %}<p class=pill>Email undangan berhasil dikirim melalui SMTP terkonfigurasi.</p>
+      {% else %}<p class=muted>Email belum terkirim atau SMTP belum dikonfigurasi. Salin tautan berikut dan kirimkan secara privat.</p>{% endif %}
       <textarea readonly>{{invite_url}}</textarea><p class=muted>Token undangan hanya ditampilkan sekali. Jangan bagikan tautan ini di ruang publik.</p>
       <a class=btn href=/company>Kembali ke organisasi</a></div>""",
-      email=email,expires=expires[:10],invite_url=invite_url)
+      email=email,expires=expires[:10],invite_url=invite_url,email_sent=email_sent)
 
 
 
@@ -1627,11 +1633,16 @@ def company_resend_invitation(invitation_id):
     audit("company_invitation_resent","company",membership["company_id"],old["email"])
     conn.commit()
     invite_url=url_for("company_accept_invitation",token=raw_token,_external=True)
+    email_sent,_mail_status=send_company_invitation(
+        recipient=old["email"],company_name=membership["legal_name"],role=old["role"].replace("_"," "),
+        invitation_url=invite_url,expires_at=expires[:19])
     return page("Tautan undangan baru","""<div class=card><h1>Tautan undangan diperbarui</h1>
-      <p>Tautan sebelumnya sudah dicabut. Berikan tautan baru ini kepada {{email}}. Tautan berlaku sampai {{expires}}.</p>
+      <p>Tautan sebelumnya sudah dicabut. Undangan untuk {{email}} berlaku sampai {{expires}}.</p>
+      {% if email_sent %}<p class=pill>Email undangan baru berhasil dikirim.</p>
+      {% else %}<p class=muted>Email belum terkirim atau SMTP belum dikonfigurasi. Salin tautan berikut dan kirimkan secara privat.</p>{% endif %}
       <textarea readonly>{{invite_url}}</textarea><p class=muted>Token hanya ditampilkan sekali. Bagikan secara privat.</p>
       <a class=btn href=/company>Kembali ke organisasi</a></div>""",
-      email=old["email"],expires=expires[:10],invite_url=invite_url)
+      email=old["email"],expires=expires[:10],invite_url=invite_url,email_sent=email_sent)
 
 @app.post("/company/invitations/<int:invitation_id>/revoke")
 @login_required
