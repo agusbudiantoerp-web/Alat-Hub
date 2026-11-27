@@ -2928,3 +2928,22 @@ def test_supplier_listing_rejects_oversized_description(client, app):
     assert b"Deskripsi maksimal 5000 karakter" in response.data
     with app.app_context():
         assert Listing.query.filter_by(company_id=supplier.company_id).count() == 0
+
+
+
+def test_request_payload_limits_are_configured(app):
+    assert app.config["MAX_CONTENT_LENGTH"] == 9 * 1024 * 1024
+    assert app.config["MAX_FORM_MEMORY_SIZE"] == 512 * 1024
+    assert app.config["MAX_FORM_PARTS"] == 100
+
+
+def test_rfq_rejects_oversized_description_before_persisting(client, app):
+    register(client, "buyer", "long-rfq-description@company.test", "PT Long RFQ")
+    response = client.post("/buyer/rfq/new", data={
+        "title": "Kebutuhan excavator", "category": "Excavator",
+        "description": "R" * 5001, "quantity": "1", "unit": "unit",
+    }, follow_redirects=True)
+    assert response.status_code == 200
+    assert b"Deskripsi maksimal 5000 karakter" in response.data
+    with app.app_context():
+        assert RFQ.query.filter_by(title="Kebutuhan excavator").count() == 0
