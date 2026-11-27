@@ -20,6 +20,7 @@ Implemented in this increment:
 - [x] Supplier quotation with IDR unit price, tax, delivery charge, lead time, and validity.
 - [x] Buyer quotation acceptance creates an order and audit event.
 - [x] Order detail access restricted to the buyer company, supplier company, or admin.
+- [x] Supplier confirmation, in-progress, buyer completion, and limited cancellation transitions are server-authorized and audit-logged.
 - [x] CSRF protection, login rate limits, secure session cookie configuration, and production secret enforcement.
 - [x] Contact-text screening integrated into listing, RFQ, and quotation text inputs.
 - [x] Initial automated tests, CI workflow, and Render deployment blueprint.
@@ -29,7 +30,7 @@ Important gaps in this increment:
 - Schema creation currently uses SQLAlchemy `create_all`; Alembic migrations are not yet complete.
 - Contact screening does not cover attachments, OCR, all future free-text fields, or every evasion technique.
 - Supplier matching is basic category/province matching, not an invitation/eligibility engine.
-- Quote revision, rejection, expiry automation, order fulfilment states, dispute handling, and notifications remain incomplete.
+- Quote revision, decline, automated expiry, delivery evidence, dispute handling, and notifications remain incomplete.
 - Payment processing, escrow, payouts, and commission settlement are not implemented.
 - Deployment configuration has not been provisioned or smoke-tested.
 
