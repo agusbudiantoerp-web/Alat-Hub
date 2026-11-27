@@ -16,6 +16,7 @@ from flask_login import LoginManager, UserMixin, current_user, login_required, l
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from flask_sqlalchemy import SQLAlchemy
+from flask_migrate import Migrate
 from sqlalchemy import func, text
 from flask_wtf.csrf import CSRFProtect
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -24,6 +25,7 @@ from services.contact_guard import require_platform_safe_text
 from services.private_storage import read_private_file, save_private_file
 
 db = SQLAlchemy()
+migrate = Migrate()
 login_manager = LoginManager()
 csrf = CSRFProtect()
 limiter = Limiter(key_func=get_remote_address, default_limits=[])
@@ -443,6 +445,7 @@ def create_app(test_config=None):
             app.config["SECRET_KEY"] = "local-development-only-change-me"
 
     db.init_app(app)
+    migrate.init_app(app, db, compare_type=True)
     login_manager.init_app(app)
     login_manager.login_view = "login"
     csrf.init_app(app)
