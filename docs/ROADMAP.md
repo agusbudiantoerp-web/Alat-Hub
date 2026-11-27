@@ -32,7 +32,7 @@ Status repository: 27 November 2026. Ini adalah ringkasan implementasi yang terl
 3. Provision Redis, private S3-compatible storage, ClamAV yang reachable, PostgreSQL, secrets, backup, retention, monitoring, dan alerting.
 4. Uji deploy Render dari awal, migrasi, health check, upload/download, dan restore backup; dokumentasikan rollback.
 5. Lakukan security review route-by-route, authorization negative tests antar-company, contact-filter adversarial tests, dan review legal/privacy/terms/support.
-6. Lengkapi multi-line RFQ, supplier invitations, contact disclosure yang terbatas dan diaudit setelah award, OCR/QR/image moderation, dan SLA/operational support.
+6. Lengkapi multi-line RFQ, lifecycle undangan supplier (expiry/withdrawal/response), contact disclosure yang terbatas dan diaudit setelah award, OCR/QR/image moderation, dan SLA/operational support.
 7. Putuskan/payment partner legal-compliant sebelum mengklaim gateway, escrow, settlement, atau refund otomatis.
 
 ## Status CI dan deployment
