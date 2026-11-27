@@ -144,3 +144,7 @@ Supplier dapat mencatat ekspedisi/armada, nomor referensi, estimasi tiba, kebera
 
 ## Klaim garansi — RC15
 Setelah order selesai, buyer dengan hak akses yang sesuai dapat membuka klaim berdasarkan ketentuan garansi pada quotation yang diterima. Supplier dapat memeriksa, menyetujui, menolak, dan menandai klaim selesai. Seluruh perubahan status dan catatan disimpan dalam event log append-only dan hanya terlihat oleh anggota aktif kedua perusahaan.
+
+
+## Invoice komersial supplier — RC16
+Supplier dapat menerbitkan invoice terkait order dengan nomor invoice, subtotal, pajak, total, dan jatuh tempo. Sistem membatasi akumulasi invoice agar tidak melebihi nilai PO/quotation yang diterima. Buyer dapat mengakui invoice atau mengajukan sengketa; supplier dapat membatalkan invoice yang belum diakui dengan alasan tercatat. Nomor invoice unik pada tingkat organisasi supplier. Fitur ini belum memproses pembayaran dan bukan faktur pajak.
