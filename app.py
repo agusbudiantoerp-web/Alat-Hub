@@ -470,6 +470,12 @@ def create_app(test_config=None):
     def not_found(error):
         return page("Tidak ditemukan", "<div class='panel'><h1>Halaman tidak ditemukan</h1></div>"), 404
 
+    @app.cli.command("init-db")
+    def init_db_command():
+        """Create the initial schema for a fresh database only."""
+        db.create_all()
+        print("AlatHub database schema created (existing tables preserved).")
+
     with app.app_context():
         if app.config.get("AUTO_CREATE_DB") or app.config.get("TESTING"):
             db.create_all()
