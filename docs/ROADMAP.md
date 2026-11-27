@@ -1,5 +1,39 @@
 # AlatHub Implementation Roadmap
 
+## Current repository implementation snapshot — 27 November 2026
+
+The repository now contains an initial Flask application foundation in `app.py`, a
+SQLAlchemy data model, role-scoped buyer/supplier/admin routes, contact-text screening
+on listing/RFQ/quotation submissions, an initial order-creation workflow, a Render
+blueprint, and automated test files.
+
+This is an engineering increment, **not a production-ready release**. The CI workflow
+has been configured to run the test suite, but passing CI has not yet been confirmed.
+The application still needs full regression, security, PostgreSQL, and end-to-end
+acceptance testing.
+
+Implemented in this increment:
+- [x] Buyer and supplier registration, login, password hashing, role authorization.
+- [x] Company verification state and admin verification action.
+- [x] Listing submission and admin publication gate; public listings require verified company.
+- [x] Buyer RFQ creation and supplier matching by category and province.
+- [x] Supplier quotation with IDR unit price, tax, delivery charge, lead time, and validity.
+- [x] Buyer quotation acceptance creates an order and audit event.
+- [x] Order detail access restricted to the buyer company, supplier company, or admin.
+- [x] CSRF protection, login rate limits, secure session cookie configuration, and production secret enforcement.
+- [x] Contact-text screening integrated into listing, RFQ, and quotation text inputs.
+- [x] Initial automated tests, CI workflow, and Render deployment blueprint.
+- [x] Interactive CLI for first administrator provisioning; no default admin credentials.
+
+Important gaps in this increment:
+- Schema creation currently uses SQLAlchemy `create_all`; Alembic migrations are not yet complete.
+- Contact screening does not cover attachments, OCR, all future free-text fields, or every evasion technique.
+- Supplier matching is basic category/province matching, not an invitation/eligibility engine.
+- Quote revision, rejection, expiry automation, order fulfilment states, dispute handling, and notifications remain incomplete.
+- Payment processing, escrow, payouts, and commission settlement are not implemented.
+- Deployment configuration has not been provisioned or smoke-tested.
+
+
 This roadmap is a delivery plan, not a claim that the listed work is complete.
 
 ## Baseline already demonstrated manually in the local MVP
