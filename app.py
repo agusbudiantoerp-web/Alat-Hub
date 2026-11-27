@@ -1616,6 +1616,48 @@ def create_app(test_config=None):
         {% if event.details %}<p>{{ event.details }}</p>{% endif %}<small>{{ event.created_at }}</small></article>
         {% else %}<p>Belum ada aktivitas yang tercatat.</p>{% endfor %}</div>
         """, events=events, event_types=event_types, event_filter=event_filter)
+
+    @app.get("/admin/audit/export.csv")
+    @role_required("admin")
+    def export_admin_audit():
+        event_filter = request.args.get("event", "").strip()[:80]
+        try:
+            start_text = request.args.get("date_from", "").strip()
+            end_text = request.args.get("date_to", "").strip()
+            start = datetime.strptime(start_text, "%Y-%m-%d").replace(tzinfo=timezone.utc) if start_text else None
+            end = datetime.strptime(end_text, "%Y-%m-%d").replace(tzinfo=timezone.utc) if end_text else None
+            if start and end and end < start:
+                raise ValueError("Tanggal akhir tidak boleh sebelum tanggal mulai.")
+        except ValueError as exc:
+            abort(400, description=str(exc) or "Format tanggal harus YYYY-MM-DD.")
+
+        query = AuditLog.query
+        if event_filter:
+            query = query.filter(AuditLog.event == event_filter)
+        if start:
+            query = query.filter(AuditLog.created_at >= start)
+        if end:
+            query = query.filter(AuditLog.created_at < end + timedelta(days=1))
+        rows = query.order_by(AuditLog.created_at.asc(), AuditLog.id.asc()).limit(10000).all()
+
+        def safe_audit_cell(value):
+            value = "" if value is None else str(value)
+            if value.lstrip().startswith(("=", "+", "-", "@")) or value.startswith(("\\t", "\\r")):
+                return "'" + value
+            return value
+
+        output = StringIO(newline="")
+        writer = csv.writer(output)
+        writer.writerow(["audit_id", "created_at_utc", "actor_user_id", "event", "object_type", "object_id", "details"])
+        for row in rows:
+            writer.writerow([row.id, row.created_at.isoformat(), row.actor_user_id or "system",
+                safe_audit_cell(row.event), safe_audit_cell(row.object_type), row.object_id,
+                safe_audit_cell(row.details)])
+        response = Response("\\ufeff" + output.getvalue(), mimetype="text/csv; charset=utf-8")
+        response.headers["Content-Disposition"] = f'attachment; filename="alathub-audit-{start_text or "all"}-{end_text or "all"}.csv"'
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
     @app.get("/admin/reports")
     @role_required("admin")
     def admin_reports():
@@ -1723,7 +1765,7 @@ def create_app(test_config=None):
         companies = company_query.order_by(Company.created_at.desc()).limit(100).all()
         listings = listing_query.order_by(Listing.created_at.desc()).limit(100).all()
         disputes = Dispute.query.filter(Dispute.status.in_(("open", "under_review"))).order_by(Dispute.created_at.asc()).limit(100).all()
-        return page("Admin", """<h1>Admin Control Center</h1><p><a class="btn" href="/admin/audit">Lihat audit trail</a> · <a class="btn" href="/admin/reports">Laporan operasional</a></p>
+        return page("Admin", """<h1>Admin Control Center</h1><p><a class="btn" href="/admin/audit">Lihat audit trail</a> · <a class="btn" href="/admin/audit/export.csv">Ekspor audit CSV</a> · <a class="btn" href="/admin/reports">Laporan operasional</a></p>
         <form method="get" class="panel"><label>Pencarian perusahaan / listing / lokasi</label><input name="q" value="{{ search_text }}" maxlength="100" placeholder="Nama perusahaan, excavator, spare part, kota">
         <div class="grid"><div><label>Status perusahaan</label><select name="company_status"><option value="">Semua</option>{% for s in ['pending','verified','rejected','suspended'] %}<option value="{{ s }}" {% if company_status == s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></div>
         <div><label>Status listing</label><select name="listing_status"><option value="">Semua</option>{% for s in ['pending_review','published','paused','rejected'] %}<option value="{{ s }}" {% if listing_status == s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></div></div><button>Filter data</button> <a href="/admin">Reset</a>
