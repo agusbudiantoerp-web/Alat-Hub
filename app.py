@@ -1481,6 +1481,13 @@ def create_app(test_config=None):
                 abort(409, description="Pelaksanaan dan penyelesaian order memerlukan pembayaran terverifikasi admin terlebih dahulu. Hak admin tidak menggantikan verifikasi dana.")
         if target == "cancelled" and order.status == "in_progress" and current_user.role != "admin":
             abort(403, description="Order yang sudah berjalan harus melalui proses sengketa/admin.")
+        if target == "cancelled":
+            unresolved_payment = PaymentRecord.query.filter(
+                PaymentRecord.order_id == order.id,
+                PaymentRecord.status.in_(("submitted", "verified")),
+            ).first()
+            if unresolved_payment is not None:
+                abort(409, description="Order tidak dapat dibatalkan selama pembayaran masih menunggu verifikasi atau sudah diverifikasi. Pembayaran pending harus ditolak admin terlebih dahulu; pembayaran terverifikasi harus ditangani melalui proses sengketa dan penyelesaian/refund yang tercatat.")
         previous = order.status
         order.status = target
         if target == "completed":
