@@ -70,3 +70,5 @@ Contact masking is implemented as a friction and privacy control, not a guarante
 - [x] Buyer and supplier dashboards show a reputation average and rating count; completed orders show the rating form only until the user has submitted their rating.
 - [x] Added SQLite schema migration ledger version 18 and PostgreSQL migration 0006.
 - [ ] Execute full SQLite and PostgreSQL regression suites. GitHub Actions has not yet produced a runner-backed test result for the current implementation.
+
+- [x] Reputation is surfaced at decision points: buyers see a supplier's completed-order score beside quotations; suppliers see a buyer's score beside matching RFQs. No private phone/email data is exposed.
