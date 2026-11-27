@@ -157,3 +157,13 @@ operasional dan legal selesai diverifikasi.
 - [x] Render blueprint meminta URL Redis dan credential object storage sebagai environment variable yang harus diisi pemilik deployment.
 - [x] Regression test memeriksa kedua kondisi startup yang tidak aman.
 - [ ] Pemilik deployment tetap harus membuat Redis dan bucket privat, memasukkan credential, menguji backup/restore, dan menjalankan acceptance test pada PostgreSQL/hosting aktual.
+
+
+## Keamanan dokumen order (implemented)
+- [x] Validasi magic signature PDF/JPG/PNG dan batas ukuran unggahan.
+- [x] Pemindaian malware ClamAV INSTREAM sebelum file disimpan; scanner tidak tersedia/respons tidak valid menyebabkan unggahan ditolak.
+- [x] Production startup mewajibkan CLAMAV_HOST; konfigurasi port dan timeout tersedia di Render dan .env.example.
+- [x] Penolakan file terdeteksi malware dicatat di audit tanpa menyimpan isi file.
+- [x] Nama objek penyimpanan harus berupa kunci acak 48 karakter hex dengan ekstensi yang diizinkan; path traversal ditolak.
+- [x] Regression tests untuk file bersih, malware, scanner down, scanner wajib di production, dan path traversal.
+- [ ] OCR/QR dan pemeriksaan kontak yang tertanam dalam gambar/PDF masih memerlukan integrasi terpisah.
