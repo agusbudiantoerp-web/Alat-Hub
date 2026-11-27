@@ -903,10 +903,10 @@ def create_app(test_config=None):
         <h2>Percakapan order di AlatHub</h2>
         {% for message in messages %}<article class="item"><b>{{ message.sender_company_id == current_user.company_id and 'Anda' or 'Mitra transaksi' }}</b>
         <p>{{ message.body }}</p><small>{{ message.created_at }}</small></article>{% else %}<p>Belum ada percakapan order.</p>{% endfor %}
-        <form method="post" action="/orders/{{ order.id }}/messages" class="item">
+        {% if current_user.role != 'admin' %}<form method="post" action="/orders/{{ order.id }}/messages" class="item">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>Kirim pesan kepada mitra transaksi (kontak eksternal dan tautan dibatasi)</label>
-        <textarea name="body" maxlength="2000" required></textarea><button>Kirim pesan melalui AlatHub</button></form>
+        <textarea name="body" maxlength="2000" required></textarea><button>Kirim pesan melalui AlatHub</button></form>{% endif %}
         <h2>Riwayat aktivitas order</h2>{% for event in timeline %}<article class="item"><b>{{ event.event }}</b><p>{{ event.details or 'Aktivitas tercatat di AlatHub.' }}</p><small>{{ event.created_at }}</small></article>{% else %}<p>Belum ada aktivitas.</p>{% endfor %}
         <h2>Dokumen order (akses terbatas)</h2>
         {% for doc in documents %}<article class="item"><b>{{ doc.original_name }}</b> · {{ doc.document_type }} · {{ doc.size_bytes }} byte
