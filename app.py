@@ -949,7 +949,7 @@ def create_app(test_config=None):
         <div class="panel"><h1>Order #{{ order.id }}</h1>
         <p>Status: {{ order.status }}</p><p>RFQ: {{ quote.rfq.title }}</p>
         {% if current_user.role == 'admin' or current_user.company_id == order.supplier_company_id %}
-        {% if commission %}<p>Komisi AlatHub: Rp {{ commission.commission_amount }} · {{ commission.status }} (tarif snapshot {{ '%.2f'|format(commission.rate_bps / 100) }}%)</p>{% endif %}
+        {% if commission %}<p>Komisi AlatHub: Rp {{ commission.commission_amount }} · {{ commission.status }} (tarif snapshot {{ '%.2f'|format(commission.rate_bps / 100) }}%) · <a href="{{ url_for('supplier_commission_invoice', ledger_id=commission.id) }}">Lihat tagihan</a></p>{% endif %}
         {% endif %}
         <p><a class="btn" href="/orders/{{ order.id }}/invoice">Buka proforma invoice</a></p>
         {% if payment %}<p>Status pembayaran terakhir: <b>{{ payment.status }}</b> · Referensi {{ payment.transaction_reference }}</p>{% endif %}
@@ -1173,6 +1173,43 @@ def create_app(test_config=None):
         <button>Waive komisi (catat alasan)</button></form>{% endif %}
         {% if row.admin_note %}<p>Catatan: {{ row.admin_note }}</p>{% endif %}</article>{% else %}<p>Belum ada catatan komisi.</p>{% endfor %}</section>"""
         return page("Komisi AlatHub", body, ledger=ledger, total_due=total_due, rate=rate)
+
+    @app.get("/commission/<int:ledger_id>/invoice")
+    @login_required
+    def supplier_commission_invoice(ledger_id):
+        ledger = db.get_or_404(CommissionLedger, ledger_id)
+        if current_user.role != "admin" and not (
+            current_user.role == "supplier" and current_user.company_id == ledger.supplier_company_id
+        ):
+            abort(404)
+        order = db.get_or_404(Order, ledger.order_id)
+        supplier = db.get_or_404(Company, ledger.supplier_company_id)
+        buyer = db.get_or_404(Company, order.buyer_company_id)
+        quote = db.get_or_404(Quote, order.quote_id)
+        invoice_number = "AH-KOM-{}-{:06d}".format(ledger.created_at.strftime("%Y%m%d"), ledger.id)
+        body = """
+        <section class="panel">
+          <p><a href="{{ url_for('order_detail', order_id=order.id) }}">← Kembali ke order #{{ order.id }}</a></p>
+          <h1>Tagihan Komisi AlatHub</h1>
+          <h2>{{ invoice_number }}</h2>
+          <p><b>Tanggal:</b> {{ ledger.created_at }}</p>
+          <p><b>Ditagihkan kepada:</b> {{ supplier.name }}</p>
+          <p><b>Referensi transaksi:</b> Order #{{ order.id }} · {{ quote.rfq.title }}</p>
+          <p><b>Pihak pembeli:</b> {{ buyer.name }}</p>
+          <table style="width:100%;border-collapse:collapse">
+            <tr><th style="text-align:left;padding:8px;border-bottom:1px solid #ddd">Uraian</th><th style="text-align:right;padding:8px;border-bottom:1px solid #ddd">Nilai</th></tr>
+            <tr><td style="padding:8px">Nilai dasar komisi (harga penawaran × kuantitas)</td><td style="text-align:right;padding:8px">Rp {{ ledger.basis_amount }}</td></tr>
+            <tr><td style="padding:8px">Tarif komisi snapshot</td><td style="text-align:right;padding:8px">{{ '%.2f'|format(ledger.rate_bps / 100) }}%</td></tr>
+            <tr><th style="text-align:left;padding:8px;border-top:2px solid #333">Jumlah komisi</th><th style="text-align:right;padding:8px;border-top:2px solid #333">Rp {{ ledger.commission_amount }}</th></tr>
+          </table>
+          <p><b>Status:</b> {{ ledger.status }}</p>
+          {% if ledger.status == 'paid' %}<p><b>Referensi penerimaan:</b> {{ ledger.payment_reference }} · {{ ledger.paid_at }}</p>{% endif %}
+          {% if ledger.admin_note %}<p><b>Catatan admin:</b> {{ ledger.admin_note }}</p>{% endif %}
+          <p class="muted">Dokumen tagihan internal AlatHub, bukan faktur pajak. Pembayaran dilakukan melalui instruksi resmi AlatHub; status lunas hanya dicatat setelah admin memeriksa penerimaan dana. Nilai dasar dan tarif mengikuti snapshot saat order dibuat.</p>
+          <button onclick="window.print()">Cetak / Simpan PDF</button>
+        </section>"""
+        return page("Tagihan Komisi", body, ledger=ledger, order=order, supplier=supplier,
+                    buyer=buyer, quote=quote, invoice_number=invoice_number)
 
     @app.post("/admin/commission/rate")
     @role_required("admin")
