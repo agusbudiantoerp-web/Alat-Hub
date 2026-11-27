@@ -116,3 +116,13 @@ Kontrol ini meningkatkan dokumentasi dan akuntabilitas pemenuhan, tetapi belum m
 - Event status dan catatan klaim disimpan sebagai audit append-only.
 
 Layanan purna jual menambah alasan kedua pihak untuk kembali ke AlatHub setelah transaksi. Ini belum menggantikan inspeksi independen, bukti foto/video, prosedur RMA, SLA, dan mediasi sengketa.
+
+
+## RC16 — dokumentasi invoice dalam platform
+- Invoice komersial supplier ditautkan ke order dan dibatasi oleh sisa nilai quotation/PO yang diterima.
+- Buyer mengakui atau menyengketakan invoice melalui AlatHub.
+- Supplier dapat membatalkan invoice yang belum diakui dengan alasan yang tercatat; invoice pengganti dapat diterbitkan dengan nomor baru.
+- Nomor invoice unik pada tingkat organisasi supplier.
+- Event invoice disimpan append-only.
+
+Ini menjaga dokumen tagihan dan keputusan komersial tetap tercatat. Pembayaran belum diintegrasikan; jangan menyatakan invoice telah dibayar hanya karena buyer mengakui invoice.
