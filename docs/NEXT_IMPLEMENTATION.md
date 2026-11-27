@@ -82,7 +82,7 @@ Do not advertise AlatHub as production-ready or invite real transactions until C
 - [x] Regression tests added for company data visibility, suspension, role lifecycle, conversation access, and one-quote-per-company.
 - [ ] Complete route-by-route authorization review and final test run.
 - [x] Owner transfer and secure invitation token rotation/resend.
-- [ ] Multi-company switching, invitation email delivery, member removal, and broader finance permissions.
+- [ ] Multi-company switching, member removal, and broader finance permissions. Optional SMTP invitation delivery is implemented; retry queues and other transactional emails remain future work.
 
 
 ## RC14 — delivery tracking dan goods receipt
