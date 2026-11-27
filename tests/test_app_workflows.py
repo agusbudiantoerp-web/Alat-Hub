@@ -1181,6 +1181,63 @@ def test_buyer_payment_submission_and_admin_manual_review(client, app):
     assert duplicate_submission.status_code == 409
 
 
+def test_payment_reference_cannot_be_reused_across_orders(client, app):
+    register(client, "buyer", "payment-ref-buyer@company.test", "PT Payment Ref Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="payment-ref-buyer@company.test").one()
+        supplier_company = Company(name="PT Payment Ref Supplier", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        rfq_one = RFQ(buyer_company_id=buyer.company_id, title="Filter order one",
+            category="Spare Part", description="Filter", quantity=1, unit="pcs",
+            province="DKI Jakarta", city="Jakarta")
+        rfq_two = RFQ(buyer_company_id=buyer.company_id, title="Filter order two",
+            category="Spare Part", description="Filter", quantity=1, unit="pcs",
+            province="DKI Jakarta", city="Jakarta")
+        db.session.add_all([supplier_company, rfq_one, rfq_two])
+        db.session.flush()
+        quote_one = Quote(rfq_id=rfq_one.id, supplier_company_id=supplier_company.id,
+            unit_price=100000, lead_time="1 hari", valid_until=date.today()+timedelta(days=7))
+        quote_two = Quote(rfq_id=rfq_two.id, supplier_company_id=supplier_company.id,
+            unit_price=100000, lead_time="1 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add_all([quote_one, quote_two])
+        db.session.flush()
+        order_one = Order(rfq_id=rfq_one.id, quote_id=quote_one.id,
+            buyer_company_id=buyer.company_id, supplier_company_id=supplier_company.id)
+        order_two = Order(rfq_id=rfq_two.id, quote_id=quote_two.id,
+            buyer_company_id=buyer.company_id, supplier_company_id=supplier_company.id)
+        db.session.add_all([order_one, order_two])
+        db.session.flush()
+        invoice_two = OrderInvoice(order_id=order_two.id, invoice_number="AH-PRO-REF-0002",
+            buyer_name=buyer.company.name, supplier_name=supplier_company.name,
+            description=rfq_two.title, quantity=1, unit="pcs", unit_price=100000,
+            tax_amount=0, delivery_charge=0, subtotal=100000, total_amount=100000, currency="IDR")
+        db.session.add_all([
+            OrderInvoice(order_id=order_one.id, invoice_number="AH-PRO-REF-0001",
+                buyer_name=buyer.company.name, supplier_name=supplier_company.name,
+                description=rfq_one.title, quantity=1, unit="pcs", unit_price=100000,
+                tax_amount=0, delivery_charge=0, subtotal=100000, total_amount=100000, currency="IDR"),
+            invoice_two,
+            PaymentRecord(order_id=order_one.id, submitted_by_user_id=buyer.id,
+                amount=100000, transaction_reference="BANK-REF-UNIQUE-001", status="verified"),
+            PaymentRecord(order_id=order_two.id, submitted_by_user_id=buyer.id,
+                amount=100000, transaction_reference=" bank-ref-unique-001 ", status="submitted"),
+        ])
+        db.session.commit()
+        pending = PaymentRecord.query.filter_by(order_id=order_two.id).one()
+        payment_id = pending.id
+
+    admin_client = app.test_client()
+    admin_client.post("/login", data={
+        "email": "admin@alathub.test", "password": "admin-password-very-long"
+    })
+    response = admin_client.post(f"/admin/payments/{payment_id}/review", data={
+        "decision": "verified", "admin_note": "Referensi sudah digunakan pada order lain"
+    })
+    assert response.status_code == 409
+    with app.app_context():
+        assert db.session.get(PaymentRecord, payment_id).status == "submitted"
+
+
 def test_payment_review_rejects_duplicate_review_and_non_admin(client, app):
     register(client, "buyer", "pay-guard-buyer@company.test", "PT Payment Guard Buyer")
     with app.app_context():
