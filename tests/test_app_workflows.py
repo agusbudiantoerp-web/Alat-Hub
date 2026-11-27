@@ -162,7 +162,7 @@ def test_accepting_quote_creates_single_order(client, app):
         rfq = RFQ(buyer_company_id=buyer.company_id, title="Excavator 20 ton",
             category="Excavator", description="Sewa excavator", quantity=1, unit="unit",
             province="Kalimantan Timur", city="Balikpapan")
-        db.session.add_all([supplier_company, supplier_user, rfq])
+        db.session.add_all([supplier_company, rfq])
         db.session.flush()
         quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
             unit_price=1000000, lead_time="3 hari", valid_until=date.today()+timedelta(days=7))
