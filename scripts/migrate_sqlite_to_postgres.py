@@ -35,6 +35,7 @@ TABLE_ORDER = [
     "order_message_reports",
     "order_milestones",
     "order_milestone_acknowledgements",
+    "order_milestone_attachments",
     "order_reviews",
     "billing_invoices",
     "billing_invoice_events",
@@ -64,6 +65,8 @@ APPEND_ONLY_GUARDS = [
     ("order_milestones_no_delete", "order_milestones", "DELETE", "order milestone evidence is append-only"),
     ("order_milestone_ack_no_update", "order_milestone_acknowledgements", "UPDATE", "order milestone acknowledgements are append-only"),
     ("order_milestone_ack_no_delete", "order_milestone_acknowledgements", "DELETE", "order milestone acknowledgements are append-only"),
+    ("order_milestone_attachments_no_update", "order_milestone_attachments", "UPDATE", "order milestone attachments are append-only"),
+    ("order_milestone_attachments_no_delete", "order_milestone_attachments", "DELETE", "order milestone attachments are append-only"),
 ]
 
 
