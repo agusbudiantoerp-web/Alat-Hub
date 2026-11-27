@@ -1078,6 +1078,16 @@ def create_app(test_config=None):
                 invitation.status = "expired"
                 db.session.commit()
             abort(404)
+        company = db.session.get(Company, invitation.company_id)
+        inviter = db.session.get(User, invitation.invited_by_user_id)
+        if (
+            company is None
+            or company.verification_status in ("suspended", "rejected")
+            or inviter is None
+            or inviter.company_id != company.id
+            or inviter.role not in ("buyer", "supplier")
+        ):
+            abort(404)
         if request.method == "POST":
             password = request.form.get("password", "")
             if len(password) < 12:
@@ -1085,20 +1095,21 @@ def create_app(test_config=None):
             elif User.query.filter(func.lower(User.email) == invitation.email.lower()).first():
                 flash("Email sudah memiliki akun. Hubungi pemilik perusahaan untuk proses penggabungan akun.")
             else:
-                company = db.session.get(Company, invitation.company_id)
-                user = User(email=invitation.email, role="buyer" if company and any(
-                    member.role == "buyer" for member in company.users
-                ) else "supplier", company_id=invitation.company_id,
-                    company_role=invitation.company_role)
+                user = User(email=invitation.email, role=inviter.role,
+                    company_id=invitation.company_id, company_role=invitation.company_role)
                 user.set_password(password)
-                db.session.add(user)
-                db.session.flush()
-                invitation.status = "accepted"
-                invitation.accepted_by_user_id = user.id
-                db.session.add(AuditLog(actor_user_id=user.id, event="COMPANY_INVITATION_ACCEPTED",
-                    object_type="company_invitation", object_id=invitation.id,
-                    details=f"Anggota bergabung dengan jabatan {invitation.company_role}."))
-                db.session.commit()
+                try:
+                    db.session.add(user)
+                    db.session.flush()
+                    invitation.status = "accepted"
+                    invitation.accepted_by_user_id = user.id
+                    db.session.add(AuditLog(actor_user_id=user.id, event="COMPANY_INVITATION_ACCEPTED",
+                        object_type="company_invitation", object_id=invitation.id,
+                        details=f"Anggota bergabung dengan jabatan {invitation.company_role}."))
+                    db.session.commit()
+                except IntegrityError:
+                    db.session.rollback()
+                    abort(409, description="Undangan telah digunakan atau email sudah terdaftar. Minta undangan baru jika diperlukan.")
                 login_user(user)
                 flash("Undangan diterima. Selamat bergabung dengan tim perusahaan.")
                 return redirect(url_for("company_team"))
@@ -1108,7 +1119,7 @@ def create_app(test_config=None):
         <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>Buat password (minimal 12 karakter)</label><input type="password" name="password" minlength="12" required>
         <button>Terima undangan</button></form></section>
-        """, company=db.session.get(Company, invitation.company_id), invitation=invitation)
+        """, company=company, invitation=invitation)
 
     @app.get("/dashboard")
     @login_required
