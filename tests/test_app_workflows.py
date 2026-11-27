@@ -2,7 +2,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from app import AuditLog, Company, CompanyServiceArea, Listing, Notification, Order, Quote, RFQ, User, create_app, db
+from app import AuditLog, Company, CompanyServiceArea, Listing, Notification, Order, OrderUpdate, Quote, RFQ, User, create_app, db
 
 
 @pytest.fixture()
@@ -837,3 +837,89 @@ def test_company_restore_preserves_prior_individual_account_suspension(client, a
     with app.app_context():
         assert db.session.get(User, member_id).is_active is True
 
+
+
+def test_order_milestone_updates_are_role_scoped_and_audited(client, app):
+    register(client, "buyer", "milestone-buyer@company.test", "PT Milestone Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="milestone-buyer@company.test").one()
+        supplier_company = Company(name="PT Milestone Supplier", province="Kalimantan Timur",
+            city="Balikpapan", verification_status="verified")
+        supplier = User(email="milestone-supplier@company.test", role="supplier", company=supplier_company)
+        supplier.set_password("correct-horse-battery-staple")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Rental excavator",
+            category="Excavator", description="Rental unit", quantity=1, unit="unit",
+            province="Kalimantan Timur", city="Balikpapan")
+        db.session.add_all([supplier_company, supplier, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=1000000, lead_time="3 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer.company_id, supplier_company_id=supplier_company.id)
+        db.session.add(order)
+        db.session.commit()
+        order_id = order.id
+
+    # Buyer cannot claim a supplier-only milestone.
+    assert client.post(f"/orders/{order_id}/updates", data={
+        "milestone": "arrived", "description": "Alat tiba di lokasi"
+    }).status_code == 400
+
+    supplier_client = app.test_client()
+    supplier_client.post("/login", data={
+        "email": "milestone-supplier@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    assert supplier_client.post(f"/orders/{order_id}/updates", data={
+        "milestone": "arrived", "description": "Excavator tiba di lokasi proyek."
+    }).status_code == 302
+    assert supplier_client.post(f"/orders/{order_id}/updates", data={
+        "milestone": "acceptance", "description": "Buyer menyetujui serah terima."
+    }).status_code == 400
+
+    response = client.get(f"/orders/{order_id}")
+    assert response.status_code == 200
+    assert b"Excavator tiba di lokasi proyek." in response.data
+    with app.app_context():
+        update = OrderUpdate.query.filter_by(order_id=order_id).one()
+        assert update.milestone == "arrived"
+        assert AuditLog.query.filter_by(event="ORDER_MILESTONE_RECORDED",
+            object_type="order", object_id=order_id).count() == 1
+
+
+def test_order_milestone_rejects_contact_details(client, app):
+    register(client, "buyer", "milestone-contact-buyer@company.test", "PT Milestone Contact Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="milestone-contact-buyer@company.test").one()
+        supplier_company = Company(name="PT Contact Supplier", province="Kalimantan Timur",
+            city="Balikpapan", verification_status="verified")
+        supplier = User(email="milestone-contact-supplier@company.test", role="supplier",
+            company=supplier_company)
+        supplier.set_password("correct-horse-battery-staple")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Spare part",
+            category="Spare Part", description="Hydraulic filter", quantity=1, unit="pcs",
+            province="Kalimantan Timur", city="Balikpapan")
+        db.session.add_all([supplier_company, supplier, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=100000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer.company_id, supplier_company_id=supplier_company.id)
+        db.session.add(order)
+        db.session.commit()
+        order_id = order.id
+    supplier_client = app.test_client()
+    supplier_client.post("/login", data={
+        "email": "milestone-contact-supplier@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    response = supplier_client.post(f"/orders/{order_id}/updates", data={
+        "milestone": "dispatched", "description": "Hubungi WA 0812-3456-7890"
+    })
+    assert response.status_code == 400
+    with app.app_context():
+        assert OrderUpdate.query.filter_by(order_id=order_id).count() == 0
