@@ -379,6 +379,22 @@ def test_rfq_rejects_non_finite_quantity(client, app):
 
 
 
+def test_admin_audit_trail_is_admin_only_and_filterable(client, app):
+    with app.app_context():
+        db.session.add(AuditLog(event="TEST_AUDIT_EVENT", object_type="test", object_id=42, details="Aktivitas uji"))
+        db.session.add(AuditLog(event="OTHER_AUDIT_EVENT", object_type="test", object_id=43))
+        db.session.commit()
+    login = client.post("/login", data={"email": "admin@alathub.test", "password": "admin-password-very-long"})
+    assert login.status_code == 302
+    response = client.get("/admin/audit?event=TEST_AUDIT_EVENT")
+    assert response.status_code == 200
+    assert b"TEST_AUDIT_EVENT" in response.data
+    assert b"OTHER_AUDIT_EVENT" not in response.data
+    assert b"Aktivitas uji" in response.data
+    client.post("/logout")
+    register(client, "buyer", "buyer-audit@company.test", "PT Buyer Audit")
+    assert client.get("/admin/audit").status_code == 403
+
 def test_health_checks_database_and_security_headers(client):
     response = client.get("/health")
     assert response.status_code == 200
