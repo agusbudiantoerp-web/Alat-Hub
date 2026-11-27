@@ -27,6 +27,7 @@ APPLICATION_MIGRATIONS = (
     (16, "order-scoped append-only platform messaging"),
     (17, "order message abuse reports and admin moderation"),
     (18, "completed-order mutual ratings"),
+    (19, "order milestone evidence and buyer acknowledgement"),
 )
 
 
@@ -107,7 +108,13 @@ def initialize_postgres_database(
         "completed-order mutual ratings",
         order_reviews_path.read_text(encoding="utf-8"),
     )
-    applied = apply_migrations(connection, [migration, active_disputes_migration, quote_history_migration, order_messages_migration, message_reports_migration, order_reviews_migration])
+    order_milestones_path=Path(__file__).resolve().parent / "migrations" / "postgres" / "0007_order_milestones.sql"
+    order_milestones_migration=Migration(
+        7,
+        "order milestone evidence and buyer acknowledgement",
+        order_milestones_path.read_text(encoding="utf-8"),
+    )
+    applied = apply_migrations(connection, [migration, active_disputes_migration, quote_history_migration, order_messages_migration, message_reports_migration, order_reviews_migration, order_milestones_migration])
 
     timestamp = datetime.now(timezone.utc).isoformat()
     with connection.transaction():
