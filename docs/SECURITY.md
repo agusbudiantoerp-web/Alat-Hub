@@ -53,3 +53,7 @@ Supplier revisions now update only quotations still in `submitted` state, and co
 
 
 Expired quotations are terminal: the runtime marks an expired submitted quote as `expired` and blocks supplier revisions from extending its validity. A buyer acceptance attempt and a supplier revision attempt both use conditional status updates to avoid reviving or overwriting a terminal quote.
+
+
+## Moderation appeals and review fairness
+Users can appeal a contact-filter event from their own account. The appeal stores the moderation event reference, reason category already recorded by the filter, the user's explanation, and the review decision; it never restores or stores the original blocked input. Admin decisions are conditional, append-only in the event history, and notify the appellant. An accepted appeal is case-specific and does not create a global allow-list. Explanations and decisions are filtered for contact details before storage. Human review remains necessary because pattern filters can produce false positives and false negatives.
