@@ -353,7 +353,7 @@ def create_app(test_config=None):
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=os.getenv("FLASK_ENV") == "production",
-        MAX_CONTENT_LENGTH=8 * 1024 * 1024,
+        MAX_CONTENT_LENGTH=9 * 1024 * 1024,
         PRIVATE_UPLOAD_DIR=os.getenv("PRIVATE_UPLOAD_DIR", os.path.join(app.instance_path, "private_uploads")),
         OBJECT_STORAGE_BUCKET=os.getenv("OBJECT_STORAGE_BUCKET"),
         OBJECT_STORAGE_ACCESS_KEY=os.getenv("OBJECT_STORAGE_ACCESS_KEY"),
