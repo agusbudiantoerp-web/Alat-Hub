@@ -311,6 +311,10 @@ CREATE TABLE IF NOT EXISTS order_milestone_acknowledgements (
  created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_order_milestone_ack_order ON order_milestone_acknowledgements(order_id,created_at);
+CREATE TRIGGER IF NOT EXISTS order_milestones_no_update BEFORE UPDATE ON order_milestones BEGIN SELECT RAISE(ABORT, 'order milestone evidence is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS order_milestones_no_delete BEFORE DELETE ON order_milestones BEGIN SELECT RAISE(ABORT, 'order milestone evidence is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS order_milestone_ack_no_update BEFORE UPDATE ON order_milestone_acknowledgements BEGIN SELECT RAISE(ABORT, 'order milestone acknowledgements are append-only'); END;
+CREATE TRIGGER IF NOT EXISTS order_milestone_ack_no_delete BEFORE DELETE ON order_milestone_acknowledgements BEGIN SELECT RAISE(ABORT, 'order milestone acknowledgements are append-only'); END;
 CREATE TABLE IF NOT EXISTS order_reviews (
  id INTEGER PRIMARY KEY,
  order_id INTEGER NOT NULL REFERENCES orders(id),
