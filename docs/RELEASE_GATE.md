@@ -266,7 +266,7 @@ Application commit: `a1470d15e6b308cf37d3bcd6d4c375d853e7f2dc`
 Regression test commit: `7ab698a142753955d99e21a3c7382a01eb8ba009`
 Policy and FAQ copy update: `5722e539c2ec9b6b6e8fe29d2bff1f7aae63b260`
 
-The latest queried commit status returned no status checks; this is not a green CI result. The regression suite must still execute on a functioning runner. Contact masking reduces direct-lead leakage but cannot prevent external identification, and a complete order-scoped messaging/reporting system remains a follow-up before stronger platform-retention claims.
+The latest queried commit status returned no status checks; this is not a green CI result. The regression suite must still execute on a functioning runner. Contact masking reduces direct-lead leakage but cannot prevent external identification, Order-scoped messaging, listing reporting, and admin moderation now exist on `development`; dedicated message abuse reports and successful CI execution remain open.
 \n\n## Order messaging implementation — 2026-11-27\n\n`development` now includes order-scoped buyer/supplier conversation at `/order/<id>/messages`. Access is restricted to the order parties and authorized admin; message records are append-only, bounded to 4,000 characters, sender-rate-limited (20 per five minutes), and counterpart notifications are created. Basic regex controls reject phone-like strings, email addresses, URLs, and common direct-contact/external-payment phrases. A dashboard link opens the thread.\n\nSQLite schema and backup/health checks include `order_messages`; PostgreSQL migration `0004_order_scoped_messaging.sql` is wired into the migration runner and application migration ledger version 16. A focused regression test covers access isolation, message persistence, notifications, and contact filtering. The test has not yet been executed by a successful GitHub Actions runner; do not treat this as CI acceptance or production approval. Admin abuse reporting/moderation and stronger bypass controls remain outstanding.\n
 
 ## Order-message bypass filter hardening — 2026-11-27
@@ -279,3 +279,8 @@ Commits on `development`:
 - Test fixture correction: `87c858783c5343a9b1760555c4b1547f12680d89`
 
 These changes are defense-in-depth, not a guarantee that users cannot exchange external contact details. The regression suite has not been executed by a successful CI runner. Continue to use moderation, platform messaging, transaction milestone records, and clear platform value/fee policy; do not claim complete bypass prevention.
+
+
+## CI execution status — 2026-11-27
+
+GitHub Actions run [45924196900](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/45924196900) concluded `failure`, but its job record shows `runner_id=0`, no runner name, and no executed steps. This indicates the job did not reach test execution. Treat it as a GitHub Actions runner allocation/availability failure; it provides no pytest pass/fail evidence. Retry when a runner is available and inspect the job log before changing application code based on this run.
