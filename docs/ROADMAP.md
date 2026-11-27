@@ -149,3 +149,11 @@ operasional dan legal selesai diverifikasi.
 - [x] Riwayat refund ditampilkan kepada buyer dan supplier pada detail order.
 - [x] Endpoint server membekukan milestone pelaksanaan/serah terima setelah refund mulai dicatat; form milestone disembunyikan pada detail order.
 - [x] Regression test memastikan buyer tidak dapat menambahkan milestone penerimaan setelah refund sebagian dicatat.
+
+
+## Pengamanan konfigurasi production (implemented)
+- [x] Aplikasi menolak startup production jika rate-limit masih memakai `memory://`; gunakan Redis bersama melalui `RATELIMIT_STORAGE_URI`.
+- [x] Aplikasi menolak startup production jika bucket object storage privat dan credential belum lengkap; bukti order tidak boleh bergantung pada disk ephemeral.
+- [x] Render blueprint meminta URL Redis dan credential object storage sebagai environment variable yang harus diisi pemilik deployment.
+- [x] Regression test memeriksa kedua kondisi startup yang tidak aman.
+- [ ] Pemilik deployment tetap harus membuat Redis dan bucket privat, memasukkan credential, menguji backup/restore, dan menjalankan acceptance test pada PostgreSQL/hosting aktual.
