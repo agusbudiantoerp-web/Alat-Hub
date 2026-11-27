@@ -2149,3 +2149,12 @@ def test_security_headers_are_applied_to_public_health_endpoint(client):
     assert response.headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
     assert "frame-ancestors 'none'" in response.headers["Content-Security-Policy"]
     assert "object-src 'none'" in response.headers["Content-Security-Policy"]
+
+def test_authenticated_pages_are_marked_private_and_not_cacheable(client):
+    response = register(client, "buyer", "cache-control@company.test", "PT Cache Control")
+    assert response.status_code == 200
+    dashboard = client.get("/dashboard")
+    assert dashboard.status_code == 200
+    assert dashboard.headers["Cache-Control"] == "no-store, private"
+    assert dashboard.headers["Pragma"] == "no-cache"
+
