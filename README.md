@@ -127,11 +127,11 @@ Pada thread RFQ/order, buyer atau supplier yang menjadi pihak transaksi dapat me
 
 
 ## Workspace organisasi dan akses berbasis peran — RC13
-AlatHub kini memperluas akses transaksi untuk anggota aktif dalam satu organisasi buyer atau supplier. Dashboard RFQ, quotation, order, riwayat revisi, sengketa, listing, dan invoice supplier menggunakan daftar anggota aktif organisasi. Aksi sensitif diperiksa berdasarkan role di server. Owner/company admin dapat mengubah peran, menangguhkan/mengaktifkan anggota, mencabut undangan, dan melihat audit aktivitas organisasi.
+AlatHub kini memperluas akses transaksi untuk anggota aktif dalam satu organisasi buyer atau supplier. Dashboard RFQ, quotation, order, riwayat revisi, sengketa, listing, dan invoice supplier menggunakan daftar anggota aktif organisasi. Aksi sensitif diperiksa berdasarkan role di server. Owner/company admin dapat mengubah peran, menangguhkan/mengaktifkan anggota, mencabut undangan, mengalihkan kepemilikan, dan melihat audit aktivitas organisasi.
 
 Quotation supplier dibatasi satu klaim per organisasi untuk setiap RFQ; quotation lama dibackfill ke tabel klaim organisasi. Notifikasi transaksi utama dikirim kepada anggota aktif organisasi, bukan hanya akun pemilik record.
 
-**Batasan:** beberapa operasi administratif dan integrasi eksternal masih perlu acceptance/security review. Satu akun tetap hanya dapat menjadi anggota satu organisasi. Owner transfer, multi-company switching, pengiriman email undangan, dan semua kemungkinan route non-dashboard belum dianggap selesai sampai audit dan pengujian akhir.
+**Batasan:** beberapa operasi administratif dan integrasi eksternal masih perlu acceptance/security review. Satu akun tetap hanya dapat menjadi anggota satu organisasi. Multi-company switching, automated email untuk seluruh jenis notifikasi, dan semua kemungkinan route non-dashboard belum dianggap selesai sampai audit dan pengujian akhir. Email undangan kini tersedia secara opsional melalui SMTP STARTTLS/SSL.
 
 
 ### Pengelolaan organisasi lanjutan
