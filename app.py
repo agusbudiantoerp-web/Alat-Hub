@@ -2135,13 +2135,19 @@ def report_order_message(order_id,message_id):
     if category not in allowed or len(description)<10 or len(description)>1000:
         flash("Kategori wajib dipilih dan alasan laporan harus 10–1.000 karakter.")
         return redirect(url_for("order_messages",order_id=order_id))
-    existing=db().execute("SELECT id FROM order_message_reports WHERE message_id=? AND reporter_id=? AND status IN ('pending','reviewed')",(message_id,actor["id"])).fetchone()
-    if existing:
+    now=datetime.now(timezone.utc).isoformat()
+    # The partial unique index is the concurrency-safe authority; RETURNING avoids
+    # a SELECT/INSERT race when the same party double-submits from two sessions.
+    inserted=db().execute(
+        "INSERT INTO order_message_reports(message_id,order_id,reporter_id,category,description,status,created_at) "
+        "VALUES(?,?,?,?,?,'pending',?) ON CONFLICT(message_id,reporter_id) "
+        "WHERE status IN ('pending','reviewed') DO NOTHING RETURNING id",
+        (message_id,order_id,actor["id"],category,description,now)
+    ).fetchone()
+    if not inserted:
         flash("Laporan untuk pesan ini masih ditinjau.")
         return redirect(url_for("order_messages",order_id=order_id))
-    now=datetime.now(timezone.utc).isoformat()
-    cur=db().execute("INSERT INTO order_message_reports(message_id,order_id,reporter_id,category,description,status,created_at) VALUES(?,?,?,?,?,'pending',?)",(message_id,order_id,actor["id"],category,description,now))
-    report_id=cur.lastrowid
+    report_id=inserted["id"]
     for admin in db().execute("SELECT id FROM users WHERE role='admin' AND active=1").fetchall():
         notify_user(admin["id"],"Laporan pesan order baru",f"Laporan #{report_id} pada order #{order_id} perlu ditinjau.","/admin/message-reports")
     audit("order_message_report_created","order_message_report",report_id,category)
