@@ -373,3 +373,13 @@ def test_rfq_rejects_non_finite_quantity(client, app):
     assert b"Kuantitas harus berupa angka positif yang valid" in response.data
     with app.app_context():
         assert RFQ.query.count() == 0
+
+
+
+def test_health_checks_database_and_security_headers(client):
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json["database"] == "ready"
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert response.headers["X-Frame-Options"] == "DENY"
+    assert "frame-ancestors 'none'" in response.headers["Content-Security-Policy"]
