@@ -191,3 +191,11 @@ Order tidak dapat ditandai selesai selama masih memiliki sengketa berstatus **op
 - Semua transisi ke tahap pelaksanaan dan penyelesaian order wajib memiliki pembayaran berstatus `verified`.
 - Hak admin untuk mengelola status order tidak menggantikan pemeriksaan pembayaran. Admin tetap harus memverifikasi pembayaran melalui antrean pembayaran terlebih dahulu.
 - Pembatalan dan penyelesaian sengketa tetap mengikuti aturan status order tersendiri.
+
+
+### Pengamanan pembatalan order ketika ada pembayaran
+
+- Buyer, supplier, maupun admin tidak dapat membatalkan order selama pengajuan pembayaran masih berstatus `submitted` atau pembayaran sudah berstatus `verified`.
+- Pembayaran yang masih menunggu pemeriksaan harus lebih dahulu ditolak admin sebelum order dapat dibatalkan.
+- Pembayaran yang sudah diverifikasi tidak dapat dianggap selesai hanya dengan mengubah status order menjadi cancelled. Kasus tersebut harus ditangani melalui sengketa dan proses penyelesaian/refund yang tercatat.
+- Aturan diterapkan di endpoint server, bukan hanya dengan menyembunyikan tombol. Refund otomatis belum tersedia dan tidak boleh diasumsikan telah terjadi.
