@@ -3487,3 +3487,41 @@ def test_company_can_reinvite_same_email_after_revoking_previous_invitation(clie
         invitations = CompanyInvitation.query.order_by(CompanyInvitation.id.asc()).all()
         assert [row.status for row in invitations] == ["revoked", "pending"]
         assert invitations[1].company_role == "finance"
+
+
+def test_company_finance_member_cannot_create_rfq_or_send_rfq_messages(client, app):
+    register(client, "buyer", "finance-owner@company.test", "PT Finance Controls")
+    with app.app_context():
+        owner = User.query.filter_by(email="finance-owner@company.test").one()
+        rfq = RFQ(
+            buyer_company_id=owner.company_id,
+            title="Kebutuhan Excavator",
+            category="Excavator",
+            description="Kebutuhan unit untuk proyek.",
+            quantity=Decimal("1"),
+            unit="unit",
+            province="Kalimantan Timur",
+            city="Balikpapan",
+            status="open",
+        )
+        finance = User(
+            company_id=owner.company_id,
+            email="finance-member@company.test",
+            role="buyer",
+            company_role="finance",
+        )
+        finance.set_password("finance-member-password-long")
+        db.session.add_all([rfq, finance])
+        db.session.commit()
+        rfq_id = rfq.id
+
+    client.post("/logout")
+    login_response = client.post("/login", data={
+        "email": "finance-member@company.test",
+        "password": "finance-member-password-long",
+    })
+    assert login_response.status_code == 302
+    assert client.get("/buyer/rfq/new").status_code == 403
+    assert client.post(f"/rfq/{rfq_id}/messages", data={
+        "body": "Mohon konfirmasi kebutuhan unit.",
+    }).status_code == 403
