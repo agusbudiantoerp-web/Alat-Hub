@@ -680,12 +680,17 @@ def create_app(test_config=None):
         if current_user.company_id not in (order.buyer_company_id, order.supplier_company_id) and current_user.role != "admin":
             abort(404)
         quote = db.session.get(Quote, order.quote_id)
+        timeline = AuditLog.query.filter_by(object_type="order", object_id=order.id).order_by(
+            AuditLog.created_at.asc()
+        ).all()
         body = """
         <div class="panel"><h1>Order #{{ order.id }}</h1>
         <p>Status: {{ order.status }}</p><p>RFQ: {{ quote.rfq.title }}</p>
-        <p>Nilai penawaran: Rp {{ quote.unit_price }} per {{ quote.rfq.unit }}</p>
+        <p>Harga satuan: Rp {{ quote.unit_price }} per {{ quote.rfq.unit }}</p>
+        <p>Estimasi nilai sebelum biaya lain: Rp {{ (quote.unit_price * quote.rfq.quantity) + quote.tax_amount + quote.delivery_charge }}</p>
+        <p>Pajak: Rp {{ quote.tax_amount }} · Mobilisasi/pengiriman: Rp {{ quote.delivery_charge }}</p>
         <p>Supplier: {{ quote.supplier_company.name }}</p><p>Buyer: {{ quote.rfq.buyer_company.name }}</p>
-        <p class="muted">Setiap perubahan status dicatat dalam audit log.</p>
+        <h2>Riwayat aktivitas order</h2>{% for event in timeline %}<article class="item"><b>{{ event.event }}</b><p>{{ event.details or 'Aktivitas tercatat di AlatHub.' }}</p><small>{{ event.created_at }}</small></article>{% else %}<p>Belum ada aktivitas.</p>{% endfor %}
         <a class="btn" href="/orders/{{ order.id }}/dispute">Ajukan kendala / sengketa</a>
         {% if order.status in ['created','supplier_confirmed','in_progress'] %}
         <form method="post" action="/orders/{{ order.id }}/status"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -696,7 +701,7 @@ def create_app(test_config=None):
         {% if order.status in ['created','supplier_confirmed'] %}<button name="status" value="cancelled">Batalkan order</button>{% endif %}
         </form>{% endif %}</div>
         """
-        return page("Detail Order", body, order=order, quote=quote)
+        return page("Detail Order", body, order=order, quote=quote, timeline=timeline)
 
     @app.post("/buyer/quote/<int:quote_id>/decision")
     @role_required("buyer")
