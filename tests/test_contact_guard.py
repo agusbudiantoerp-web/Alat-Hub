@@ -16,6 +16,8 @@ def test_plain_business_message_is_allowed():
         ("Hubungi saya di procurement@example.co.id", "email"),
         ("WA 0812-3456-7890 untuk detail", "phone"),
         ("Lihat katalog https://example.com/catalog", "external_url"),
+        ("Katalog tersedia di alatberat.co.id", "external_domain"),
+        ("Gunakan tautan s.id/alat-hub", "external_domain"),
         ("Telegram @supplier_heavy", "social_handle"),
         ("email saya at gmail dot com", "obfuscated_contact"),
     ],
