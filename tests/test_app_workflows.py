@@ -67,6 +67,25 @@ def test_marketplace_filters_by_keyword_category_and_province(client, app):
     assert b"Harga indikatif: Rp 1500000.00 / per pcs" in response.data
     assert b"Stok/unit: 12" in response.data
 
+def test_supplier_can_pause_and_resubmit_own_listing_only(client, app):
+    register(client, "supplier", "listing-status@company.test", "PT Listing Status")
+    with app.app_context():
+        supplier = User.query.filter_by(email="listing-status@company.test").one()
+        supplier.company.verification_status = "verified"
+        listing = Listing(company_id=supplier.company_id, listing_type="rental", title="Excavator Status",
+            category="Excavator", description="Rental", province="Kalimantan Timur", city="Balikpapan", status="published")
+        db.session.add(listing)
+        db.session.commit()
+        listing_id = listing.id
+    response = client.post(f"/supplier/listing/{listing_id}/status", data={"action": "pause"})
+    assert response.status_code == 302
+    with app.app_context():
+        assert db.session.get(Listing, listing_id).status == "paused"
+    response = client.post(f"/supplier/listing/{listing_id}/status", data={"action": "resubmit"})
+    assert response.status_code == 302
+    with app.app_context():
+        assert db.session.get(Listing, listing_id).status == "pending_review"
+
 def test_supplier_listing_accepts_indicative_price_and_stock(client, app):
     register(client, "supplier", "listing-supplier@company.test", "PT Listing Supplier")
     with app.app_context():
