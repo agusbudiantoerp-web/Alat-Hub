@@ -169,3 +169,7 @@ Untuk mengurangi risiko file berbahaya dan kebocoran metadata, workflow ini hany
 
 ## Pembayaran marketplace — status integrasi
 Pembayaran live belum diaktifkan. AlatHub tidak menahan dana sendiri. Kandidat arsitektur dan prasyarat onboarding provider, sub-account supplier, KYC, split rules, webhook, settlement, refund, dan chargeback dijelaskan di [PAYMENT_PROVIDER_READINESS.md](docs/PAYMENT_PROVIDER_READINESS.md). Nilai API key, webhook token, dan ID split rule tidak boleh ditebak atau disimpan di repository.
+
+
+## Email undangan organisasi — RC21
+Undangan anggota perusahaan dapat dikirim melalui SMTP STARTTLS/SSL yang dikonfigurasi pada environment secret hosting. Jika SMTP belum tersedia, tautan satu kali tetap ditampilkan untuk dibagikan secara privat. Secret SMTP tidak disimpan di repository.
