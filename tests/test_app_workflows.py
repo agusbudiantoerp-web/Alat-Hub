@@ -204,6 +204,37 @@ def test_accepting_quote_creates_single_order(client, app):
         assert invoice.total_amount == invoice.subtotal + invoice.tax_amount + invoice.delivery_charge
 
 
+def test_only_one_competing_quote_can_be_awarded_for_an_rfq(client, app):
+    register(client, "buyer", "single-award@company.test", "PT Single Award Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="single-award@company.test").one()
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Excavator 20 ton",
+            category="Excavator", description="Kebutuhan unit untuk proyek", quantity=1, unit="unit",
+            province="Kalimantan Timur", city="Balikpapan")
+        supplier_a = Company(name="PT Supplier A", province="Kalimantan Timur",
+            city="Balikpapan", verification_status="verified")
+        supplier_b = Company(name="PT Supplier B", province="Kalimantan Timur",
+            city="Balikpapan", verification_status="verified")
+        db.session.add_all([rfq, supplier_a, supplier_b])
+        db.session.flush()
+        quote_a = Quote(rfq_id=rfq.id, supplier_company_id=supplier_a.id,
+            unit_price=1000000, lead_time="3 hari", valid_until=date.today()+timedelta(days=7))
+        quote_b = Quote(rfq_id=rfq.id, supplier_company_id=supplier_b.id,
+            unit_price=1100000, lead_time="4 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add_all([quote_a, quote_b])
+        db.session.commit()
+        quote_a_id, quote_b_id = quote_a.id, quote_b.id
+
+    first = client.post(f"/buyer/quote/{quote_a_id}/accept")
+    second = client.post(f"/buyer/quote/{quote_b_id}/accept")
+    assert first.status_code == 302
+    assert second.status_code == 403
+    with app.app_context():
+        assert Order.query.count() == 1
+        assert RFQ.query.one().status == "awarded"
+        assert Quote.query.filter_by(status="accepted").count() == 1
+
+
 def test_order_status_transitions_are_role_authorized(client, app):
     register(client, "buyer", "buyer@company.test", "PT Buyer")
     with app.app_context():
