@@ -94,3 +94,8 @@ current MVP. Do not claim that text filtering alone prevents off-platform transa
 
 ### Penyaringan handle tanpa menghambat percakapan normal
 Pola handle sosial mensyaratkan penanda yang eksplisit seperti `@handle`, `:`, atau `.` setelah nama layanan. Penyebutan biasa seperti “WA untuk konfirmasi jadwal” tidak otomatis dianggap sebagai pembagian kontak. Pemeriksaan nomor telepon, email, URL, dan domain eksternal berjalan terpisah. Perubahan pola wajib disertai test positif untuk kontak dan test negatif untuk kalimat operasional normal.
+
+
+### Nama file dan metadata unggahan
+
+Nama file asli dan keterangan dokumen ikut melewati contact guard sebelum disimpan. Ini mencegah nomor telepon, alamat email, akun sosial, atau domain eksternal disisipkan melalui nama file yang tampil pada ruang kerja order. Pemeriksaan ini berbasis teks; gambar hasil scan dan konten visual di dalam PDF/JPG/PNG belum menjalani OCR/QR moderation dan tetap memerlukan kontrol operasional.
