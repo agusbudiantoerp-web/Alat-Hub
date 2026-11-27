@@ -184,9 +184,16 @@ def register_transaction_attachment_routes(
             real_dir = os.path.realpath(private_dir)
             if os.path.commonpath((os.path.realpath(root), real_dir)) != os.path.realpath(root):
                 abort(500)
+            try:
+                os.chmod(real_dir, 0o700)
+            except OSError:
+                # Windows ACLs are managed by the host; deployment must still
+                # restrict the private upload volume to the application identity.
+                pass
             stored = uuid.uuid4().hex + extension
             target = os.path.join(real_dir, stored)
-            with open(target, "xb") as stream:
+            descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(descriptor, "wb") as stream:
                 stream.write(clean)
             now = datetime.now(timezone.utc).isoformat()
             try:
