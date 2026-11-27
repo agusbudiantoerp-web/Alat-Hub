@@ -2910,3 +2910,21 @@ def test_notification_payload_preserves_internal_relative_order_link():
     assert (title, body, target) == (
         "Order diperbarui", "Silakan lihat detail transaksi.", "/orders/42"
     )
+
+
+
+def test_supplier_listing_rejects_oversized_description(client, app):
+    register(client, "supplier", "long-description@company.test", "PT Long Description")
+    with app.app_context():
+        supplier = User.query.filter_by(email="long-description@company.test").one()
+        supplier.company.verification_status = "verified"
+        db.session.commit()
+
+    response = client.post("/supplier/listing/new", data={
+        "title": "Hydraulic filter", "listing_type": "part", "category": "Filter",
+        "description": "D" * 5001, "stock_qty": "1",
+    }, follow_redirects=True)
+    assert response.status_code == 200
+    assert b"Deskripsi maksimal 5000 karakter" in response.data
+    with app.app_context():
+        assert Listing.query.filter_by(company_id=supplier.company_id).count() == 0
