@@ -838,9 +838,13 @@ def create_app(test_config=None):
             q.valid_until,
         ))
         return page("Penawaran RFQ", """<h1>{{ rfq.title }}</h1><p>{{ rfq.category }} · {{ rfq.quantity }} {{ rfq.unit }} · Tanggal kebutuhan: {{ rfq.needed_date or "Belum ditentukan" }}</p>
-        <p>Penawaran diurutkan berdasarkan estimasi total biaya (harga × jumlah + pajak + pengiriman/mobilisasi).</p>
+        <p>Penawaran diurutkan berdasarkan estimasi total biaya (harga × jumlah + pajak + pengiriman/mobilisasi). Perbandingan ini membantu evaluasi; pastikan spesifikasi dan ruang lingkup setara sebelum memilih.</p>
+        {% if quotes %}<div class="panel"><h2>Perbandingan penawaran</h2><div style="overflow-x:auto"><table><thead><tr><th>Supplier</th><th>Verifikasi</th><th>Harga satuan</th><th>Pajak</th><th>Pengiriman/mobilisasi</th><th>Estimasi total</th><th>Lead time</th><th>Berlaku sampai</th><th>Status</th></tr></thead><tbody>
+        {% for q in quotes %}<tr><td><a href="/supplier/company/{{ q.supplier_company_id }}">{{ q.supplier_company.name }}</a></td><td>{% if q.supplier_company.verification_status == 'verified' %}Terverifikasi{% else %}Belum terverifikasi{% endif %}</td><td>Rp {{ q.unit_price }}</td><td>Rp {{ q.tax_amount or 0 }}</td><td>Rp {{ q.delivery_charge or 0 }}</td><td><strong>Rp {{ q.unit_price * rfq.quantity + (q.tax_amount or 0) + (q.delivery_charge or 0) }}</strong></td><td>{{ q.lead_time }}</td><td>{{ q.valid_until }}</td><td>{{ q.status }}</td></tr>{% endfor %}
+        </tbody></table></div><p class="muted">Profil supplier hanya menampilkan informasi perusahaan dan rekam jejak transaksi AlatHub; nomor telepon dan email langsung tidak ditampilkan. Lanjutkan klarifikasi melalui kanal pesan AlatHub.</p></div>{% endif %}
         {% for q in quotes %}<article class="item"><h3>{{ loop.index }}. {{ q.supplier_company.name }}</h3>
-        <p>Harga satuan Rp {{ q.unit_price }} / {{ rfq.unit }} · pajak Rp {{ q.tax_amount }} · pengiriman Rp {{ q.delivery_charge }}</p>
+        <p><a href="/supplier/company/{{ q.supplier_company_id }}">Lihat profil dan rekam jejak supplier</a> · {% if q.supplier_company.verification_status == 'verified' %}Perusahaan terverifikasi{% else %}Status verifikasi belum selesai{% endif %}</p>
+        <p>Harga satuan Rp {{ q.unit_price }} / {{ rfq.unit }} · pajak Rp {{ q.tax_amount or 0 }} · pengiriman Rp {{ q.delivery_charge or 0 }}</p>
         <p><strong>Estimasi total: Rp {{ q.unit_price * rfq.quantity + (q.tax_amount or 0) + (q.delivery_charge or 0) }}</strong></p>
         <p>Lead time: {{ q.lead_time }} · Berlaku sampai: {{ q.valid_until }} · Status: {{ q.status }}</p><p>{{ q.notes }}</p>
         {% if q.status in ['submitted','revised'] and rfq.status == 'open' %}<div class="grid">
