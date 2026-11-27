@@ -161,3 +161,7 @@ Supplier yang login dapat melihat ringkasan berbasis catatan AlatHub pada `/supp
 ## Profil supplier publik
 
 Marketplace menautkan listing ke profil perusahaan supplier yang telah terverifikasi. Profil menampilkan lokasi perusahaan, area layanan, listing publik aktif, dan jumlah order selesai yang tercatat di AlatHub. Kontak langsung tidak ditampilkan; buyer diarahkan untuk memulai RFQ dan komunikasi di platform. Profil supplier yang belum terverifikasi tidak dapat diakses publik.
+
+
+### Buyer quote comparison
+The buyer RFQ detail page presents supplier offers side by side, including verification status, unit price, tax, delivery/mobilization, estimated total, lead time, validity, and quote status. Supplier profile links provide company trust information without publishing direct phone or email details. Buyers should continue clarification and negotiation through AlatHub's in-platform messaging.
