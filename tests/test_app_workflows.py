@@ -2257,7 +2257,6 @@ def test_order_delivery_and_buyer_goods_receipt_are_tracked(client, app):
         db.session.add(order)
         db.session.commit()
         order_id = order.id
-        supplier_company_id = supplier_company.id
 
     supplier_client = app.test_client()
     login_response = supplier_client.post("/login", data={
@@ -2309,4 +2308,3 @@ def test_order_delivery_and_buyer_goods_receipt_are_tracked(client, app):
         data={"receipt_status": "partial", "notes": "Penerimaan kedua tidak boleh dibuat."},
     )
     assert duplicate.status_code == 409
-    supplier_company_id  # retain explicit company-scope fixture value
