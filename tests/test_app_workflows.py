@@ -3140,3 +3140,47 @@ def test_supplier_cannot_decline_invitation_after_rfq_is_closed(client, app):
             event="RFQ_INVITATION_DECLINED", object_id=rfq_id
         ).count() == 0
         assert Notification.query.filter_by(title="Respons undangan RFQ").count() == 0
+
+
+def test_quote_award_refreshes_supplier_compliance_state(client, app):
+    register(client, "buyer", "award-refresh-buyer@company.test", "PT Award Refresh Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="award-refresh-buyer@company.test").one()
+        supplier = Company(
+            name="PT Award Refresh Supplier", province="Kalimantan Timur",
+            city="Balikpapan", verification_status="verified",
+        )
+        rfq = RFQ(
+            buyer_company_id=buyer.company_id, title="Sewa excavator",
+            category="Excavator", description="Kebutuhan proyek",
+            quantity=1, unit="unit", province="Kalimantan Timur", city="Balikpapan",
+        )
+        db.session.add_all([supplier, rfq])
+        db.session.flush()
+        quote = Quote(
+            rfq_id=rfq.id, supplier_company_id=supplier.id, unit_price=1000000,
+            lead_time="3 hari", valid_until=date.today()+timedelta(days=7),
+        )
+        db.session.add(quote)
+        db.session.commit()
+        quote_id, supplier_id = quote.id, supplier.id
+
+    # Prime a stale ORM identity-map value, then simulate a compliance suspension
+    # committed by the admin before the award transaction checks supplier state.
+    with app.app_context():
+        stale_company = db.session.get(Company, supplier_id)
+        assert stale_company.verification_status == "verified"
+        admin_session = db.create_scoped_session()
+        try:
+            admin_company = admin_session.get(Company, supplier_id)
+            admin_company.verification_status = "suspended"
+            admin_session.commit()
+        finally:
+            admin_session.remove()
+
+    response = client.post(f"/buyer/quote/{quote_id}/accept")
+    assert response.status_code == 409
+    with app.app_context():
+        assert Order.query.count() == 0
+        assert RFQ.query.one().status == "open"
+        assert Quote.query.one().status == "submitted"
