@@ -24,6 +24,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from services.contact_guard import require_platform_safe_text
 from services.private_storage import read_private_file, save_private_file
+from services.malware_scan import scan_upload
 
 db = SQLAlchemy()
 migrate = Migrate()
@@ -443,6 +444,9 @@ def create_app(test_config=None):
         OBJECT_STORAGE_SECRET_KEY=os.getenv("OBJECT_STORAGE_SECRET_KEY"),
         OBJECT_STORAGE_ENDPOINT_URL=os.getenv("OBJECT_STORAGE_ENDPOINT_URL"),
         OBJECT_STORAGE_REGION=os.getenv("OBJECT_STORAGE_REGION", "us-east-1"),
+        CLAMAV_HOST=os.getenv("CLAMAV_HOST"),
+        CLAMAV_PORT=int(os.getenv("CLAMAV_PORT", "3310")),
+        CLAMAV_TIMEOUT=float(os.getenv("CLAMAV_TIMEOUT", "8")),
         RATELIMIT_STORAGE_URI=os.getenv("RATELIMIT_STORAGE_URI", "memory://"),
     )
     if test_config:
@@ -462,6 +466,8 @@ def create_app(test_config=None):
         required_storage = ("OBJECT_STORAGE_BUCKET", "OBJECT_STORAGE_ACCESS_KEY", "OBJECT_STORAGE_SECRET_KEY")
         if not all(app.config.get(key) for key in required_storage):
             raise RuntimeError("Production wajib mengonfigurasi bucket object storage privat beserta access key dan secret key; penyimpanan lokal tidak tahan restart/ephemeral hosting.")
+        if not app.config.get("CLAMAV_HOST"):
+            raise RuntimeError("Production wajib mengonfigurasi CLAMAV_HOST untuk pemindaian malware dokumen.")
 
     db.init_app(app)
     migrate.init_app(app, db, compare_type=True)
@@ -1635,6 +1641,13 @@ def create_app(test_config=None):
                 raise ValueError("Keterangan dokumen wajib diisi (maksimal 40 karakter).")
         except ValueError as exc:
             abort(400, description=str(exc))
+        try:
+            scan_upload(raw, app.config)
+        except ValueError as exc:
+            abort(400, description=str(exc))
+        except RuntimeError as exc:
+            app.logger.exception("Order document malware scan unavailable")
+            abort(503, description=str(exc))
         storage_name = secrets.token_hex(24) + extension
         save_private_file(storage_name, raw, app.config)
         doc = OrderDocument(order_id=order.id, uploaded_by_user_id=current_user.id,
