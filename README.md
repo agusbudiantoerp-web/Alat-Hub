@@ -78,6 +78,12 @@ Setelah environment aktif, jalankan `flask --app app create-admin` dan ikuti pro
 ## Alur order
 Order dibuat otomatis setelah buyer menerima quotation. Supplier dapat mengonfirmasi, menolak, memulai, dan menyelesaikan pekerjaan. Jika supplier menolak order, RFQ dibuka kembali agar buyer dapat memilih penawaran alternatif.
 
+## Percakapan order melalui AlatHub
+
+Setiap order memiliki thread pesan yang hanya dapat dibuka buyer dan supplier yang terkait (serta admin berwenang). Pesan tercatat append-only, memicu notifikasi counterpart, dibatasi 20 pesan per pengirim dalam 5 menit, dan maksimal 4.000 karakter. Kontrol awal menolak nomor telepon, email, URL, serta beberapa frasa kontak/pembayaran eksternal agar koordinasi tetap berada di platform.
+
+Kontrol tersebut bukan jaminan anti-bypass sempurna dan belum menggantikan escrow atau pembayaran marketplace. Laporan penyalahgunaan, moderasi percakapan oleh admin, dan bukti CI yang berhasil tetap menjadi release gate.
+
 ## Kebijakan platform
 Halaman Tentang, FAQ, Syarat dan Ketentuan, serta Kebijakan Privasi tersedia pada aplikasi. Dokumen Syarat dan Ketentuan serta Kebijakan Privasi masih berupa rancangan awal dan wajib ditinjau penasihat hukum sebelum peluncuran publik.
 
