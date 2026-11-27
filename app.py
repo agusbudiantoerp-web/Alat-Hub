@@ -426,7 +426,15 @@ def create_app(test_config=None):
         <p>Status: {{ order.status }}</p><p>RFQ: {{ quote.rfq.title }}</p>
         <p>Nilai penawaran: Rp {{ quote.unit_price }} per {{ quote.rfq.unit }}</p>
         <p>Supplier: {{ quote.supplier_company.name }}</p><p>Buyer: {{ quote.rfq.buyer_company.name }}</p>
-        <p class="muted">Konfirmasi pemenuhan, perubahan status, dan sengketa akan ditambahkan pada tahap berikutnya.</p></div>
+        <p class="muted">Setiap perubahan status dicatat dalam audit log.</p>
+        {% if order.status in ['created','supplier_confirmed','in_progress'] %}
+        <form method="post" action="/orders/{{ order.id }}/status"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>Catatan (opsional)</label><input name="reason">
+        {% if current_user.company_id == order.supplier_company_id and order.status == 'created' %}<button name="status" value="supplier_confirmed">Konfirmasi order</button>{% endif %}
+        {% if current_user.company_id == order.supplier_company_id and order.status == 'supplier_confirmed' %}<button name="status" value="in_progress">Mulai pekerjaan</button>{% endif %}
+        {% if current_user.company_id == order.buyer_company_id and order.status == 'in_progress' %}<button name="status" value="completed">Konfirmasi selesai</button>{% endif %}
+        {% if order.status in ['created','supplier_confirmed'] %}<button name="status" value="cancelled">Batalkan order</button>{% endif %}
+        </form>{% endif %}</div>
         """
         return page("Detail Order", body, order=order, quote=quote)
 
@@ -452,6 +460,40 @@ def create_app(test_config=None):
         db.session.commit()
         flash("Penawaran diterima. Order tercatat di AlatHub. Pembayaran/escrow belum ditangani oleh versi ini.")
         return redirect(url_for("dashboard"))
+
+    @app.post("/orders/<int:order_id>/status")
+    @login_required
+    def update_order_status(order_id):
+        order = db.get_or_404(Order, order_id)
+        target = request.form.get("status", "")
+        reason = require_platform_safe_text(request.form.get("reason", "").strip())
+        is_buyer = current_user.company_id == order.buyer_company_id
+        is_supplier = current_user.company_id == order.supplier_company_id
+        if not (is_buyer or is_supplier or current_user.role == "admin"):
+            abort(404)
+        allowed = {
+            "created": {"supplier_confirmed", "cancelled"},
+            "supplier_confirmed": {"in_progress", "cancelled"},
+            "in_progress": {"completed"},
+            "completed": set(),
+            "cancelled": set(),
+        }
+        if target not in allowed.get(order.status, set()):
+            abort(409, description="Perubahan status order tidak diizinkan.")
+        if target in ("supplier_confirmed", "in_progress") and not (is_supplier or current_user.role == "admin"):
+            abort(403)
+        if target == "completed" and not (is_buyer or current_user.role == "admin"):
+            abort(403)
+        if target == "cancelled" and order.status == "in_progress" and current_user.role != "admin":
+            abort(403, description="Order yang sudah berjalan harus melalui proses sengketa/admin.")
+        previous = order.status
+        order.status = target
+        db.session.add(AuditLog(actor_user_id=current_user.id, event="ORDER_STATUS_CHANGED",
+            object_type="order", object_id=order.id,
+            details=(previous + " -> " + target + (": " + reason if reason else ""))[:500]))
+        db.session.commit()
+        flash("Status order diperbarui.")
+        return redirect(url_for("order_detail", order_id=order.id))
 
     @app.get("/admin")
     @role_required("admin")
