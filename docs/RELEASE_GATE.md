@@ -347,3 +347,10 @@ Release blockers:
 2. Migrasi existing evidence belum dijalankan; jangan ubah backend ke S3 sebelum migrasi terverifikasi 100%.
 3. CI terbaru masih gagal sebelum runner memulai job (steps kosong), sehingga belum ada hasil pytest dari run tersebut.
 4. Tetap lakukan backup dan restore drill serta uji akses buyer/supplier/admin dan penolakan outsider sebelum production.
+
+
+## Supplier verification enforcement — 2026-11-27
+
+An admin-approved NIB is now the prerequisite for public supplier discovery and quotation submission. Unverified suppliers may upload documents and preview their own draft listings, but their listings are not published to buyers, RFQ matching/notifications exclude them, and quote submission is denied. Admins cannot approve a listing before NIB approval. Supplier NIB review is an internal AlatHub document check, not an authoritative government validation.
+
+Company verification files and order milestone evidence now use separate private object-storage prefixes. Existing local files for both tables must be migrated and SHA-256 verified before switching production to S3-compatible storage.
