@@ -1,0 +1,10 @@
+AlatHub database migrations
+
+Use:
+  flask --app wsgi db upgrade
+  flask --app wsgi db revision --autogenerate -m "describe schema change"
+
+Review every generated migration before deploying it. Never assume autogenerate is correct.
+The baseline revision creates missing tables for fresh databases but deliberately does not
+alter existing tables or columns. Existing installations must be schema-audited and brought
+forward with explicit reviewed migrations before relying on migrations for upgrades.
