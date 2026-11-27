@@ -62,7 +62,7 @@ Save the complete console output and confirm:
 
 SQLite remains the default runtime. The opt-in PostgreSQL path uses `DATABASE_BACKEND=postgresql` and a validated `DATABASE_URL`; it must fail closed if configuration is missing or invalid. Do not enable it in production, merge/cut over, or delete the SQLite backup until the full route compatibility, security, backup/restore, and staging acceptance gates pass.
 
-After a successful import, the target contains 23 base tables: 22 application tables plus `alathub_schema_migrations`. The importer records the initial schema checksum, and the Flask initializer verifies this baseline without rerunning the schema DDL. It then ensures the application migration-history table has versions 1–14. The end-to-end acceptance test covers this handoff.
+After a successful import, the target contains 44 base tables: 43 application tables plus `alathub_schema_migrations`. The importer records the initial schema checksum, and the Flask initializer verifies this baseline without rerunning the schema DDL. It then ensures the application migration-history table has versions 1–25. The end-to-end acceptance test covers this handoff.
 
 
 Current schema inventory: 43 application tables plus the PostgreSQL migration ledger after initialization. Versioned runtime migrations include company accounts, conversations, site visits, company RFQ quote claims, deliveries/goods receipts, warranty, commercial invoices, contact moderation, transaction attachments (0012), and moderation appeals (0013). The importer recreates all 23 append-only protections found in the current SQLite schema. Full CI execution and live acceptance are still required.
