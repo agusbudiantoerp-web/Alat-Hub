@@ -142,3 +142,8 @@ operasional dan legal selesai diverifikasi.
 - [x] Audit trail dan notifikasi buyer/supplier untuk setiap refund tercatat.
 - [x] Migrasi Alembic khusus membuat tabel refund dan indeks referensi unik.
 - [ ] Payment gateway, instruksi transfer otomatis, verifikasi mutasi bank, dan refund otomatis tetap belum tersedia.
+
+
+- [x] Order diblokir dari pelaksanaan/penyelesaian setelah refund mulai dicatat sampai admin menyelesaikan penanganan.
+- [x] Pembatalan order dengan pembayaran verified hanya diizinkan setelah refund penuh seluruh pembayaran verified tercatat; pembayaran asli tetap utuh dalam audit.
+- [x] Riwayat refund ditampilkan kepada buyer dan supplier pada detail order.
