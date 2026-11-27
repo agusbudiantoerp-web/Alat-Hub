@@ -1958,3 +1958,51 @@ def test_expired_quote_is_marked_and_cannot_be_accepted_or_decided(client, app):
         assert Order.query.count() == 0
         assert db.session.get(RFQ, rfq_id).status == "open"
         assert db.session.get(Quote, quote_id).status == "submitted"
+
+
+def test_order_cannot_be_cancelled_with_pending_or_verified_payment(client, app):
+    register(client, "buyer", "cancel-payment-guard@company.test", "PT Cancel Payment Guard")
+    with app.app_context():
+        buyer = User.query.filter_by(email="cancel-payment-guard@company.test").one()
+        supplier = Company(name="PT Cancel Payment Supplier", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        db.session.add(supplier)
+        db.session.flush()
+        order_ids = []
+        for index, payment_status in enumerate(("submitted", "verified"), start=1):
+            rfq = RFQ(buyer_company_id=buyer.company_id, title=f"Cancellation guard {index}",
+                category="Excavator", description="Cancellation payment control",
+                quantity=1, unit="unit", province="DKI Jakarta", city="Jakarta")
+            db.session.add(rfq)
+            db.session.flush()
+            quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.id,
+                unit_price=2500000, lead_time="3 hari", valid_until=date.today()+timedelta(days=7))
+            db.session.add(quote)
+            db.session.flush()
+            order = Order(rfq_id=rfq.id, quote_id=quote.id,
+                buyer_company_id=buyer.company_id, supplier_company_id=supplier.id,
+                status="created")
+            db.session.add(order)
+            db.session.flush()
+            db.session.add(PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+                amount=2500000, transaction_reference=f"CANCEL-GUARD-{index}",
+                status=payment_status))
+            order_ids.append(order.id)
+        db.session.commit()
+
+    for order_id in order_ids:
+        response = client.post(f"/orders/{order_id}/status",
+            data={"status": "cancelled", "reason": "Permintaan pembatalan"})
+        assert response.status_code == 409
+    with app.app_context():
+        assert all(db.session.get(Order, order_id).status == "created" for order_id in order_ids)
+        pending_payment = PaymentRecord.query.filter_by(transaction_reference="CANCEL-GUARD-1").one()
+        pending_payment.status = "rejected"
+        db.session.commit()
+
+    allowed_after_rejection = client.post(f"/orders/{order_ids[0]}/status",
+        data={"status": "cancelled", "reason": "Pembayaran telah ditolak admin"})
+    assert allowed_after_rejection.status_code == 302
+    with app.app_context():
+        assert db.session.get(Order, order_ids[0]).status == "cancelled"
+        assert db.session.get(Order, order_ids[1]).status == "created"
