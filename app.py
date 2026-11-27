@@ -964,7 +964,7 @@ def create_app(test_config=None):
         <p>Pajak: Rp {{ invoice.tax_amount }}</p><p>Mobilisasi/pengiriman: Rp {{ invoice.delivery_charge }}</p>
         <h2>Total: Rp {{ invoice.total_amount }}</h2>
         <p class="muted">Proforma invoice ini adalah ringkasan komersial, bukan faktur pajak dan bukan bukti pembayaran.</p>
-        <button onclick="window.print()">Cetak / Simpan PDF</button> <a href="/orders/{{ order.id }}">Kembali ke order</a></section>"""
+        <p>Untuk mencetak atau menyimpan sebagai PDF, gunakan fitur Cetak pada browser (Ctrl+P).</p> <a href="/orders/{{ order.id }}">Kembali ke order</a></section>"""
         return page("Proforma Invoice", body, invoice=invoice, order=order)
 
     @app.post("/orders/<int:order_id>/payments")
@@ -1009,7 +1009,7 @@ def create_app(test_config=None):
         body = """
         <section class="panel"><h1>Verifikasi pembayaran manual</h1>
         <p>Admin wajib mencocokkan mutasi bank dan bukti transfer. Aplikasi belum memproses transfer atau escrow otomatis.</p>
-        {% for p in payments %}<article class="item"><b>Order #{{ p.order_id }} · Rp {{ p.amount }}</b>
+        {% for p in payments %}<article class="item"><b><a href="/orders/{{ p.order_id }}">Order #{{ p.order_id }}</a> · Rp {{ p.amount }}</b>
         <p>Referensi: {{ p.transaction_reference }} · Status: {{ p.status }}</p><small>{{ p.created_at }}</small>
         {% if p.status == 'submitted' %}<form method="post" action="/admin/payments/{{ p.id }}/review">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
