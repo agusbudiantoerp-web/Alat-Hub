@@ -79,9 +79,14 @@ def register_contact_appeal_routes(
             cursor = db().execute(
                 """INSERT INTO contact_moderation_appeals
                    (moderation_event_id,appellant_id,explanation,status,created_at)
-                   VALUES(?,?,?,'pending',?)""",
+                   VALUES(?,?,?,'pending',?)
+                   ON CONFLICT(moderation_event_id,appellant_id) DO NOTHING""",
                 (event_id, actor["id"], explanation, now),
             )
+            if cursor.rowcount != 1:
+                db().rollback()
+                flash("Banding untuk peristiwa ini sudah pernah diajukan.")
+                return redirect(url_for("contact_moderation_appeals"))
             appeal_id = cursor.lastrowid
             db().execute(
                 """INSERT INTO contact_moderation_appeal_events
