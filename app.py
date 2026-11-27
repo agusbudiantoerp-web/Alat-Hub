@@ -485,7 +485,8 @@ def create_app(test_config=None):
             <p>Status: {{ r.status }} · {{ r.quotes|length }} penawaran</p><a href="/buyer/rfq/{{ r.id }}">Lihat penawaran</a> · <a href="/rfq/{{ r.id }}/messages">Pesan di AlatHub</a></article>{% else %}<p>Belum ada RFQ.</p>{% endfor %}""", rfqs=rfqs)
         if current_user.role == "supplier":
             company = current_user.company
-            rfqs = RFQ.query.filter(RFQ.status == "open", RFQ.category.in_(
+            rfqs = RFQ.query.join(Company, RFQ.buyer_company_id == Company.id).filter(
+                Company.verification_status == "verified", RFQ.status == "open", RFQ.category.in_(
                 db.session.query(Listing.category).filter_by(company_id=company.id, status="published")
             ), db.or_(func.lower(RFQ.province) == company.province.strip().lower(), func.lower(RFQ.province).in_(
                 db.session.query(func.lower(CompanyServiceArea.province)).filter_by(company_id=company.id)
@@ -546,6 +547,8 @@ def create_app(test_config=None):
     @app.route("/buyer/rfq/new", methods=["GET", "POST"])
     @role_required("buyer")
     def new_rfq():
+        if current_user.company.verification_status != "verified":
+            abort(403, description="Perusahaan buyer harus diverifikasi sebelum mempublikasikan RFQ.")
         if request.method == "POST":
             try:
                 title = require_platform_safe_text(request.form.get("title", "").strip())
