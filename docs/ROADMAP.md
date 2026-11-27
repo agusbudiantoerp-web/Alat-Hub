@@ -18,6 +18,7 @@ Implemented in this increment:
 - [x] Listing submission and admin publication gate; public listings require verified company.
 - [x] Buyer RFQ creation and supplier matching by category and province.
 - [x] Supplier quotation with IDR unit price, tax, delivery charge, lead time, and validity.
+- [x] Buyer quote decisions: request revision or decline; supplier can submit a controlled revision with incremented revision number and audit event.
 - [x] Buyer quotation acceptance creates an order and audit event.
 - [x] Order detail access restricted to the buyer company, supplier company, or admin.
 - [x] Supplier confirmation, in-progress, buyer completion, and limited cancellation transitions are server-authorized and audit-logged.
@@ -31,7 +32,7 @@ Important gaps in this increment:
 - Schema creation currently uses SQLAlchemy `create_all`; Alembic migrations are not yet complete.
 - Contact screening does not cover attachments/OCR, all future free-text fields, or every evasion technique; internal messaging still needs adversarial bypass testing.
 - Supplier matching is basic category/province matching, not an invitation/eligibility engine.
-- Quote revision, decline, automated expiry, delivery evidence, dispute handling, and notifications remain incomplete.
+- Automated quote-expiry notifications, delivery evidence, dispute handling, and notifications remain incomplete; buyer-requested quote revision and decline are implemented.
 - Payment processing, escrow, payouts, and commission settlement are not implemented.
 - Deployment configuration has not been provisioned or smoke-tested.
 
