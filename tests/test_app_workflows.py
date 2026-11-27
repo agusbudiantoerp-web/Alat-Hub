@@ -1233,3 +1233,49 @@ def test_commission_rate_rejects_out_of_range_and_precision(client):
     })
     assert admin_client.post("/admin/commission/rate", data={"rate_percent": "20.01"}).status_code == 400
     assert admin_client.post("/admin/commission/rate", data={"rate_percent": "1.234"}).status_code == 400
+
+
+def test_admin_can_record_supplier_commission_receipt_once(client, app):
+    with app.app_context():
+        buyer_company = Company(name="PT Receipt Buyer", province="DKI Jakarta", city="Jakarta")
+        supplier_company = Company(name="PT Receipt Supplier", province="DKI Jakarta", city="Jakarta")
+        buyer = User(email="receipt-buyer@company.test", role="buyer", company=buyer_company)
+        buyer.set_password("correct-horse-battery-staple")
+        rfq = RFQ(buyer_company=buyer_company, title="Rental crane", category="Crane",
+            description="Rental crane", quantity=1, unit="unit", province="DKI Jakarta", city="Jakarta")
+        db.session.add_all([buyer_company, supplier_company, buyer, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=2000000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id, buyer_company_id=buyer_company.id,
+            supplier_company_id=supplier_company.id, status="completed")
+        db.session.add(order)
+        db.session.flush()
+        ledger = CommissionLedger(order_id=order.id, supplier_company_id=supplier_company.id,
+            rate_bps=250, basis_amount=2000000, commission_amount=50000, status="due")
+        db.session.add(ledger)
+        db.session.commit()
+        ledger_id = ledger.id
+        order_id = order.id
+
+    admin_client = app.test_client()
+    admin_client.post("/login", data={
+        "email": "admin@alathub.test", "password": "admin-password-very-long"
+    })
+    response = admin_client.post(f"/admin/commission/{ledger_id}/mark-paid", data={
+        "payment_reference": "TRX-KOMISI-ALATHUB-2026"
+    })
+    assert response.status_code == 302
+    duplicate = admin_client.post(f"/admin/commission/{ledger_id}/mark-paid", data={
+        "payment_reference": "TRX-DUPLICATE"
+    })
+    assert duplicate.status_code == 409
+    with app.app_context():
+        ledger = db.session.get(CommissionLedger, ledger_id)
+        assert ledger.status == "paid"
+        assert ledger.payment_reference == "TRX-KOMISI-ALATHUB-2026"
+        assert ledger.paid_by_user_id is not None
+        assert AuditLog.query.filter_by(event="COMMISSION_MARKED_PAID",
+            object_type="order", object_id=order_id).count() == 1
