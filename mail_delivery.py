@@ -27,10 +27,10 @@ def send_company_invitation(*, recipient, company_name, role, invitation_url, ex
         return False, "invalid_configuration"
     sender_address = parseaddr(sender)[1]
     recipient_address = parseaddr(recipient)[1]
-    email_pattern = re.compile(r"^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
+    email_pattern = re.compile(r"^[^@\s]+@[^\s@]+\.[^\s@]+$")
     if (not email_pattern.fullmatch(sender_address) or
             not email_pattern.fullmatch(recipient_address) or
-            any(ch in sender + recipient for ch in "\\r\\n")):
+            any(ch in sender + recipient for ch in "\r\n")):
         return False, "invalid_address"
     safe_company = " ".join((company_name or "AlatHub").split())[:120]
     safe_role = " ".join((role or "anggota").split())[:80]
