@@ -2490,6 +2490,10 @@ def open_order_dispute(order_id):
     if category not in ("delivery","quality","payment_terms","cancellation","other") or len(description)<30 or len(description)>3000:
         flash("Kategori dan uraian sengketa minimal 30 karakter wajib diisi.")
         return redirect(url_for("dashboard"))
+    if contact_sharing_reason(description):
+        flash("Informasi kontak pribadi atau tautan eksternal tidak boleh dimasukkan ke sengketa.")
+        return redirect(url_for("dashboard"))
+        return redirect(url_for("dashboard"))
     active=db().execute("SELECT id FROM order_disputes WHERE order_id=? AND status IN ('open','investigating')",(order_id,)).fetchone()
     if active:
         flash("Masih ada sengketa aktif untuk order ini.")
@@ -2665,6 +2669,9 @@ def admin_disputes():
         if d["status"] not in ("open","investigating"): abort(409)
         if status in ("resolved","rejected") and len(resolution)<20:
             flash("Catatan penyelesaian minimal 20 karakter."); return redirect(url_for("admin_disputes"))
+        if contact_sharing_reason(resolution):
+            flash("Informasi kontak pribadi atau tautan eksternal tidak boleh dimasukkan ke catatan sengketa.")
+            return redirect(url_for("admin_disputes"))
         now=datetime.now(timezone.utc).isoformat()
         changed=db().execute("""UPDATE order_disputes
             SET status=?,resolution=?,resolved_by=?,updated_at=?
@@ -3105,6 +3112,9 @@ def order_delivery_workspace(order_id):
             if old!=required_old:
                 abort(409)
             note=request.form.get("note","").strip()[:500]
+            if contact_sharing_reason(note):
+                flash("Informasi kontak pribadi atau tautan eksternal tidak boleh dimasukkan ke catatan pengiriman.")
+                return redirect(request.url)
             changed=db().execute(
                 "UPDATE order_deliveries SET status=?,updated_at=? WHERE id=? AND status=?",
                 (new_status,now,delivery_id,required_old)
@@ -3210,6 +3220,9 @@ def order_transition(order_id,action):
     transition_note=request.form.get("reason","").strip()[:500]
     if new=="cancelled" and len(transition_note)<20:
         flash("Alasan pembatalan minimal 20 karakter.")
+        return redirect(url_for("dashboard"))
+    if transition_note and contact_sharing_reason(transition_note):
+        flash("Informasi kontak pribadi atau tautan eksternal tidak boleh dimasukkan ke catatan perubahan order.")
         return redirect(url_for("dashboard"))
     if new=="completed":
         delivery_stats=db().execute(
