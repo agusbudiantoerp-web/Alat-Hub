@@ -983,6 +983,8 @@ def create_app(test_config=None):
     @role_required("admin")
     def verify_company(company_id):
         company = db.get_or_404(Company, company_id)
+        if company.verification_status != "pending":
+            abort(409, description="Hanya perusahaan berstatus menunggu verifikasi yang dapat diverifikasi.")
         company.verification_status = "verified"
         db.session.add(AuditLog(actor_user_id=current_user.id, event="COMPANY_VERIFIED", object_type="company", object_id=company.id))
         db.session.commit()
@@ -1042,6 +1044,8 @@ def create_app(test_config=None):
     @role_required("admin")
     def publish_listing(listing_id):
         listing = db.get_or_404(Listing, listing_id)
+        if listing.status != "pending_review":
+            abort(409, description="Hanya listing yang menunggu review dapat dipublikasikan.")
         if listing.company.verification_status != "verified":
             abort(409, description="Verifikasi perusahaan diperlukan.")
         listing.status = "published"
