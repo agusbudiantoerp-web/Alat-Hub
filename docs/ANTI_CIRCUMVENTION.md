@@ -29,7 +29,8 @@ move a transaction off-platform.
   simple obfuscated-contact patterns in plain text. URL checks include HTTP(S), FTP, `www.` and common `hxxp(s)://` disguises, including whitespace around URL separators. Before scanning it normalizes Unicode
   compatibility forms, removes zero-width formatting characters, recognizes common
   bracketed `[at]` / `[dot]` email separators, and flags spaced obfuscations such as
-  `procurement at example dot co dot id`. These patterns are covered by regression tests. This raises the cost of casual evasion but
+  `procurement at example dot co dot id`, `wa dot me`, and `t dot me`. Regression
+  tests also cover full-width email separators. This raises the cost of casual evasion but
   does not defeat deliberate encoding, spacing, screenshots, or human-assisted exchange.
   Current server-side checks cover
   company registration fields, listing text fields, RFQ text fields, quotation notes
