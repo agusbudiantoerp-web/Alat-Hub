@@ -4,6 +4,8 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
+MAX_SAFE_TEXT_LENGTH = 10_000
+
 PATTERNS = (
     ("email", re.compile(r"(?i)(?<![\w.+-])[\w.+-]{1,64}@[\w-]+(?:\.[\w-]+)+(?![\w.-])")),
     ("phone", re.compile(r"(?<![A-Za-z0-9])(?:\+?\d[\d .()\-]{7,}\d)(?![A-Za-z0-9])")),
@@ -23,7 +25,6 @@ class ContactScan:
 def _normalize_for_contact_scan(value: str | None) -> str:
     """Normalize common Unicode and bracketed-contact evasions before scanning."""
     normalized = unicodedata.normalize("NFKC", value or "")
-    # Remove zero-width and directional formatting characters often used to split tokens.
     normalized = "".join(
         char for char in normalized
         if unicodedata.category(char) != "Cf"
@@ -42,12 +43,18 @@ def scan_contact_text(value: str | None) -> ContactScan:
         if pattern.search(normalized):
             found.append(category)
             masked = pattern.sub("[kontak disembunyikan]", masked)
-    # Keep the returned text safe even if normalization changed its representation.
     return ContactScan(bool(found), tuple(dict.fromkeys(found)),
         "[kontak disembunyikan]" if found else original)
 
+
 def require_platform_safe_text(value: str | None) -> str:
-    result = scan_contact_text(value)
+    """Reject contact exchange and oversized free-text payloads at every call site."""
+    text = value or ""
+    if len(text) > MAX_SAFE_TEXT_LENGTH:
+        raise ValueError(
+            f"Teks terlalu panjang (maksimal {MAX_SAFE_TEXT_LENGTH:,} karakter)."
+        )
+    result = scan_contact_text(text)
     if result.blocked:
         raise ValueError("Pesan memuat informasi kontak atau tautan eksternal. Gunakan kanal komunikasi AlatHub.")
-    return value or ""
+    return text
