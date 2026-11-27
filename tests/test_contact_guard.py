@@ -29,7 +29,7 @@ def test_contact_details_are_detected_and_masked(message, category):
     assert "[kontak disembunyikan]" in result.masked_text
 
 
-def test_require_platform_safe_text_rejects_contact_exchange():
+@pytest.mark.parametrize("message", [\n    "WA untuk konfirmasi jadwal mobilisasi.",\n    "Instagram kami sedang menyiapkan katalog unit.",\n    "Mohon kirimkan revisi quotation melalui menu AlatHub.",\n])\ndef test_platform_names_in_normal_business_sentences_are_allowed(message):\n    result = scan_contact_text(message)\n    assert result.blocked is False\n    assert result.masked_text == message\n\n\ndef test_explicit_social_handle_is_blocked():\n    result = scan_contact_text("Hubungi Instagram: @supplier_heavy")\n    assert result.blocked is True\n    assert "social_handle" in result.categories\n\n\ndef test_require_platform_safe_text_rejects_contact_exchange():
     with pytest.raises(ValueError, match="kontak"):
         require_platform_safe_text("WA 081234567890")
 
