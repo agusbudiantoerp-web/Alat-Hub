@@ -11,7 +11,7 @@ verification, qualified RFQs, supplier quotations, and platform-recorded orders.
 - Company verification status and admin verification workflow.
 - Listings remain private until an administrator approves them and the company is verified.
 - Public marketplace only displays approved listings from verified companies.
-- Buyer RFQs and category/province-based supplier matching.
+- Buyer RFQs and category/province-based supplier matching, with company registration restricted to canonical Indonesian province names.
 - Supplier quotations with unit price, tax, delivery charge, lead time, and validity date.
 - Buyer can request a quotation revision, decline, or accept; supplier revisions update the quotation revision counter and audit trail.
 - Buyer quote acceptance creates an order record and audit event.
