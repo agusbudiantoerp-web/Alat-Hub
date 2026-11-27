@@ -438,22 +438,33 @@ def test_buyer_can_close_only_own_open_rfq_and_stop_supplier_quotes(client, app)
             city="Balikpapan", verification_status="verified")
         supplier = User(email="rfq-close-supplier@company.test", role="supplier", company=supplier_company)
         supplier.set_password("correct-horse-battery-staple")
+        invited_company = Company(name="PT RFQ Invited Supplier", province="Kalimantan Timur",
+            city="Samarinda", verification_status="verified")
+        invited_supplier = User(email="rfq-close-invited@company.test", role="supplier",
+            company=invited_company)
+        invited_supplier.set_password("correct-horse-battery-staple")
         rfq = RFQ(buyer_company_id=buyer.company_id, title="Rental Excavator 20 Ton",
             category="Excavator", description="Kebutuhan proyek", quantity=1, unit="unit",
             province="Kalimantan Timur", city="Balikpapan")
-        db.session.add_all([supplier_company, supplier, rfq])
+        db.session.add_all([supplier_company, supplier, invited_company, invited_supplier, rfq])
         db.session.flush()
         listing = Listing(company_id=supplier_company.id, listing_type="rental",
             title="Rental Excavator", category="Excavator", description="Unit siap kerja",
             province="Kalimantan Timur", city="Balikpapan", status="published")
-        db.session.add(listing)
+        db.session.add_all([
+            listing,
+            Listing(company_id=invited_company.id, listing_type="rental",
+                title="Rental Excavator Undangan", category="Excavator",
+                description="Unit siap kerja", province="Kalimantan Timur",
+                city="Samarinda", status="published"),
+        ])
         db.session.flush()
         quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
             unit_price=1500000, lead_time="3 hari", valid_until=date.today()+timedelta(days=7))
         db.session.add(quote)
         db.session.flush()
         invitation = RFQInvitation(
-            rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            rfq_id=rfq.id, supplier_company_id=invited_company.id,
             invited_by_user_id=buyer.id, status="invited",
         )
         db.session.add(invitation)
@@ -472,6 +483,11 @@ def test_buyer_can_close_only_own_open_rfq_and_stop_supplier_quotes(client, app)
         notification = Notification.query.filter_by(recipient_user_id=supplier_user.id,
             title="RFQ ditutup").one()
         assert "menutup RFQ" in notification.body
+        invited_user = User.query.filter_by(email="rfq-close-invited@company.test").one()
+        expired_notice = Notification.query.filter_by(
+            recipient_user_id=invited_user.id, title="Undangan RFQ kedaluwarsa"
+        ).one()
+        assert "otomatis kedaluwarsa" in expired_notice.body
 
     other_client = app.test_client()
     other_client.post("/login", data={
