@@ -893,7 +893,7 @@ def create_app(test_config=None):
         {% if current_user.role == 'buyer' and not pending_payment and order.status != 'cancelled' %}
         <form method="post" action="/orders/{{ order.id }}/payments" class="item">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <label>Referensi transfer bank (unggah bukti pada bagian dokumen order)</label>
+        <label>Referensi transfer bank (unggah dokumen bertipe persis “Bukti transfer” pada bagian dokumen order terlebih dahulu)</label>
         <input name="transaction_reference" maxlength="120" required>
         <button>Kirim konfirmasi pembayaran untuk diverifikasi</button></form>{% endif %}
         <p>Harga satuan: Rp {{ quote.unit_price }} per {{ quote.rfq.unit }}</p>
@@ -1058,6 +1058,11 @@ def create_app(test_config=None):
             abort(400, description=str(exc))
         if not reference or len(reference) > 120:
             abort(400, description="Nomor referensi transfer wajib diisi (maksimal 120 karakter).")
+        proof = OrderDocument.query.filter_by(
+            order_id=order.id, uploaded_by_company_id=current_user.company_id
+        ).filter(func.lower(OrderDocument.document_type) == "bukti transfer").first()
+        if proof is None:
+            abort(400, description="Unggah dokumen dengan keterangan persis 'Bukti transfer' sebelum mengirim konfirmasi.")
         if PaymentRecord.query.filter_by(order_id=order.id, status="submitted").first():
             abort(409, description="Konfirmasi pembayaran masih menunggu pemeriksaan.")
         payment = PaymentRecord(order_id=order.id, submitted_by_user_id=current_user.id,
