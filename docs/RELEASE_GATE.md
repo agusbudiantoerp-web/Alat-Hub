@@ -268,3 +268,14 @@ Policy and FAQ copy update: `5722e539c2ec9b6b6e8fe29d2bff1f7aae63b260`
 
 The latest queried commit status returned no status checks; this is not a green CI result. The regression suite must still execute on a functioning runner. Contact masking reduces direct-lead leakage but cannot prevent external identification, and a complete order-scoped messaging/reporting system remains a follow-up before stronger platform-retention claims.
 \n\n## Order messaging implementation — 2026-11-27\n\n`development` now includes order-scoped buyer/supplier conversation at `/order/<id>/messages`. Access is restricted to the order parties and authorized admin; message records are append-only, bounded to 4,000 characters, sender-rate-limited (20 per five minutes), and counterpart notifications are created. Basic regex controls reject phone-like strings, email addresses, URLs, and common direct-contact/external-payment phrases. A dashboard link opens the thread.\n\nSQLite schema and backup/health checks include `order_messages`; PostgreSQL migration `0004_order_scoped_messaging.sql` is wired into the migration runner and application migration ledger version 16. A focused regression test covers access isolation, message persistence, notifications, and contact filtering. The test has not yet been executed by a successful GitHub Actions runner; do not treat this as CI acceptance or production approval. Admin abuse reporting/moderation and stronger bypass controls remain outstanding.\n
+
+## Order-message bypass filter hardening — 2026-11-27
+
+The order-thread contact guard now normalizes Unicode compatibility characters and removes invisible formatting characters before checking email/URL/contact patterns. It also detects common spaced-out bypass terms (for example, spelling a messaging-app name with separators) and phone-length digit sequences. Regression cases were added for obfuscated messaging-app wording and a zero-width character inserted into an email address.
+
+Commits on `development`:
+- Filter hardening: `ec128d89a7ee3395c6fac4b0c8310498936d3e11`
+- Regression cases: `153466516ebf8fb447e7240ab1757d76aaa908f2`
+- Test fixture correction: `87c858783c5343a9b1760555c4b1547f12680d89`
+
+These changes are defense-in-depth, not a guarantee that users cannot exchange external contact details. The regression suite has not been executed by a successful CI runner. Continue to use moderation, platform messaging, transaction milestone records, and clear platform value/fee policy; do not claim complete bypass prevention.
