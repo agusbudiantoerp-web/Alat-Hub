@@ -5,7 +5,7 @@ from decimal import Decimal
 import pytest
 import app as app_module
 
-from app import AuditLog, CommissionLedger, Company, CompanyServiceArea, Dispute, GoodsReceipt, Listing, Notification, Order, OrderDelivery, OrderDeliveryEvent, OrderDocument, OrderInvoice, OrderMessage, OrderUpdate, PaymentRecord, PaymentRefund, PlatformSetting, Quote, RFQ, User, create_app, db
+from app import AuditLog, CommissionLedger, Company, CompanyServiceArea, Dispute, GoodsReceipt, Listing, Notification, Order, OrderDelivery, OrderDeliveryEvent, OrderDocument, OrderInvoice, OrderMessage, OrderUpdate, PaymentRecord, PaymentRefund, PlatformSetting, Quote, RFQ, User, WarrantyClaim, WarrantyClaimEvent, create_app, db
 
 
 @pytest.fixture()
