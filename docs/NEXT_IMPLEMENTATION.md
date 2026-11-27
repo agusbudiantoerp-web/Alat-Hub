@@ -176,3 +176,11 @@ Do not advertise AlatHub as production-ready or invite real transactions until C
 - [x] Regression tests added for missing configuration, secure STARTTLS delivery, and header injection.
 - [ ] Configure and verify a real provider mailbox in deployment secret storage; sandbox delivery test remains external.
 - [ ] Automated delivery status/retry queue and email delivery for password recovery and transaction notifications remain future work.
+
+
+## RC22 — PostgreSQL importer parity for current schema
+- [x] Importer allowlist expanded to all 43 current application tables in foreign-key dependency order.
+- [x] All 23 SQLite append-only triggers are explicitly recreated on PostgreSQL; missing or unexpected triggers fail closed.
+- [x] PostgreSQL schema parity tests aggregate the initial schema and migrations 0003–0013, including transaction attachments and moderation appeals.
+- [x] Live importer integration test updated for module schemas, 44 target tables including migration ledger, and 23 user-defined triggers.
+- [ ] Live PostgreSQL integration test and full suite still require a functioning GitHub Actions runner; no passing result is claimed.
