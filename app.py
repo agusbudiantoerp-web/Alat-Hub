@@ -861,11 +861,12 @@ def register():
 
 def supplier_has_approved_nib(supplier_id):
     """A supplier is operationally verified only after an admin approves its NIB."""
-    return db().execute(
-        "SELECT 1 FROM company_verification_documents WHERE user_id=? "
-        "AND document_type='nib' AND status='approved' LIMIT 1",
+    row=db().execute(
+        "SELECT status FROM company_verification_documents WHERE user_id=? "
+        "AND document_type='nib' ORDER BY id DESC LIMIT 1",
         (supplier_id,)
-    ).fetchone() is not None
+    ).fetchone()
+    return bool(row and row["status"]=="approved")
 
 
 @app.route("/supplier/verification",methods=["GET","POST"])
