@@ -1221,6 +1221,7 @@ def create_app(test_config=None):
         <p><a href="/supplier/company/{{ q.supplier_company_id }}">Lihat profil dan rekam jejak supplier</a> · {% if q.supplier_company.verification_status == 'verified' %}Perusahaan terverifikasi{% else %}Status verifikasi belum selesai{% endif %}</p>
         <p>Harga satuan Rp {{ q.unit_price }} / {{ rfq.unit }} · pajak Rp {{ q.tax_amount or 0 }} · pengiriman Rp {{ q.delivery_charge or 0 }}</p>
         <p><strong>Estimasi total: Rp {{ q.unit_price * rfq.quantity + (q.tax_amount or 0) + (q.delivery_charge or 0) }}</strong></p>
+        <h4>Rincian harga item</h4><ul>{% for line in q.items %}<li>{{ line.description }} — {{ line.quantity }} {{ line.unit }} × Rp {{ line.unit_price }} = <b>Rp {{ line.line_total }}</b></li>{% endfor %}</ul>
         <p>Garansi / purna jual: {{ q.warranty_terms }}</p><p>Lead time: {{ q.lead_time }} · Berlaku sampai: {{ q.valid_until }} · Status: {% if q.valid_until < today and q.status in ['submitted','revised'] %}<strong>Kedaluwarsa</strong>{% else %}{{ q.status }}{% endif %}</p><p>{{ q.notes }}</p>
         {% if q.status in ['submitted','revised'] and rfq.status == 'open' and q.valid_until >= today %}<div class="grid">
         <form method="post" action="/buyer/quote/{{ q.id }}/accept"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Terima penawaran</button></form>
@@ -1373,6 +1374,9 @@ def create_app(test_config=None):
                 quote_lines = []
                 for line in rfq_items:
                     raw_price = request.form.get(f"item_price_{line.id}", "").strip()
+                    # Backward compatibility for legacy single-price clients.
+                    if not raw_price and len(rfq_items) == 1:
+                        raw_price = request.form.get("unit_price", "").strip()
                     line_price = Decimal(raw_price or "0")
                     if not line_price.is_finite() or line_price <= 0 or line_price > Decimal("1000000000000"):
                         raise ValueError(f"Harga item '{line.description}' harus lebih dari nol dan valid.")
@@ -1917,8 +1921,11 @@ def create_app(test_config=None):
         <input name="transaction_reference" maxlength="120" required>
         <button>Kirim konfirmasi pembayaran untuk diverifikasi</button></form>{% endif %}
         <p>Ketentuan garansi / purna jual: {{ quote.warranty_terms }}</p>
-        <p>Harga satuan: Rp {{ quote.unit_price }} per {{ quote.rfq.unit }}</p>
-        <p>Estimasi total penawaran termasuk pajak dan mobilisasi: Rp {{ (quote.unit_price * quote.rfq.quantity) + quote.tax_amount + quote.delivery_charge }}</p>
+        <h2>Rincian item order</h2><div style="overflow-x:auto"><table><thead><tr><th>Item</th><th>Kuantitas</th><th>Harga satuan</th><th>Jumlah</th></tr></thead><tbody>
+        {% for line in order.items %}<tr><td>{{ line.description }}</td><td>{{ line.quantity }} {{ line.unit }}</td><td>Rp {{ line.unit_price }}</td><td>Rp {{ line.line_total }}</td></tr>{% endfor %}
+        </tbody></table></div>
+        <p>Subtotal item: Rp {{ quote_items_subtotal(quote) }}</p>
+        <p>Estimasi total penawaran termasuk pajak dan mobilisasi: Rp {{ quote_items_subtotal(quote) + quote.tax_amount + quote.delivery_charge }}</p>
         <p>Pajak: Rp {{ quote.tax_amount }} · Mobilisasi/pengiriman: Rp {{ quote.delivery_charge }}</p>
         <p>Supplier: {{ quote.supplier_company.name }}</p><p>Buyer: {{ quote.rfq.buyer_company.name }}</p>
         <h2>Percakapan order di AlatHub</h2>
