@@ -442,3 +442,31 @@ def test_supplier_service_area_normalizes_and_rejects_unknown_provinces(client, 
         supplier = User.query.filter_by(email="supplier@company.test").one()
         areas = [x.province for x in CompanyServiceArea.query.filter_by(company_id=supplier.company_id).all()]
         assert areas == ["Jawa Barat", "Nusa Tenggara Barat"]
+
+
+def test_registration_requires_canonical_indonesian_province(client, app):
+    invalid = client.post("/register", data={
+        "company_name": "PT Provinsi Invalid",
+        "email": "invalid-province@company.test",
+        "password": "correct-horse-battery-staple",
+        "role": "buyer",
+        "province": "Provinsi Antah Berantah",
+        "city": "Kota Contoh",
+    }, follow_redirects=True)
+    assert invalid.status_code == 200
+    assert "38 provinsi resmi Indonesia".encode() in invalid.data
+    with app.app_context():
+        assert User.query.filter_by(email="invalid-province@company.test").first() is None
+
+    valid = client.post("/register", data={
+        "company_name": "PT Provinsi Valid",
+        "email": "valid-province@company.test",
+        "password": "correct-horse-battery-staple",
+        "role": "buyer",
+        "province": " kalimantan timur ",
+        "city": "Balikpapan",
+    }, follow_redirects=True)
+    assert valid.status_code == 200
+    with app.app_context():
+        user = User.query.filter_by(email="valid-province@company.test").one()
+        assert user.company.province == "Kalimantan Timur"
