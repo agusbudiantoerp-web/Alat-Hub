@@ -1236,7 +1236,20 @@ def create_app(test_config=None):
             abort(404)
         if request.method == "POST":
             try:
-                from datetime import date
+                # Use the same RFQ-first row lock as close/award operations. This
+                # serializes quote submission and revision against RFQ closure and
+                # award on PostgreSQL, then refreshes state after the lock is held.
+                rfq = RFQ.query.filter_by(id=rfq.id).with_for_update().populate_existing().first_or_404()
+                if (rfq.status != "open" or company.verification_status != "verified"
+                    or not supplier_covers_province(company.id, company.province, rfq.province)
+                    or not Listing.query.filter_by(company_id=company.id, category=rfq.category,
+                        status="published").first()):
+                    abort(409, description="RFQ sudah ditutup atau perusahaan tidak lagi memenuhi syarat untuk mengirim penawaran.")
+                fresh_invitation = RFQInvitation.query.filter_by(
+                    rfq_id=rfq.id, supplier_company_id=company.id
+                ).first()
+                if fresh_invitation and fresh_invitation.status in ("withdrawn", "declined", "expired"):
+                    abort(409, description="Undangan RFQ tidak lagi aktif.")
                 existing_quote = Quote.query.filter_by(rfq_id=rfq.id, supplier_company_id=company.id).first()
                 expired_existing_quote = bool(
                     existing_quote
@@ -1816,8 +1829,10 @@ def create_app(test_config=None):
     @app.post("/buyer/quote/<int:quote_id>/decision")
     @role_required("buyer")
     def decide_quote(quote_id):
-        quote = db.get_or_404(Quote, quote_id)
-        rfq = quote.rfq
+        quote_ref = db.get_or_404(Quote, quote_id)
+        # Match the RFQ-first lock order used by quote acceptance and closure.
+        rfq = RFQ.query.filter_by(id=quote_ref.rfq_id).with_for_update().populate_existing().first_or_404()
+        quote = Quote.query.filter_by(id=quote_id, rfq_id=rfq.id).with_for_update().populate_existing().first_or_404()
         decision = request.form.get("decision", "")
         if rfq.buyer_company_id != current_user.company_id or rfq.status != "open":
             abort(403)
