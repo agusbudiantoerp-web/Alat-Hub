@@ -23,10 +23,9 @@ def upgrade():
         sa.Column("transaction_reference", sa.String(length=120), nullable=False),
         sa.Column("admin_note", sa.String(length=500), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
-        sa.UniqueConstraint("transaction_reference", name="uq_payment_refund_transaction_reference"),
     )
     op.create_index("ix_payment_refund_payment_id", "payment_refund", ["payment_id"])
-    op.create_index("ix_payment_refund_transaction_reference", "payment_refund", ["transaction_reference"])
+    op.create_index("ix_payment_refund_transaction_reference", "payment_refund", ["transaction_reference"], unique=True)
 
 
 def downgrade():
