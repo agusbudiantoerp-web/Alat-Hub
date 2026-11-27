@@ -1,9 +1,10 @@
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
+from decimal import Decimal
 
 import pytest
 
-from app import AuditLog, CommissionLedger, Company, CompanyServiceArea, Dispute, Listing, Notification, Order, OrderDocument, OrderInvoice, OrderMessage, OrderUpdate, PaymentRecord, PlatformSetting, Quote, RFQ, User, create_app, db
+from app import AuditLog, CommissionLedger, Company, CompanyServiceArea, Dispute, Listing, Notification, Order, OrderDocument, OrderInvoice, OrderMessage, OrderUpdate, PaymentRecord, PaymentRefund, PlatformSetting, Quote, RFQ, User, create_app, db
 
 
 @pytest.fixture()
@@ -2006,3 +2007,59 @@ def test_order_cannot_be_cancelled_with_pending_or_verified_payment(client, app)
     with app.app_context():
         assert db.session.get(Order, order_ids[0]).status == "cancelled"
         assert db.session.get(Order, order_ids[1]).status == "created"
+
+
+def test_admin_can_record_bounded_audited_refund_only_for_verified_payment(client, app):
+    register(client, "buyer", "refund-buyer@company.test", "PT Refund Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="refund-buyer@company.test").one()
+        supplier = Company(name="PT Refund Supplier", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Refund test order",
+            category="Spare Part", description="Refund workflow", quantity=1,
+            unit="pcs", province="DKI Jakarta", city="Jakarta")
+        db.session.add_all([supplier, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.id,
+            unit_price=1000000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer.company_id, supplier_company_id=supplier.id)
+        db.session.add(order)
+        db.session.flush()
+        payment = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=1000000, transaction_reference="REFUND-ORIGINAL", status="verified")
+        db.session.add(payment)
+        db.session.commit()
+        payment_id = payment.id
+        order_id = order.id
+
+    admin = app.test_client()
+    admin.post("/login", data={"email": "admin@alathub.test",
+        "password": "admin-password-very-long"})
+    assert admin.post(f"/admin/payments/{payment_id}/refund", data={
+        "amount": "1000000.01", "transaction_reference": "REFUND-TOO-MUCH",
+        "admin_note": "Refund test"
+    }).status_code == 409
+    first = admin.post(f"/admin/payments/{payment_id}/refund", data={
+        "amount": "400000.00", "transaction_reference": "REFUND-PART-1",
+        "admin_note": "Pengembalian sebagian telah ditransfer"
+    })
+    assert first.status_code == 302
+    assert admin.post(f"/admin/payments/{payment_id}/refund", data={
+        "amount": "700000.00", "transaction_reference": "REFUND-PART-2",
+        "admin_note": "Melebihi sisa nominal"
+    }).status_code == 409
+    assert admin.post(f"/admin/payments/{payment_id}/refund", data={
+        "amount": "100000.00", "transaction_reference": "REFUND-PART-1",
+        "admin_note": "Referensi duplikat"
+    }).status_code == 409
+    with app.app_context():
+        rows = PaymentRefund.query.filter_by(payment_id=payment_id).all()
+        assert len(rows) == 1
+        assert rows[0].amount == Decimal("400000.00")
+        assert db.session.get(PaymentRecord, payment_id).status == "verified"
+        assert db.session.get(Order, order_id).status == "created"
+        assert AuditLog.query.filter_by(event="PAYMENT_REFUND_RECORDED",
+            object_type="order", object_id=order_id).count() == 1
