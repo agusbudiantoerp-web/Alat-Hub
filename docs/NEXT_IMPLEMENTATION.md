@@ -54,3 +54,9 @@ Do not advertise AlatHub as production-ready or invite real transactions until C
 - [x] Implement dedicated order-message abuse reporting and admin moderation: order-party-only reports of counterpart messages, duplicate-open suppression, admin-only queue, conditional reasoned decisions, reporter/admin notifications, audit events, SQLite schema and PostgreSQL migration 0005, health-table requirement, dashboard entry, and focused smoke regression coverage. Execution on a functioning CI runner remains pending.
 
 Contact masking is implemented as a friction and privacy control, not a guarantee against external discovery or off-platform negotiation. The MVP still does not hold funds or process supplier-buyer payments.\n\nMessaging now provides a platform conversation surface for each order. It is not escrow or payment processing; the current detection is a friction layer and can have false positives/negatives. Listing reporting and admin moderation are implemented and covered by an existing smoke test. Dedicated message-level reporting/moderation and CI evidence remain open release work.\n
+
+## 2026-11-27 — Message-report concurrency and regression hardening
+
+- [x] Message abuse report creation now relies on the partial unique index with an atomic `INSERT ... ON CONFLICT ... DO NOTHING RETURNING`, preventing concurrent duplicate submissions from surfacing as an unhandled database exception.
+- [x] The focused smoke fixture now matches the actual RFQ schema, creates the admin only once, verifies admin notification creation, and asserts that buyer/outsider accounts cannot access the admin moderation queue.
+- [ ] Execute the regression suite. GitHub Actions run [45928758894](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/45928758894) ended before allocating a runner (runner_id=0, no runner name, no steps); no pytest result exists.
