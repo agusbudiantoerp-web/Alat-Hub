@@ -64,6 +64,7 @@ class Company(db.Model):
     province = db.Column(db.String(100), nullable=False)
     city = db.Column(db.String(100), nullable=False)
     verification_status = db.Column(db.String(24), nullable=False, default="pending")
+    suspended_from_status = db.Column(db.String(24))
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
 
 
@@ -2862,6 +2863,9 @@ def create_app(test_config=None):
         reason = safe_form_text("reason")
         if company.verification_status == "suspended":
             abort(409, description="Perusahaan sudah dinonaktifkan.")
+        # Keep the prior compliance state: restoring a rejected/pending company
+        # must never silently grant verified marketplace access.
+        company.suspended_from_status = company.verification_status
         if any(member.role == "admin" for member in company.users):
             abort(409, description="Perusahaan yang memiliki akun administrator tidak dapat dinonaktifkan melalui alur ini.")
         if not reason or len(reason) > 400:
@@ -2882,16 +2886,21 @@ def create_app(test_config=None):
             abort(409, description="Hanya perusahaan yang ditangguhkan dapat dipulihkan.")
         if any(member.role == "admin" for member in company.users):
             abort(409, description="Pemulihan akun administrator memerlukan prosedur khusus.")
-        company.verification_status = "verified"
+        prior_status = company.suspended_from_status or "verified"
+        if prior_status not in ("pending", "verified", "rejected"):
+            prior_status = "pending"
+        company.verification_status = prior_status
+        company.suspended_from_status = None
         for member in company.users:
             latest_account_event = AuditLog.query.filter_by(
                 object_type="user", object_id=member.id
             ).filter(AuditLog.event.in_((
                 "USER_ACCOUNT_SUSPENDED", "USER_ACCOUNT_RESTORED"
             ))).order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).first()
-            member.is_active = not (
-                latest_account_event is not None
-                and latest_account_event.event == "USER_ACCOUNT_SUSPENDED"
+            member.is_active = (
+                prior_status == "verified"
+                and not (latest_account_event is not None
+                    and latest_account_event.event == "USER_ACCOUNT_SUSPENDED")
             )
         db.session.add(AuditLog(actor_user_id=current_user.id, event="COMPANY_RESTORED",
             object_type="company", object_id=company.id))
