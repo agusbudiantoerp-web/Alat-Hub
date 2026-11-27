@@ -390,7 +390,11 @@ def create_app(test_config=None):
         return page("Penawaran RFQ", """<h1>{{ rfq.title }}</h1><p>{{ rfq.category }} · {{ rfq.quantity }} {{ rfq.unit }}</p>
         {% for q in rfq.quotes %}<article class="item"><h3>{{ q.supplier_company.name }}</h3><p>Rp {{ q.unit_price }} / {{ rfq.unit }} · pajak Rp {{ q.tax_amount }} · pengiriman Rp {{ q.delivery_charge }}</p>
         <p>Lead time: {{ q.lead_time }} · Berlaku sampai: {{ q.valid_until }} · Status: {{ q.status }}</p><p>{{ q.notes }}</p>
-        {% if q.status in ['submitted','revised'] and rfq.status == 'open' %}<form method="post" action="/buyer/quote/{{ q.id }}/accept"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Terima penawaran</button></form>{% endif %}</article>
+        {% if q.status in ['submitted','revised'] and rfq.status == 'open' %}<div class="grid">
+        <form method="post" action="/buyer/quote/{{ q.id }}/accept"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Terima penawaran</button></form>
+        <form method="post" action="/buyer/quote/{{ q.id }}/decision"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button name="decision" value="revision_requested">Minta revisi</button></form>
+        <form method="post" action="/buyer/quote/{{ q.id }}/decision"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button name="decision" value="declined">Tolak penawaran</button></form>
+        </div>{% endif %}</article>
         {% else %}<p>Belum ada penawaran.</p>{% endfor %}""", rfq=rfq)
 
     @app.route("/supplier/rfq/<int:rfq_id>", methods=["GET", "POST"])
@@ -403,8 +407,9 @@ def create_app(test_config=None):
             abort(404)
         if request.method == "POST":
             try:
-                if Quote.query.filter_by(rfq_id=rfq.id, supplier_company_id=company.id).first():
-                    raise ValueError("Penawaran sudah dikirim. Hubungi admin untuk proses revisi.")
+                existing_quote = Quote.query.filter_by(rfq_id=rfq.id, supplier_company_id=company.id).first()
+                if existing_quote and existing_quote.status != "revision_requested":
+                    raise ValueError("Penawaran sudah ada dan belum diminta untuk direvisi oleh buyer.")
                 price = float(request.form.get("unit_price", "0"))
                 tax_amount = float(request.form.get("tax_amount", "0") or 0)
                 delivery_charge = float(request.form.get("delivery_charge", "0") or 0)
@@ -418,22 +423,36 @@ def create_app(test_config=None):
                 lead_time = require_platform_safe_text(request.form.get("lead_time", "").strip())
                 if not lead_time:
                     raise ValueError("Lead time wajib diisi.")
-                quote = Quote(rfq_id=rfq.id, supplier_company_id=company.id, unit_price=price,
-                    tax_amount=tax_amount, delivery_charge=delivery_charge,
-                    lead_time=lead_time, valid_until=valid_until, notes=notes)
-                db.session.add(quote)
-                db.session.flush()
-                db.session.add(AuditLog(actor_user_id=current_user.id, event="QUOTE_SUBMITTED", object_type="quote", object_id=quote.id))
+                if existing_quote:
+                    existing_quote.unit_price = price
+                    existing_quote.tax_amount = tax_amount
+                    existing_quote.delivery_charge = delivery_charge
+                    existing_quote.lead_time = lead_time
+                    existing_quote.valid_until = valid_until
+                    existing_quote.notes = notes
+                    existing_quote.revision += 1
+                    existing_quote.status = "revised"
+                    quote = existing_quote
+                    event_name = "QUOTE_REVISED"
+                else:
+                    quote = Quote(rfq_id=rfq.id, supplier_company_id=company.id, unit_price=price,
+                        tax_amount=tax_amount, delivery_charge=delivery_charge,
+                        lead_time=lead_time, valid_until=valid_until, notes=notes)
+                    db.session.add(quote)
+                    db.session.flush()
+                    event_name = "QUOTE_SUBMITTED"
+                db.session.add(AuditLog(actor_user_id=current_user.id, event=event_name, object_type="quote", object_id=quote.id))
                 db.session.commit()
-                flash("Penawaran terkirim melalui AlatHub.")
+                flash("Revisi penawaran tersimpan di AlatHub." if existing_quote else "Penawaran terkirim melalui AlatHub.")
                 return redirect(url_for("dashboard"))
             except (ValueError, TypeError) as exc:
                 db.session.rollback()
                 flash(str(exc))
-        return page("Kirim penawaran", """<div class="panel"><h1>{{ rfq.title }}</h1><p>{{ rfq.description }}</p><form method="post">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Harga satuan (IDR)</label><input name="unit_price" type="number" min="1" required>
+        existing_quote = Quote.query.filter_by(rfq_id=rfq.id, supplier_company_id=company.id).first()
+        return page("Kirim penawaran", """<div class="panel"><h1>{{ rfq.title }}</h1><p>{{ rfq.description }}</p>{% if existing_quote %}<p>Revisi ke-{{ existing_quote.revision + 1 }} diminta buyer.</p>{% endif %}<form method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Harga satuan (IDR)</label><input name="unit_price" type="number" min="1" value="{{ existing_quote.unit_price if existing_quote else '' }}" required>
         <label>Pajak (IDR)</label><input name="tax_amount" type="number" min="0" step="0.01" value="0"><label>Biaya pengiriman / mobilisasi (IDR)</label><input name="delivery_charge" type="number" min="0" step="0.01" value="0"><label>Lead time / ketersediaan</label><input name="lead_time" required><label>Berlaku sampai</label><input name="valid_until" type="date" required>
-        <label>Catatan penawaran</label><textarea name="notes"></textarea><button>Kirim penawaran</button></form></div>""", rfq=rfq)
+        <label>Catatan penawaran</label><textarea name="notes">{{ existing_quote.notes if existing_quote else '' }}</textarea><button>{{ 'Kirim revisi' if existing_quote else 'Kirim penawaran' }}</button></form></div>""", rfq=rfq, existing_quote=existing_quote)
 
     @app.route("/rfq/<int:rfq_id>/messages", methods=["GET", "POST"])
     @login_required
@@ -527,6 +546,23 @@ def create_app(test_config=None):
         </form>{% endif %}</div>
         """
         return page("Detail Order", body, order=order, quote=quote)
+
+    @app.post("/buyer/quote/<int:quote_id>/decision")
+    @role_required("buyer")
+    def decide_quote(quote_id):
+        quote = db.get_or_404(Quote, quote_id)
+        rfq = quote.rfq
+        decision = request.form.get("decision", "")
+        if rfq.buyer_company_id != current_user.company_id or rfq.status != "open":
+            abort(403)
+        if quote.status not in ("submitted", "revised") or decision not in ("declined", "revision_requested"):
+            abort(409)
+        quote.status = decision
+        db.session.add(AuditLog(actor_user_id=current_user.id, event="QUOTE_" + decision.upper(),
+            object_type="quote", object_id=quote.id))
+        db.session.commit()
+        flash("Permintaan revisi dikirim." if decision == "revision_requested" else "Penawaran ditolak dan tercatat.")
+        return redirect(url_for("buyer_rfq", rfq_id=rfq.id))
 
     @app.post("/buyer/quote/<int:quote_id>/accept")
     @role_required("buyer")
