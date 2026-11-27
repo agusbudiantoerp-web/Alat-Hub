@@ -136,3 +136,7 @@ Filter awal diterapkan pada input listing, RFQ, quotation, percakapan, jadwal ku
 
 ### Audit atas upaya berbagi kontak
 Ketika filter menolak konten, AlatHub menyimpan konteks alur, ID pelaku, kode alasan, dan waktu tanpa menyimpan teks yang ditolak. Metadata ini membantu audit dan evaluasi filter. Metadata moderasi tetap merupakan data aktivitas akun dan harus dilindungi dengan akses admin yang terbatas.
+
+
+### Mediasi invoice
+Invoice yang disengketakan dapat masuk ke antrean mediasi admin. Keputusan acknowledged/void dicatat dalam event log dan diberitahukan kepada kedua perusahaan. Mediasi platform tidak menggantikan pemeriksaan pajak, akuntansi, atau proses hukum para pihak.
