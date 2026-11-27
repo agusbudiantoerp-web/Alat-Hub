@@ -307,3 +307,8 @@ Commits:
 - Admin dashboard navigation: e5e3b18f9ec5d6bdcd9a52d2647edcf447743241
 
 Implementation is committed; tests have not yet executed successfully. Acceptance remains pending until SQLite and PostgreSQL test runs, concurrency behavior, and report privacy are verified on a functioning CI runner.
+
+
+## 2026-11-27 — Message-report race and regression fixture
+
+The message-report endpoint now inserts atomically against the partial unique index, so concurrent duplicate submissions are suppressed without a check-then-insert race. The focused test fixture was aligned to the live RFQ schema, duplicate admin creation was removed, and assertions now require admin notification and deny the moderation queue to non-admin users. Commits: [c691b2d](https://github.com/agusbudiantoerp-web/Alat-Hub/commit/c691b2d2974c57f8f06e6e29b765f6e77f458bb5), [b8166f3](https://github.com/agusbudiantoerp-web/Alat-Hub/commit/b8166f36beff7c7225a6fa432816b92dcc550919), [9bd3415](https://github.com/agusbudiantoerp-web/Alat-Hub/commit/9bd34156ff1103c0caaa240864fdcc6b77395c38). Latest run [45928758894](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/45928758894) again failed before runner allocation: runner_id=0, empty runner name, and zero steps. This is not a pytest pass or failure; acceptance remains pending.
