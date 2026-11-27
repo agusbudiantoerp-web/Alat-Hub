@@ -2726,7 +2726,7 @@ def test_order_scoped_messaging_privacy_and_contact_controls(client):
     assert b"Pesan terdeteksi berisi kontak" in blocked_phone.data
     obfuscated=buyer.post(url,data={"_csrf":csrf(buyer),"body":"W h a t s a p p saya, hubungi saya langsung"},follow_redirects=True)
     assert b"Pesan terdeteksi berisi kontak" in obfuscated.data
-    invisible_email=buyer.post(url,data={"_csrf":csrf(buyer),"body":"email: buyer-msg@exa\\u200b mple.com"},follow_redirects=True)
+    invisible_email=buyer.post(url,data={"_csrf":csrf(buyer),"body":"email: buyer-msg@exa\\u200bmple.com"},follow_redirects=True)
     assert b"Pesan terdeteksi berisi kontak" in invisible_email.data
     with flask_app.app_context():
         assert db().execute("SELECT COUNT(*) FROM order_messages WHERE order_id=?",(order_id,)).fetchone()[0]==1
