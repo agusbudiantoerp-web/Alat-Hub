@@ -93,3 +93,15 @@ Contact masking is implemented as a friction and privacy control, not a guarante
 - [x] PostgreSQL migration 0008 is registered as app migration version 20; SQLite-to-PostgreSQL importer includes all 29 tables and 15 append-only guards.
 - [ ] Configure durable private object storage for production deployment. Local filesystem uploads are not guaranteed to survive ephemeral hosting restarts/redeployments.
 - [ ] Execute upload/download authorization and full test suite on a GitHub Actions runner.
+
+
+## 2026-11-27 — Private evidence object storage
+
+- [x] Tambahkan adapter penyimpanan bukti privat: filesystem lokal untuk pengembangan dan backend S3-compatible untuk hosting multi-instance/ephemeral.
+- [x] Integrasikan upload, rollback cleanup, dan download order evidence melalui adapter; tidak membuat public URL/presigned URL.
+- [x] Tambahkan validasi key UUID, MIME allowlist, cache-control privat, server-side encryption request, dan pemeriksaan ukuran saat unduh.
+- [x] Tambahkan dependency boto3, contoh environment, regression tests untuk backend lokal/validasi key, dan panduan deployment.
+- [x] Tambahkan skrip migrasi bukti lama dari disk lokal ke bucket dengan verifikasi SHA-256; file sumber tidak dihapus.
+- [ ] Konfigurasikan bucket privat, kredensial least-privilege, backup/lifecycle, dan jalankan migrasi pada staging.
+- [ ] Jalankan acceptance tests setelah GitHub Actions runner tersedia; run terakhir gagal sebelum step/job runner dimulai (steps kosong).
+- Catatan: bucket dan kredensial belum dikonfigurasi oleh proyek; fitur S3 baru siap dikonfigurasi, bukan berarti objek sudah dipindahkan atau deployment sudah aktif.
