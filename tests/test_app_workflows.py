@@ -440,6 +440,21 @@ def test_rfq_rejects_non_finite_quantity(client, app):
 
 
 
+def test_admin_can_reject_pending_company_with_reason(client, app):
+    register(client, "buyer", "reject-company@company.test", "PT Reject Company")
+    with app.app_context():
+        user = User.query.filter_by(email="reject-company@company.test").one()
+        company_id = user.company_id
+    admin_client = app.test_client()
+    admin_client.post("/login", data={"email": "admin@alathub.test", "password": "admin-password-very-long"})
+    response = admin_client.post(f"/admin/company/{company_id}/reject", data={"reason": "Dokumen legal tidak lengkap"})
+    assert response.status_code == 302
+    with app.app_context():
+        user = User.query.filter_by(email="reject-company@company.test").one()
+        assert user.company.verification_status == "rejected"
+        assert user.is_active is False
+        assert AuditLog.query.filter_by(event="COMPANY_REJECTED", object_id=company_id).one().details == "Dokumen legal tidak lengkap"
+
 def test_admin_can_suspend_and_restore_supplier_company(client, app):
     register(client, "supplier", "suspend@company.test", "PT Suspend")
     with app.app_context():
