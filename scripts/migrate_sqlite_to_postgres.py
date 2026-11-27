@@ -31,6 +31,11 @@ TABLE_ORDER = [
     "orders",
     "order_disputes",
     "order_events",
+    "order_messages",
+    "order_message_reports",
+    "order_milestones",
+    "order_milestone_acknowledgements",
+    "order_reviews",
     "billing_invoices",
     "billing_invoice_events",
     "billing_payments",
@@ -55,6 +60,10 @@ APPEND_ONLY_GUARDS = [
     ("commission_accrual_invoices_no_delete", "commission_accrual_invoices", "DELETE", "commission invoice links are immutable"),
     ("quote_revision_history_no_update", "quote_revision_history", "UPDATE", "quote revision history is append-only"),
     ("quote_revision_history_no_delete", "quote_revision_history", "DELETE", "quote revision history is append-only"),
+    ("order_milestones_no_update", "order_milestones", "UPDATE", "order milestone evidence is append-only"),
+    ("order_milestones_no_delete", "order_milestones", "DELETE", "order milestone evidence is append-only"),
+    ("order_milestone_ack_no_update", "order_milestone_acknowledgements", "UPDATE", "order milestone acknowledgements are append-only"),
+    ("order_milestone_ack_no_delete", "order_milestone_acknowledgements", "DELETE", "order milestone acknowledgements are append-only"),
 ]
 
 
