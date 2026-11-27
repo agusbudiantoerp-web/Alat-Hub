@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import os
 import math
+import secrets
+from pathlib import Path
 from datetime import datetime, timezone
 from functools import wraps
 
 import click
 
-from flask import Flask, abort, flash, redirect, render_template_string, request, url_for
+from flask import Flask, abort, flash, redirect, render_template_string, request, url_for, send_file
 from flask_login import LoginManager, UserMixin, current_user, login_required, login_user, logout_user
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
@@ -184,6 +186,18 @@ class Order(db.Model):
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
 
 
+class OrderDocument(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    order_id = db.Column(db.Integer, db.ForeignKey("order.id"), nullable=False, index=True)
+    uploaded_by_user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    uploaded_by_company_id = db.Column(db.Integer, db.ForeignKey("company.id"), nullable=False)
+    original_name = db.Column(db.String(255), nullable=False)
+    storage_name = db.Column(db.String(80), unique=True, nullable=False)
+    document_type = db.Column(db.String(40), nullable=False)
+    size_bytes = db.Column(db.Integer, nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+
+
 class OrderUpdate(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     order_id = db.Column(db.Integer, db.ForeignKey("order.id"), nullable=False, index=True)
@@ -283,6 +297,7 @@ def create_app(test_config=None):
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=os.getenv("FLASK_ENV") == "production",
         MAX_CONTENT_LENGTH=8 * 1024 * 1024,
+        PRIVATE_UPLOAD_DIR=os.getenv("PRIVATE_UPLOAD_DIR", os.path.join(app.instance_path, "private_uploads")),
         RATELIMIT_STORAGE_URI=os.getenv("RATELIMIT_STORAGE_URI", "memory://"),
     )
     if test_config:
@@ -796,6 +811,7 @@ def create_app(test_config=None):
             AuditLog.created_at.asc()
         ).all()
         updates = OrderUpdate.query.filter_by(order_id=order.id).order_by(OrderUpdate.created_at.desc()).all()
+        documents = OrderDocument.query.filter_by(order_id=order.id).order_by(OrderDocument.created_at.desc()).all()
         body = """
         <div class="panel"><h1>Order #{{ order.id }}</h1>
         <p>Status: {{ order.status }}</p><p>RFQ: {{ quote.rfq.title }}</p>
@@ -804,6 +820,13 @@ def create_app(test_config=None):
         <p>Pajak: Rp {{ quote.tax_amount }} · Mobilisasi/pengiriman: Rp {{ quote.delivery_charge }}</p>
         <p>Supplier: {{ quote.supplier_company.name }}</p><p>Buyer: {{ quote.rfq.buyer_company.name }}</p>
         <h2>Riwayat aktivitas order</h2>{% for event in timeline %}<article class="item"><b>{{ event.event }}</b><p>{{ event.details or 'Aktivitas tercatat di AlatHub.' }}</p><small>{{ event.created_at }}</small></article>{% else %}<p>Belum ada aktivitas.</p>{% endfor %}
+        <h2>Dokumen order (akses terbatas)</h2>
+        {% for doc in documents %}<article class="item"><b>{{ doc.original_name }}</b> · {{ doc.document_type }} · {{ doc.size_bytes }} byte
+        <a href="/orders/{{ order.id }}/documents/{{ doc.id }}">Lihat / unduh</a> · {{ doc.created_at }}</article>{% else %}<p>Belum ada dokumen order.</p>{% endfor %}
+        {% if order.status != 'cancelled' %}<form method="post" enctype="multipart/form-data" action="/orders/{{ order.id }}/documents" class="item">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Unggah bukti PDF/JPG/PNG (maksimal 8 MB)</label>
+        <input type="file" name="document" accept=".pdf,.jpg,.jpeg,.png" required><label>Keterangan</label><input name="document_type" maxlength="40" placeholder="Invoice, surat jalan, foto serah terima" required>
+        <button>Unggah dokumen privat</button></form>{% endif %}
         <h2>Update pelaksanaan / serah terima</h2>
         {% for update in updates %}<article class="item"><b>{{ update.milestone }}</b><p>{{ update.description }}</p><small>{{ update.created_at }}</small></article>{% else %}<p>Belum ada update pelaksanaan.</p>{% endfor %}
         {% if order.status not in ['cancelled'] %}<form method="post" action="/orders/{{ order.id }}/updates" class="item">
@@ -823,7 +846,7 @@ def create_app(test_config=None):
         {% if order.status in ['created','supplier_confirmed'] %}<button name="status" value="cancelled">Batalkan order</button>{% endif %}
         </form>{% endif %}</div>
         """
-        return page("Detail Order", body, order=order, quote=quote, timeline=timeline, updates=updates)
+        return page("Detail Order", body, order=order, quote=quote, timeline=timeline, updates=updates, documents=documents)
 
     @app.post("/buyer/quote/<int:quote_id>/decision")
     @role_required("buyer")
@@ -911,6 +934,79 @@ def create_app(test_config=None):
         db.session.commit()
         flash("Status order diperbarui.")
         return redirect(url_for("order_detail", order_id=order.id))
+
+    @app.post("/orders/<int:order_id>/documents")
+    @login_required
+    @limiter.limit("10 per hour")
+    def upload_order_document(order_id):
+        order = db.get_or_404(Order, order_id)
+        if current_user.role not in ("buyer", "supplier") or current_user.company_id not in (
+            order.buyer_company_id, order.supplier_company_id
+        ):
+            abort(404)
+        if order.status == "cancelled":
+            abort(409, description="Order yang dibatalkan tidak menerima dokumen.")
+        uploaded = request.files.get("document")
+        if uploaded is None or not uploaded.filename:
+            abort(400, description="Pilih dokumen untuk diunggah.")
+        original_name = Path(uploaded.filename).name.replace("\\", "_").replace("/", "_")[:255]
+        extension = Path(original_name).suffix.lower()
+        raw = uploaded.read(8 * 1024 * 1024 + 1)
+        if not raw or len(raw) > 8 * 1024 * 1024:
+            abort(400, description="Ukuran dokumen harus 1 byte sampai 8 MB.")
+        signatures = {
+            ".pdf": raw.startswith(b"%PDF-"),
+            ".jpg": raw.startswith(b"\\xff\\xd8\\xff"),
+            ".jpeg": raw.startswith(b"\\xff\\xd8\\xff"),
+            ".png": raw.startswith(b"\\x89PNG\\r\\n\\x1a\\n"),
+        }
+        if extension not in signatures or not signatures[extension]:
+            abort(400, description="Format atau isi file tidak valid. Gunakan PDF, JPG, atau PNG asli.")
+        try:
+            document_type = require_platform_safe_text(request.form.get("document_type", "").strip())
+            if not document_type or len(document_type) > 40:
+                raise ValueError("Keterangan dokumen wajib diisi (maksimal 40 karakter).")
+        except ValueError as exc:
+            abort(400, description=str(exc))
+        storage_name = secrets.token_hex(24) + extension
+        directory = Path(app.config["PRIVATE_UPLOAD_DIR"])
+        directory.mkdir(parents=True, exist_ok=True)
+        destination = directory / storage_name
+        with destination.open("xb") as target:
+            target.write(raw)
+        doc = OrderDocument(order_id=order.id, uploaded_by_user_id=current_user.id,
+            uploaded_by_company_id=current_user.company_id, original_name=original_name,
+            storage_name=storage_name, document_type=document_type, size_bytes=len(raw))
+        db.session.add(doc)
+        db.session.flush()
+        db.session.add(AuditLog(actor_user_id=current_user.id, event="ORDER_DOCUMENT_UPLOADED",
+            object_type="order", object_id=order.id, details=f"Dokumen #{doc.id}: {document_type} ({len(raw)} byte)"))
+        other_company_id = order.supplier_company_id if current_user.company_id == order.buyer_company_id else order.buyer_company_id
+        notify_company(other_company_id, "Dokumen order baru",
+            f"Dokumen {document_type} ditambahkan pada order #{order.id}.",
+            url_for("order_detail", order_id=order.id))
+        db.session.commit()
+        flash("Dokumen tersimpan secara privat pada order.")
+        return redirect(url_for("order_detail", order_id=order.id))
+
+    @app.get("/orders/<int:order_id>/documents/<int:document_id>")
+    @login_required
+    def download_order_document(order_id, document_id):
+        order = db.get_or_404(Order, order_id)
+        if current_user.role != "admin" and current_user.company_id not in (
+            order.buyer_company_id, order.supplier_company_id
+        ):
+            abort(404)
+        doc = db.get_or_404(OrderDocument, document_id)
+        if doc.order_id != order.id:
+            abort(404)
+        path = Path(app.config["PRIVATE_UPLOAD_DIR"]) / doc.storage_name
+        if not path.is_file():
+            abort(404, description="File tidak tersedia pada penyimpanan saat ini.")
+        mimetype = {"pdf": "application/pdf", "jpg": "image/jpeg",
+            "jpeg": "image/jpeg", "png": "image/png"}.get(path.suffix.lower().lstrip("."), "application/octet-stream")
+        return send_file(path, mimetype=mimetype, as_attachment=True,
+            download_name=doc.original_name, conditional=True)
 
     @app.post("/orders/<int:order_id>/updates")
     @login_required
