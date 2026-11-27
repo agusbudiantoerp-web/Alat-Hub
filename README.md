@@ -179,3 +179,9 @@ Jika penawaran supplier melewati tanggal berlaku sementara RFQ masih terbuka, su
 ### Penyelesaian order saat sengketa
 
 Order tidak dapat ditandai selesai selama masih memiliki sengketa berstatus **open** atau **under_review**, termasuk melalui tindakan admin. Tim AlatHub harus lebih dahulu mencatat hasil penanganan sengketa sebagai **resolved** atau **rejected** dengan catatan penyelesaian. Setelah itu, pihak yang berwenang dapat melanjutkan penyelesaian order sesuai aturan pembayaran dan serah terima yang berlaku.
+
+
+## Referensi pembayaran anti-duplikasi
+- Referensi transfer dinormalisasi spasi dan huruf besar/kecil, lalu diperiksa terhadap seluruh pengajuan pembayaran AlatHub sebelum diterima.
+- Admin juga memeriksa ulang referensi saat verifikasi agar referensi bank yang sama tidak dapat disahkan untuk dua order berbeda.
+- Pemeriksaan ini membantu mencegah penggunaan ulang bukti referensi, tetapi verifikasi akhir tetap harus mencocokkan mutasi rekening bank dan identitas penerima di luar aplikasi.
