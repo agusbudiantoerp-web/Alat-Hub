@@ -19,3 +19,25 @@ CREATE TABLE IF NOT EXISTS order_milestone_acknowledgements (
  created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_order_milestone_ack_order ON order_milestone_acknowledgements(order_id,created_at);
+
+CREATE OR REPLACE FUNCTION order_milestones_append_only_fn() RETURNS trigger
+LANGUAGE plpgsql AS $alathub_guard$
+BEGIN
+ RAISE EXCEPTION USING ERRCODE = '23000', MESSAGE = 'order milestone evidence is append-only';
+END;
+$alathub_guard$;
+CREATE TRIGGER order_milestones_no_update BEFORE UPDATE ON order_milestones
+FOR EACH ROW EXECUTE FUNCTION order_milestones_append_only_fn();
+CREATE TRIGGER order_milestones_no_delete BEFORE DELETE ON order_milestones
+FOR EACH ROW EXECUTE FUNCTION order_milestones_append_only_fn();
+
+CREATE OR REPLACE FUNCTION order_milestone_ack_append_only_fn() RETURNS trigger
+LANGUAGE plpgsql AS $alathub_guard$
+BEGIN
+ RAISE EXCEPTION USING ERRCODE = '23000', MESSAGE = 'order milestone acknowledgements are append-only';
+END;
+$alathub_guard$;
+CREATE TRIGGER order_milestone_ack_no_update BEFORE UPDATE ON order_milestone_acknowledgements
+FOR EACH ROW EXECUTE FUNCTION order_milestone_ack_append_only_fn();
+CREATE TRIGGER order_milestone_ack_no_delete BEFORE DELETE ON order_milestone_acknowledgements
+FOR EACH ROW EXECUTE FUNCTION order_milestone_ack_append_only_fn();
