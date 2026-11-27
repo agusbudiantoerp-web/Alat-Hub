@@ -2,7 +2,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from app import Company, Listing, Order, Quote, RFQ, User, create_app, db
+from app import Company, Listing, Notification, Order, Quote, RFQ, User, create_app, db
 
 
 @pytest.fixture()
@@ -308,3 +308,50 @@ def test_order_dispute_is_recorded_and_admin_can_resolve(client, app):
         dispute = db.session.get(Dispute, dispute_id)
         assert dispute.status == "resolved"
         assert dispute.resolved_by_user_id is not None
+
+
+
+def test_notifications_are_created_and_scoped_to_recipient(client, app):
+    register(client, "buyer", "buyer@company.test", "PT Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="buyer@company.test").one()
+        supplier_company = Company(name="PT Supplier", province="Kalimantan Timur",
+            city="Balikpapan", verification_status="verified")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Sewa excavator",
+            category="Excavator", description="Unit 20 ton", quantity=1, unit="unit",
+            province="Kalimantan Timur", city="Balikpapan")
+        db.session.add_all([supplier_company, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=1500000, lead_time="3 hari", valid_until=date.today()+timedelta(days=5))
+        db.session.add(quote)
+        db.session.commit()
+        supplier = User(email="supplier@company.test", role="supplier", company=supplier_company)
+        supplier.set_password("correct-horse-battery-staple")
+        db.session.add(supplier)
+        db.session.commit()
+        supplier_id = supplier.id
+        buyer_notification_count = Notification.query.filter_by(recipient_user_id=buyer.id).count()
+
+    accepted = client.post(f"/buyer/quote/{quote.id}/accept")
+    assert accepted.status_code == 302
+    supplier_client = app.test_client()
+    supplier_client.post("/login", data={
+        "email": "supplier@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    notifications = supplier_client.get("/notifications")
+    assert notifications.status_code == 200
+    assert b"Penawaran diterima" in notifications.data
+    with app.app_context():
+        from app import Notification
+        item = Notification.query.filter_by(recipient_user_id=supplier_id).one()
+        assert item.is_read is False
+        assert Notification.query.filter_by(recipient_user_id=buyer.id).count() == buyer_notification_count
+        notification_id = item.id
+
+    assert client.post(f"/notifications/{notification_id}/read").status_code == 404
+    assert supplier_client.post(f"/notifications/{notification_id}/read").status_code == 302
+    with app.app_context():
+        from app import Notification
+        assert db.session.get(Notification, notification_id).is_read is True
