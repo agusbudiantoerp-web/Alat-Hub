@@ -3,7 +3,7 @@ from io import BytesIO
 
 import pytest
 
-from app import AuditLog, Company, CompanyServiceArea, Listing, Notification, Order, OrderDocument, OrderUpdate, Quote, RFQ, User, create_app, db
+from app import AuditLog, Company, CompanyServiceArea, Listing, Notification, Order, OrderDocument, OrderInvoice, OrderUpdate, PaymentRecord, Quote, RFQ, User, create_app, db
 
 
 @pytest.fixture()
@@ -175,6 +175,9 @@ def test_accepting_quote_creates_single_order(client, app):
         assert Order.query.count() == 1
         assert db.session.get(RFQ, 1).status == "awarded"
         assert db.session.get(Quote, quote_id).status == "accepted"
+        invoice = OrderInvoice.query.one()
+        assert invoice.invoice_number.startswith("AH-PRO-")
+        assert invoice.total_amount == invoice.subtotal + invoice.tax_amount + invoice.delivery_charge
 
 
 def test_order_status_transitions_are_role_authorized(client, app):
@@ -1019,3 +1022,109 @@ def test_order_document_rejects_fake_pdf_and_external_contact(client, app, tmp_p
     assert contact.status_code == 400
     with app.app_context():
         assert OrderDocument.query.filter_by(order_id=order_id).count() == 0
+
+
+def test_buyer_payment_submission_and_admin_manual_review(client, app):
+    register(client, "buyer", "pay-buyer@company.test", "PT Payment Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="pay-buyer@company.test").one()
+        supplier_company = Company(name="PT Payment Supplier", province="Kalimantan Timur",
+            city="Balikpapan", verification_status="verified")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Rental dump truck",
+            category="Dump Truck", description="Rental armada", quantity=2, unit="unit",
+            province="Kalimantan Timur", city="Balikpapan")
+        db.session.add_all([supplier_company, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=500000, tax_amount=100000, delivery_charge=50000,
+            lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer.company_id, supplier_company_id=supplier_company.id)
+        db.session.add(order)
+        db.session.flush()
+        invoice = OrderInvoice(order_id=order.id, invoice_number="AH-PRO-TEST-000001",
+            buyer_name=buyer.company.name, supplier_name=supplier_company.name,
+            description=rfq.title, quantity=rfq.quantity, unit=rfq.unit,
+            unit_price=quote.unit_price, tax_amount=quote.tax_amount,
+            delivery_charge=quote.delivery_charge, subtotal=1000000,
+            total_amount=1150000, currency="IDR")
+        db.session.add(invoice)
+        db.session.commit()
+        order_id = order.id
+
+    submitted = client.post(f"/orders/{order_id}/payments", data={
+        "transaction_reference": "TRX-ALATHUB-0001"
+    }, follow_redirects=True)
+    assert submitted.status_code == 200
+    with app.app_context():
+        payment = PaymentRecord.query.filter_by(order_id=order_id).one()
+        assert payment.status == "submitted"
+        payment_id = payment.id
+
+    admin_client = app.test_client()
+    admin_client.post("/login", data={
+        "email": "admin@alathub.test",
+        "password": "admin-password-very-long",
+    })
+    reviewed = admin_client.post(f"/admin/payments/{payment_id}/review", data={
+        "decision": "verified", "admin_note": "Mutasi bank sudah dicocokkan"
+    }, follow_redirects=True)
+    assert reviewed.status_code == 200
+    with app.app_context():
+        payment = db.session.get(PaymentRecord, payment_id)
+        assert payment.status == "verified"
+        assert payment.reviewed_by_user_id is not None
+        assert AuditLog.query.filter_by(event="PAYMENT_VERIFIED",
+            object_type="order", object_id=order_id).count() == 1
+
+
+def test_payment_review_rejects_duplicate_review_and_non_admin(client, app):
+    register(client, "buyer", "pay-guard-buyer@company.test", "PT Payment Guard Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="pay-guard-buyer@company.test").one()
+        supplier_company = Company(name="PT Payment Guard Supplier", province="Kalimantan Timur",
+            city="Balikpapan", verification_status="verified")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Filter oil",
+            category="Spare Part", description="Filter", quantity=1, unit="pcs",
+            province="Kalimantan Timur", city="Balikpapan")
+        db.session.add_all([supplier_company, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=100000, lead_time="1 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer.company_id, supplier_company_id=supplier_company.id)
+        db.session.add(order)
+        db.session.flush()
+        invoice = OrderInvoice(order_id=order.id, invoice_number="AH-PRO-TEST-000002",
+            buyer_name=buyer.company.name, supplier_name=supplier_company.name,
+            description=rfq.title, quantity=rfq.quantity, unit=rfq.unit,
+            unit_price=quote.unit_price, tax_amount=0, delivery_charge=0,
+            subtotal=100000, total_amount=100000, currency="IDR")
+        db.session.add(invoice)
+        db.session.flush()
+        payment = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=100000, transaction_reference="TRX-PENDING-2")
+        db.session.add(payment)
+        db.session.commit()
+        payment_id = payment.id
+
+    denied = client.post(f"/admin/payments/{payment_id}/review", data={
+        "decision": "verified", "admin_note": "Test"
+    })
+    assert denied.status_code == 403
+    admin_client = app.test_client()
+    admin_client.post("/login", data={
+        "email": "admin@alathub.test", "password": "admin-password-very-long"
+    })
+    first = admin_client.post(f"/admin/payments/{payment_id}/review", data={
+        "decision": "rejected", "admin_note": "Bukti tidak cocok"
+    })
+    assert first.status_code == 302
+    second = admin_client.post(f"/admin/payments/{payment_id}/review", data={
+        "decision": "verified", "admin_note": "Percobaan perubahan status"
+    })
+    assert second.status_code == 409
