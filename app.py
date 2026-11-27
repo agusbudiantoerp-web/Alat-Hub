@@ -662,6 +662,12 @@ def company_role_required(*roles):
     return decorator
 
 
+def require_company_role(*roles):
+    """Enforce a company-level permission inside participant-scoped workflows."""
+    if current_user.company_role not in roles:
+        abort(403, description="Jabatan akun tidak memiliki izin untuk tindakan ini.")
+
+
 BASE = """
 <!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{{ title }} · AlatHub</title><style>
@@ -1675,6 +1681,7 @@ def create_app(test_config=None):
         if not (is_buyer or is_awarded_supplier or is_eligible_supplier):
             abort(404)
         if request.method == "POST":
+            require_company_role("owner", "admin", "procurement")
             try:
                 body = bounded_platform_text(request.form.get("body"), "Pesan", 2000, required=True)
                 if not body:
@@ -1771,6 +1778,7 @@ def create_app(test_config=None):
         if request.method == "POST":
             action = request.form.get("action", "")
             if action == "open_claim":
+                require_company_role("owner", "admin", "procurement")
                 if not is_buyer:
                     abort(403)
                 terms = (quote.warranty_terms or "").strip().casefold()
@@ -1808,6 +1816,7 @@ def create_app(test_config=None):
             if claim is None:
                 abort(404)
             if action == "supplier_response":
+                require_company_role("owner", "admin", "procurement", "staff")
                 if not is_supplier or claim.status not in ("open", "under_review"):
                     abort(403)
                 target = request.form.get("status", "")
@@ -1815,6 +1824,7 @@ def create_app(test_config=None):
                 if target not in allowed.get(claim.status, ()):
                     abort(409, description="Transisi status klaim tidak valid.")
             elif action == "buyer_confirm_resolution":
+                require_company_role("owner", "admin", "procurement", "staff")
                 if not is_buyer or claim.status != "approved":
                     abort(403)
                 target = "resolved"
@@ -2246,6 +2256,7 @@ def create_app(test_config=None):
             order.buyer_company_id, order.supplier_company_id
         ):
             abort(404)
+        require_company_role("owner", "admin", "procurement", "staff")
         try:
             body = bounded_platform_text(request.form.get("body"), "Pesan", 2000, required=True)
         except ValueError as exc:
@@ -2644,6 +2655,12 @@ def create_app(test_config=None):
         is_supplier = current_user.company_id == order.supplier_company_id
         if not (is_buyer or is_supplier or current_user.role == "admin"):
             abort(404)
+        if target in ("supplier_confirmed", "in_progress"):
+            require_company_role("owner", "admin", "procurement", "staff")
+        elif target == "completed":
+            require_company_role("owner", "admin", "procurement", "staff")
+        elif target == "cancelled":
+            require_company_role("owner", "admin", "procurement")
         allowed = {
             "created": {"supplier_confirmed", "cancelled"},
             "supplier_confirmed": {"in_progress", "cancelled"},
@@ -2719,6 +2736,7 @@ def create_app(test_config=None):
             order.buyer_company_id, order.supplier_company_id
         ):
             abort(404)
+        require_company_role("owner", "admin", "procurement", "finance", "staff")
         if order.status == "cancelled":
             abort(409, description="Order yang dibatalkan tidak menerima dokumen.")
         uploaded = request.files.get("document")
@@ -2808,6 +2826,7 @@ def create_app(test_config=None):
         is_supplier = current_user.company_id == order.supplier_company_id
         if not (is_buyer or is_supplier) or current_user.role not in ("buyer", "supplier"):
             abort(404)
+        require_company_role("owner", "admin", "procurement", "staff")
         if order.status == "cancelled":
             abort(409, description="Order yang dibatalkan tidak menerima update.")
         if PaymentRefund.query.join(PaymentRecord).filter(
@@ -2848,6 +2867,7 @@ def create_app(test_config=None):
         if current_user.company_id not in (order.buyer_company_id, order.supplier_company_id):
             abort(404)
         if request.method == "POST":
+            require_company_role("owner", "admin", "procurement", "finance", "staff")
             try:
                 category = require_platform_safe_text(request.form.get("category", "").strip())
                 description = bounded_platform_text(request.form.get("description"), "Deskripsi", 5000)
