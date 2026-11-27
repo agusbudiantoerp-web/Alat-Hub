@@ -15,7 +15,8 @@ verification, qualified RFQs, supplier quotations, and platform-recorded orders.
 - Supplier quotations with unit price, tax, delivery charge, lead time, and validity date.
 - Buyer quote acceptance creates an order record and audit event.
 - CSRF protection, login rate limits, secure cookie settings, and production SECRET_KEY enforcement.
-- Heuristic contact-detail detection on listing, RFQ, and quotation text.
+- Heuristic contact-detail detection on company registration, listing, RFQ, quotation, order-note, and RFQ-message text fields.
+- In-platform RFQ messaging with participant authorization and contact-detail blocking.
 - Render deployment blueprint and automated test workflow.
 
 ## Local setup
@@ -72,9 +73,11 @@ AlatHub is designed to reduce off-platform leakage by keeping RFQs, supplier dis
 quotations, revisions, acceptance, and order history inside the platform. Contact
 details are not intentionally exposed in public listing pages or supplier RFQ feeds.
 The current text detector is heuristic: it can miss obfuscated or image-based contact
-details and may produce false positives. It is currently applied to listing, RFQ, and
-quotation text only. Attachments, OCR, messages, and every future free-text field need
-separate scanning and authorization before release.
+details and may produce false positives. Current checks cover registration, listing,
+RFQ, quotation, order-note, and RFQ-message fields. Internal RFQ messages are limited
+to the buyer and eligible/awarded suppliers, with server-side contact screening.
+Attachments, OCR, and any new free-text fields still need separate scanning and
+authorization before release.
 
 Supplier RFQ visibility is currently matched by listing category and province. A
 future release should add explicit supplier invitations, more granular service
