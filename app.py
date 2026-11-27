@@ -456,6 +456,7 @@ def create_app(test_config=None):
 
     @app.route("/rfq/<int:rfq_id>/messages", methods=["GET", "POST"])
     @login_required
+    @limiter.limit("30 per hour", methods=["POST"])
     def rfq_messages(rfq_id):
         rfq = db.get_or_404(RFQ, rfq_id)
         is_buyer = current_user.company_id == rfq.buyer_company_id
@@ -602,7 +603,10 @@ def create_app(test_config=None):
     def update_order_status(order_id):
         order = db.get_or_404(Order, order_id)
         target = request.form.get("status", "")
-        reason = require_platform_safe_text(request.form.get("reason", "").strip())
+        try:
+            reason = require_platform_safe_text(request.form.get("reason", "").strip())
+        except ValueError as exc:
+            abort(400, description=str(exc))
         is_buyer = current_user.company_id == order.buyer_company_id
         is_supplier = current_user.company_id == order.supplier_company_id
         if not (is_buyer or is_supplier or current_user.role == "admin"):
