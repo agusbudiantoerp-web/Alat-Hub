@@ -133,3 +133,12 @@ operasional dan legal selesai diverifikasi.
 - [x] Pembayaran verified tidak dapat dihapus jejaknya melalui pembatalan order; kasus harus melalui sengketa dan penyelesaian/refund yang tercatat.
 - [x] Regression test mencakup pembayaran pending, verified, serta pembatalan setelah pembayaran ditolak.
 - [ ] Workflow refund manual terstruktur dan bukti pengembalian dana; refund otomatis/payment gateway belum tersedia.
+
+
+## Refund manual pembayaran (implemented)
+- [x] Model refund terpisah mempertahankan riwayat pembayaran awal dan mencatat admin, nominal, referensi bank unik, catatan, dan waktu.
+- [x] Endpoint admin-only hanya menerima refund atas pembayaran verified; mendukung refund sebagian.
+- [x] Batas kumulatif refund tidak boleh melampaui nominal pembayaran; referensi refund tidak boleh digunakan ulang.
+- [x] Audit trail dan notifikasi buyer/supplier untuk setiap refund tercatat.
+- [x] Migrasi Alembic khusus membuat tabel refund dan indeks referensi unik.
+- [ ] Payment gateway, instruksi transfer otomatis, verifikasi mutasi bank, dan refund otomatis tetap belum tersedia.
