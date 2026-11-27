@@ -33,3 +33,9 @@ services:
         sync: false
       - key: OBJECT_STORAGE_REGION
         value: us-east-1
+      - key: CLAMAV_HOST
+        sync: false
+      - key: CLAMAV_PORT
+        value: "3310"
+      - key: CLAMAV_TIMEOUT
+        value: "8"
