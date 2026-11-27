@@ -107,3 +107,10 @@ operasional dan legal selesai diverifikasi.
 - [x] Pembaruan harga, pajak, mobilisasi, lead time, dan masa berlaku menaikkan nomor revisi serta menghasilkan audit event `QUOTE_RENEWED`.
 - [x] Penawaran kedaluwarsa tetap tidak dapat diterima/ditolak/diminta revisi buyer; RFQ tidak berubah status dan tidak membuat order hanya karena supplier memperbarui penawaran.
 - [x] Regression test mencakup akses form, pembaruan, audit event, dan status RFQ/order.
+
+
+## Gerbang penyelesaian order dan sengketa (implemented)
+- [x] Mencegah status order menjadi completed selama terdapat sengketa order berstatus open atau under_review.
+- [x] Pemeriksaan dilakukan di server untuk buyer dan admin; tidak bergantung pada tombol UI.
+- [x] Penyelesaian sengketa harus tercatat sebagai resolved atau rejected beserta catatan admin sebelum order dapat diselesaikan.
+- [x] Regression test mencakup sengketa open, under_review, dan penyelesaian setelah sengketa ditutup.
