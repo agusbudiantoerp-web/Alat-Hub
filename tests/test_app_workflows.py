@@ -2874,3 +2874,39 @@ def test_restoring_suspended_pending_company_does_not_grant_verification(client,
         supplier = User.query.filter_by(email="pending-restore@company.test").one()
         assert supplier.company.verification_status == "pending"
         assert supplier.is_active is False
+
+
+@pytest.mark.parametrize("unsafe_target", [
+    "https://supplier.example/contact",
+    "//supplier.example/contact",
+    "javascript:alert(1)",
+    "data:text/html,unsafe",
+    "\\\\supplier.example\\contact",
+])
+def test_notification_payload_never_accepts_external_or_script_targets(unsafe_target):
+    title, body, target = app_module._safe_notification_payload(
+        "Status order", "Order diperbarui", unsafe_target
+    )
+    assert title == "Status order"
+    assert body == "Order diperbarui"
+    assert target == "/dashboard"
+
+
+def test_notification_payload_falls_back_when_contact_is_present():
+    title, body, target = app_module._safe_notification_payload(
+        "Hubungi supplier@example.co.id",
+        "WA 081234567890 untuk detail",
+        "/orders/42",
+    )
+    assert title == "Pembaruan AlatHub"
+    assert body == "Ada pembaruan transaksi. Silakan buka detail melalui dashboard AlatHub."
+    assert target == "/orders/42"
+
+
+def test_notification_payload_preserves_internal_relative_order_link():
+    title, body, target = app_module._safe_notification_payload(
+        "Order diperbarui", "Silakan lihat detail transaksi.", "/orders/42"
+    )
+    assert (title, body, target) == (
+        "Order diperbarui", "Silakan lihat detail transaksi.", "/orders/42"
+    )
