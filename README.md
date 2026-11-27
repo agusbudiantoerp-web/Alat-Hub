@@ -87,7 +87,7 @@ Kontrol tersebut bukan jaminan anti-bypass sempurna dan belum menggantikan escro
 ## Kebijakan platform
 Halaman Tentang, FAQ, Syarat dan Ketentuan, serta Kebijakan Privasi tersedia pada aplikasi. Dokumen Syarat dan Ketentuan serta Kebijakan Privasi masih berupa rancangan awal dan wajib ditinjau penasihat hukum sebelum peluncuran publik.
 
-Supplier dapat mengirim dokumen NIB/NPWP/akta (PDF/JPG/PNG maksimal 5 MB) melalui halaman pemeriksaan dokumen. Dokumen privat hanya dapat diakses pemilik akun dan admin; admin dapat menyetujui atau menolak dengan alasan. Status disetujui hanya berarti dokumen telah ditinjau secara internal oleh AlatHub, bukan verifikasi ke instansi pemerintah atau jaminan keabsahan dokumen.
+Buyer dan supplier dapat mengirim dokumen NIB/NPWP/akta (PDF/JPG/PNG maksimal 5 MB) melalui halaman pemeriksaan dokumen. Dokumen privat hanya dapat diakses pemilik akun dan admin; admin dapat menyetujui atau menolak dengan alasan. Untuk supplier, NIB terakhir yang disetujui menjadi syarat listing tampil di marketplace, menerima RFQ, mengirim quotation, dan quotation diterima buyer. Status NIB buyer ditampilkan kepada supplier sebagai sinyal kepercayaan saat menilai RFQ. Upload NIB terbaru yang masih pending/ditolak menonaktifkan status disetujui sebelumnya sampai pemeriksaan terbaru selesai. Status disetujui hanya berarti dokumen telah ditinjau secara internal oleh AlatHub, bukan verifikasi ke instansi pemerintah atau jaminan keabsahan dokumen.
 
 ## Paket supplier (administrasi manual)
 - Paket default Starter: maksimum 10 listing per supplier.
@@ -118,3 +118,8 @@ The GitHub Actions workflow preserves a diagnostics artifact on every run, inclu
 ## Release gate
 
 Before any production launch, follow the evidence-based checklist in [docs/RELEASE_GATE.md](docs/RELEASE_GATE.md). The current branch is development and is not certified production-ready.
+
+
+## Penyimpanan dokumen privat
+
+Bukti milestone order dan dokumen legal perusahaan memakai adapter penyimpanan privat. Lokal memakai filesystem; hosting multi-instance/ephemeral perlu mengatur backend S3-compatible dengan PRIVATE_STORAGE_BACKEND=s3 dan bucket privat. Tidak ada public URL atau presigned URL; download melewati pemeriksaan otorisasi aplikasi. Sebelum cutover, jalankan scripts/migrate_private_evidence_to_s3.py dan pastikan seluruh objek dari kedua tabel terverifikasi SHA-256. Lihat docs/DEPLOYMENT.md.
