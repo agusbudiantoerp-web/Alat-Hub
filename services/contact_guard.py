@@ -17,8 +17,8 @@ SPOKEN_DIGITS = {
     "sembilan": "9", "nine": "9",
 }
 SPOKEN_NUMBER_PATTERN = re.compile(
-    r"(?i)\\b(?:" + "|".join(SPOKEN_DIGITS) +
-    r")(?:[\\s,;:/-]+(?:" + "|".join(SPOKEN_DIGITS) + r")){7,15}\\b"
+    r"(?i)\b(?:" + "|".join(SPOKEN_DIGITS) +
+    r")(?:[\s,;:/-]+(?:" + "|".join(SPOKEN_DIGITS) + r")){7,15}\b"
 )
 
 PATTERNS = (
@@ -66,7 +66,7 @@ def scan_contact_text(value: str | None) -> ContactScan:
     # Detect long phone numbers spelled out as Indonesian/English digit words.
     # Require a plausible Indonesian/international prefix to reduce false positives.
     for match in SPOKEN_NUMBER_PATTERN.finditer(normalized):
-        tokens = re.findall(r"(?i)\\b(?:" + "|".join(SPOKEN_DIGITS) + r")\\b", match.group())
+        tokens = re.findall(r"(?i)\b(?:" + "|".join(SPOKEN_DIGITS) + r")\b", match.group())
         digits = "".join(SPOKEN_DIGITS[token.casefold()] for token in tokens)
         if digits.startswith(("0", "62")) and len(digits) >= 8:
             found.append("phone")
