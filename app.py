@@ -563,6 +563,7 @@ def create_app(test_config=None):
     app = Flask(__name__)
     app.config.update(
         SECRET_KEY=os.getenv("SECRET_KEY"),
+        FLASK_ENV=os.getenv("FLASK_ENV", "development"),
         SQLALCHEMY_DATABASE_URI=os.getenv("DATABASE_URL", "sqlite:///alathub.db").replace("postgres://", "postgresql+psycopg://", 1).replace("postgresql://", "postgresql+psycopg://", 1),
         SQLALCHEMY_TRACK_MODIFICATIONS=False,
         SESSION_COOKIE_HTTPONLY=True,
@@ -585,12 +586,18 @@ def create_app(test_config=None):
     if not app.config.get("SECRET_KEY"):
         if app.config.get("TESTING"):
             app.config["SECRET_KEY"] = "test-only-secret"
-        elif os.getenv("FLASK_ENV") == "production":
+        elif app.config.get("FLASK_ENV") == "production":
             raise RuntimeError("SECRET_KEY wajib diatur pada environment production.")
         else:
             app.config["SECRET_KEY"] = "local-development-only-change-me"
 
-    if os.getenv("FLASK_ENV") == "production" and not app.config.get("TESTING"):
+    if app.config.get("FLASK_ENV") == "production" and not app.config.get("TESTING"):
+        database_uri = (app.config.get("SQLALCHEMY_DATABASE_URI") or "").lower()
+        if not database_uri.startswith(("postgresql://", "postgresql+", "postgres://")):
+            raise RuntimeError("Production wajib memakai PostgreSQL terkelola; SQLite tidak didukung untuk deployment multi-worker.")
+        endpoint = (app.config.get("OBJECT_STORAGE_ENDPOINT_URL") or "").strip()
+        if endpoint and not endpoint.lower().startswith("https://"):
+            raise RuntimeError("Endpoint object storage production wajib menggunakan HTTPS.")
         limiter_uri = (app.config.get("RATELIMIT_STORAGE_URI") or "").strip().lower()
         if not limiter_uri.startswith(("redis://", "rediss://")):
             raise RuntimeError("Production wajib memakai Redis bersama melalui RATELIMIT_STORAGE_URI; memory:// tidak aman untuk multi-worker.")
