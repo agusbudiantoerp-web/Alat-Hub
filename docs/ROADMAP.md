@@ -4,7 +4,7 @@
 
 The repository now contains an initial Flask application foundation in `app.py`, a
 SQLAlchemy data model, role-scoped buyer/supplier/admin routes, contact-text screening
-on listing/RFQ/quotation submissions, an initial order-creation workflow, a Render
+on key business inputs, in-platform RFQ messaging, an initial order workflow, a Render
 blueprint, and automated test files.
 
 This is an engineering increment, **not a production-ready release**. The CI workflow
@@ -22,13 +22,14 @@ Implemented in this increment:
 - [x] Order detail access restricted to the buyer company, supplier company, or admin.
 - [x] Supplier confirmation, in-progress, buyer completion, and limited cancellation transitions are server-authorized and audit-logged.
 - [x] CSRF protection, login rate limits, secure session cookie configuration, and production secret enforcement.
-- [x] Contact-text screening integrated into listing, RFQ, and quotation text inputs.
+- [x] Contact-text screening integrated into registration, listing, RFQ, quotation, order-note, and RFQ-message text inputs.
+- [x] In-platform RFQ messaging with buyer/supplier eligibility checks and server-side contact screening.
 - [x] Initial automated tests, CI workflow, and Render deployment blueprint.
 - [x] Interactive CLI for first administrator provisioning; no default admin credentials.
 
 Important gaps in this increment:
 - Schema creation currently uses SQLAlchemy `create_all`; Alembic migrations are not yet complete.
-- Contact screening does not cover attachments, OCR, all future free-text fields, or every evasion technique.
+- Contact screening does not cover attachments/OCR, all future free-text fields, or every evasion technique; internal messaging still needs adversarial bypass testing.
 - Supplier matching is basic category/province matching, not an invitation/eligibility engine.
 - Quote revision, decline, automated expiry, delivery evidence, dispute handling, and notifications remain incomplete.
 - Payment processing, escrow, payouts, and commission settlement are not implemented.
