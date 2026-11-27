@@ -8,6 +8,7 @@ PATTERNS = (
     ("email", re.compile(r"(?i)(?<![\w.+-])[\w.+-]{1,64}@[\w-]+(?:\.[\w-]+)+(?![\w.-])")),
     ("phone", re.compile(r"(?<![A-Za-z0-9])(?:\+?\d[\d .()\-]{7,}\d)(?![A-Za-z0-9])")),
     ("external_url", re.compile(r"(?i)\b(?:https?://|www\.)\S+")),
+    ("external_domain", re.compile(r"(?i)(?<![@\\w-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+(?:com|net|org|id|co\\.id|or\\.id|ac\\.id|go\\.id|biz|info|me|io|app|site|xyz)(?![\\w-])")),
     ("social_handle", re.compile(r"(?i)\b(?:wa|whatsapp|telegram|line|wechat|instagram|ig|facebook|fb)\s*[:@.]?\s*(?:@?[\w.+-]{3,}|\+?\d[\d .()-]{7,})")),
     ("obfuscated_contact", re.compile(r"(?i)\b(?:wa\s*(?:me|dot)|at\s*gmail\s*dot\s*com|at\s*outlook\s*dot\s*com)\b")),
 )
