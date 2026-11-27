@@ -76,6 +76,13 @@ def test_contact_moderation_appeal_and_admin_decision(tmp_path):
         }, follow_redirects=True)
         assert response.status_code == 200
         assert b"Banding terkirim" in response.data
+        duplicate = buyer.post(appeal_path, data={
+            "_csrf": _csrf(buyer, appeal_path),
+            "event_id": str(event_id),
+            "explanation": "Saya mengajukan penjelasan kedua untuk event yang sama dan meminta pemeriksaan ulang.",
+        }, follow_redirects=True)
+        assert duplicate.status_code == 200
+        assert b"sudah pernah diajukan" in duplicate.data
 
         _login(outsider, "appeal-outsider@example.com")
         denied = outsider.post(appeal_path, data={
