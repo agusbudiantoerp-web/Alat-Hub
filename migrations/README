@@ -11,3 +11,6 @@ forward with explicit reviewed migrations before relying on migrations for upgra
 
 
 The current migration chain includes `0005_unique_payment_reference`. It creates a unique expression index on `lower(trim(payment_record.transaction_reference))` so payment references cannot be reused with different letter casing or surrounding spaces. Before applying it to an existing database, the migration checks for duplicate normalized references and stops with examples if any are found. Reconcile those records manually; do not delete or rewrite financial evidence merely to force the migration through.
+
+
+Revision `0006_rfq_invitations` adds a unique buyer-to-supplier invitation record for each RFQ/company pair. It records the inviting user and invitation state; the buyer can invite only verified suppliers with an approved matching-category listing and coverage for the RFQ province. Notifications stay inside AlatHub and do not expose buyer contact details.
