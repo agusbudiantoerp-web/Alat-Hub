@@ -2680,6 +2680,21 @@ def test_order_delivery_and_buyer_goods_receipt_are_tracked(client, app):
     })
     assert login_response.status_code == 302
 
+    # Carrier and tracking fields are user-controlled surfaces too: reject
+    # contact exchange before it can be persisted in delivery records.
+    rejected_carrier = supplier_client.post(f"/orders/{order_id}/deliveries", data={
+        "carrier": "WA 0812-3456-7890",
+        "tracking_reference": "SJ-ALH-0001",
+    })
+    assert rejected_carrier.status_code == 302
+    rejected_tracking = supplier_client.post(f"/orders/{order_id}/deliveries", data={
+        "carrier": "Armada internal PT Supplier",
+        "tracking_reference": "procurement@example.com",
+    })
+    assert rejected_tracking.status_code == 302
+    with app.app_context():
+        assert OrderDelivery.query.filter_by(order_id=order_id).count() == 0
+
     created = supplier_client.post(f"/orders/{order_id}/deliveries", data={
         "carrier": "Armada internal PT Supplier",
         "tracking_reference": "SJ-ALH-0001",
@@ -2689,6 +2704,14 @@ def test_order_delivery_and_buyer_goods_receipt_are_tracked(client, app):
         delivery = OrderDelivery.query.filter_by(order_id=order_id).one()
         delivery_id = delivery.id
         assert delivery.status == "prepared"
+
+    rejected_status_note = supplier_client.post(
+        f"/orders/{order_id}/deliveries/{delivery_id}/status",
+        data={"status": "in_transit", "note": "Hubungi procurement@example.com"},
+    )
+    assert rejected_status_note.status_code == 302
+    with app.app_context():
+        assert OrderDelivery.query.filter_by(id=delivery_id).one().status == "prepared"
 
     dispatched = supplier_client.post(
         f"/orders/{order_id}/deliveries/{delivery_id}/status",
@@ -2704,6 +2727,14 @@ def test_order_delivery_and_buyer_goods_receipt_are_tracked(client, app):
     workspace = client.get(f"/orders/{order_id}/deliveries")
     assert workspace.status_code == 200
     assert b"Pengiriman #"+str(delivery_id).encode() in workspace.data
+    rejected_receipt = client.post(
+        f"/orders/{order_id}/deliveries/{delivery_id}/receipt",
+        data={"receipt_status": "accepted", "notes": "Hubungi 0812-3456-7890"},
+    )
+    assert rejected_receipt.status_code == 302
+    with app.app_context():
+        assert GoodsReceipt.query.filter_by(delivery_id=delivery_id).count() == 0
+
     received = client.post(
         f"/orders/{order_id}/deliveries/{delivery_id}/receipt",
         data={"receipt_status": "accepted", "notes": "Sepuluh unit diterima dan sesuai spesifikasi."},
