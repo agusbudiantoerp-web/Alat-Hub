@@ -71,3 +71,5 @@ operasional dan legal selesai diverifikasi.
 
 - [x] Tarif komisi supplier yang dapat dikonfigurasi admin, snapshot per order, ledger jatuh tempo setelah order selesai, pembebasan dengan alasan, dan audit trail.
 - [ ] Penagihan komisi supplier, invoice komisi, rekonsiliasi, dan settlement otomatis melalui penyedia pembayaran.
+
+- [x] Pencatatan penerimaan komisi supplier secara manual dengan referensi transfer, pencegahan pencatatan ganda, dan audit trail.
