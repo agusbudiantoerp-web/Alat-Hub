@@ -191,3 +191,7 @@ Workflow pengiriman supplier dan penerimaan buyer telah ditambahkan ke halaman o
 
 ### RC15 — Warranty claims
 Buyer dapat membuka klaim garansi pada order yang telah selesai jika quotation yang diterima mencatat garansi. Supplier dapat meninjau, menyetujui, menolak, dan menandai klaim selesai. Akses dan audit event dibatasi per organisasi. Bukti foto/video, SLA, retur/RMA, dan mediasi admin masih menjadi pekerjaan berikutnya.
+
+
+### RC16 — Invoice komersial supplier
+Supplier dapat menerbitkan invoice order dengan validasi nilai terhadap PO; buyer dapat mengakui atau menyengketakan; supplier dapat membatalkan invoice yang belum diakui. Riwayat perubahan invoice append-only. Pembayaran belum diproses dan integrasi payment provider/settlement masih pekerjaan berikutnya.
