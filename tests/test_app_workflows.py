@@ -3369,6 +3369,12 @@ def test_company_owner_can_invite_member_and_member_accepts_secure_link(client, 
         "password": "new-member-password-very-long",
     })
     assert accepted.status_code == 302
+    accepted_client = app.test_client()
+    accepted_client.post(f"/company/invitation/{token}", data={
+        "password": "new-member-password-very-long",
+    })
+    assert accepted_client.get("/buyer/rfq/new").status_code == 200
+    assert accepted_client.get("/supplier/listing/new").status_code == 403
 
     with app.app_context():
         member = User.query.filter_by(email="procurement@company.test").one()
@@ -3429,3 +3435,37 @@ def test_company_invitation_expires_and_cannot_be_reused(client, app):
     assert app.test_client().get(f"/company/invitation/{token}").status_code == 404
     with app.app_context():
         assert CompanyInvitation.query.one().status == "expired"
+
+
+def test_company_team_migration_is_safe_after_metadata_baseline(app):
+    import importlib.util
+    from pathlib import Path
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    import sqlalchemy as sa
+
+    migration_path = (
+        Path(__file__).resolve().parents[1]
+        / "migrations"
+        / "versions"
+        / "0011_company_team_members.py"
+    )
+    spec = importlib.util.spec_from_file_location(
+        "alathub_migration_0011_company_team_members", migration_path
+    )
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+
+    with app.app_context():
+        with db.engine.begin() as connection:
+            migration.op = Operations(MigrationContext.configure(connection))
+            assert "company_role" in {
+                item["name"] for item in sa.inspect(connection).get_columns("user")
+            }
+            assert sa.inspect(connection).has_table("company_invitation")
+            migration.upgrade()
+            migration.upgrade()
+            assert "company_role" in {
+                item["name"] for item in sa.inspect(connection).get_columns("user")
+            }
+            assert sa.inspect(connection).has_table("company_invitation")
