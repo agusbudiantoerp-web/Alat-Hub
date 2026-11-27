@@ -21,6 +21,7 @@ bukan pernyataan bahwa aplikasi telah lolos uji produksi.
 - [x] Notifikasi dalam aplikasi yang dibatasi per penerima.
 - [x] Pengajuan sengketa oleh buyer/supplier dan tindak lanjut admin.
 - [x] Halaman audit trail khusus admin dengan filter jenis aktivitas dan tampilan maksimal 200 aktivitas terbaru.
+- [x] Ekspor audit CSV khusus admin dengan filter event/rentang tanggal UTC, batas 10.000 baris, proteksi formula spreadsheet, dan respons no-store.
 - [x] Rate limit dasar, CSRF, header keamanan, pemeriksaan koneksi database pada /health, serta kewajiban SECRET_KEY di production.
 - [x] Perintah CLI untuk inisialisasi database dan pembuatan admin pertama.
 - [x] Workflow GitHub Actions untuk compile dan pytest; eksekusi CI masih belum berhasil mendapatkan runner.
