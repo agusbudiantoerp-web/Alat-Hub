@@ -199,3 +199,12 @@ Order tidak dapat ditandai selesai selama masih memiliki sengketa berstatus **op
 - Pembayaran yang masih menunggu pemeriksaan harus lebih dahulu ditolak admin sebelum order dapat dibatalkan.
 - Pembayaran yang sudah diverifikasi tidak dapat dianggap selesai hanya dengan mengubah status order menjadi cancelled. Kasus tersebut harus ditangani melalui sengketa dan proses penyelesaian/refund yang tercatat.
 - Aturan diterapkan di endpoint server, bukan hanya dengan menyembunyikan tombol. Refund otomatis belum tersedia dan tidak boleh diasumsikan telah terjadi.
+
+
+### Pencatatan refund manual
+
+- Admin dapat mencatat pengembalian dana yang **sudah benar-benar ditransfer** untuk pembayaran berstatus verified, termasuk refund sebagian.
+- Setiap catatan memuat nominal, referensi transfer refund unik, alasan/catatan, admin pencatat, waktu, audit trail, dan notifikasi kepada kedua perusahaan.
+- Total refund kumulatif tidak boleh melebihi nominal pembayaran terverifikasi. Referensi refund yang telah dipakai tidak dapat digunakan ulang.
+- Catatan ini bukan instruksi transfer, bukan payment gateway, dan bukan konfirmasi otomatis dari bank. Admin wajib mencocokkan mutasi bank sebelum mencatat refund.
+- Riwayat pembayaran asli tetap berstatus verified agar jejak penerimaan dana tidak dihapus; refund dicatat sebagai entitas terpisah.
