@@ -24,6 +24,7 @@ verification, qualified RFQs, supplier quotations, and platform-recorded orders.
 - Supplier-managed service-area provinces, normalized against Indonesia's 38 official province names, to match RFQs beyond the supplier's home province.
 - Database-readiness health endpoint and baseline HTTP security headers.
 - Admin-only audit trail page with event-type filtering and a bounded latest-200 activity view.
+- Admin moderation dashboard supports keyword search across company/listing/location, status filters, and bounded result sets to keep the review queue manageable.
 - Render deployment blueprint and automated test workflow.
 
 ## Local setup
