@@ -2084,8 +2084,11 @@ def create_app(test_config=None):
         <p>Tanggal: {{ invoice.created_at }}</p>
         <div class="grid"><article class="item"><b>Buyer</b><p>{{ invoice.buyer_name }}</p></article>
         <article class="item"><b>Supplier</b><p>{{ invoice.supplier_name }}</p></article></div>
-        <p>Deskripsi: {{ invoice.description }}</p><p>Jumlah: {{ invoice.quantity }} {{ invoice.unit }}</p>
-        <p>Harga satuan: Rp {{ invoice.unit_price }}</p><p>Subtotal: Rp {{ invoice.subtotal }}</p>
+        <p>Deskripsi: {{ invoice.description }}</p>
+        <h2>Rincian item</h2><div style="overflow-x:auto"><table><thead><tr><th>Item</th><th>Kuantitas</th><th>Harga satuan</th><th>Jumlah</th></tr></thead><tbody>
+        {% for line in order.items %}<tr><td>{{ line.description }}</td><td>{{ line.quantity }} {{ line.unit }}</td><td>Rp {{ line.unit_price }}</td><td>Rp {{ line.line_total }}</td></tr>{% endfor %}
+        </tbody></table></div>
+        <p>Subtotal: Rp {{ invoice.subtotal }}</p>
         <p>Pajak: Rp {{ invoice.tax_amount }}</p><p>Mobilisasi/pengiriman: Rp {{ invoice.delivery_charge }}</p>
         <h2>Total: Rp {{ invoice.total_amount }}</h2>
         <p class="muted">Proforma invoice ini adalah ringkasan komersial, bukan faktur pajak dan bukan bukti pembayaran.</p>
@@ -2198,7 +2201,7 @@ def create_app(test_config=None):
           <p><b>Pihak pembeli:</b> {{ buyer.name }}</p>
           <table style="width:100%;border-collapse:collapse">
             <tr><th style="text-align:left;padding:8px;border-bottom:1px solid #ddd">Uraian</th><th style="text-align:right;padding:8px;border-bottom:1px solid #ddd">Nilai</th></tr>
-            <tr><td style="padding:8px">Nilai dasar komisi (harga penawaran × kuantitas)</td><td style="text-align:right;padding:8px">Rp {{ ledger.basis_amount }}</td></tr>
+            <tr><td style="padding:8px">Nilai dasar komisi (subtotal seluruh item)</td><td style="text-align:right;padding:8px">Rp {{ ledger.basis_amount }}</td></tr>
             <tr><td style="padding:8px">Tarif komisi snapshot</td><td style="text-align:right;padding:8px">{{ '%.2f'|format(ledger.rate_bps / 100) }}%</td></tr>
             <tr><th style="text-align:left;padding:8px;border-top:2px solid #333">Jumlah komisi</th><th style="text-align:right;padding:8px;border-top:2px solid #333">Rp {{ ledger.commission_amount }}</th></tr>
           </table>
