@@ -221,6 +221,13 @@ class PaymentRecord(db.Model):
             func.lower(func.trim(transaction_reference)),
             unique=True,
         ),
+        db.Index(
+            "uq_payment_record_active_order",
+            "order_id",
+            unique=True,
+            sqlite_where=text("status IN ('submitted', 'verified')"),
+            postgresql_where=text("status IN ('submitted', 'verified')"),
+        ),
     )
 
 
@@ -1730,7 +1737,7 @@ def create_app(test_config=None):
             func.lower(func.trim(PaymentRecord.transaction_reference)) == reference.casefold()
         ).first()
         if duplicate_reference:
-            abort(409, description="Referensi transfer ini sudah pernah digunakan pada pengajuan pembayaran AlatHub.")
+            abort(409, description="Referensi transfer sudah digunakan atau order sudah memiliki pengajuan pembayaran aktif.")
         proof = OrderDocument.query.filter_by(
             order_id=order.id, uploaded_by_company_id=current_user.company_id
         ).filter(func.lower(OrderDocument.document_type) == "bukti transfer").first()
