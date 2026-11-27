@@ -920,8 +920,30 @@ def create_app(test_config=None):
                 db.session.add(rfq)
                 db.session.flush()
                 db.session.add(AuditLog(actor_user_id=current_user.id, event="RFQ_CREATED", object_type="rfq", object_id=rfq.id))
+                # Notify only verified supplier companies with a published listing
+                # in the requested category and coverage for the buyer's province.
+                candidate_ids = db.session.query(Listing.company_id).join(
+                    Company, Company.id == Listing.company_id
+                ).filter(
+                    Listing.category == rfq.category,
+                    Listing.status == "published",
+                    Company.verification_status == "verified",
+                ).distinct().all()
+                notified_companies = 0
+                for (supplier_company_id,) in candidate_ids:
+                    supplier_company = db.session.get(Company, supplier_company_id)
+                    if supplier_company and supplier_covers_province(
+                        supplier_company.id, supplier_company.province, rfq.province
+                    ):
+                        notify_company(
+                            supplier_company.id,
+                            "RFQ baru yang sesuai",
+                            f"Ada permintaan baru kategori {rfq.category} di {rfq.city}, {rfq.province}. Buka dashboard AlatHub untuk meninjau spesifikasi.",
+                            url_for("dashboard"),
+                        )
+                        notified_companies += 1
                 db.session.commit()
-                flash("RFQ dibuat. Supplier yang cocok akan melihat permintaan ini.")
+                flash(f"RFQ dibuat. {notified_companies} perusahaan supplier yang cocok telah diberi notifikasi melalui AlatHub.")
                 return redirect(url_for("dashboard"))
             except (ValueError, TypeError) as exc:
                 db.session.rollback()
