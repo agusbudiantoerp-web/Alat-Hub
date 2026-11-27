@@ -3372,6 +3372,7 @@ def test_company_owner_can_invite_member_and_member_accepts_secure_link(client, 
     assert accepted.status_code == 302
     assert accepted_client.get("/buyer/rfq/new").status_code == 200
     assert accepted_client.get("/supplier/listing/new").status_code == 403
+    assert app.test_client().get(f"/company/invitation/{token}").status_code == 404
 
     with app.app_context():
         member = User.query.filter_by(email="procurement@company.test").one()
