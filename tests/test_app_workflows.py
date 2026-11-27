@@ -444,6 +444,10 @@ def test_admin_can_suspend_and_restore_supplier_company(client, app):
         assert supplier.company.verification_status == "suspended"
         event = AuditLog.query.filter_by(event="COMPANY_SUSPENDED", object_id=company_id).one()
         assert event.details == "Dokumen legal tidak valid"
+    # Existing supplier session must be forced out after suspension.
+    blocked_session = client.get("/dashboard")
+    assert blocked_session.status_code == 302
+    assert "/login" in blocked_session.headers["Location"]
     admin_client.post(f"/admin/company/{company_id}/restore")
     with app.app_context():
         supplier = User.query.filter_by(email="suspend@company.test").one()
