@@ -95,9 +95,8 @@ coverage, and auditable contact disclosure after order award.
 
 - Payment collection, escrow, payouts, and commission settlement are not implemented.
 - Order lifecycle supports supplier confirmation, in-progress, buyer completion, and limited pre-progress cancellation. In-platform dispute intake and admin resolution are implemented; delivery evidence, SLA handling, and richer status history views remain incomplete.
-- Quote revisions, decline, expiry enforcement, multi-line RFQs, attachments, and
-  notifications need to be completed.
-- Admin suspension, rejection reasons, complaint handling, and full audit UI need work.
+- Multi-line RFQs, quotation comparison tools, attachments, and external notification delivery remain incomplete.
+- Admin suspension, rejection reasons, complaint handling, and a complete searchable audit interface remain incomplete.
 - Database migrations and comprehensive PostgreSQL integration tests are still required.
 - Uploaded document/image scanning and object storage are not implemented.
 - Privacy policy, terms, supplier/buyer agreements, and operational support procedures
