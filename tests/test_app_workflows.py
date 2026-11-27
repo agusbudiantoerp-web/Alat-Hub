@@ -99,6 +99,27 @@ def test_admin_moderation_reason_rejects_external_contact_details(client, app):
         assert db.session.get(Company, company_id).verification_status == "pending"
 
 
+def test_notifications_never_expose_external_contact_details(client, app):
+    with app.app_context():
+        supplier = Company(name="PT Notification Supplier", province="DKI Jakarta", city="Jakarta", verification_status="verified")
+        member = User(email="notification@company.test", role="supplier", company=supplier)
+        member.set_password("correct-horse-battery-staple")
+        db.session.add_all([supplier, member])
+        db.session.flush()
+
+        app_module.notify_company(
+            supplier.id,
+            "Kontak buyer",
+            "Hubungi buyer di wa dot me slash 6281234567890",
+            "https://outside.example/contact",
+        )
+        db.session.commit()
+        notification = Notification.query.filter_by(recipient_user_id=member.id).one()
+        assert notification.title == "Pembaruan AlatHub"
+        assert "wa dot me" not in notification.body
+        assert notification.target_url == "/dashboard"
+
+
 def test_marketplace_filters_by_keyword_category_and_province(client, app):
     with app.app_context():
         company = Company(name="PT Verified Market", province="DKI Jakarta", city="Jakarta", verification_status="verified")
