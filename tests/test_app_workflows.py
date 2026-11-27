@@ -2,7 +2,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from app import Company, CompanyServiceArea, Listing, Notification, Order, Quote, RFQ, User, create_app, db
+from app import AuditLog, Company, CompanyServiceArea, Listing, Notification, Order, Quote, RFQ, User, create_app, db
 
 
 @pytest.fixture()
@@ -137,6 +137,9 @@ def test_order_status_transitions_are_role_authorized(client, app):
         data={"status": "completed"}).status_code == 302
     with app.app_context():
         assert db.session.get(Order, order_id).status == "completed"
+        transitions = AuditLog.query.filter_by(object_type="order", object_id=order_id).all()
+        assert any("created -> supplier_confirmed" in event.details for event in transitions)
+        assert any("in_progress -> completed" in event.details for event in transitions)
 
 
 
