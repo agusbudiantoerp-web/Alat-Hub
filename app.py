@@ -1653,7 +1653,7 @@ def create_app(test_config=None):
 
         def safe_cell(value):
             value = "" if value is None else str(value)
-            if value.startswith(("=", "+", "-", "@", "\t", "\r")):
+            if value.lstrip().startswith(("=", "+", "-", "@")) or value.startswith(("\t", "\r")):
                 return "'" + value
             return value
 
@@ -1690,7 +1690,7 @@ def create_app(test_config=None):
                 dispute.order_id, "", "", safe_cell(dispute.status), "",
                 safe_cell(dispute.category), safe_cell(dispute.resolution_note)])
         filename = f"alathub-operational-report-{start_text or 'all'}-{end_text or 'all'}.csv"
-        response = Response("\\ufeff" + output.getvalue(), mimetype="text/csv; charset=utf-8")
+        response = Response("\ufeff" + output.getvalue(), mimetype="text/csv; charset=utf-8")
         response.headers["Content-Disposition"] = f'attachment; filename="{filename}"'
         response.headers["Cache-Control"] = "no-store"
         return response
@@ -1723,7 +1723,7 @@ def create_app(test_config=None):
         companies = company_query.order_by(Company.created_at.desc()).limit(100).all()
         listings = listing_query.order_by(Listing.created_at.desc()).limit(100).all()
         disputes = Dispute.query.filter(Dispute.status.in_(("open", "under_review"))).order_by(Dispute.created_at.asc()).limit(100).all()
-        return page("Admin", """<h1>Admin Control Center</h1><p><a class="btn" href="/admin/audit">Lihat audit trail</a></p>
+        return page("Admin", """<h1>Admin Control Center</h1><p><a class="btn" href="/admin/audit">Lihat audit trail</a> · <a class="btn" href="/admin/reports">Laporan operasional</a></p>
         <form method="get" class="panel"><label>Pencarian perusahaan / listing / lokasi</label><input name="q" value="{{ search_text }}" maxlength="100" placeholder="Nama perusahaan, excavator, spare part, kota">
         <div class="grid"><div><label>Status perusahaan</label><select name="company_status"><option value="">Semua</option>{% for s in ['pending','verified','rejected','suspended'] %}<option value="{{ s }}" {% if company_status == s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></div>
         <div><label>Status listing</label><select name="listing_status"><option value="">Semua</option>{% for s in ['pending_review','published','paused','rejected'] %}<option value="{{ s }}" {% if listing_status == s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></div></div><button>Filter data</button> <a href="/admin">Reset</a>
