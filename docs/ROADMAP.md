@@ -199,3 +199,6 @@ Supplier dapat menerbitkan invoice order dengan validasi nilai terhadap PO; buye
 
 ### RC17 — Contact moderation lintas alur
 Filter awal kontak pribadi/tautan eksternal diperluas ke listing, RFQ, quotation, pesan, kunjungan, pengiriman, sengketa, garansi, dan catatan invoice. Sistem belum melakukan OCR atau pemeriksaan file; pola regex dapat luput atau salah menandai konten teknis.
+
+
+Moderation block events juga dicatat sebagai metadata tanpa menyimpan isi yang ditolak, agar pola dan false positive dapat diaudit.
