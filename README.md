@@ -145,5 +145,5 @@ Bucket harus privat, tanpa public access. AlatHub tidak membuat URL publik atau 
 
 - Admin dapat menetapkan tarif komisi supplier dari menu **Komisi AlatHub** (0–20%, maksimal dua desimal).
 - Ketika order baru dibuat, AlatHub menyimpan snapshot tarif, nilai dasar (harga satuan × kuantitas), dan nominal komisi dalam ledger unik per order. Perubahan tarif tidak mengubah order yang sudah terbentuk.
-- Komisi berubah menjadi **due** ketika buyer menyelesaikan order. Admin dapat membebaskan komisi dengan alasan wajib; semua perubahan masuk audit trail.
-- Tarif awal default 0% kecuali admin mengaturnya. Komisi tidak otomatis dipotong dari pembayaran buyer atau dibayarkan oleh supplier. Penagihan, invoice komisi, rekonsiliasi, dan settlement masih memerlukan proses serta integrasi pembayaran yang sah.
+- Komisi berubah menjadi **due** ketika buyer menyelesaikan order. Admin dapat mencatat penerimaan transfer supplier dengan referensi transaksi (setelah mencocokkan mutasi bank), atau membebaskan komisi dengan alasan wajib. Semua perubahan masuk audit trail.
+- Tarif awal default 0% kecuali admin mengaturnya. Pencatatan status **paid** adalah catatan verifikasi manual admin, bukan konfirmasi otomatis dari bank. Komisi tidak otomatis dipotong dari pembayaran buyer atau dibayarkan oleh supplier. Penagihan, invoice komisi, rekonsiliasi, dan settlement otomatis masih memerlukan proses serta integrasi pembayaran yang sah.
