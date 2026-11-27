@@ -2951,3 +2951,26 @@ def test_rfq_rejects_oversized_description_before_persisting(client, app):
     assert b"Deskripsi maksimal 5000 karakter" in response.data
     with app.app_context():
         assert RFQ.query.filter_by(title="Kebutuhan excavator").count() == 0
+
+
+
+def test_admin_moderation_reason_is_bounded_before_audit_write(client, app):
+    with app.app_context():
+        company = Company(name="PT Oversized Reason", province="DKI Jakarta", city="Jakarta")
+        db.session.add(company)
+        db.session.commit()
+        company_id = company.id
+
+    client.post("/login", data={
+        "email": "admin@alathub.test", "password": "admin-password-very-long",
+    })
+    response = client.post(f"/admin/company/{company_id}/reject", data={
+        "reason": "A" * 401,
+    })
+    assert response.status_code == 400
+    with app.app_context():
+        company = db.session.get(Company, company_id)
+        assert company.verification_status == "pending"
+        assert AuditLog.query.filter_by(
+            event="COMPANY_REJECTED", object_id=company_id
+        ).count() == 0
