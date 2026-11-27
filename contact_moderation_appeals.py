@@ -66,7 +66,6 @@ def register_contact_appeal_routes(
                 return redirect(url_for("contact_moderation_appeals"))
             blocked = contact_sharing_reason(explanation)
             if blocked:
-                record_contact_moderation("moderation_appeal", event_id, blocked)
                 flash("Banding tidak boleh memuat nomor kontak, email, atau tautan eksternal.")
                 return redirect(url_for("contact_moderation_appeals"))
             existing = db().execute(
@@ -136,7 +135,6 @@ def register_contact_appeal_routes(
                 return redirect(url_for("admin_contact_moderation_appeals"))
             blocked = contact_sharing_reason(note)
             if blocked:
-                record_contact_moderation("moderation_appeal_decision", appeal_id, blocked)
                 flash("Catatan keputusan tidak boleh memuat informasi kontak.")
                 return redirect(url_for("admin_contact_moderation_appeals"))
             appeal = db().execute(
