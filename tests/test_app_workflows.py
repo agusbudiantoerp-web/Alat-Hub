@@ -4611,3 +4611,43 @@ def test_clamav_is_mandatory_only_in_production():
     assert scan_upload(b"development upload", {"FLASK_ENV": "development"}) is None
     with pytest.raises(RuntimeError, match="ClamAV wajib"):
         scan_upload(b"production upload", {"FLASK_ENV": "production"})
+
+
+def test_clamav_instream_wire_protocol_uses_length_prefixed_chunks(monkeypatch):
+    import io
+    import struct
+    from services import malware_scan
+
+    class FakeConnection:
+        def __init__(self):
+            self.sent = []
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def settimeout(self, timeout):
+            assert timeout == 2
+
+        def sendall(self, payload):
+            self.sent.append(payload)
+
+        def makefile(self, mode):
+            assert mode == "rb"
+            return io.BytesIO(b"stream: OK\\0")
+
+    connection = FakeConnection()
+    monkeypatch.setattr(malware_scan.socket, "create_connection",
+        lambda address, timeout: connection)
+    content = b"x" * (64 * 1024 + 17)
+
+    assert malware_scan.scan_upload(content, {
+        "CLAMAV_HOST": "clamav", "CLAMAV_PORT": 3310, "CLAMAV_TIMEOUT": 2,
+    }) is None
+
+    assert connection.sent[0] == b"zINSTREAM\\0"
+    assert connection.sent[1] == struct.pack("!I", 64 * 1024) + content[:64 * 1024]
+    assert connection.sent[2] == struct.pack("!I", 17) + content[64 * 1024:]
+    assert connection.sent[3] == struct.pack("!I", 0)
