@@ -30,6 +30,8 @@ Status repository: 28 November 2026. Ini adalah ringkasan implementasi yang terl
 
 - Matriks otorisasi internal Owner/Admin/Procurement/Finance/Staff didokumentasikan di `docs/ROLE_ACCESS_MATRIX.md`, mencakup RFQ, komunikasi, listing, pembayaran, fulfillment, milestone, order, sengketa, dan garansi. Dokumen tersebut secara eksplisit membedakan hak baca dari hak POST dan mencatat kebutuhan negative tests parameterized; dokumentasi ini tidak dianggap sebagai bukti seluruh kombinasi role telah lulus.
 
+- Regression test baru `test_order_workspace_and_actions_are_isolated_from_unrelated_buyer` menambahkan negative coverage untuk akses lintas perusahaan pada detail order, invoice, pengiriman, garansi, sengketa, pesan, milestone, status order, unggah dokumen, dan penerimaan barang. Test sudah di-commit tetapi belum dapat dinyatakan lulus sebelum runner CI menyediakan steps/log yang dapat diverifikasi.
+
 ## Masih menjadi release blockers
 
 1. Jalankan seluruh pytest/compile suite pada runner yang benar-benar dialokasikan; workflow sekarang memeriksa migrasi fresh PostgreSQL 16 dua kali, tetapi hasil run setelah perubahan ini tetap harus sukses diverifikasi. Tambahkan integration tests PostgreSQL dan buyer–supplier–admin E2E.
