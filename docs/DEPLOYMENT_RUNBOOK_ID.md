@@ -66,6 +66,7 @@ Gunakan dua perusahaan berbeda (buyer dan supplier), satu admin, dan data sintet
 - Uji lock order Order → Delivery/Receipt/WarrantyClaim pada PostgreSQL. Jalankan fulfillment dan klaim garansi bersamaan dengan cancel/complete, payment review, serta refund; verifikasi tidak ada penerimaan ganda atau perubahan pada order yang sudah terminal.
 
 ### Anti-bypass dan komunikasi
+- Uji supplier suspended: pembuatan listing baru dan resubmit listing paused harus ditolak; admin tidak boleh memublikasikan listing perusahaan yang sudah suspended.
 - Uji email, nomor telepon, URL, handle sosial, variasi Unicode/zero-width, serta pola obfuscation pada setiap field teks yang menerima input pengguna.
 - Uji pesan buyer ke supplier yang kalah setelah RFQ awarded; endpoint harus menolak akses.
 - Pastikan halaman publik, profil supplier, notifikasi, CSV, invoice, dan metadata tidak membocorkan kontak privat.
