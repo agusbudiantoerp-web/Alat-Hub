@@ -3544,6 +3544,37 @@ def test_company_invitation_expires_and_cannot_be_reused(client, app):
         assert CompanyInvitation.query.one().status == "expired"
 
 
+def test_company_invitation_cannot_be_accepted_after_company_suspension(client, app):
+    import re
+
+    register(client, "buyer", "team-suspended-owner@company.test", "PT Team Suspended")
+    response = client.post("/company/team/invite", data={
+        "email": "suspended-invitee@company.test", "company_role": "staff",
+    }, follow_redirects=True)
+    match = re.search(
+        r"http://localhost/company/invitation/([A-Za-z0-9_-]+)",
+        response.get_data(as_text=True),
+    )
+    assert match
+    token = match.group(1)
+
+    with app.app_context():
+        owner = User.query.filter_by(email="team-suspended-owner@company.test").one()
+        company = db.session.get(Company, owner.company_id)
+        company.verification_status = "suspended"
+        db.session.commit()
+
+    acceptance = app.test_client().post(
+        f"/company/invitation/{token}",
+        data={"password": "suspended-invitee-password"},
+    )
+    assert acceptance.status_code == 404
+    with app.app_context():
+        invitation = CompanyInvitation.query.one()
+        assert invitation.status == "pending"
+        assert User.query.filter_by(email="suspended-invitee@company.test").first() is None
+
+
 def test_company_team_migration_is_safe_after_metadata_baseline(app):
     import importlib.util
     from pathlib import Path
