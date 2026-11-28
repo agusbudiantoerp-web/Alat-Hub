@@ -706,7 +706,7 @@ small,.muted{color:#667586}.flash{background:#fff3cd;padding:10px;border-radius:
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
 label{font-weight:600}.pill{font-size:12px;background:#eaf2fa;padding:4px 8px;border-radius:20px}
 </style></head><body><header><a class="brand" href="/">AlatHub</a><a href="/marketplace">Marketplace</a>
-{% if current_user.is_authenticated %}<a href="/dashboard">Dashboard</a><a href="/company/team">Tim perusahaan</a>{% if current_user.role == "admin" %}<a href="/admin/payments">Verifikasi pembayaran</a><a href="/admin/commission">Komisi AlatHub</a>{% endif %}{% if current_user.role == 'supplier' %}<a href="/supplier/service-areas">Cakupan layanan</a>{% endif %}<a href="/notifications">Notifikasi{% if unread_notifications %} ({{ unread_notifications }}){% endif %}</a><form method="post" action="/logout" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Keluar</button></form>{% else %}<a href="/login">Masuk</a><a href="/register">Daftar</a>{% endif %}</header>
+{% if current_user.is_authenticated %}<a href="/dashboard">Dashboard</a><a href="/company/team">Tim perusahaan</a>{% if current_user.role == "admin" %}<a href="/admin/verifications">Verifikasi perusahaan</a><a href="/admin/payments">Verifikasi pembayaran</a><a href="/admin/commission">Komisi AlatHub</a>{% endif %}{% if current_user.role == 'supplier' %}<a href="/supplier/service-areas">Cakupan layanan</a>{% endif %}<a href="/notifications">Notifikasi{% if unread_notifications %} ({{ unread_notifications }}){% endif %}</a><form method="post" action="/logout" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Keluar</button></form>{% else %}<a href="/login">Masuk</a><a href="/register">Daftar</a>{% endif %}</header>
 <main>{% for message in get_flashed_messages() %}<div class="flash">{{ message }}</div>{% endfor %}{{ body|safe }}</main></body></html>
 """
 
@@ -3642,6 +3642,39 @@ def create_app(test_config=None):
         </section>"""
         return page("Antrean Sengketa", body, rows=rows, status_filter=status_filter, age_filter=age_filter)
 
+    @app.get("/admin/verifications")
+    @role_required("admin")
+    def admin_company_verifications():
+        # Dedicated queue prevents pending companies being hidden by the
+        # general admin dashboard's 100-company cap or unrelated search filters.
+        companies = Company.query.filter(
+            Company.verification_status == "pending"
+        ).order_by(Company.created_at.asc(), Company.id.asc()).limit(500).all()
+        supplier_count = sum(
+            1 for company in companies
+            if any(member.role == "supplier" and member.is_active for member in company.users)
+        )
+        body = """
+        <section class="panel"><h1>Antrean Verifikasi Perusahaan</h1>
+        <p>Daftar khusus seluruh perusahaan yang berstatus menunggu verifikasi, terpisah dari filter pencarian dan daftar umum admin.</p>
+        <p><b>{{ companies|length }}</b> perusahaan menunggu verifikasi (maksimal 500 per tampilan).</p>
+        <p><a class="btn" href="/admin">Kembali ke Admin Control Center</a></p>
+        {% for c in companies %}
+        <article class="item"><h3>{{ c.name }}</h3>
+        <p>{{ c.city }}, {{ c.province }} · Terdaftar {{ c.created_at }}</p>
+        <p>Pengguna terdaftar:</p><ul>{% for member in c.users %}
+        <li>{{ member.email }} · {{ member.role }} · {{ member.company_role }}{% if not member.is_active %} · Nonaktif{% endif %}</li>
+        {% else %}<li>Tidak ada anggota</li>{% endfor %}</ul>
+        <form method="post" action="/admin/company/{{ c.id }}/verify">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Verifikasi perusahaan</button></form>
+        <form method="post" action="/admin/company/{{ c.id }}/reject">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>Alasan penolakan</label><input name="reason" maxlength="400" required>
+        <button class="secondary">Tolak perusahaan</button></form></article>
+        {% else %}<p>Tidak ada perusahaan yang sedang menunggu verifikasi.</p>{% endfor %}
+        </section>"""
+        return page("Verifikasi Perusahaan", body, companies=companies)
+
     @app.get("/admin")
     @role_required("admin")
     def admin_dashboard():
@@ -3670,7 +3703,7 @@ def create_app(test_config=None):
         companies = company_query.order_by(Company.created_at.desc()).limit(100).all()
         listings = listing_query.order_by(Listing.created_at.desc()).limit(100).all()
         disputes = Dispute.query.filter(Dispute.status.in_(("open", "under_review"))).order_by(Dispute.created_at.asc()).limit(100).all()
-        return page("Admin", """<h1>Admin Control Center</h1><p><a class="btn" href="/admin/audit">Lihat audit trail</a> · <a class="btn" href="/admin/audit/export.csv">Ekspor audit CSV</a> · <a class="btn" href="/admin/reports">Laporan operasional</a> · <a class="btn" href="/admin/disputes">Antrean sengketa</a> · <a class="btn" href="/admin/operations">Ringkasan operasional</a></p>
+        return page("Admin", """<h1>Admin Control Center</h1><p><a class="btn" href="/admin/verifications">Antrean verifikasi perusahaan</a> · <a class="btn" href="/admin/audit">Lihat audit trail</a> · <a class="btn" href="/admin/audit/export.csv">Ekspor audit CSV</a> · <a class="btn" href="/admin/reports">Laporan operasional</a> · <a class="btn" href="/admin/disputes">Antrean sengketa</a> · <a class="btn" href="/admin/operations">Ringkasan operasional</a></p>
         <form method="get" class="panel"><label>Pencarian perusahaan / listing / lokasi</label><input name="q" value="{{ search_text }}" maxlength="100" placeholder="Nama perusahaan, excavator, spare part, kota">
         <div class="grid"><div><label>Status perusahaan</label><select name="company_status"><option value="">Semua</option>{% for s in ['pending','verified','rejected','suspended'] %}<option value="{{ s }}" {% if company_status == s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></div>
         <div><label>Status listing</label><select name="listing_status"><option value="">Semua</option>{% for s in ['pending_review','published','paused','rejected'] %}<option value="{{ s }}" {% if listing_status == s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></div></div><button>Filter data</button> <a href="/admin">Reset</a>
