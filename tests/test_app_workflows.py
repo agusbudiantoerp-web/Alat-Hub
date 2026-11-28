@@ -1423,7 +1423,7 @@ def test_order_milestone_updates_are_role_scoped_and_audited(client, app):
         rfq = RFQ(buyer_company_id=buyer.company_id, title="Rental excavator",
             category="Excavator", description="Rental unit", quantity=1, unit="unit",
             province="Kalimantan Timur", city="Balikpapan")
-        db.session.add_all([supplier_company, supplier, rfq])
+        db.session.add_all([supplier_company, supplier, supplier_finance, rfq])
         db.session.flush()
         quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
             unit_price=1000000, lead_time="3 hari", valid_until=date.today()+timedelta(days=7))
@@ -2827,6 +2827,9 @@ def test_warranty_claim_requires_buyer_supplier_workflow_and_records_history(cli
         supplier = User(email="warranty-supplier@company.test", role="supplier",
             company=supplier_company)
         supplier.set_password("correct-horse-battery-staple")
+        supplier_finance = User(email="warranty-supplier-finance@company.test",
+            role="supplier", company_id=supplier_company.id, company_role="finance")
+        supplier_finance.set_password("supplier-finance-password-long")
         staff = User(email="warranty-buyer-staff@company.test", role="buyer",
             company_id=buyer.company_id, company_role="staff")
         staff.set_password("buyer-staff-password-long")
@@ -2864,6 +2867,20 @@ def test_warranty_claim_requires_buyer_supplier_workflow_and_records_history(cli
         claim = WarrantyClaim.query.filter_by(order_id=order_id).one()
         claim_id = claim.id
         assert claim.status == "open"
+
+    supplier_finance_client = app.test_client()
+    supplier_finance_client.post("/login", data={
+        "email": "warranty-supplier-finance@company.test",
+        "password": "supplier-finance-password-long",
+    })
+    finance_claim_page = supplier_finance_client.get(f"/orders/{order_id}/warranty")
+    assert finance_claim_page.status_code == 200
+    assert b"Jabatan akun Anda hanya dapat melihat klaim garansi" in finance_claim_page.data
+    assert b'<form method="post"' not in finance_claim_page.data
+    assert supplier_finance_client.post(f"/orders/{order_id}/warranty", data={
+        "action": "supplier_response", "claim_id": str(claim_id),
+        "status": "under_review", "resolution": "Finance mencoba merespons klaim.",
+    }).status_code == 403
 
     supplier_client = app.test_client()
     supplier_client.post("/login", data={
