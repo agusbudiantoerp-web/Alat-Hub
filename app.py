@@ -2767,7 +2767,8 @@ def create_app(test_config=None):
     @app.post("/orders/<int:order_id>/status")
     @login_required
     def update_order_status(order_id):
-        order = db.get_or_404(Order, order_id)
+        # Serialize lifecycle transitions against payment/refund operations.
+        order = Order.query.filter_by(id=order_id).with_for_update().populate_existing().first_or_404()
         target = request.form.get("status", "")
         try:
             reason = bounded_platform_text(request.form.get("reason"), "Alasan perubahan", 1000)
@@ -2855,7 +2856,8 @@ def create_app(test_config=None):
     @login_required
     @limiter.limit("10 per hour")
     def upload_order_document(order_id):
-        order = db.get_or_404(Order, order_id)
+        # Keep document uploads consistent with cancellation and payment review.
+        order = Order.query.filter_by(id=order_id).with_for_update().populate_existing().first_or_404()
         if current_user.role not in ("buyer", "supplier") or current_user.company_id not in (
             order.buyer_company_id, order.supplier_company_id
         ):
@@ -2945,7 +2947,8 @@ def create_app(test_config=None):
     @login_required
     @limiter.limit("30 per hour")
     def create_order_update(order_id):
-        order = db.get_or_404(Order, order_id)
+        # Serialize fulfillment updates against refund initiation and order closure.
+        order = Order.query.filter_by(id=order_id).with_for_update().populate_existing().first_or_404()
         is_buyer = current_user.company_id == order.buyer_company_id
         is_supplier = current_user.company_id == order.supplier_company_id
         if not (is_buyer or is_supplier) or current_user.role not in ("buyer", "supplier"):
