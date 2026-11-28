@@ -4015,6 +4015,12 @@ def test_admin_dispute_resolution_updates_state_and_audit_trail(client, app):
         db.session.commit()
         order_id, dispute_id = order.id, dispute.id
 
+    # A buyer participant must not be able to impersonate the platform dispute reviewer.
+    forbidden = client.post(f"/admin/dispute/{dispute_id}/resolve", data={
+        "status": "resolved", "resolution_note": "Unauthorized decision attempt",
+    })
+    assert forbidden.status_code == 403
+
     admin_client = app.test_client()
     admin_client.post("/login", data={
         "email": "admin@alathub.test", "password": "admin-password-very-long",
@@ -4023,6 +4029,13 @@ def test_admin_dispute_resolution_updates_state_and_audit_trail(client, app):
         "status": "resolved", "resolution_note": "Penyelesaian disepakati dan diverifikasi admin",
     })
     assert response.status_code == 302
+
+    # A resolved dispute is terminal: repeated or stale admin submissions conflict.
+    repeated = admin_client.post(f"/admin/dispute/{dispute_id}/resolve", data={
+        "status": "rejected", "resolution_note": "Stale conflicting decision",
+    })
+    assert repeated.status_code == 409
+
     with app.app_context():
         dispute = db.session.get(Dispute, dispute_id)
         assert dispute.status == "resolved"
