@@ -53,3 +53,16 @@ Gunakan checklist ini bersama pemilik deployment dan operator. Jangan menandai i
 - [ ] Uji race undangan tim pada PostgreSQL: dua undangan email sama dan suspend perusahaan vs pembuatan undangan; pastikan unique partial index mencegah duplikasi dan konflik ditangani tanpa HTTP 500.
 - [ ] Uji settlement komisi bersamaan dengan perubahan lifecycle order pada PostgreSQL; seluruh write ledger harus mengunci Order lalu CommissionLedger, dan mismatch supplier pada ledger harus menolak settlement maupun statement.
 - [ ] Negative test pembayaran: pengajuan konfirmasi hanya boleh pada order `created`/`supplier_confirmed`; request setelah fulfillment dimulai/selesai atau setelah refund tercatat harus ditolak.
+
+### Audit isolasi tenant dan permukaan publik — 28 November 2026
+
+- [ ] Verifikasi ulang pada PostgreSQL bahwa order detail, invoice, delivery, warranty, dispute, order messages, updates, pembayaran, dan dokumen privat menolak perusahaan di luar buyer/supplier yang terkait.
+- [ ] Verifikasi bahwa unduhan dokumen selalu membatasi pasangan order_id + document_id sebelum mengakses private object storage.
+- [ ] Verifikasi marketplace hanya menampilkan listing published milik perusahaan verified; profil supplier publik hanya menampilkan listing aktif dan tidak menampilkan email/telepon.
+- [ ] Verifikasi RFQ messaging hanya tersedia bagi buyer, supplier eligible saat RFQ open, atau supplier pemenang setelah award; uji invitation withdrawn/declined/expired dan perubahan compliance perusahaan.
+- [ ] Verifikasi laporan operasional dan audit CSV hanya dapat diakses admin, aman dari formula injection, dan tidak mengekspor isi pesan privat atau uraian sengketa.
+- [ ] Jalankan negative tests lintas perusahaan dan seluruh kombinasi role internal untuk setiap sensitive read/write endpoint; cakupan saat ini belum merupakan audit route menyeluruh.
+
+Catatan audit sumber 28 November 2026 tersedia pada docs/SECURITY_REVIEW.md. Review mencatat cakupan kontrol dan regression test yang telah ada, tetapi bukan penetration test dan bukan bukti pengujian telah lulus.
+
+**Status go-live tetap NO-GO** sampai CI memperoleh runner dan seluruh langkah migration/schema/compile/pytest sukses, concurrency matrix PostgreSQL 16 selesai, serta infrastruktur, backup/restore, monitoring, dukungan, dan dokumen legal siap. Run 46107571450 untuk source HEAD 956b4f4b15a6eea6c8211a9e221285ad47106d8b berakhir failure dengan job tanpa step/log yang dapat diperiksa; hasil tersebut tidak boleh ditafsirkan sebagai kegagalan pytest atau keberhasilan test.
