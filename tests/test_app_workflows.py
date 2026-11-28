@@ -918,18 +918,21 @@ def test_suspended_rfq_message_sender_is_rejected_after_compliance_lock(client, 
             province="Kalimantan Timur", city="Balikpapan")
         db.session.add_all([listing, rfq])
         db.session.commit()
-        supplier_id, rfq_id = supplier.id, rfq.id
-        supplier.company.verification_status = "suspended"
-        # Isolate the route-level compliance guard from the login guard.
-        supplier.is_active = True
-        db.session.commit()
+        rfq_id = rfq.id
 
+    # Establish a valid session while the supplier is verified, then suspend
+    # the company mid-session to exercise the write-route compliance recheck.
     supplier_client = app.test_client()
     login = supplier_client.post("/login", data={
         "email": "rfq-lock-supplier@company.test",
         "password": "correct-horse-battery-staple",
     })
     assert login.status_code == 302
+    with app.app_context():
+        supplier = User.query.filter_by(email="rfq-lock-supplier@company.test").one()
+        supplier.company.verification_status = "suspended"
+        db.session.commit()
+
     response = supplier_client.post(f"/rfq/{rfq_id}/messages", data={
         "body": "Mohon konfirmasi ketersediaan unit.",
     })
