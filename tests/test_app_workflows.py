@@ -3912,3 +3912,21 @@ def test_order_workspace_and_actions_are_isolated_from_unrelated_buyer(client, a
         "category": "other", "description": "Tidak berhak",
     }).status_code == 404
 
+def test_security_headers_are_present_on_public_responses(client):
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert response.headers["X-Frame-Options"] == "DENY"
+    assert response.headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
+    assert "frame-ancestors 'none'" in response.headers["Content-Security-Policy"]
+    assert "object-src 'none'" in response.headers["Content-Security-Policy"]
+    assert response.headers["Permissions-Policy"] == "camera=(), microphone=(), geolocation=()"
+
+
+def test_authenticated_workspace_responses_are_not_cacheable(client):
+    register(client, "buyer", "cache-protection@company.test", "PT Cache Protection")
+    response = client.get("/dashboard")
+    assert response.status_code == 200
+    assert response.headers["Cache-Control"] == "no-store, private"
+    assert response.headers["Pragma"] == "no-cache"
+
