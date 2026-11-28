@@ -128,7 +128,7 @@ pytest -q
 
 GitHub Actions is configured to run fresh PostgreSQL 16 migrations twice, validate the migrated schema and constraints, compile Python sources, then run the full pytest suite against both SQLite and PostgreSQL 16 on Python 3.11 and 3.12. PostgreSQL is the required production database; SQLite is only the fast regression baseline.
 
-**Verification status (28 November 2026):** the latest inspected workflow run (`46116537417`, source commit `90d2b64ad68e9f05afff7bc4b70d012c663276e2`) ended in failure; both Python matrix jobs failed without exposing step-level logs. This does not establish that pytest failed or passed. Treat CI and PostgreSQL concurrency verification as outstanding until a hosted runner completes the workflow successfully.
+**Verification status (28 November 2026):** the latest inspected workflow run (`46117364899`, source commit `88e8b6cd929190761abe9711aac2110c75113374`) failed before runner allocation: both matrix jobs report `runner_id=0`, empty `steps`, and no runner name. No migration, compile, or pytest command is evidenced as executed. The repository is private; check GitHub Actions availability/entitlement, billing or spending limits, and account/repository Actions settings before treating this as an application test failure. Do not mark CI or PostgreSQL concurrency verification complete until a hosted runner finishes the workflow.
 
 ## Security
 
