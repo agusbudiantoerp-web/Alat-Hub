@@ -85,3 +85,8 @@ Catatan audit sumber 28 November 2026 tersedia pada docs/SECURITY_REVIEW.md. Rev
 - Regression fixtures mencakup clean, malware FOUND, response invalid, terminator hilang, dan framing payload per-chunk 64 KiB dengan panjang network-byte-order.
 - Commit implementation: `4dab22698c238c995f7e2a0863824f2e632d3a07`, delimiter correction: `00f0f8b80b13ac9ba147d2577f1cd2c0b3932ab7`; wire regression test: `a7b04fc0585ebc749b5515a65a98a3a907da260c`, NUL fixture correction: `c05c693eaac1a9d86d7c3940926274cbcbc9b5cd`.
 - Kode dan tes telah terintegrasi; hasil eksekusi belum tersedia karena Actions job runner tidak dialokasikan.
+
+
+### Latest CI runner check — 28 November 2026
+
+Latest runs inspected: `46117569761`, `46117565715`, and `46117554459`. Both matrix jobs report failure with `runner_id=0`, no steps, and no logs URL; the job-log endpoint reports no stored log. This is a pre-runner infrastructure result, not a failing test report. Migration, schema validation, compile, SQLite pytest, and PostgreSQL pytest are all still **unverified**. Track owner action in [GitHub issue #3](https://github.com/agusbudiantoerp-web/Alat-Hub/issues/3). Keep release NO-GO until runner allocation is restored and every CI step passes.
