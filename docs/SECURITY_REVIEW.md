@@ -26,7 +26,7 @@
 
 - Operational reports, audit views, and CSV exports are guarded by the platform-admin role.
 - CSV cells beginning with spreadsheet formula/control prefixes are neutralized.
-- Operational report export excludes private message bodies and dispute descriptions; audit export supports event/date filtering and uses private/no-store response headers.
+- Operational report export excludes private message bodies and dispute descriptions; each record type is capped at 5,000 rows. Audit export supports event/date filtering and is capped at 10,000 rows. Both exports add an explicit truncation notice when a cap is reached and use private/no-store response headers.
 - Regression tests cover non-admin denial, invalid date ranges, formula-safe cells, and exclusion of private dispute content.
 
 ### 4. RFQ communications and order messaging
