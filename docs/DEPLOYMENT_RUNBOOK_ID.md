@@ -117,3 +117,9 @@ Gunakan dua perusahaan berbeda (buyer dan supplier), satu admin, dan data sintet
 - Pada PostgreSQL staging, verifikasi race suspend buyer vs award/decision, suspend supplier vs quote submit/decline, dan dua undangan anggota dengan email yang sama. SQLite tidak membuktikan perilaku row-level lock.
 
 - Mutasi RFQ lain mengikuti lock order RFQ -> Company -> Invitation: buyer close/withdraw mengunci Company buyer; supplier decline mengunci Company supplier. Uji race suspend/reject terhadap masing-masing aksi pada PostgreSQL sebelum go-live.
+
+## Settlement komisi dan isolasi tenant — acceptance tambahan
+
+- Settlement komisi (mark-paid/waive) mengunci Order lebih dahulu, lalu CommissionLedger, sama seperti lifecycle order. Uji request bersamaan dengan completion/cancellation pada PostgreSQL.
+- Statement komisi hanya dapat dibaca supplier yang tercatat pada ledger dan hanya jika supplier pada ledger, order, serta quote konsisten. Data legacy/corrupt yang tidak konsisten harus menghasilkan 404/409 tanpa membuka nama buyer atau detail komersial.
+- Verifikasi referensi pembayaran komisi, alasan waive, dan audit event tercatat tepat satu kali; pembayaran komisi masih pencatatan manual, bukan transfer otomatis.
