@@ -4561,6 +4561,7 @@ def test_private_storage_rejects_partial_s3_credentials(tmp_path):
     (b"stream: OK\0", None),
     (b"stream: Eicar-Test-Signature FOUND\0", ValueError),
     (b"stream: ERROR\0", RuntimeError),
+    (b"stream: OK", RuntimeError),  # missing NUL terminator must fail closed
 ])
 def test_clamav_instream_response_is_interpreted_fail_closed(monkeypatch, response, exception):
     import io
