@@ -77,6 +77,6 @@ def test_rejects_header_injection_in_invitation_fields(monkeypatch):
     monkeypatch.setenv("SMTP_FROM", "noreply@example.com")
     with pytest.raises(ValueError):
         mail_delivery.send_company_invitation_email(
-            "member@example.com\\r\\nBcc: attacker@example.com",
+            "member@example.com\r\nBcc: attacker@example.com",
             "https://example.com/invite/token", "PT Demo", "staff"
         )
