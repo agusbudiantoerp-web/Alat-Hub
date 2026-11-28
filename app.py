@@ -2329,6 +2329,11 @@ def create_app(test_config=None):
         decision = request.form.get("decision", "")
         if rfq.buyer_company_id != current_user.company_id or rfq.status != "open":
             abort(403)
+        buyer_company = Company.query.filter_by(
+            id=rfq.buyer_company_id
+        ).with_for_update().populate_existing().first()
+        if buyer_company is None or buyer_company.verification_status in ("suspended", "rejected"):
+            abort(409, description="Perusahaan buyer tidak lagi memenuhi syarat untuk memproses penawaran.")
         if quote.status not in ("submitted", "revised") or decision not in ("declined", "revision_requested"):
             abort(409)
         from datetime import date
@@ -2355,6 +2360,14 @@ def create_app(test_config=None):
         quote = Quote.query.filter_by(id=quote_id).with_for_update().populate_existing().first_or_404()
         if rfq.buyer_company_id != current_user.company_id or rfq.status != "open" or quote.status not in ("submitted", "revised"):
             abort(403)
+        # Re-read buyer compliance while holding the RFQ lock. A previously
+        # authenticated session must not award a quote after the buyer company
+        # has been suspended or rejected by platform administration.
+        buyer_company = Company.query.filter_by(
+            id=rfq.buyer_company_id
+        ).with_for_update().populate_existing().first()
+        if buyer_company is None or buyer_company.verification_status in ("suspended", "rejected"):
+            abort(409, description="Perusahaan buyer tidak lagi memenuhi syarat untuk menerima penawaran.")
         # A quote may remain in the database after supplier verification is revoked.
         # Re-check the supplier's current eligibility at award time, not only at submission.
         # Refresh and lock supplier compliance state after the RFQ lock. This
