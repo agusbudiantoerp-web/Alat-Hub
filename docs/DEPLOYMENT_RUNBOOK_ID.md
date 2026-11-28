@@ -128,7 +128,7 @@ Gunakan dua perusahaan berbeda (buyer dan supplier), satu admin, dan data sintet
 ## Diagnostik CI GitHub Actions — 28 November 2026
 
 - Workflow menjalankan migration dua kali, pemeriksaan schema PostgreSQL, compileall, lalu suite pytest pada SQLite dan PostgreSQL 16 untuk Python 3.11 dan 3.12.
-- Run terbaru yang diperiksa: `46114001182`, source HEAD `ede56629927771ce791450c95224f874063157d7`. Kedua job berakhir failure tanpa step summary atau URL log (`steps: null`, `logs_url: null`).
+- Run terbaru yang diperiksa: `46117364899`, source HEAD `88e8b6cd929190761abe9711aac2110c75113374`. Kedua job berakhir failure tanpa step summary atau URL log (`steps: null`, `logs_url: null`).
 - Kondisi tersebut belum menunjukkan bahwa perintah migration, compileall, atau pytest sempat berjalan. Jangan menandai tes lulus/gagal berdasarkan status workflow saja.
 - Tindakan operasional: periksa kuota dan kebijakan GitHub Actions, ketersediaan hosted runner, billing/plan, serta status layanan GitHub Actions pada repository/organisasi. Setelah runner tersedia, jalankan ulang commit yang sama dan simpan hasil migration, schema check, SQLite pytest, dan PostgreSQL pytest.
 
@@ -141,3 +141,11 @@ Perubahan status akun anggota platform oleh administrator menggunakan urutan loc
 ## Pesan RFQ dan perubahan compliance perusahaan
 
 POST pesan RFQ mengunci dan membaca ulang RFQ terlebih dahulu, lalu mengunci Company pengirim. Status verified, status award, listing published yang sesuai kategori, cakupan provinsi, dan hak partisipasi dihitung ulang setelah lock. Perusahaan yang disuspensi setelah login tidak boleh mengirim pesan RFQ. Pada PostgreSQL staging, jalankan regression `test_suspended_rfq_message_sender_is_rejected_after_compliance_lock` serta uji race suspend vs POST; pastikan tidak ada RFQMessage, audit event, atau notifikasi yang tersimpan untuk request yang ditolak.
+
+
+### Pembaruan protokol pemindai dokumen — 28 November 2026
+
+- ClamAV INSTREAM adapter sekarang membaca jawaban NUL-terminated dengan batas 4 KiB; tidak lagi menunggu newline/EOF.
+- Regression fixtures mencakup clean, malware FOUND, response invalid, terminator hilang, dan framing payload per-chunk 64 KiB dengan panjang network-byte-order.
+- Commit implementation: `4dab22698c238c995f7e2a0863824f2e632d3a07`, delimiter correction: `00f0f8b80b13ac9ba147d2577f1cd2c0b3932ab7`; wire regression test: `a7b04fc0585ebc749b5515a65a98a3a907da260c`, NUL fixture correction: `c05c693eaac1a9d86d7c3940926274cbcbc9b5cd`.
+- Kode dan tes telah terintegrasi; hasil eksekusi belum tersedia karena Actions job runner tidak dialokasikan.
