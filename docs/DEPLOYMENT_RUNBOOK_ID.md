@@ -20,6 +20,7 @@ Jangan mengganti Redis dengan `memory://`, bucket privat dengan disk ephemeral, 
 Isi melalui dashboard hosting atau secret manager, bukan melalui commit Git:
 
 - `FLASK_ENV=production`
+- Aplikasi production mempercayai tepat satu reverse proxy untuk `X-Forwarded-For` dan `X-Forwarded-Proto`. Pastikan hosting menimpa/membersihkan header forwarded dari klien dan meneruskan skema HTTPS; jangan menambah jumlah proxy tepercaya tanpa memetakan rantai proxy aktual.
 - `SECRET_KEY`: nilai acak kuat, unik untuk production, dan disimpan sebagai secret.
 - `DATABASE_URL`: connection string PostgreSQL dari provider; gunakan koneksi privat/TLS sesuai fasilitas provider.
 - `RATELIMIT_STORAGE_URI`: URL Redis yang dapat dijangkau service (contoh skema TLS: `rediss://...`).
