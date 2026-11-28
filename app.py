@@ -1471,6 +1471,11 @@ def create_app(test_config=None):
         rfq = RFQ.query.filter_by(id=rfq_id).with_for_update().populate_existing().first_or_404()
         if rfq.buyer_company_id != current_user.company_id:
             abort(404)
+        buyer_company = Company.query.filter_by(
+            id=rfq.buyer_company_id
+        ).with_for_update().populate_existing().first()
+        if buyer_company is None or buyer_company.verification_status in ("suspended", "rejected"):
+            abort(409, description="Perusahaan buyer tidak lagi memenuhi syarat untuk menutup RFQ.")
         if rfq.status != "open":
             abort(409, description="Hanya RFQ yang masih terbuka dapat ditutup.")
         if Order.query.filter_by(rfq_id=rfq.id).first():
@@ -1619,6 +1624,11 @@ def create_app(test_config=None):
         rfq = RFQ.query.filter_by(id=rfq_id).with_for_update().populate_existing().first_or_404()
         if rfq.buyer_company_id != current_user.company_id:
             abort(404)
+        buyer_company = Company.query.filter_by(
+            id=rfq.buyer_company_id
+        ).with_for_update().populate_existing().first()
+        if buyer_company is None or buyer_company.verification_status in ("suspended", "rejected"):
+            abort(409, description="Perusahaan buyer tidak lagi memenuhi syarat untuk mengelola undangan.")
         if rfq.status != "open" or Order.query.filter_by(rfq_id=rfq.id).first():
             abort(409, description="Undangan hanya dapat dibatalkan saat RFQ masih terbuka.")
         invitation = RFQInvitation.query.filter_by(
@@ -1646,6 +1656,11 @@ def create_app(test_config=None):
         # Keep the RFQ-first lock order consistent with close, quote submission,
         # and award so a decline cannot race past RFQ closure on PostgreSQL.
         rfq = RFQ.query.filter_by(id=rfq_id).with_for_update().populate_existing().first_or_404()
+        supplier_company = Company.query.filter_by(
+            id=current_user.company_id
+        ).with_for_update().populate_existing().first_or_404()
+        if supplier_company.verification_status in ("suspended", "rejected"):
+            abort(409, description="Perusahaan supplier tidak lagi memenuhi syarat untuk merespons undangan.")
         if rfq.status != "open":
             abort(409, description="RFQ sudah ditutup; undangan tidak lagi dapat ditolak.")
         invitation = RFQInvitation.query.filter_by(
