@@ -131,3 +131,8 @@ Gunakan dua perusahaan berbeda (buyer dan supplier), satu admin, dan data sintet
 - Run terbaru yang diperiksa: `46110824341`, source HEAD `84f8c12eb2a96e14c41343f41fe5054f1a174f27`. Kedua job berakhir failure tanpa step summary atau URL log (`steps: null`, `logs_url: null`).
 - Kondisi tersebut belum menunjukkan bahwa perintah migration, compileall, atau pytest sempat berjalan. Jangan menandai tes lulus/gagal berdasarkan status workflow saja.
 - Tindakan operasional: periksa kuota dan kebijakan GitHub Actions, ketersediaan hosted runner, billing/plan, serta status layanan GitHub Actions pada repository/organisasi. Setelah runner tersedia, jalankan ulang commit yang sama dan simpan hasil migration, schema check, SQLite pytest, dan PostgreSQL pytest.
+
+
+## Admin member status mutation lock order
+
+Perubahan status akun anggota platform oleh administrator menggunakan urutan lock Company -> User, konsisten dengan suspend/restore perusahaan yang mengunci Company sebelum memperbarui baris User. Route membaca ulang kedua baris setelah lock, menolak perubahan jika perusahaan bukan verified, lalu menulis audit event dalam transaksi yang sama. Jalankan regression `test_admin_member_status_change_rejects_suspended_company_even_if_member_session_is_active` dan concurrency test pada PostgreSQL sebelum rilis.
