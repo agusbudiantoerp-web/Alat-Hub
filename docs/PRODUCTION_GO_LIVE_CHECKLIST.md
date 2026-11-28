@@ -68,7 +68,7 @@ Catatan audit sumber 28 November 2026 tersedia pada docs/SECURITY_REVIEW.md. Rev
 
 - [ ] CI kini menjalankan suite pytest dua kali: SQLite untuk regression baseline dan PostgreSQL 16 untuk menguji jalur aplikasi pada backend produksi. Fixture aplikasi memakai ALATHUB_TEST_DATABASE_URL untuk pemilihan backend; hasil PostgreSQL tetap belum terverifikasi sampai runner aktif menyelesaikan seluruh test.
 
-**Status go-live tetap NO-GO** sampai CI memperoleh runner dan seluruh langkah migration/schema/compile/pytest sukses, concurrency matrix PostgreSQL 16 selesai, serta infrastruktur, backup/restore, monitoring, dukungan, dan dokumen legal siap. Run 46114001182 untuk source HEAD `ede56629927771ce791450c95224f874063157d7` berakhir failure pada kedua job matrix (Python 3.11 dan 3.12), tetapi GitHub mengembalikan `steps: null` dan `logs_url: null`; hasil tersebut tidak boleh ditafsirkan sebagai kegagalan pytest atau keberhasilan test. Periksa ketersediaan/entitlement GitHub-hosted runner sebelum mengubah kode aplikasi atau mengulang workflow.
+**Status go-live tetap NO-GO** sampai CI memperoleh runner dan seluruh langkah migration/schema/compile/pytest sukses, concurrency matrix PostgreSQL 16 selesai, serta infrastruktur, backup/restore, monitoring, dukungan, dan dokumen legal siap. Run 46117364899 untuk source HEAD `88e8b6cd929190761abe9711aac2110c75113374` berakhir failure pada kedua job matrix (Python 3.11 dan 3.12), tetapi GitHub mengembalikan `steps: null` dan `logs_url: null`; hasil tersebut tidak boleh ditafsirkan sebagai kegagalan pytest atau keberhasilan test. Periksa ketersediaan/entitlement GitHub-hosted runner sebelum mengubah kode aplikasi atau mengulang workflow.
 
 
 - [ ] Admin member status race: perubahan status anggota memakai lock Company -> User; uji restore/suspend anggota bersamaan dengan suspend/restore perusahaan pada PostgreSQL. Pastikan status perusahaan non-verified tidak dapat menghasilkan akun anggota aktif.
@@ -77,3 +77,11 @@ Catatan audit sumber 28 November 2026 tersedia pada docs/SECURITY_REVIEW.md. Rev
 - [ ] Uji isolasi notifikasi lintas akun: inbox hanya menampilkan notifikasi penerima aktif; POST tandai-dibaca untuk ID milik akun lain harus 404 dan tidak mengubah status notifikasi.
 - [ ] Uji konfigurasi cookie sesi production: `FLASK_ENV=production` menghasilkan `SESSION_COOKIE_SECURE=True`, dengan override eksplisit hanya untuk test yang memang memerlukannya.
 - [ ] Uji race pesan RFQ pada PostgreSQL: suspend/reject perusahaan pengirim vs POST pesan; route harus mengunci RFQ lalu Company pengirim, membaca ulang status verified dan kelayakan peserta setelah lock, serta tidak membuat pesan/notifikasi/audit untuk pengirim non-verified.
+
+
+### Pembaruan protokol pemindai dokumen — 28 November 2026
+
+- ClamAV INSTREAM adapter sekarang membaca jawaban NUL-terminated dengan batas 4 KiB; tidak lagi menunggu newline/EOF.
+- Regression fixtures mencakup clean, malware FOUND, response invalid, terminator hilang, dan framing payload per-chunk 64 KiB dengan panjang network-byte-order.
+- Commit implementation: `4dab22698c238c995f7e2a0863824f2e632d3a07`, delimiter correction: `00f0f8b80b13ac9ba147d2577f1cd2c0b3932ab7`; wire regression test: `a7b04fc0585ebc749b5515a65a98a3a907da260c`, NUL fixture correction: `c05c693eaac1a9d86d7c3940926274cbcbc9b5cd`.
+- Kode dan tes telah terintegrasi; hasil eksekusi belum tersedia karena Actions job runner tidak dialokasikan.
