@@ -1480,11 +1480,13 @@ def create_app(test_config=None):
         <p><strong>Estimasi total: Rp {{ quote_items_subtotal(q) + (q.tax_amount or 0) + (q.delivery_charge or 0) }}</strong></p>
         <h4>Rincian harga item</h4><ul>{% for line in q.items %}<li>{{ line.description }} — {{ line.quantity }} {{ line.unit }} × Rp {{ line.unit_price }} = <b>Rp {{ line.line_total }}</b></li>{% endfor %}</ul>
         <p>Garansi / purna jual: {{ q.warranty_terms }}</p><p>Lead time: {{ q.lead_time }} · Berlaku sampai: {{ q.valid_until }} · Status: {% if q.valid_until < today and q.status in ['submitted','revised'] %}<strong>Kedaluwarsa</strong>{% else %}{{ q.status }}{% endif %}</p><p>{{ q.notes }}</p>
-        {% if q.status in ['submitted','revised'] and rfq.status == 'open' and q.valid_until >= today and current_user.company_role in ['owner', 'admin', 'procurement'] %}<div class="grid">
+        {% if q.status in ['submitted','revised'] and rfq.status == 'open' and q.valid_until >= today %}
+        {% if current_user.company_role in ['owner', 'admin', 'procurement'] %}<div class="grid">
         <form method="post" action="/buyer/quote/{{ q.id }}/accept"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Terima penawaran</button></form>
         <form method="post" action="/buyer/quote/{{ q.id }}/decision"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button name="decision" value="revision_requested">Minta revisi</button></form>
         <form method="post" action="/buyer/quote/{{ q.id }}/decision"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button name="decision" value="declined">Tolak penawaran</button></form>
-        </div>{% else %}<p class="muted">Jabatan akun Anda hanya dapat melihat rincian penawaran; keputusan komersial tersedia bagi Owner, Admin, atau Procurement.</p>{% endif %}</article>
+        </div>{% else %}<p class="muted">Jabatan akun Anda hanya dapat melihat rincian penawaran; keputusan komersial tersedia bagi Owner, Admin, atau Procurement.</p>{% endif %}
+        {% endif %}</article>
         {% else %}<p>Belum ada penawaran.</p>{% endfor %}""", rfq=rfq, quotes=quotes,
             eligible_suppliers=eligible_suppliers)
 
