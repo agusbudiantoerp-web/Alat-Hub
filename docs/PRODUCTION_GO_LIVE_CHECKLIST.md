@@ -22,7 +22,7 @@ Gunakan checklist ini bersama pemilik deployment dan operator. Jangan menandai i
 - [ ] Redis shared tersedia dan `RATELIMIT_STORAGE_URI` memakai Redis/TLS yang benar.
 - [ ] Private S3-compatible bucket dibuat; public access diblokir, lifecycle/retention dan backup ditetapkan. Custom endpoint wajib HTTPS.
 - [ ] Access key disimpan di secret manager/hosting env, tidak di repository atau log.
-- [ ] ClamAV daemon reachable dari web service dan scan test clean/EICAR dilakukan dalam lingkungan terkendali.
+- [ ] ClamAV daemon reachable dari web service; adapter INSTREAM diuji untuk respons clean, malware FOUND, respons invalid, dan scanner unavailable; scan EICAR dilakukan dalam lingkungan terkendali.
 - [ ] `SECRET_KEY` kuat dan unik; HTTPS, secure cookies, domain, email/support ownership ditetapkan.
 - [ ] Monitoring, error alert, resource limits, uptime check, dan log retention dikonfigurasi.
 
