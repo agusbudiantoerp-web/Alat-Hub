@@ -3636,3 +3636,141 @@ def test_inactive_inviter_cannot_redeem_outstanding_company_invitation(client, a
     assert app.test_client().get(f"/company/invitation/{token}").status_code == 404
     with app.app_context():
         assert User.query.filter_by(email="new-staff@company.test").count() == 0
+
+
+def test_company_owner_can_deactivate_and_reactivate_member_without_overriding_platform_suspension(client, app):
+    import re
+
+    register(client, "buyer", "member-access-owner@company.test", "PT Member Access")
+    invitation_response = client.post("/company/team/invite", data={
+        "email": "member-access-staff@company.test", "company_role": "staff",
+    }, follow_redirects=True)
+    match = re.search(
+        r"http://localhost/company/invitation/([A-Za-z0-9_-]+)",
+        invitation_response.get_data(as_text=True),
+    )
+    assert match
+    member_client = app.test_client()
+    accepted = member_client.post(
+        f"/company/invitation/{match.group(1)}",
+        data={"password": "member-access-password-long"},
+    )
+    assert accepted.status_code == 302
+
+    with app.app_context():
+        owner = User.query.filter_by(email="member-access-owner@company.test").one()
+        member = User.query.filter_by(email="member-access-staff@company.test").one()
+        member_id = member.id
+        owner_id = owner.id
+        outsider_company = Company(name="PT Other Company", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        outsider = User(email="other-owner@company.test", role="buyer",
+            company=outsider_company)
+        outsider.set_password("other-owner-password-long")
+        db.session.add_all([outsider_company, outsider])
+        db.session.commit()
+
+    assert client.post(f"/company/team/member/{owner_id}/status", data={
+        "action": "deactivate",
+    }).status_code == 409
+
+    outsider_client = app.test_client()
+    outsider_client.post("/login", data={
+        "email": "other-owner@company.test",
+        "password": "other-owner-password-long",
+    })
+    assert outsider_client.post(f"/company/team/member/{member_id}/status", data={
+        "action": "deactivate",
+    }).status_code == 404
+
+    disabled = client.post(f"/company/team/member/{member_id}/status", data={
+        "action": "deactivate",
+    })
+    assert disabled.status_code == 302
+    assert member_client.get("/dashboard").status_code == 302
+    assert member_client.post("/login", data={
+        "email": "member-access-staff@company.test",
+        "password": "member-access-password-long",
+    }).status_code == 200
+
+    with app.app_context():
+        member = db.session.get(User, member_id)
+        assert member.is_active is True
+        assert member.company_member_active is False
+        assert AuditLog.query.filter_by(
+            event="COMPANY_MEMBER_ACCESS_DISABLED", object_id=member_id
+        ).count() == 1
+
+    assert client.post(f"/company/team/member/{member_id}/status", data={
+        "action": "reactivate",
+    }).status_code == 302
+    assert member_client.post("/login", data={
+        "email": "member-access-staff@company.test",
+        "password": "member-access-password-long",
+    }).status_code == 302
+    with app.app_context():
+        assert db.session.get(User, member_id).company_member_active is True
+
+
+def test_company_admin_cannot_deactivate_another_company_admin(client, app):
+    import re
+
+    register(client, "buyer", "admin-access-owner@company.test", "PT Admin Access")
+    invitation_links = []
+    for email in ("first-admin@company.test", "second-admin@company.test"):
+        response = client.post("/company/team/invite", data={
+            "email": email, "company_role": "admin",
+        }, follow_redirects=True)
+        match = re.search(
+            r"http://localhost/company/invitation/([A-Za-z0-9_-]+)",
+            response.get_data(as_text=True),
+        )
+        assert match
+        invitation_links.append(match.group(1))
+
+    for email, token in zip(("first-admin@company.test", "second-admin@company.test"), invitation_links):
+        member_client = app.test_client()
+        member_client.post(f"/company/invitation/{token}", data={
+            "password": "member-admin-password-long",
+        })
+
+    with app.app_context():
+        second_admin_id = User.query.filter_by(email="second-admin@company.test").one().id
+
+    first_admin_client = app.test_client()
+    first_admin_client.post("/login", data={
+        "email": "first-admin@company.test",
+        "password": "member-admin-password-long",
+    })
+    assert first_admin_client.post(
+        f"/company/team/member/{second_admin_id}/status",
+        data={"action": "deactivate"},
+    ).status_code == 403
+
+
+def test_company_member_access_migration_is_idempotent_after_metadata_baseline(app):
+    import importlib.util
+    from pathlib import Path
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    import sqlalchemy as sa
+
+    migration_path = (
+        Path(__file__).resolve().parents[1]
+        / "migrations"
+        / "versions"
+        / "0012_company_member_access.py"
+    )
+    spec = importlib.util.spec_from_file_location(
+        "alathub_migration_0012_company_member_access", migration_path
+    )
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+
+    with app.app_context():
+        with db.engine.begin() as connection:
+            migration.op = Operations(MigrationContext.configure(connection))
+            migration.upgrade()
+            migration.upgrade()
+            columns = {item["name"] for item in sa.inspect(connection).get_columns("user")}
+            assert "company_member_active" in columns
