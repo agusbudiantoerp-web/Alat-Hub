@@ -6,7 +6,7 @@ Gunakan checklist ini bersama pemilik deployment dan operator. Jangan menandai i
 - [ ] Branch/commit release ditentukan dan source ditinjau.
 - [ ] GitHub Actions memperoleh runner; compile dan seluruh pytest selesai dengan status sukses.
 - [ ] Integration test PostgreSQL dan E2E buyer → supplier → admin → order → payment → dispute/refund dijalankan.
-- [ ] Negative authorization tests: user dari company lain, role salah, user suspended, akses dokumen dan invoice.
+- [ ] Negative authorization tests: user dari company lain, role salah, user suspended/nonaktif oleh perusahaan, akses dokumen dan invoice.
 - [ ] Security review seluruh POST/write routes, CSRF, input/contact guard, rate limit, file upload, dan exports.
 - [ ] Dependensi ditinjau dan vulnerability scan dilakukan.
 
