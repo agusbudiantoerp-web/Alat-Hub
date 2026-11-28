@@ -775,6 +775,24 @@ def create_app(test_config=None):
     csrf.init_app(app)
     limiter.init_app(app)
 
+    @app.get("/health/live")
+    def health_live():
+        # Liveness must not depend on downstream services; it only confirms
+        # that the WSGI process can serve requests.
+        return {"status": "alive"}, 200
+
+    @app.get("/health/ready")
+    def health_ready():
+        # Readiness checks the critical relational store without exposing
+        # connection details, exception text, or environment configuration.
+        try:
+            db.session.execute(text("SELECT 1"))
+        except Exception:
+            db.session.rollback()
+            app.logger.warning("Readiness check failed: database unavailable.")
+            return {"status": "not_ready"}, 503
+        return {"status": "ready"}, 200
+
     @app.before_request
     def enforce_active_account():
         if current_user.is_authenticated and (
