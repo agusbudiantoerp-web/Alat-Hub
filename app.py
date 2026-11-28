@@ -1837,7 +1837,7 @@ def create_app(test_config=None):
             and eligible_listing is not None
             and rfq.status == "open"
         )
-        if not (is_buyer or is_awarded_supplier or is_eligible_supplier):
+        if request.method == "GET" and not (is_buyer or is_awarded_supplier or is_eligible_supplier):
             abort(404)
         if request.method == "POST":
             # Serialize RFQ communication against closure/award and company
