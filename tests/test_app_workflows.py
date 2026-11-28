@@ -3589,3 +3589,27 @@ def test_company_invitation_cannot_be_accepted_after_company_suspension(client, 
     with app.app_context():
         assert User.query.filter_by(email="future-member@company.test").count() == 0
         assert CompanyInvitation.query.one().status == "pending"
+
+
+def test_inactive_inviter_cannot_redeem_outstanding_company_invitation(client, app):
+    import re
+
+    register(client, "buyer", "inactive-inviter@company.test", "PT Inactive Inviter")
+    response = client.post("/company/team/invite", data={
+        "email": "new-staff@company.test", "company_role": "staff",
+    }, follow_redirects=True)
+    match = re.search(
+        r"http://localhost/company/invitation/([A-Za-z0-9_-]+)",
+        response.get_data(as_text=True),
+    )
+    assert match
+    token = match.group(1)
+
+    with app.app_context():
+        inviter = User.query.filter_by(email="inactive-inviter@company.test").one()
+        inviter.is_active = False
+        db.session.commit()
+
+    assert app.test_client().get(f"/company/invitation/{token}").status_code == 404
+    with app.app_context():
+        assert User.query.filter_by(email="new-staff@company.test").count() == 0
