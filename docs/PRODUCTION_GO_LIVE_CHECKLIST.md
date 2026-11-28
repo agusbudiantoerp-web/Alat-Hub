@@ -44,6 +44,7 @@ Gunakan checklist ini bersama pemilik deployment dan operator. Jangan menandai i
 **Catatan:** pembayaran saat ini adalah pencatatan manual, bukan payment gateway/escrow. Contact filtering mengurangi kebocoran tetapi tidak menjamin buyer dan supplier tidak akan bypass. Jangan mengiklankan jaminan yang belum disediakan sistem.
 
 - [ ] Uji race moderasi listing pada PostgreSQL: pause/resubmit supplier berhadapan dengan publish/reject admin; pastikan hanya satu transisi sah yang tersimpan dan audit trail konsisten.
+- [ ] Uji race compliance listing pada PostgreSQL: pembuatan/resubmit/publish listing harus mengunci dan membaca ulang Company; suspend/reject perusahaan yang menang lock lebih dahulu tidak boleh meninggalkan listing baru yang dapat dipublikasikan.
 - [ ] Uji pengiriman ulang keputusan moderasi listing: publish/reject atas listing yang sudah berubah status harus menghasilkan konflik tanpa audit event duplikat.
 - [ ] Uji race publikasi RFQ vs suspend/reject buyer dan pengiriman undangan RFQ vs suspend/reject supplier pada PostgreSQL; setiap aksi harus membaca ulang status compliance setelah lock dan menolak aksi yang tidak lagi memenuhi syarat.
 - [ ] Uji race fulfillment pada PostgreSQL: create/update delivery, goods receipt, warranty claim/response vs cancel/complete order, payment review, dan refund; semua mutasi harus mengunci parent order lebih dahulu lalu row turunan.
