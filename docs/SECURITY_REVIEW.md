@@ -35,6 +35,8 @@
 - RFQ message writes lock and refresh the RFQ first, then lock and refresh the sender Company; verification status, award participation, listing eligibility, service-area coverage, and RFQ state are re-read after the locks. A suspended company with an already-authenticated session cannot continue sending messages.
 - After award, buyer messaging is restricted to the awarded supplier; suppliers message the buyer company.
 - Order messaging is restricted to buyer/supplier participants and allowed internal company roles.
+- Notification inbox and single-item read actions are scoped to the authenticated recipient; regression coverage rejects cross-user reads without changing the owner's notification state. Legacy notification targets are revalidated before rendering.
+- Secure session-cookie default follows the effective Flask environment (`FLASK_ENV=production`), while an explicit configuration override remains available for controlled test/deployment setups.
 - Continue adversarial tests for withdrawn/expired invitations, suspended companies, stale eligibility, and cross-company message IDs on PostgreSQL.
 
 ### 5. Payment, refund, commission, and lifecycle consistency
