@@ -4651,3 +4651,55 @@ def test_clamav_instream_wire_protocol_uses_length_prefixed_chunks(monkeypatch):
     assert connection.sent[1] == struct.pack("!I", 64 * 1024) + content[:64 * 1024]
     assert connection.sent[2] == struct.pack("!I", 17) + content[64 * 1024:]
     assert connection.sent[3] == struct.pack("!I", 0)
+
+
+def test_company_invitation_uses_configured_mail_delivery(client, app, monkeypatch):
+    import re
+    import app as app_module
+
+    sent = []
+    def fake_send(recipient, invitation_url, company_name, company_role):
+        sent.append((recipient, invitation_url, company_name, company_role))
+        return True
+
+    monkeypatch.setattr(app_module, "send_company_invitation_email", fake_send)
+    register(client, "buyer", "smtp-owner@company.test", "PT SMTP Owner")
+    response = client.post("/company/team/invite", data={
+        "email": "smtp-member@company.test", "company_role": "finance",
+    }, follow_redirects=True)
+    assert response.status_code == 200
+    assert "berhasil dikirim ke email" in response.get_data(as_text=True)
+    assert len(sent) == 1
+    assert sent[0][0] == "smtp-member@company.test"
+    assert sent[0][1].startswith("http://localhost/company/invitation/")
+    assert sent[0][2] == "PT SMTP Owner"
+    assert sent[0][3] == "finance"
+    with app.app_context():
+        invitation = CompanyInvitation.query.filter_by(email="smtp-member@company.test").one()
+        assert invitation.status == "pending"
+
+
+def test_company_invitation_mail_failure_keeps_manual_link_and_hides_error(
+    client, app, monkeypatch
+):
+    import re
+    import app as app_module
+
+    def broken_send(*args, **kwargs):
+        raise app_module.MailDeliveryError("SMTP password and server detail must stay private")
+
+    monkeypatch.setattr(app_module, "send_company_invitation_email", broken_send)
+    register(client, "buyer", "smtp-fallback-owner@company.test", "PT SMTP Fallback")
+    response = client.post("/company/team/invite", data={
+        "email": "fallback-member@company.test", "company_role": "staff",
+    }, follow_redirects=True)
+    body = response.get_data(as_text=True)
+    assert response.status_code == 200
+    assert "bagikan tautan privat" in body
+    assert "SMTP password and server detail" not in body
+    match = re.search(r"http://localhost/company/invitation/([A-Za-z0-9_-]+)", body)
+    assert match
+    with app.app_context():
+        invitation = CompanyInvitation.query.filter_by(email="fallback-member@company.test").one()
+        assert invitation.status == "pending"
+        assert invitation.token_hash != match.group(1)
