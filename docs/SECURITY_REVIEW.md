@@ -45,7 +45,7 @@
 
 ## Current known release blockers
 
-1. **CI is unverified.** Latest run 46107571450 for the reviewed HEAD concluded failure. Both matrix jobs are returned without step summaries or readable logs. The result cannot be interpreted as a pytest failure or success. A successful run with actual runner allocation, migration, schema check, compile, and pytest steps is required.
+1. **CI is unverified.** Latest run 46107571450 for the reviewed source HEAD concluded failure. Both matrix jobs are returned without step summaries or readable logs. The result cannot be interpreted as a pytest failure or success. The workflow has now been expanded to run the full application suite on both SQLite and PostgreSQL 16, in addition to migration/schema checks; this new PostgreSQL test path is not verified until a runner completes it.
 2. **PostgreSQL race verification is outstanding.** Run the concurrency matrix on PostgreSQL 16 staging; SQLite does not implement equivalent row-level locking semantics.
 3. **Infrastructure is not provisioned by this repository.** Production requires PostgreSQL, shared Redis, private S3-compatible object storage, reachable ClamAV, secrets, HTTPS/domain, monitoring, backups, and a verified restore drill.
 4. **External operational services are not configured.** Email/SMS/push delivery, support ownership, incident response, and legal/privacy/retention terms need operational setup and approval.
