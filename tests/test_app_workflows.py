@@ -4540,3 +4540,58 @@ def test_private_storage_rejects_partial_s3_credentials(tmp_path):
     with pytest.raises(RuntimeError, match="Konfigurasi object storage tidak lengkap"):
         save_private_file(storage_name, b"payload", config)
     assert not (tmp_path / "private").exists()
+
+
+@pytest.mark.parametrize(("response", "exception"), [
+    (b"stream: OK\\n", None),
+    (b"stream: Eicar-Test-Signature FOUND\\n", ValueError),
+    (b"stream: ERROR\\n", RuntimeError),
+])
+def test_clamav_instream_response_is_interpreted_fail_closed(monkeypatch, response, exception):
+    import io
+    from services import malware_scan
+
+    class FakeConnection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def sendall(self, payload):
+            assert isinstance(payload, bytes)
+
+        def makefile(self, mode):
+            assert mode == "rb"
+            return io.BytesIO(response)
+
+    monkeypatch.setattr(malware_scan.socket, "create_connection",
+        lambda address, timeout: FakeConnection())
+    config = {"CLAMAV_HOST": "clamav", "CLAMAV_PORT": 3310, "CLAMAV_TIMEOUT": 2}
+
+    if exception is None:
+        assert malware_scan.scan_upload(b"safe upload", config) is None
+    else:
+        with pytest.raises(exception):
+            malware_scan.scan_upload(b"test upload", config)
+
+
+def test_clamav_connection_failure_rejects_upload(monkeypatch):
+    from services import malware_scan
+
+    def unavailable(*args, **kwargs):
+        raise OSError("scanner offline")
+
+    monkeypatch.setattr(malware_scan.socket, "create_connection", unavailable)
+    with pytest.raises(RuntimeError, match="unggahan ditolak"):
+        malware_scan.scan_upload(b"upload", {
+            "CLAMAV_HOST": "clamav", "CLAMAV_PORT": 3310, "CLAMAV_TIMEOUT": 2,
+        })
+
+
+def test_clamav_is_mandatory_only_in_production():
+    from services.malware_scan import scan_upload
+
+    assert scan_upload(b"development upload", {"FLASK_ENV": "development"}) is None
+    with pytest.raises(RuntimeError, match="ClamAV wajib"):
+        scan_upload(b"production upload", {"FLASK_ENV": "production"})
