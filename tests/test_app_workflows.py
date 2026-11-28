@@ -3598,6 +3598,11 @@ def test_company_finance_member_cannot_create_rfq_or_send_rfq_messages(client, a
     })
     assert login_response.status_code == 302
     assert client.get("/buyer/rfq/new").status_code == 403
+    buyer_rfq_page = client.get(f"/buyer/rfq/{rfq_id}")
+    assert buyer_rfq_page.status_code == 200
+    assert f'action="/buyer/rfq/{rfq_id}/close"'.encode() not in buyer_rfq_page.data
+    assert b'<form method="post"' not in buyer_rfq_page.data
+    assert b'pengelolaan RFQ dilakukan Owner, Admin, atau Procurement' in buyer_rfq_page.data
     message_page = client.get(f"/rfq/{rfq_id}/messages")
     assert message_page.status_code == 200
     assert b"Jabatan akun Anda hanya dapat melihat percakapan RFQ." in message_page.data
