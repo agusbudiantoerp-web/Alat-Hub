@@ -732,7 +732,7 @@ def create_app(test_config=None):
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=os.getenv("FLASK_ENV") == "production",
-        MAX_CONTENT_LENGTH=9 * 1024 * 1024,
+        MAX_CONTENT_LENGTH=27 * 1024 * 1024,
         MAX_FORM_MEMORY_SIZE=512 * 1024,
         MAX_FORM_PARTS=100,
         PRIVATE_UPLOAD_DIR=os.getenv("PRIVATE_UPLOAD_DIR", os.path.join(app.instance_path, "private_uploads")),
@@ -1413,8 +1413,8 @@ def create_app(test_config=None):
                         raise ValueError("Isi file tidak sesuai dengan format gambar.")
                     scan_upload(raw, app.config)
                     storage_name = secrets.token_hex(24) + extension
-                    save_private_file(storage_name, raw, app.config)
                     stored.append(storage_name)
+                    save_private_file(storage_name, raw, app.config)
                     db.session.add(ListingPhoto(
                         listing_id=listing.id, storage_name=storage_name,
                         original_name=filename[:255] or ("foto" + extension),
