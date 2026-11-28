@@ -24,6 +24,7 @@ from sqlalchemy.exc import IntegrityError
 from flask_wtf.csrf import CSRFProtect
 from werkzeug.security import check_password_hash, generate_password_hash
 from email_validator import EmailNotValidError, validate_email
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from services.contact_guard import require_platform_safe_text
 from services.private_storage import delete_private_file, read_private_file, save_private_file
@@ -760,6 +761,12 @@ def create_app(test_config=None):
             raise RuntimeError("Production wajib mengonfigurasi bucket object storage privat beserta access key dan secret key; penyimpanan lokal tidak tahan restart/ephemeral hosting.")
         if not app.config.get("CLAMAV_HOST"):
             raise RuntimeError("Production wajib mengonfigurasi CLAMAV_HOST untuk pemindaian malware dokumen.")
+
+    # Trust only the single HTTPS reverse proxy in front of the production app.
+    # This ensures url_for(..., _external=True) emits HTTPS invitation links and
+    # rate limiting sees the original client IP rather than the proxy address.
+    if app.config.get("FLASK_ENV") == "production" and not app.config.get("TESTING"):
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
 
     db.init_app(app)
     migrate.init_app(app, db, compare_type=True)
