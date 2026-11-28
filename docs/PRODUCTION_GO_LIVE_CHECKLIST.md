@@ -65,4 +65,6 @@ Gunakan checklist ini bersama pemilik deployment dan operator. Jangan menandai i
 
 Catatan audit sumber 28 November 2026 tersedia pada docs/SECURITY_REVIEW.md. Review mencatat cakupan kontrol dan regression test yang telah ada, tetapi bukan penetration test dan bukan bukti pengujian telah lulus.
 
+- [ ] CI kini menjalankan suite pytest dua kali: SQLite untuk regression baseline dan PostgreSQL 16 untuk menguji jalur aplikasi pada backend produksi. Fixture aplikasi memakai ALATHUB_TEST_DATABASE_URL untuk pemilihan backend; hasil PostgreSQL tetap belum terverifikasi sampai runner aktif menyelesaikan seluruh test.
+
 **Status go-live tetap NO-GO** sampai CI memperoleh runner dan seluruh langkah migration/schema/compile/pytest sukses, concurrency matrix PostgreSQL 16 selesai, serta infrastruktur, backup/restore, monitoring, dukungan, dan dokumen legal siap. Run 46107571450 untuk source HEAD 956b4f4b15a6eea6c8211a9e221285ad47106d8b berakhir failure dengan job tanpa step/log yang dapat diperiksa; hasil tersebut tidak boleh ditafsirkan sebagai kegagalan pytest atau keberhasilan test.
