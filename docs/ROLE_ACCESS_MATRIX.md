@@ -52,3 +52,10 @@ Pemeriksaan kode dan penambahan regression tests telah dilakukan bertahap. Namun
 - Award/keputusan penawaran membaca ulang status Company buyer di bawah lock RFQ; award juga memeriksa ulang Company supplier. Perusahaan buyer suspended/rejected tidak dapat menerima penawaran atau mengubah keputusan quote.
 - Undangan anggota perusahaan diserialisasi dengan lock Company dan dilindungi unique partial index untuk email pending; konflik duplikasi ditangani sebagai pesan, bukan server error.
 - Race PostgreSQL tetap harus diuji pada staging; perubahan ini bukan bukti bahwa seluruh concurrency matrix sudah lulus.
+
+
+### Penguncian perubahan status anggota oleh administrator
+
+- Route perubahan status anggota mengambil lock perusahaan terlebih dahulu, kemudian lock anggota (Company -> User), sama seperti alur suspensi/pemulihan perusahaan.
+- Perusahaan harus tetap berstatus verified setelah lock diperoleh; status anggota tidak dapat dipulihkan saat perusahaan suspended/rejected/pending.
+- Regression test `test_admin_member_status_change_rejects_suspended_company_even_if_member_session_is_active` memastikan request yang mencapai route tetap ditolak dan tidak menghasilkan audit event perubahan status.
