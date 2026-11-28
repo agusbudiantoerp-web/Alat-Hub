@@ -124,6 +124,7 @@ class User(UserMixin, db.Model):
     password_hash = db.Column(db.String(255), nullable=False)
     role = db.Column(db.String(20), nullable=False)  # buyer, supplier, admin: platform/business role
     company_role = db.Column(db.String(20), nullable=False, default="owner")  # owner/admin/procurement/finance/staff
+    company_member_active = db.Column(db.Boolean, default=True, nullable=False)
     is_active = db.Column(db.Boolean, default=True, nullable=False)
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
 
@@ -181,7 +182,9 @@ def _safe_notification_payload(title, body, target_url):
 
 def notify_company(company_id, title, body, target_url, exclude_user_id=None):
     title, body, target_url = _safe_notification_payload(title, body, target_url)
-    recipients = User.query.filter_by(company_id=company_id, is_active=True).all()
+    recipients = User.query.filter_by(
+        company_id=company_id, is_active=True, company_member_active=True
+    ).all()
     for recipient in recipients:
         if recipient.id != exclude_user_id:
             db.session.add(Notification(recipient_user_id=recipient.id, title=title,
@@ -190,7 +193,9 @@ def notify_company(company_id, title, body, target_url, exclude_user_id=None):
 
 def notify_admins(title, body, target_url):
     title, body, target_url = _safe_notification_payload(title, body, target_url)
-    recipients = User.query.filter_by(role="admin", is_active=True).all()
+    recipients = User.query.filter_by(
+        role="admin", is_active=True, company_member_active=True
+    ).all()
     for recipient in recipients:
         db.session.add(Notification(recipient_user_id=recipient.id, title=title,
             body=body, target_url=target_url))
@@ -756,9 +761,11 @@ def create_app(test_config=None):
 
     @app.before_request
     def enforce_active_account():
-        if current_user.is_authenticated and not current_user.is_active:
+        if current_user.is_authenticated and (
+            not current_user.is_active or not current_user.company_member_active
+        ):
             logout_user()
-            flash("Akun perusahaan sedang dinonaktifkan. Hubungi administrator AlatHub.")
+            flash("Akses akun dinonaktifkan. Hubungi administrator AlatHub atau pengelola perusahaan.")
             return redirect(url_for("login"))
 
     @app.get("/")
@@ -836,7 +843,9 @@ def create_app(test_config=None):
             login_email = request.form.get("email", "").strip().lower()
             user = None
             if len(login_email) <= 254:
-                user = User.query.filter_by(email=login_email, is_active=True).first()
+                user = User.query.filter_by(
+                    email=login_email, is_active=True, company_member_active=True
+                ).first()
             if user and user.check_password(request.form.get("password", "")):
                 login_user(user)
                 return redirect(url_for("dashboard"))
@@ -1085,6 +1094,7 @@ def create_app(test_config=None):
             or company.verification_status in ("suspended", "rejected")
             or inviter is None
             or not inviter.is_active
+            or not inviter.company_member_active
             or inviter.company_id != company.id
             or inviter.role not in ("buyer", "supplier")
         ):
