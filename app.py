@@ -3708,6 +3708,11 @@ def create_app(test_config=None):
         db.session.commit()
         return redirect(url_for("admin_dashboard"))
 
+    @app.get("/health/live")
+    def liveness():
+        """Lightweight process liveness probe; dependency checks belong to /health."""
+        return {"status": "ok", "service": "alathub"}, 200
+
     @app.get("/health")
     def health():
         try:
