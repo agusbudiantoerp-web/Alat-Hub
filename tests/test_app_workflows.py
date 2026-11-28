@@ -1624,7 +1624,7 @@ def test_order_milestone_rejects_contact_details(client, app):
         assert OrderUpdate.query.filter_by(order_id=order_id).count() == 0
 
 
-def test_order_documents_are_private_and_participant_scoped(client, app, tmp_path):
+def test_order_documents_are_private_and_participant_scoped(client, app, tmp_path, monkeypatch):
     app.config["PRIVATE_UPLOAD_DIR"] = str(tmp_path / "private-order-files")
     register(client, "buyer", "docs-buyer@company.test", "PT Docs Buyer")
     with app.app_context():
@@ -1676,6 +1676,21 @@ def test_order_documents_are_private_and_participant_scoped(client, app, tmp_pat
     assert download.headers.get("X-Content-Type-Options") == "nosniff"
     assert download.headers.get("X-Frame-Options") == "DENY"
     assert download.headers.get("Content-Disposition", "").startswith("attachment;")
+
+    # The private object store is not part of the SQL transaction. A failed
+    # metadata commit must roll back the row and remove the newly written object.
+    def fail_document_commit():
+        raise RuntimeError("simulated database commit failure")
+
+    monkeypatch.setattr(app_module.db.session, "commit", fail_document_commit)
+    with pytest.raises(RuntimeError, match="simulated database commit failure"):
+        client.post(f"/orders/{order_id}/documents", data={
+            "document_type": "Dokumen kedua",
+            "document": (BytesIO(b"%PDF-1.7\\nrollback proof"), "rollback.pdf"),
+        }, content_type="multipart/form-data")
+    with app.app_context():
+        assert OrderDocument.query.filter_by(order_id=order_id).count() == 1
+        assert len(list((tmp_path / "private-order-files").iterdir())) == 1
 
     outsider_client = app.test_client()
     outsider_client.post("/login", data={
