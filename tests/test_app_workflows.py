@@ -701,6 +701,12 @@ def test_admin_cannot_bypass_verified_payment_gate(client, app):
     admin_client.post("/login", data={
         "email": "admin@alathub.test", "password": "admin-password-very-long"
     })
+    admin_order_page = admin_client.get(f"/orders/{order_id}")
+    assert admin_order_page.status_code == 200
+    assert f'href="/orders/{order_id}/deliveries"'.encode() not in admin_order_page.data
+    assert f'href="/orders/{order_id}/warranty"'.encode() not in admin_order_page.data
+    assert f'href="/orders/{order_id}/dispute"'.encode() not in admin_order_page.data
+    assert f'action="/orders/{order_id}/documents"'.encode() not in admin_order_page.data
     start_attempt = admin_client.post(f"/orders/{order_id}/status", data={
         "status": "in_progress", "reason": "Admin attempted override"
     })
