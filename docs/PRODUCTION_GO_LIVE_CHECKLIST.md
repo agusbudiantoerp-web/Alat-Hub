@@ -51,3 +51,4 @@ Gunakan checklist ini bersama pemilik deployment dan operator. Jangan menandai i
 
 - [ ] Uji race RFQ pada PostgreSQL: suspend buyer vs award/keputusan quote, suspend supplier vs pengiriman quote/decline undangan, serta penutupan RFQ vs undangan/quote; setiap write harus mengunci RFQ lebih dahulu lalu Company terkait dan membaca ulang status compliance.
 - [ ] Uji race undangan tim pada PostgreSQL: dua undangan email sama dan suspend perusahaan vs pembuatan undangan; pastikan unique partial index mencegah duplikasi dan konflik ditangani tanpa HTTP 500.
+- [ ] Uji settlement komisi bersamaan dengan perubahan lifecycle order pada PostgreSQL; seluruh write ledger harus mengunci Order lalu CommissionLedger, dan mismatch supplier pada ledger harus menolak settlement maupun statement.
