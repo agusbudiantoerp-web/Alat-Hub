@@ -136,3 +136,8 @@ Gunakan dua perusahaan berbeda (buyer dan supplier), satu admin, dan data sintet
 ## Admin member status mutation lock order
 
 Perubahan status akun anggota platform oleh administrator menggunakan urutan lock Company -> User, konsisten dengan suspend/restore perusahaan yang mengunci Company sebelum memperbarui baris User. Route membaca ulang kedua baris setelah lock, menolak perubahan jika perusahaan bukan verified, lalu menulis audit event dalam transaksi yang sama. Jalankan regression `test_admin_member_status_change_rejects_suspended_company_even_if_member_session_is_active` dan concurrency test pada PostgreSQL sebelum rilis.
+
+
+## Pesan RFQ dan perubahan compliance perusahaan
+
+POST pesan RFQ mengunci dan membaca ulang RFQ terlebih dahulu, lalu mengunci Company pengirim. Status verified, status award, listing published yang sesuai kategori, cakupan provinsi, dan hak partisipasi dihitung ulang setelah lock. Perusahaan yang disuspensi setelah login tidak boleh mengirim pesan RFQ. Pada PostgreSQL staging, jalankan regression `test_suspended_rfq_message_sender_is_rejected_after_compliance_lock` serta uji race suspend vs POST; pastikan tidak ada RFQMessage, audit event, atau notifikasi yang tersimpan untuk request yang ditolak.
