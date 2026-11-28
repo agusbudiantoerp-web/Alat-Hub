@@ -48,9 +48,13 @@ def save_private_file(storage_name: str, content: bytes, config) -> None:
         return
 
     directory = Path(config["PRIVATE_UPLOAD_DIR"])
-    directory.mkdir(parents=True, exist_ok=True)
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    # Local storage is intended for development and must remain private even
+    # when the process umask is permissive or the directory already existed.
+    os.chmod(directory, 0o700)
     destination = directory / storage_name
-    with destination.open("xb") as target:
+    descriptor = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(descriptor, "wb") as target:
         target.write(content)
 
 
