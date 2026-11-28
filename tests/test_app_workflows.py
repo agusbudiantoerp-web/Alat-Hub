@@ -2,6 +2,7 @@ from sqlalchemy.exc import IntegrityError
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 from decimal import Decimal
+import os
 
 import pytest
 import app as app_module
@@ -14,7 +15,9 @@ def app():
     application = create_app({
         "TESTING": True,
         "SECRET_KEY": "test-secret",
-        "SQLALCHEMY_DATABASE_URI": "sqlite://",
+        # Keep SQLite as the fast local default, but let CI run the same
+        # application workflow suite against real PostgreSQL row-lock semantics.
+        "SQLALCHEMY_DATABASE_URI": os.getenv("ALATHUB_TEST_DATABASE_URL", "sqlite://"),
         "WTF_CSRF_ENABLED": False,
         "RATELIMIT_ENABLED": False,
     })
