@@ -1840,10 +1840,13 @@ def test_order_chat_keeps_negotiation_on_platform_and_blocks_contact_details(cli
             city="Balikpapan", verification_status="verified")
         supplier_user = User(email="chat-supplier@company.test", role="supplier", company=supplier_company)
         supplier_user.set_password("correct-horse-battery-staple")
+        finance = User(email="chat-finance@company.test", role="buyer",
+            company_id=buyer.company_id, company_role="finance")
+        finance.set_password("chat-finance-password-long")
         rfq = RFQ(buyer_company_id=buyer.company_id, title="Excavator 20 ton",
             category="Excavator", description="Rental excavator", quantity=1, unit="unit",
             province="Kalimantan Timur", city="Balikpapan")
-        db.session.add_all([supplier_company, supplier_user, rfq])
+        db.session.add_all([supplier_company, supplier_user, finance, rfq])
         db.session.flush()
         quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
             unit_price=1000000, lead_time="3 hari", valid_until=date.today()+timedelta(days=7))
@@ -1854,6 +1857,18 @@ def test_order_chat_keeps_negotiation_on_platform_and_blocks_contact_details(cli
         db.session.add(order)
         db.session.commit()
         order_id = order.id
+
+    finance_client = app.test_client()
+    finance_client.post("/login", data={
+        "email": "chat-finance@company.test",
+        "password": "chat-finance-password-long",
+    })
+    finance_page = finance_client.get(f"/orders/{order_id}")
+    assert finance_page.status_code == 200
+    assert b'action="/orders/' + str(order_id).encode() + b'/messages' not in finance_page.data
+    assert finance_client.post(f"/orders/{order_id}/messages", data={
+        "body": "Mohon konfirmasi jadwal mobilisasi.",
+    }).status_code == 403
 
     sent = client.post(f"/orders/{order_id}/messages", data={
         "body": "Mohon konfirmasi jadwal mobilisasi melalui ruang order ini."
