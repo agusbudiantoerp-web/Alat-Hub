@@ -28,6 +28,7 @@ from email_validator import EmailNotValidError, validate_email
 from services.contact_guard import require_platform_safe_text
 from services.private_storage import delete_private_file, read_private_file, save_private_file
 from services.malware_scan import scan_upload
+from services.mail_delivery import send_company_invitation_email, MailDeliveryError
 
 db = SQLAlchemy()
 migrate = Migrate()
@@ -1111,7 +1112,21 @@ def create_app(test_config=None):
                 details=f"Undangan {invited_role} dikirim untuk {email}."))
             db.session.commit()
             invite_url = url_for("accept_company_invitation", token=token, _external=True)
-            flash("Undangan dibuat. Bagikan tautan privat berikut kepada anggota yang dituju: " + invite_url)
+            try:
+                email_sent = send_company_invitation_email(
+                    email, invite_url, company.name, invited_role
+                )
+            except (MailDeliveryError, ValueError):
+                # Invitation is committed; retain a usable fallback without
+                # exposing SMTP credentials or provider error details.
+                email_sent = False
+            if email_sent:
+                flash("Undangan berhasil dikirim ke email anggota yang dituju.")
+            else:
+                flash(
+                    "Undangan dibuat. Pengiriman email belum tersedia; bagikan tautan privat ini "
+                    "kepada anggota yang dituju: " + invite_url
+                )
         except (ValueError, EmailNotValidError) as exc:
             db.session.rollback()
             flash(str(exc))
