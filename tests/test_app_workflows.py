@@ -4703,3 +4703,30 @@ def test_company_invitation_mail_failure_keeps_manual_link_and_hides_error(
         invitation = CompanyInvitation.query.filter_by(email="fallback-member@company.test").one()
         assert invitation.status == "pending"
         assert invitation.token_hash != match.group(1)
+
+
+def test_health_liveness_does_not_depend_on_database(client, app, monkeypatch):
+    def unavailable(*args, **kwargs):
+        raise RuntimeError("private database connection detail")
+
+    monkeypatch.setattr(app_module.db.session, "execute", unavailable)
+    response = client.get("/health/live")
+    assert response.status_code == 200
+    assert response.get_json() == {"status": "alive"}
+
+
+def test_health_readiness_checks_database_without_leaking_errors(client, app, monkeypatch):
+    def unavailable(*args, **kwargs):
+        raise RuntimeError("private database connection detail")
+
+    monkeypatch.setattr(app_module.db.session, "execute", unavailable)
+    response = client.get("/health/ready")
+    assert response.status_code == 503
+    assert response.get_json() == {"status": "not_ready"}
+    assert b"private database connection detail" not in response.data
+
+
+def test_health_readiness_returns_ready_when_database_is_available(client):
+    response = client.get("/health/ready")
+    assert response.status_code == 200
+    assert response.get_json() == {"status": "ready"}
