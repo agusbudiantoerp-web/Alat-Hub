@@ -1096,6 +1096,14 @@ def test_admin_can_reject_pending_listing_with_reason(client, app):
     admin_client.post("/login", data={"email": "admin@alathub.test", "password": "admin-password-very-long"})
     response = admin_client.post(f"/admin/listing/{listing_id}/reject", data={"reason": "Foto dan spesifikasi tidak memadai"})
     assert response.status_code == 302
+    # Moderation decisions are terminal; a stale publish/reject request cannot
+    # overwrite the first admin decision.
+    stale_publish = admin_client.post(f"/admin/listing/{listing_id}/publish")
+    stale_reject = admin_client.post(f"/admin/listing/{listing_id}/reject", data={
+        "reason": "Conflicting stale decision",
+    })
+    assert stale_publish.status_code == 409
+    assert stale_reject.status_code == 409
     with app.app_context():
         assert db.session.get(Listing, listing_id).status == "rejected"
         event = AuditLog.query.filter_by(event="LISTING_REJECTED", object_id=listing_id).one()
