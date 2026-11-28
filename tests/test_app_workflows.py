@@ -4469,3 +4469,53 @@ def test_suspended_supplier_cannot_create_or_resubmit_listing(client, app):
     with app.app_context():
         assert db.session.get(Listing, listing_id).status == "paused"
         assert Listing.query.filter_by(title="New excavator").count() == 0
+
+
+def test_private_storage_round_trip_and_delete(tmp_path):
+    from services.private_storage import delete_private_file, read_private_file, save_private_file
+
+    config = {"PRIVATE_UPLOAD_DIR": str(tmp_path / "private")}
+    storage_name = "a" * 48 + ".pdf"
+    payload = b"%PDF-1.7 private evidence"
+
+    save_private_file(storage_name, payload, config)
+    assert read_private_file(storage_name, config) == payload
+
+    delete_private_file(storage_name, config)
+    assert not (tmp_path / "private" / storage_name).exists()
+    with pytest.raises(FileNotFoundError):
+        read_private_file(storage_name, config)
+    delete_private_file(storage_name, config)
+
+
+@pytest.mark.parametrize("storage_name", [
+    "../outside.pdf",
+    "/absolute.pdf",
+    "not-a-random-object-name.pdf",
+    "a" * 48 + ".html",
+    "a" * 48 + ".pdf/../../outside",
+])
+def test_private_storage_rejects_untrusted_object_names(tmp_path, storage_name):
+    from services.private_storage import delete_private_file, read_private_file, save_private_file
+
+    config = {"PRIVATE_UPLOAD_DIR": str(tmp_path / "private")}
+    with pytest.raises(ValueError):
+        save_private_file(storage_name, b"payload", config)
+    with pytest.raises(ValueError):
+        read_private_file(storage_name, config)
+    with pytest.raises(ValueError):
+        delete_private_file(storage_name, config)
+
+
+def test_private_storage_rejects_partial_s3_credentials(tmp_path):
+    from services.private_storage import save_private_file
+
+    config = {
+        "PRIVATE_UPLOAD_DIR": str(tmp_path / "private"),
+        "OBJECT_STORAGE_BUCKET": "alathub-private",
+        "OBJECT_STORAGE_ACCESS_KEY": "access-key",
+    }
+    storage_name = "b" * 48 + ".png"
+    with pytest.raises(RuntimeError, match="Konfigurasi object storage tidak lengkap"):
+        save_private_file(storage_name, b"payload", config)
+    assert not (tmp_path / "private").exists()
