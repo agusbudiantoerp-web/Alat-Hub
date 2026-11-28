@@ -2780,6 +2780,10 @@ def test_order_delivery_and_buyer_goods_receipt_are_tracked(client, app):
     assert finance_workspace.status_code == 200
     assert f"/orders/{order_id}/deliveries/{delivery_id}/receipt".encode() not in finance_workspace.data
     assert f"/orders/{order_id}/deliveries".encode() not in finance_workspace.data
+    assert finance_client.post(
+        f"/orders/{order_id}/deliveries/{delivery_id}/receipt",
+        data={"receipt_status": "accepted", "notes": "Finance tidak boleh mencatat penerimaan."},
+    ).status_code == 403
     rejected_receipt = client.post(
         f"/orders/{order_id}/deliveries/{delivery_id}/receipt",
         data={"receipt_status": "accepted", "notes": "Hubungi 0812-3456-7890"},
