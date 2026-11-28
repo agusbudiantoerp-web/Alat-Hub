@@ -1993,7 +1993,7 @@ def create_app(test_config=None):
             <p><b>Penerimaan: {{ receipts[delivery.id].receipt_status }}</b> · {{ receipts[delivery.id].received_at }}</p>
             <p>{{ receipts[delivery.id].notes }}</p>
           {% endif %}
-          {% if is_supplier and not receipts.get(delivery.id) %}
+          {% if is_supplier and current_user.company_role in ['owner', 'admin', 'procurement', 'staff'] and not receipts.get(delivery.id) %}
             {% if delivery.status == 'prepared' %}
               <form method="post" action="/orders/{{ order.id }}/deliveries/{{ delivery.id }}/status">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -2006,7 +2006,7 @@ def create_app(test_config=None):
               <input name="note" maxlength="500"><button>Tandai telah tiba</button></form>
             {% endif %}
           {% endif %}
-          {% if is_buyer and delivery.status == 'delivered' and not receipts.get(delivery.id) %}
+          {% if is_buyer and current_user.company_role in ['owner', 'admin', 'procurement', 'staff'] and delivery.status == 'delivered' and not receipts.get(delivery.id) %}
             <form method="post" action="/orders/{{ order.id }}/deliveries/{{ delivery.id }}/receipt">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <label>Hasil pemeriksaan</label><select name="receipt_status" required>
@@ -2016,7 +2016,7 @@ def create_app(test_config=None):
             <button>Catat hasil penerimaan</button></form>
           {% endif %}</article>
         {% else %}<p>Belum ada pengiriman yang dicatat.</p>{% endfor %}
-        {% if is_supplier and order.status in ['supplier_confirmed','in_progress'] %}
+        {% if is_supplier and current_user.company_role in ['owner', 'admin', 'procurement', 'staff'] and order.status in ['supplier_confirmed','in_progress'] %}
           <h2>Catat pengiriman baru</h2><form method="post" class="item">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <label>Ekspedisi / armada</label><input name="carrier" maxlength="100" required>
