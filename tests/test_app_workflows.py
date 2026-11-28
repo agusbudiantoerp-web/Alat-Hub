@@ -1775,6 +1775,14 @@ def test_buyer_payment_submission_and_admin_manual_review(client, app):
         assert payment.reviewed_by_user_id is not None
         assert AuditLog.query.filter_by(event="PAYMENT_VERIFIED",
             object_type="order", object_id=order_id).count() == 1
+        order = db.session.get(Order, order_id)
+        order.status = "completed"
+        db.session.commit()
+
+    late_submission = client.post(f"/orders/{order_id}/payments", data={
+        "transaction_reference": "TRX-ALATHUB-LATE"
+    })
+    assert late_submission.status_code == 409
 
     # A verified order payment cannot be submitted or verified a second time.
     duplicate_submission = client.post(f"/orders/{order_id}/payments", data={
