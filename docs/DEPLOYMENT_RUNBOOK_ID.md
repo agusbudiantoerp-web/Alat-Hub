@@ -50,6 +50,13 @@ Jangan menempelkan nilai credential ke issue, chat, screenshot, atau file konfig
 
 Start command blueprint saat ini menjalankan migrasi sebelum Gunicorn. Untuk database yang sudah berisi data, lakukan backup dan schema review sebelum migrasi; jangan menguji migrasi pertama kali di production.
 
+## Health checks untuk hosting dan reverse proxy
+
+- `GET /health/live`: liveness process WSGI; selalu ringan dan tidak memeriksa database. Gunakan untuk mendeteksi process yang macet/mati.
+- `GET /health/ready`: readiness; menjalankan `SELECT 1` ke database dan mengembalikan HTTP 503 jika database tidak tersedia. Respons tidak memuat detail koneksi atau exception.
+- Atur health-check hosting ke `/health/live` untuk liveness dan `/health/ready` untuk readiness. Jangan menganggap HTTP 200 liveness sebagai bukti database, Redis, object storage, atau ClamAV sehat.
+- Readiness saat ini hanya memvalidasi database. Pemeriksaan Redis, object storage, dan ClamAV tetap menjadi bagian smoke test staging/monitoring operator; jangan menambahkan operasi upload atau scan ke endpoint health publik.
+
 ## 4. Staging acceptance test
 
 Gunakan dua perusahaan berbeda (buyer dan supplier), satu admin, dan data sintetis. Jangan memakai data pelanggan nyata.
