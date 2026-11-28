@@ -241,6 +241,8 @@ Penyaringan akun media sosial memerlukan pola handle yang eksplisit (misalnya `I
 
 Panduan operasional berbahasa Indonesia untuk menyiapkan PostgreSQL, Redis, private object storage, ClamAV, menjalankan migrasi, melakukan acceptance test, dan menetapkan keputusan go/no-go tersedia di [`docs/DEPLOYMENT_RUNBOOK_ID.md`](docs/DEPLOYMENT_RUNBOOK_ID.md). Blueprint Render bukan bukti bahwa infrastruktur sudah diprovisikan atau aplikasi sudah berhasil di-deploy.
 
+Register review keamanan sumber, cakupan isolasi tenant, kontrol ekspor, dan blocker go-live yang belum diverifikasi tersedia di [`docs/SECURITY_REVIEW.md`](docs/SECURITY_REVIEW.md). Review tersebut secara eksplisit bukan hasil penetration test atau bukti CI lulus.
+
 
 ## Multi-user tim perusahaan
 
