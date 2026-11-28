@@ -61,6 +61,8 @@ Gunakan dua perusahaan berbeda (buyer dan supplier), satu admin, dan data sintet
 - Supplier mengirim quotation lengkap; buyer membandingkan, meminta revisi, menolak atau menerima.
 - Uji quotation kedaluwarsa, RFQ ditutup, dua supplier bersaing, dan percobaan menerima dua quotation.
 - Pastikan hanya satu order terbentuk dan semua perubahan status tercatat.
+- Uji perubahan compliance buyer/supplier tepat sebelum publikasi RFQ dan pengiriman undangan; aksi harus menolak perusahaan yang sudah suspended/rejected, bukan memakai status ORM yang stale.
+- Uji lock order RFQ → Company → Quote/Invitation pada PostgreSQL untuk menghindari award, penutupan RFQ, revisi quote, dan respons undangan yang saling menyalip.
 
 ### Anti-bypass dan komunikasi
 - Uji email, nomor telepon, URL, handle sosial, variasi Unicode/zero-width, serta pola obfuscation pada setiap field teks yang menerima input pengguna.
