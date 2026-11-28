@@ -1,0 +1,64 @@
+# AlatHub — Security Review Register
+
+**Review date:** 28 November 2026  
+**Branch reviewed:** main  
+**Reviewed HEAD:** 956b4f4b15a6eea6c8211a9e221285ad47106d8b  
+**Review type:** source-level review of current repository and regression-test coverage. This is not a penetration test, a complete independent security audit, or evidence that CI passed.
+
+## Scope reviewed
+
+### 1. Tenant isolation for order workspaces
+
+- Order detail verifies that the signed-in company is the buyer or supplier on the order; platform admin has a separate support path.
+- Invoice, delivery, warranty, dispute, message, update, payment, and private-document routes apply participant or administrator checks before disclosing transaction content or accepting mutations.
+- Private document retrieval scopes the document by both order_id and document_id; object storage is reached only after the authorization check.
+- Regression test test_order_workspace_and_actions_are_isolated_from_unrelated_buyer checks outsider 404 responses for order detail, invoice, private document, delivery, warranty, dispute, and several write endpoints.
+- Regression test test_supplier_commission_statement_is_private_and_printable covers supplier tenant boundaries and rejects an inconsistent ledger/order/quote supplier mapping.
+
+### 2. Public marketplace and supplier profiles
+
+- Marketplace listing queries include only published listings belonging to verified companies.
+- Supplier public profiles return 404 unless the company is verified and display only published listings.
+- The public profile currently displays company name, city/province, service-area provinces, listing information, and a count of completed AlatHub orders. It does not render company email or telephone contact fields.
+- Regression coverage exists for keyword/category/province filters, hidden draft listings, unverified supplier profile denial, and the absence of email/telephone labels in the public profile.
+
+### 3. Administrative reports and exports
+
+- Operational reports, audit views, and CSV exports are guarded by the platform-admin role.
+- CSV cells beginning with spreadsheet formula/control prefixes are neutralized.
+- Operational report export excludes private message bodies and dispute descriptions; audit export supports event/date filtering and uses private/no-store response headers.
+- Regression tests cover non-admin denial, invalid date ranges, formula-safe cells, and exclusion of private dispute content.
+
+### 4. RFQ communications and order messaging
+
+- RFQ messaging checks buyer ownership, awarded supplier participation, or the supplier's current listing/category/region eligibility while the RFQ remains open.
+- After award, buyer messaging is restricted to the awarded supplier; suppliers message the buyer company.
+- Order messaging is restricted to buyer/supplier participants and allowed internal company roles.
+- Continue adversarial tests for withdrawn/expired invitations, suspended companies, stale eligibility, and cross-company message IDs on PostgreSQL.
+
+### 5. Payment, refund, commission, and lifecycle consistency
+
+- Payment submission is limited to the buyer company and pre-fulfillment order states; it is blocked after refunds are recorded.
+- Payment review and refund writes serialize through the parent Order before the PaymentRecord; cumulative refunds and reference uniqueness are checked.
+- Commission settlement and waiver serialize through Order then CommissionLedger and validate supplier consistency.
+- These controls rely on PostgreSQL row locks for concurrency guarantees. SQLite regression tests do not establish those guarantees.
+
+## Current known release blockers
+
+1. **CI is unverified.** Latest run 46107571450 for the reviewed HEAD concluded failure. Both matrix jobs are returned without step summaries or readable logs. The result cannot be interpreted as a pytest failure or success. A successful run with actual runner allocation, migration, schema check, compile, and pytest steps is required.
+2. **PostgreSQL race verification is outstanding.** Run the concurrency matrix on PostgreSQL 16 staging; SQLite does not implement equivalent row-level locking semantics.
+3. **Infrastructure is not provisioned by this repository.** Production requires PostgreSQL, shared Redis, private S3-compatible object storage, reachable ClamAV, secrets, HTTPS/domain, monitoring, backups, and a verified restore drill.
+4. **External operational services are not configured.** Email/SMS/push delivery, support ownership, incident response, and legal/privacy/retention terms need operational setup and approval.
+5. **Product limitations remain.** Payment, refund, and commission receipts are manually recorded; there is no payment gateway, escrow, or automatic money movement. Text contact filtering does not inspect embedded image/PDF OCR or QR content.
+
+## Required next verification
+
+- Resolve the GitHub Actions runner/entitlement issue and rerun the exact reviewed commit.
+- Execute the complete buyer → supplier → admin → order → payment → fulfillment → dispute/refund workflow on PostgreSQL 16.
+- Execute adversarial cross-company and company-role tests for every sensitive read and write route, including notification targets, exports, private files, commission statements, and RFQ messages.
+- Perform dependency/security scanning and a staging restore drill.
+- Close the production go-live checklist with named business and operations owners.
+
+## Decision
+
+**NO-GO for public production launch at this review point.** The source contains substantial authorization, tenant-scoping, audit, and state-transition controls, but CI execution, PostgreSQL concurrency validation, infrastructure provisioning, operational controls, and legal readiness are not yet verified.
