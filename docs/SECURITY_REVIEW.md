@@ -2,7 +2,7 @@
 
 **Review date:** 28 November 2026  
 **Branch reviewed:** main  
-**Reviewed source HEAD:** e52123387db4227c86da66c2407bc367f3a264f9  
+**Reviewed source HEAD:** f1c8d59ebf93eaa8f63e001205ab70e55d0b0a1a  
 **Review type:** source-level review of current repository and regression-test coverage. This is not a penetration test, a complete independent security audit, or evidence that CI passed.
 
 ## Scope reviewed
