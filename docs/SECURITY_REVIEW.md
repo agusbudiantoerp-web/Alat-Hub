@@ -49,6 +49,13 @@
 - Regression coverage now rejects a spoofed `.pdf` filename containing non-PDF bytes before any object or SQL metadata is created.
 - The signature check is a basic type gate, not full structural parsing or content-disarm/reconstruction. PDF/image parser hardening and malware scanning remain necessary operational controls.
 
+### 5A. ClamAV INSTREAM protocol regression
+
+- The scanner sends the documented `zINSTREAM\\0` command and 32-bit network-order chunk lengths, followed by a zero-length terminator.
+- Clamd's stream response is NUL-terminated. The adapter reads through the NUL delimiter with a bounded 4 KiB response; it does not wait for newline/EOF.
+- A clean ` OK` response is accepted, ` FOUND` is rejected as malware, and malformed, oversized, unterminated, or unavailable responses fail closed.
+- Regression fixtures cover clean, infected, invalid, and missing-NUL responses. These tests are committed but execution is not yet evidenced because the current Actions jobs never allocate a runner.
+
 ### 6. Payment, refund, commission, and lifecycle consistency
 
 - Payment submission is limited to the buyer company and pre-fulfillment order states; it is blocked after refunds are recorded.
