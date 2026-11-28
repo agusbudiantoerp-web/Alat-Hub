@@ -2828,7 +2828,7 @@ def test_warranty_claim_requires_buyer_supplier_workflow_and_records_history(cli
             company=supplier_company)
         supplier.set_password("correct-horse-battery-staple")
         supplier_finance = User(email="warranty-supplier-finance@company.test",
-            role="supplier", company_id=supplier_company.id, company_role="finance")
+            role="supplier", company=supplier_company, company_role="finance")
         supplier_finance.set_password("supplier-finance-password-long")
         staff = User(email="warranty-buyer-staff@company.test", role="buyer",
             company_id=buyer.company_id, company_role="staff")
