@@ -2185,8 +2185,10 @@ def create_app(test_config=None):
         {% if commission %}<p>Komisi AlatHub: Rp {{ commission.commission_amount }} · {{ commission.status }} (tarif snapshot {{ '%.2f'|format(commission.rate_bps / 100) }}%) · <a href="{{ url_for('supplier_commission_invoice', ledger_id=commission.id) }}">Lihat tagihan</a></p>{% endif %}
         {% endif %}
         <p><a class="btn" href="/orders/{{ order.id }}/invoice">Buka proforma invoice</a></p>
+        {% if current_user.role != 'admin' %}
         <p><a class="btn" href="/orders/{{ order.id }}/deliveries">Kelola pengiriman & penerimaan barang</a></p>
         <p><a class="btn" href="/orders/{{ order.id }}/warranty">Kelola klaim garansi / purna jual</a></p>
+        {% endif %}
         {% if payment %}<p>Status pembayaran terakhir: <b>{{ payment.status }}</b> · Referensi {{ payment.transaction_reference }}</p>{% endif %}
         {% if refunds %}<h2>Riwayat refund tercatat</h2>
         {% for refund in refunds %}<article class="item"><b>Rp {{ refund.amount }}</b> · Referensi transfer {{ refund.transaction_reference }} · {{ refund.created_at }}<p>{{ refund.admin_note }}</p></article>{% endfor %}
@@ -2216,7 +2218,7 @@ def create_app(test_config=None):
         <h2>Dokumen order (akses terbatas)</h2>
         {% for doc in documents %}<article class="item"><b>{{ doc.original_name }}</b> · {{ doc.document_type }} · {{ doc.size_bytes }} byte
         <a href="/orders/{{ order.id }}/documents/{{ doc.id }}">Lihat / unduh</a> · {{ doc.created_at }}</article>{% else %}<p>Belum ada dokumen order.</p>{% endfor %}
-        {% if order.status != 'cancelled' %}<form method="post" enctype="multipart/form-data" action="/orders/{{ order.id }}/documents" class="item">
+        {% if current_user.role != 'admin' and order.status != 'cancelled' %}<form method="post" enctype="multipart/form-data" action="/orders/{{ order.id }}/documents" class="item">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Unggah bukti PDF/JPG/PNG (maksimal 8 MB)</label>
         <input type="file" name="document" accept=".pdf,.jpg,.jpeg,.png" required><label>Keterangan</label><input name="document_type" maxlength="40" placeholder="Invoice, surat jalan, foto serah terima" required>
         <button>Unggah dokumen privat</button></form>{% endif %}
@@ -2229,7 +2231,7 @@ def create_app(test_config=None):
         <option value="mobilization">Mobilisasi alat / armada</option><option value="dispatched">Barang / alat dikirim</option><option value="arrived">Tiba di lokasi proyek</option><option value="work_started">Pekerjaan dimulai</option><option value="handover">Pengajuan serah terima</option>
         {% else %}<option value="received">Buyer mengonfirmasi penerimaan</option><option value="acceptance">Buyer mengonfirmasi hasil / serah terima</option>{% endif %}
         </select><label>Catatan pelaksanaan (tanpa nomor kontak atau tautan)</label><textarea name="description" maxlength="2000" required></textarea><button>Catat update di AlatHub</button></form>{% endif %}
-        <a class="btn" href="/orders/{{ order.id }}/dispute">Ajukan kendala / sengketa</a>
+        {% if current_user.role != 'admin' %}<a class="btn" href="/orders/{{ order.id }}/dispute">Ajukan kendala / sengketa</a>{% endif %}
         {% if order.status in ['created','supplier_confirmed','in_progress'] %}
         <form method="post" action="/orders/{{ order.id }}/status"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>Catatan (opsional)</label><input name="reason">
