@@ -3578,10 +3578,19 @@ def create_app(test_config=None):
     @app.post("/admin/user/<int:user_id>/status")
     @role_required("admin")
     def set_user_account_status(user_id):
-        member = db.get_or_404(User, user_id)
+        # Match the company -> user lock order used by company suspension and
+        # restoration. This prevents a member status change from racing a
+        # company-wide compliance transition or restoring access mid-suspension.
+        member_snapshot = db.get_or_404(User, user_id)
+        company = Company.query.filter_by(
+            id=member_snapshot.company_id
+        ).with_for_update().populate_existing().first_or_404()
+        member = User.query.filter_by(
+            id=user_id, company_id=company.id
+        ).with_for_update().populate_existing().first_or_404()
         if member.role == "admin":
             abort(409, description="Akun administrator memerlukan prosedur pemulihan khusus.")
-        if member.company.verification_status != "verified":
+        if company.verification_status != "verified":
             abort(409, description="Akun hanya dapat dikelola saat perusahaan berstatus verified.")
         action = request.form.get("action", "")
         if action == "suspend":
