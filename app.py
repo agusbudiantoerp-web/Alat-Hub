@@ -1766,10 +1766,12 @@ def create_app(test_config=None):
         <div class="panel"><h1>Kanal komunikasi RFQ #{{ rfq.id }}</h1>
         <p>{{ rfq.title }} · Pesan hanya dapat dikirim kepada pihak yang berhak.</p>
         {% for m in messages %}<article class="item"><small>{{ m.created_at }} · Perusahaan #{{ m.sender_company_id }}</small><p>{{ m.body }}</p></article>{% else %}<p>Belum ada pesan.</p>{% endfor %}
+        {% if current_user.company_role in ['owner', 'admin', 'procurement'] %}
         <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         {% if is_buyer %}<label>Supplier penerima</label><select name="recipient_company_id" required>{% for supplier in supplier_companies %}<option value="{{ supplier.id }}">{{ supplier.name }}</option>{% endfor %}</select>{% endif %}
         <label>Pesan (kontak pribadi dan tautan eksternal tidak diperbolehkan)</label><textarea name="body" required maxlength="5000"></textarea>
-        <button>Kirim pesan melalui AlatHub</button></form></div>
+        <button>Kirim pesan melalui AlatHub</button></form>
+        {% else %}<p class="muted">Jabatan akun Anda hanya dapat melihat percakapan RFQ.</p>{% endif %}</div>
         """, rfq=rfq, messages=messages, is_buyer=is_buyer, supplier_companies=supplier_companies)
 
     @app.route("/orders/<int:order_id>/warranty", methods=["GET", "POST"])
@@ -1887,7 +1889,7 @@ def create_app(test_config=None):
           <input type="hidden" name="action" value="supplier_response"><input type="hidden" name="claim_id" value="{{ claim.id }}">
           <label>Keputusan supplier</label><select name="status"><option value="approved">Setujui klaim</option><option value="rejected">Tolak klaim</option></select>
           <label>Alasan / rencana tindak lanjut</label><textarea name="resolution" maxlength="1000" required></textarea><button>Kirim keputusan</button></form>
-        {% elif is_buyer and claim.status == 'approved' %}
+        {% elif is_buyer and current_user.company_role in ['owner', 'admin', 'procurement'] and claim.status == 'approved' %}
           <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="action" value="buyer_confirm_resolution"><input type="hidden" name="claim_id" value="{{ claim.id }}">
           <label>Konfirmasi hasil penyelesaian</label><textarea name="resolution" maxlength="1000" required></textarea>
@@ -1898,7 +1900,7 @@ def create_app(test_config=None):
           <p>{{ event.note }}</p>
         {% endfor %}</article>
         {% else %}<p>Belum ada klaim garansi.</p>{% endfor %}
-        {% if is_buyer and can_open_claim and has_warranty %}
+        {% if is_buyer and current_user.company_role in ['owner', 'admin', 'procurement'] and can_open_claim and has_warranty %}
           <h2>Ajukan klaim baru</h2><form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="action" value="open_claim"><label>Kategori</label><select name="category">
           <option value="defect">Kerusakan / cacat</option><option value="performance">Kinerja tidak sesuai</option>
@@ -2136,7 +2138,7 @@ def create_app(test_config=None):
         {% if refunds %}<h2>Riwayat refund tercatat</h2>
         {% for refund in refunds %}<article class="item"><b>Rp {{ refund.amount }}</b> · Referensi transfer {{ refund.transaction_reference }} · {{ refund.created_at }}<p>{{ refund.admin_note }}</p></article>{% endfor %}
         {% endif %}
-        {% if current_user.role == 'buyer' and not payment_locked and order.status != 'cancelled' %}
+        {% if current_user.role == 'buyer' and current_user.company_role in ['owner', 'admin', 'finance'] and not payment_locked and order.status != 'cancelled' %}
         <form method="post" action="/orders/{{ order.id }}/payments" class="item">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>Referensi transfer bank (unggah dokumen bertipe persis “Bukti transfer” pada bagian dokumen order terlebih dahulu)</label>
@@ -2153,7 +2155,7 @@ def create_app(test_config=None):
         <h2>Percakapan order di AlatHub</h2>
         {% for message in messages %}<article class="item"><b>{{ message.sender_company_id == current_user.company_id and 'Anda' or 'Mitra transaksi' }}</b>
         <p>{{ message.body }}</p><small>{{ message.created_at }}</small></article>{% else %}<p>Belum ada percakapan order.</p>{% endfor %}
-        {% if current_user.role != 'admin' %}<form method="post" action="/orders/{{ order.id }}/messages" class="item">
+        {% if current_user.role != 'admin' and current_user.company_role in ['owner', 'admin', 'procurement', 'staff'] %}<form method="post" action="/orders/{{ order.id }}/messages" class="item">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>Kirim pesan kepada mitra transaksi (kontak eksternal dan tautan dibatasi)</label>
         <textarea name="body" maxlength="2000" required></textarea><button>Kirim pesan melalui AlatHub</button></form>{% endif %}
@@ -2167,7 +2169,7 @@ def create_app(test_config=None):
         <button>Unggah dokumen privat</button></form>{% endif %}
         <h2>Update pelaksanaan / serah terima</h2>
         {% for update in updates %}<article class="item"><b>{{ update.milestone }}</b><p>{{ update.description }}</p><small>{{ update.created_at }}</small></article>{% else %}<p>Belum ada update pelaksanaan.</p>{% endfor %}
-        {% if order.status not in ['cancelled'] and not refunds %}<form method="post" action="/orders/{{ order.id }}/updates" class="item">
+        {% if order.status not in ['cancelled'] and not refunds and current_user.company_role in ['owner', 'admin', 'procurement', 'staff'] %}<form method="post" action="/orders/{{ order.id }}/updates" class="item">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>Tahapan</label><select name="milestone" required>
         {% if current_user.company_id == order.supplier_company_id %}
@@ -2180,8 +2182,8 @@ def create_app(test_config=None):
         <label>Catatan (opsional)</label><input name="reason">
         {% if current_user.company_id == order.supplier_company_id and order.status == 'created' %}<button name="status" value="supplier_confirmed">Konfirmasi order</button>{% endif %}
         {% if current_user.company_id == order.supplier_company_id and order.status == 'supplier_confirmed' %}<button name="status" value="in_progress">Mulai pekerjaan</button>{% endif %}
-        {% if current_user.company_id == order.buyer_company_id and order.status == 'in_progress' %}<button name="status" value="completed">Konfirmasi selesai</button>{% endif %}
-        {% if order.status in ['created','supplier_confirmed'] %}<button name="status" value="cancelled">Batalkan order</button>{% endif %}
+        {% if current_user.company_id == order.buyer_company_id and current_user.company_role in ['owner', 'admin', 'procurement'] and order.status == 'in_progress' %}<button name="status" value="completed">Konfirmasi selesai</button>{% endif %}
+        {% if current_user.company_role in ['owner', 'admin', 'procurement'] and order.status in ['created','supplier_confirmed'] %}<button name="status" value="cancelled">Batalkan order</button>{% endif %}
         </form>{% endif %}</div>
         """
         return page("Detail Order", body, order=order, quote=quote, timeline=timeline, updates=updates, documents=documents, messages=messages, commission=CommissionLedger.query.filter_by(order_id=order.id).first(), payment=PaymentRecord.query.filter_by(order_id=order.id).order_by(PaymentRecord.created_at.desc()).first(), payment_locked=PaymentRecord.query.filter(PaymentRecord.order_id == order.id, PaymentRecord.status.in_(("submitted", "verified"))).first(), refunds=refunds)
