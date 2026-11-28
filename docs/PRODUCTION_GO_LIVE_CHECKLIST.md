@@ -90,3 +90,7 @@ Catatan audit sumber 28 November 2026 tersedia pada docs/SECURITY_REVIEW.md. Rev
 ### Latest CI runner check — 28 November 2026
 
 Latest runs inspected: `46117569761`, `46117565715`, and `46117554459`. Both matrix jobs report failure with `runner_id=0`, no steps, and no logs URL; the job-log endpoint reports no stored log. This is a pre-runner infrastructure result, not a failing test report. Migration, schema validation, compile, SQLite pytest, and PostgreSQL pytest are all still **unverified**. Track owner action in [GitHub issue #3](https://github.com/agusbudiantoerp-web/Alat-Hub/issues/3). Keep release NO-GO until runner allocation is restored and every CI step passes.
+
+### CI status update — 28 November 2026, commit 810bc23
+
+The ClamAV INSTREAM regression tests now assert the protocol's NUL-terminated reply, chunk framing (64 KiB), empty payload terminator, malware rejection, malformed/truncated/oversized reply rejection, and fail-closed behavior. GitHub Actions run [46119341443](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46119341443) was triggered for this commit, but both Python matrix jobs ended before runner allocation (runner_id=0, no steps). This provides no pytest result. Do not mark the tests as passed or failed; they remain unexecuted pending GitHub-hosted runner availability. Go-live remains NO-GO.
