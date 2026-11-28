@@ -68,3 +68,10 @@ GitHub Actions runs #496–#551, termasuk perubahan migrasi, fitur multi-user, p
 
 - Penguatan refund manual: endpoint kini mengunci order induk lalu me-refresh/mengunci payment row sebelum menghitung akumulasi refund, sehingga dua permintaan refund pada pembayaran yang sama terserialisasi di PostgreSQL. Konflik unique reference pada saat flush ditangani sebagai HTTP 409, bukan error server. Tetap bukan transfer otomatis; operator wajib memastikan dana benar-benar dikirim dan bukti bank direkonsiliasi.
 - Konsistensi transaksi diperkuat dengan penguncian row order pada perubahan status, unggah dokumen, dan update fulfillment. Jalur ini berbagi lock order yang sama dengan pengajuan/verifikasi pembayaran dan pencatatan refund agar perubahan lifecycle tidak saling mendahului pada PostgreSQL. Pembuatan sengketa dan keputusan admin atas sengketa kini juga memakai urutan lock order-first lalu dispute, agar perubahan status sengketa terserialisasi dengan lifecycle order pada PostgreSQL. Regression test alur keputusan admin memeriksa status, timestamp, dan audit trail; hasil eksekusinya tetap menunggu runner. Pembuatan sengketa dan keputusan admin atas sengketa kini juga memakai urutan lock order-first lalu dispute, agar perubahan status sengketa terserialisasi dengan lifecycle order pada PostgreSQL.
+
+
+### Company membership and compliance transition serialization
+- Invitation acceptance now refreshes and locks the target company after locking the invitation, then checks current compliance state and inviter eligibility before creating a user. An invitation cannot be accepted against a company already suspended or rejected.
+- Invitation revocation locks the invitation row; member access changes lock and refresh the target user row.
+- Admin verify/reject/suspend/restore operations lock and refresh the company row, serializing competing compliance decisions. PostgreSQL integration verification remains a release gate.
+- Regression coverage verifies that a pending invitation does not create a user after the company becomes suspended.
