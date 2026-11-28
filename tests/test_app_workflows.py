@@ -3965,3 +3965,26 @@ def test_authenticated_workspace_responses_are_not_cacheable(client):
     assert response.headers["Cache-Control"] == "no-store, private"
     assert response.headers["Pragma"] == "no-cache"
 
+def test_notification_page_sanitizes_legacy_persisted_target_urls(client, app):
+    register(client, "buyer", "legacy-notification@company.test", "PT Legacy Notification")
+    with app.app_context():
+        owner = User.query.filter_by(email="legacy-notification@company.test").one()
+        item = Notification(
+            recipient_user_id=owner.id,
+            title="Status order",
+            body="Order diperbarui",
+            target_url="//attacker.example/steal",
+            is_read=False,
+        )
+        db.session.add(item)
+        db.session.commit()
+
+    client.post("/login", data={
+        "email": "legacy-notification@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    response = client.get("/notifications")
+    assert response.status_code == 200
+    assert b'href="/dashboard"' in response.data
+    assert b'attacker.example' not in response.data
+
