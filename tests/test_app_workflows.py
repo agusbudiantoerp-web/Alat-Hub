@@ -657,6 +657,10 @@ def test_order_status_transitions_are_role_authorized(client, app):
         "email": "buyer-staff@company.test",
         "password": "buyer-staff-password-long",
     })
+    staff_order_page = staff_client.get(f"/orders/{order_id}")
+    assert staff_order_page.status_code == 200
+    assert b"Konfirmasi selesai" not in staff_order_page.data
+    assert b"Batalkan order" not in staff_order_page.data
     assert staff_client.post(f"/orders/{order_id}/status",
         data={"status": "completed"}).status_code == 403
     assert client.post(f"/orders/{order_id}/status",
@@ -3561,6 +3565,10 @@ def test_company_finance_member_cannot_create_rfq_or_send_rfq_messages(client, a
     })
     assert login_response.status_code == 302
     assert client.get("/buyer/rfq/new").status_code == 403
+    message_page = client.get(f"/rfq/{rfq_id}/messages")
+    assert message_page.status_code == 200
+    assert b"Jabatan akun Anda hanya dapat melihat percakapan RFQ." in message_page.data
+    assert b'<form method="post"' not in message_page.data
     assert client.post(f"/rfq/{rfq_id}/messages", data={
         "body": "Mohon konfirmasi kebutuhan unit.",
     }).status_code == 403
