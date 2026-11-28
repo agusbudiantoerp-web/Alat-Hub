@@ -4471,6 +4471,27 @@ def test_suspended_supplier_cannot_create_or_resubmit_listing(client, app):
         assert Listing.query.filter_by(title="New excavator").count() == 0
 
 
+
+def test_local_private_storage_uses_restrictive_posix_permissions(tmp_path):
+    import os
+    import stat
+    from services.private_storage import save_private_file
+
+    if os.name != "posix":
+        pytest.skip("POSIX permission bits are not portable to this platform")
+
+    directory = tmp_path / "private"
+    directory.mkdir(mode=0o777)
+    os.chmod(directory, 0o777)
+    config = {"PRIVATE_UPLOAD_DIR": str(directory)}
+    storage_name = "c" * 48 + ".pdf"
+
+    save_private_file(storage_name, b"%PDF-1.7 private evidence", config)
+
+    assert stat.S_IMODE(directory.stat().st_mode) == 0o700
+    assert stat.S_IMODE((directory / storage_name).stat().st_mode) == 0o600
+
+
 def test_private_storage_round_trip_and_delete(tmp_path):
     from services.private_storage import delete_private_file, read_private_file, save_private_file
 
