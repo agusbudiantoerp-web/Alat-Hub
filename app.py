@@ -2994,6 +2994,11 @@ def create_app(test_config=None):
         if current_user.company_id not in (order.buyer_company_id, order.supplier_company_id):
             abort(404)
         if request.method == "POST":
+            # Serialize dispute creation with order completion and other lifecycle
+            # transitions; refresh after acquiring the shared parent-order lock.
+            order = Order.query.filter_by(id=order_id).with_for_update().populate_existing().first_or_404()
+            if current_user.company_id not in (order.buyer_company_id, order.supplier_company_id):
+                abort(404)
             require_company_role("owner", "admin", "procurement", "finance", "staff")
             try:
                 category = require_platform_safe_text(request.form.get("category", "").strip())
@@ -3032,7 +3037,15 @@ def create_app(test_config=None):
     @app.post("/admin/dispute/<int:dispute_id>/resolve")
     @role_required("admin")
     def resolve_dispute(dispute_id):
-        dispute = db.get_or_404(Dispute, dispute_id)
+        dispute_ref = db.get_or_404(Dispute, dispute_id)
+        # Use the same order-first lock order as payment/refund and lifecycle
+        # routes, then refresh the dispute before applying an admin decision.
+        order = Order.query.filter_by(id=dispute_ref.order_id).with_for_update().populate_existing().first()
+        if order is None:
+            abort(404)
+        dispute = Dispute.query.filter_by(id=dispute_id).with_for_update().populate_existing().first()
+        if dispute is None or dispute.order_id != order.id:
+            abort(404)
         if dispute.status not in ("open", "under_review"):
             abort(409)
         try:
@@ -3051,7 +3064,6 @@ def create_app(test_config=None):
             dispute.resolved_at = utcnow()
         db.session.add(AuditLog(actor_user_id=current_user.id, event="DISPUTE_STATUS_CHANGED",
             object_type="dispute", object_id=dispute.id, details=status))
-        order = db.session.get(Order, dispute.order_id)
         notify_company(order.buyer_company_id, "Pembaruan sengketa",
             f"Sengketa order #{order.id} diperbarui: {status}. {resolution}",
             url_for("order_dispute", order_id=order.id))
