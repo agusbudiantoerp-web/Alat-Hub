@@ -4558,9 +4558,9 @@ def test_private_storage_rejects_partial_s3_credentials(tmp_path):
 
 
 @pytest.mark.parametrize(("response", "exception"), [
-    (b"stream: OK\\n", None),
-    (b"stream: Eicar-Test-Signature FOUND\\n", ValueError),
-    (b"stream: ERROR\\n", RuntimeError),
+    (b"stream: OK\\0", None),
+    (b"stream: Eicar-Test-Signature FOUND\\0", ValueError),
+    (b"stream: ERROR\\0", RuntimeError),
 ])
 def test_clamav_instream_response_is_interpreted_fail_closed(monkeypatch, response, exception):
     import io
