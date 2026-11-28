@@ -914,8 +914,9 @@ def create_app(test_config=None):
         <label>Jenis listing</label><select name="type"><option value="">Semua jenis</option><option value="equipment" {% if kind == 'equipment' %}selected{% endif %}>Jual alat berat</option><option value="rental" {% if kind == 'rental' %}selected{% endif %}>Rental</option><option value="truck" {% if kind == 'truck' %}selected{% endif %}>Dump truck</option><option value="part" {% if kind == 'part' %}selected{% endif %}>Spare part</option></select>
         <label>Kategori</label><input name="category" value="{{ category }}"><label>Provinsi</label><input name="province" value="{{ province }}"><button>Cari listing</button> <a href="/marketplace">Reset</a></form>
         <div class="grid">{% for x in listings %}<article class="item">
-        {% if x.photos %}<img src="{{ url_for('view_listing_photo', photo_id=x.photos[0].id) }}" alt="Foto {{ x.title }}" loading="lazy" style="width:100%;height:210px;object-fit:cover;border-radius:10px">
-        {% else %}<div class="muted" style="height:150px;display:grid;place-items:center;background:#f1f5f9;border-radius:10px">Foto belum diunggah</div>{% endif %}
+        {% if x.photos %}<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:6px">
+        {% for photo in x.photos %}<a href="{{ url_for('view_listing_photo', photo_id=photo.id) }}"><img src="{{ url_for('view_listing_photo', photo_id=photo.id) }}" alt="Foto {{ x.title }} {{ loop.index }}" loading="lazy" style="width:100%;height:130px;object-fit:cover;border-radius:8px"></a>{% endfor %}
+        </div>{% else %}<div class="muted" style="height:150px;display:grid;place-items:center;background:#f1f5f9;border-radius:10px">Foto belum diunggah</div>{% endif %}
         <span class="pill">{{ x.listing_type }}</span><h3>{{ x.title }}</h3>
         <p>{{ x.description }}</p><p>{{ x.category }} · {{ x.city }}, {{ x.province }}</p>
         {% if x.price_amount is not none %}<p><b>Harga indikatif: Rp {{ x.price_amount }}{% if x.price_unit %} / {{ x.price_unit }}{% endif %}</b></p>{% else %}<p><b>Harga melalui permintaan penawaran (RFQ)</b></p>{% endif %}
