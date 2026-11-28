@@ -4168,6 +4168,61 @@ def test_bulk_mark_notifications_read_only_updates_current_user(client, app):
         assert db.session.get(Notification, other_id).is_read is False
 
 
+def test_production_app_config_enables_secure_session_cookie_by_default():
+    production_app = create_app({
+        "TESTING": True,
+        "FLASK_ENV": "production",
+        "SECRET_KEY": "test-production-secret",
+        "SQLALCHEMY_DATABASE_URI": "sqlite://",
+        "WTF_CSRF_ENABLED": False,
+        "RATELIMIT_ENABLED": False,
+    })
+    assert production_app.config["SESSION_COOKIE_SECURE"] is True
+
+    explicitly_overridden_app = create_app({
+        "TESTING": True,
+        "FLASK_ENV": "production",
+        "SECRET_KEY": "test-production-secret",
+        "SQLALCHEMY_DATABASE_URI": "sqlite://",
+        "SESSION_COOKIE_SECURE": False,
+        "WTF_CSRF_ENABLED": False,
+        "RATELIMIT_ENABLED": False,
+    })
+    assert explicitly_overridden_app.config["SESSION_COOKIE_SECURE"] is False
+
+
+def test_user_cannot_read_another_users_notification(client, app):
+    register(client, "buyer", "notification-owner@company.test", "PT Notification Owner")
+    register(client, "buyer", "notification-outsider@company.test", "PT Notification Outsider")
+    with app.app_context():
+        owner = User.query.filter_by(email="notification-owner@company.test").one()
+        outsider = User.query.filter_by(email="notification-outsider@company.test").one()
+        item = Notification(
+            recipient_user_id=outsider.id,
+            title="Rahasia transaksi perusahaan lain",
+            body="Isi notifikasi privat",
+            target_url="/dashboard",
+            is_read=False,
+        )
+        db.session.add(item)
+        db.session.commit()
+        item_id = item.id
+
+    client.post("/login", data={
+        "email": "notification-owner@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    page_response = client.get("/notifications")
+    assert page_response.status_code == 200
+    assert b"Rahasia transaksi perusahaan lain" not in page_response.data
+    assert b"Isi notifikasi privat" not in page_response.data
+
+    denied = client.post(f"/notifications/{item_id}/read")
+    assert denied.status_code == 404
+    with app.app_context():
+        assert db.session.get(Notification, item_id).is_read is False
+
+
 def test_security_headers_are_present_on_public_responses(client):
     response = client.get("/health")
     assert response.status_code == 200
