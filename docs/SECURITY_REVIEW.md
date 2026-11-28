@@ -36,7 +36,7 @@
 - After award, buyer messaging is restricted to the awarded supplier; suppliers message the buyer company.
 - Order messaging is restricted to buyer/supplier participants and allowed internal company roles.
 - Notification inbox and single-item read actions are scoped to the authenticated recipient; regression coverage rejects cross-user reads without changing the owner's notification state. Legacy notification targets are revalidated before rendering.
-- Private document persistence is coordinated with SQL metadata: if the database flush/commit fails after the object is written, the SQL transaction is rolled back and the just-written private object is deleted. A regression test simulates commit failure and checks that no orphan file remains.
+- Local development storage creates its private directory with POSIX mode `0700` and each object with mode `0600`; production is required to use the separately configured private object-storage bucket. Private document persistence is coordinated with SQL metadata: if the database flush/commit fails after the object is written, the SQL transaction is rolled back and the just-written private object is deleted. A regression test simulates commit failure and checks that no orphan file remains.
 - Secure session-cookie default follows the effective Flask environment (`FLASK_ENV=production`), while an explicit configuration override remains available for controlled test/deployment setups.
 - Continue adversarial tests for withdrawn/expired invitations, suspended companies, stale eligibility, and cross-company message IDs on PostgreSQL.
 
