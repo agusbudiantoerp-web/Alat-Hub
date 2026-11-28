@@ -55,6 +55,10 @@ jobs:
           SECRET_KEY: ci-only-secret
           DATABASE_URL: postgresql+psycopg://alathub_ci:ci-only-password@localhost:5432/alathub_ci
         run: flask --app wsgi db upgrade && flask --app wsgi db upgrade
+      - name: Verify migrated PostgreSQL schema and constraints
+        env:
+          DATABASE_URL: postgresql+psycopg://alathub_ci:ci-only-password@localhost:5432/alathub_ci
+        run: python tests/check_postgres_schema.py
       - name: Compile Python source
         run: python -m compileall -q app.py wsgi.py services tests
       - name: Run automated tests
