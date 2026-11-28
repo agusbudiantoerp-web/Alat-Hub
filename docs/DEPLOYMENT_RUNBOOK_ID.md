@@ -53,8 +53,8 @@ Start command blueprint saat ini menjalankan migrasi sebelum Gunicorn. Untuk dat
 ## Health checks untuk hosting dan reverse proxy
 
 - `GET /health/live`: liveness process WSGI; selalu ringan dan tidak memeriksa database. Gunakan untuk mendeteksi process yang macet/mati.
-- `GET /health/ready`: readiness; menjalankan `SELECT 1` ke database dan mengembalikan HTTP 503 jika database tidak tersedia. Respons tidak memuat detail koneksi atau exception.
-- Atur health-check hosting ke `/health/live` untuk liveness dan `/health/ready` untuk readiness. Jangan menganggap HTTP 200 liveness sebagai bukti database, Redis, object storage, atau ClamAV sehat.
+- `GET /health`: readiness; menjalankan `SELECT 1` ke database dan mengembalikan HTTP 503 jika database tidak tersedia. Respons tidak memuat detail koneksi atau exception.
+- Atur health-check hosting ke `/health/live` untuk liveness dan `/health` untuk readiness. Jangan menganggap HTTP 200 liveness sebagai bukti database, Redis, object storage, atau ClamAV sehat.
 - Readiness saat ini hanya memvalidasi database. Pemeriksaan Redis, object storage, dan ClamAV tetap menjadi bagian smoke test staging/monitoring operator; jangan menambahkan operasi upload atau scan ke endpoint health publik.
 
 ## 4. Staging acceptance test
