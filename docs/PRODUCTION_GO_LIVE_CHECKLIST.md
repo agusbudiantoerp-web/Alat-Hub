@@ -41,3 +41,6 @@ Gunakan checklist ini bersama pemilik deployment dan operator. Jangan menandai i
 - [ ] Rollback path terbukti.
 
 **Catatan:** pembayaran saat ini adalah pencatatan manual, bukan payment gateway/escrow. Contact filtering mengurangi kebocoran tetapi tidak menjamin buyer dan supplier tidak akan bypass. Jangan mengiklankan jaminan yang belum disediakan sistem.
+
+- [ ] Uji race moderasi listing pada PostgreSQL: pause/resubmit supplier berhadapan dengan publish/reject admin; pastikan hanya satu transisi sah yang tersimpan dan audit trail konsisten.
+- [ ] Uji pengiriman ulang keputusan moderasi listing: publish/reject atas listing yang sudah berubah status harus menghasilkan konflik tanpa audit event duplikat.
