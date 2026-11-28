@@ -2572,6 +2572,12 @@ def test_admin_can_record_bounded_audited_refund_only_for_verified_payment(clien
     admin = app.test_client()
     admin.post("/login", data={"email": "admin@alathub.test",
         "password": "admin-password-very-long"})
+    # Extremely large Decimal inputs must produce a controlled 400, not a 500
+    # when Decimal.quantize exceeds the active precision.
+    assert admin.post(f"/admin/payments/{payment_id}/refund", data={
+        "amount": "9" * 5000, "transaction_reference": "REFUND-OVERSIZED",
+        "admin_note": "Input boundary test"
+    }).status_code == 400
     assert admin.post(f"/admin/payments/{payment_id}/refund", data={
         "amount": "1000000.01", "transaction_reference": "REFUND-TOO-MUCH",
         "admin_note": "Refund test"
