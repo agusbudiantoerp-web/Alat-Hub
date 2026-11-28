@@ -3014,6 +3014,9 @@ def test_restoring_suspended_pending_company_does_not_grant_verification(client,
     "javascript:alert(1)",
     "data:text/html,unsafe",
     "\\\\supplier.example\\contact",
+    "/\\\\supplier.example\\contact",
+    "/\\supplier.example/contact",
+    "/orders/42\\r\\nLocation: https://evil.example",
 ])
 def test_notification_payload_never_accepts_external_or_script_targets(unsafe_target):
     title, body, target = app_module._safe_notification_payload(
