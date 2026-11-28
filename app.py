@@ -2593,9 +2593,16 @@ def create_app(test_config=None):
         ):
             abort(404)
         order = db.get_or_404(Order, ledger.order_id)
+        # Treat the ledger's supplier as a tenant boundary, not merely a label.
+        # Refuse to render commercial details if a legacy/corrupt row links it
+        # to a different order supplier or quote supplier.
+        if order.supplier_company_id != ledger.supplier_company_id:
+            abort(404)
         supplier = db.get_or_404(Company, ledger.supplier_company_id)
         buyer = db.get_or_404(Company, order.buyer_company_id)
         quote = db.get_or_404(Quote, order.quote_id)
+        if quote.supplier_company_id != ledger.supplier_company_id:
+            abort(404)
         invoice_number = "AH-KOM-{}-{:06d}".format(ledger.created_at.strftime("%Y%m%d"), ledger.id)
         body = """
         <section class="panel">
