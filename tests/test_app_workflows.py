@@ -910,6 +910,8 @@ def test_suspended_rfq_message_sender_is_rejected_after_compliance_lock(client, 
         buyer = User.query.filter_by(email="rfq-lock-buyer@company.test").one()
         supplier = User.query.filter_by(email="rfq-lock-supplier@company.test").one()
         supplier.company.verification_status = "verified"
+        supplier.company.province = "Kalimantan Timur"
+        supplier.company.city = "Balikpapan"
         listing = Listing(company_id=supplier.company_id, listing_type="equipment",
             title="Excavator 20 ton", category="Excavator", description="Unit excavator",
             province="Kalimantan Timur", city="Balikpapan", status="published")
