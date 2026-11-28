@@ -6,7 +6,7 @@ Dokumen ini melengkapi `render.yaml` dan checklist go-live. Blueprint hanya mend
 
 | Komponen | Kebutuhan | Kriteria penerimaan |
 |---|---|---|
-| Web service | Render Web Service, HTTPS, Gunicorn | `/health` merespons sehat dan aplikasi dapat login |
+| Web service | Render Web Service, HTTPS, Gunicorn | `/health` (database readiness) dan `/health/live` (process liveness) merespons sehat dan aplikasi dapat login |
 | Database | PostgreSQL terkelola | Koneksi TLS, migrasi berhasil, backup aktif |
 | Rate limit | Redis bersama, gunakan TLS bila tersedia | `RATELIMIT_STORAGE_URI` terhubung dan counter konsisten lintas worker |
 | Bukti transaksi | Bucket S3-compatible privat | Tidak ada public access; upload dan download hanya melalui route aplikasi yang mengotorisasi peserta order |
