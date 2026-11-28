@@ -119,12 +119,16 @@ to communicate through the order workspace.
 
 ## Tests
 
+Local regression suite:
+
 ```bash
 pip install -r requirements.txt
 pytest -q
 ```
 
-The CI workflow runs the automated suite on pushes and pull requests to `main`.
+GitHub Actions is configured to run fresh PostgreSQL 16 migrations twice, validate the migrated schema and constraints, compile Python sources, then run the full pytest suite against both SQLite and PostgreSQL 16 on Python 3.11 and 3.12. PostgreSQL is the required production database; SQLite is only the fast regression baseline.
+
+**Verification status (28 November 2026):** the latest workflow run inspected (`46110824341`, source commit `84f8c12eb2a96e14c41343f41fe5054f1a174f27`) ended in failure before exposing any job steps or logs. This does not establish that pytest failed or passed. Treat CI and PostgreSQL concurrency verification as outstanding until a hosted runner completes the workflow successfully.
 
 ## Security
 
