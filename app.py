@@ -1286,10 +1286,10 @@ def create_app(test_config=None):
         company = current_user.company
         quote_total = Quote.query.filter_by(supplier_company_id=company_id).count()
         quote_accepted = Quote.query.filter_by(supplier_company_id=company_id, status="accepted").count()
-        quote_declined = Quote.query.filter_by(supplier_company_id=company_id, status.in_(("declined", "rejected"))).count()
+        quote_declined = Quote.query.filter(Quote.supplier_company_id == company_id, Quote.status.in_(("declined", "rejected"))).count()
         order_total = Order.query.filter_by(supplier_company_id=company_id).count()
         completed_orders = Order.query.filter_by(supplier_company_id=company_id, status="completed").count()
-        active_orders = Order.query.filter_by(supplier_company_id=company_id, status.in_(("created", "supplier_confirmed", "in_progress"))).count()
+        active_orders = Order.query.filter(Order.supplier_company_id == company_id, Order.status.in_(("created", "supplier_confirmed", "in_progress"))).count()
         dispute_total = Dispute.query.join(Order, Dispute.order_id == Order.id).filter(Order.supplier_company_id == company_id).count()
         dispute_open = Dispute.query.join(Order, Dispute.order_id == Order.id).filter(
             Order.supplier_company_id == company_id, Dispute.status.in_(("open", "under_review"))
