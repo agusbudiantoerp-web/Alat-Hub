@@ -2530,7 +2530,7 @@ def create_app(test_config=None):
     @app.post("/admin/commission/<int:ledger_id>/mark-paid")
     @role_required("admin")
     def mark_commission_paid(ledger_id):
-        ledger = db.get_or_404(CommissionLedger, ledger_id)
+        ledger = CommissionLedger.query.filter_by(id=ledger_id).with_for_update().populate_existing().first_or_404()
         if ledger.status != "due":
             abort(409, description="Hanya komisi jatuh tempo yang dapat dicatat lunas.")
         try:
@@ -2552,7 +2552,7 @@ def create_app(test_config=None):
     @app.post("/admin/commission/<int:ledger_id>/waive")
     @role_required("admin")
     def waive_commission(ledger_id):
-        ledger = db.get_or_404(CommissionLedger, ledger_id)
+        ledger = CommissionLedger.query.filter_by(id=ledger_id).with_for_update().populate_existing().first_or_404()
         if ledger.status not in ("due", "pending_completion"):
             abort(409, description="Komisi tidak dapat dibebaskan pada status ini.")
         try:
