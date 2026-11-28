@@ -3981,7 +3981,10 @@ def test_company_member_access_migration_is_idempotent_after_metadata_baseline(a
             assert "company_member_active" in {
                 item["name"] for item in sa.inspect(connection).get_columns("user")
             }
-            connection.exec_driver_sql("ALTER TABLE user DROP COLUMN company_member_active")
+            user_table = db.engine.dialect.identifier_preparer.quote("user")
+            connection.exec_driver_sql(
+                f"ALTER TABLE {user_table} DROP COLUMN company_member_active"
+            )
             migration.upgrade()
             migration.upgrade()
             columns = {item["name"] for item in sa.inspect(connection).get_columns("user")}
