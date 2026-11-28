@@ -598,6 +598,10 @@ def test_suspended_buyer_company_cannot_award_existing_quote(client, app):
         buyer.is_active = True
         db.session.commit()
 
+    decision = client.post(f"/buyer/quote/{quote_id}/decision", data={
+        "decision": "declined",
+    })
+    assert decision.status_code == 409
     response = client.post(f"/buyer/quote/{quote_id}/accept")
     assert response.status_code == 409
     with app.app_context():
