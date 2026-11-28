@@ -10,6 +10,7 @@ verification, qualified RFQs, supplier quotations, and platform-recorded orders.
 - Buyer and supplier registration, password hashing, login, logout, and role checks.
 - Company verification status, admin verification workflow, audited company rejection and suspension/restoration, forced logout for rejected/suspended accounts, and guarded moderation state transitions.
 - Listings remain private until an administrator approves them and the company is verified; suppliers can set optional indicative IDR pricing, price units, available stock/unit counts, pause published listings, and resubmit paused listings for admin review.
+- Supplier listing photo gallery: up to five JPG/JPEG/PNG images per listing (5 MB each), signature-checked, malware-scanned, stored through the private S3-compatible/local storage adapter, and served only to the public for published listings from verified companies or to the owning supplier/admin. Marketplace cards show the uploaded gallery; suppliers manage photos from their dashboard.
 - Public marketplace only displays approved listings from verified companies, with keyword/type/category/province filters and optional indicative pricing/stock display.
 - Buyer RFQs support up to 10 separately described line items with independent quantities and units, optional target-needed dates, and category/province-based supplier matching; buyers can send audited, unique invitations to verified suppliers with a published matching-category listing and province coverage. Suppliers can decline unanswered invitations, buyers can withdraw unanswered invitations, and RFQ closure expires unanswered invitations; all responses are recorded in-platform. New RFQs also trigger in-app notifications for matching suppliers; buyers can close their own open RFQ, which stops further supplier quotations; buyer companies must be verified before publishing an RFQ, and supplier feeds only expose eligible RFQs from verified buyers. Company registration is restricted to canonical Indonesian province names.
 - Supplier quotations capture a separate unit price for every requested RFQ line, plus total tax, delivery/mobilization, lead time, and validity date. Quote revisions replace the full line-price set atomically. Supplier must explicitly record warranty / after-sales terms (or state that no warranty applies); accepted terms remain on the order record.
@@ -58,14 +59,15 @@ $env:DATABASE_URL = "sqlite:///alathub.db"
 $env:FLASK_ENV = "development"
 ```
 
-Initialize a new local database and create the first administrator:
+Initialize the local database schema (this creates missing tables and preserves existing tables), then create the first administrator:
 
 ```bash
-flask --app wsgi db upgrade
 flask --app wsgi init-db
 flask --app wsgi create-admin
 flask --app wsgi run
 ```
+
+For an existing local database, rerun `flask --app wsgi init-db` after upgrading the application to create newly added tables without deleting existing records. Use Alembic migrations only when the repository's migration configuration is present.
 
 Open http://127.0.0.1:5000.
 
