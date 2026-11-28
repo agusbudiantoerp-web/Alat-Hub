@@ -1414,6 +1414,35 @@ def test_admin_can_suspend_and_restore_one_member_without_suspending_company(cli
         assert db.session.get(Company, company_id).verification_status == "verified"
 
 
+def test_admin_member_status_change_rejects_suspended_company_even_if_member_session_is_active(client, app):
+    register(client, "supplier", "member-suspended-company@company.test", "PT Member Suspended Company")
+    with app.app_context():
+        member = User.query.filter_by(email="member-suspended-company@company.test").one()
+        member.company.verification_status = "suspended"
+        member.is_active = True  # Isolate the route-level company guard from the login guard.
+        member_id = member.id
+        db.session.commit()
+
+    admin = app.test_client()
+    admin.post("/login", data={
+        "email": "admin@alathub.test",
+        "password": "admin-password-very-long",
+    })
+    response = admin.post(f"/admin/user/{member_id}/status", data={
+        "action": "restore",
+    })
+    assert response.status_code == 409
+    with app.app_context():
+        member = db.session.get(User, member_id)
+        assert member.is_active is True
+        assert member.company.verification_status == "suspended"
+        assert AuditLog.query.filter(
+            AuditLog.object_type == "user",
+            AuditLog.object_id == member_id,
+            AuditLog.event.in_(("USER_ACCOUNT_SUSPENDED", "USER_ACCOUNT_RESTORED")),
+        ).count() == 0
+
+
 def test_admin_cannot_suspend_another_admin_account(client, app):
     with app.app_context():
         admin_company = Company(name="Second Admin Org", province="DKI Jakarta",
