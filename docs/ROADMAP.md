@@ -63,3 +63,5 @@ GitHub Actions runs #496–#551, termasuk perubahan migrasi, fitur multi-user, p
 
 - Audit tambahan: aksi admin untuk menandai komisi diterima dan membebaskan komisi kini mengambil row lock pada ledger, lalu memeriksa ulang status; regression test memastikan waiver tidak dapat diulang setelah status berubah. Perubahan ini tetap memerlukan CI yang benar-benar menjalankan pytest untuk validasi final.
 - Commit: `241574bc88988aaecf3a2dd0e98f284a568b6f1a` (locking), `233e82fc6c0dbc5b41c87cd9a28e00416f2b1bb5` (test).
+
+- Penguatan refund manual: endpoint kini mengunci order induk lalu me-refresh/mengunci payment row sebelum menghitung akumulasi refund, sehingga dua permintaan refund pada pembayaran yang sama terserialisasi di PostgreSQL. Konflik unique reference pada saat flush ditangani sebagai HTTP 409, bukan error server. Tetap bukan transfer otomatis; operator wajib memastikan dana benar-benar dikirim dan bukti bank direkonsiliasi.
