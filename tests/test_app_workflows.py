@@ -4090,3 +4090,83 @@ def test_admin_dispute_resolution_updates_state_and_audit_trail(client, app):
         assert AuditLog.query.filter_by(
             event="DISPUTE_STATUS_CHANGED", object_type="dispute", object_id=dispute_id
         ).count() == 1
+
+
+def test_supplier_finance_staff_and_buyer_procurement_permissions_are_enforced(client, app):
+    # Prepare verified buyer/supplier companies and internal members with
+    # different company roles. The server must enforce roles, not just hide UI.
+    register(client, "supplier", "supplier-owner-roles@company.test", "PT Supplier Roles")
+    with app.app_context():
+        supplier_owner = User.query.filter_by(email="supplier-owner-roles@company.test").one()
+        supplier_owner.company.verification_status = "verified"
+        supplier_company_id = supplier_owner.company_id
+        supplier_members = []
+        for role in ("finance", "staff", "procurement"):
+            member = User(
+                company_id=supplier_company_id,
+                email=f"supplier-{role}-roles@company.test",
+                role="supplier",
+                company_role=role,
+            )
+            member.set_password("role-test-password-long")
+            supplier_members.append(member)
+        db.session.add_all(supplier_members)
+        db.session.commit()
+
+    for role in ("finance", "staff"):
+        client.post("/logout")
+        login = client.post("/login", data={
+            "email": f"supplier-{role}-roles@company.test",
+            "password": "role-test-password-long",
+        })
+        assert login.status_code == 302
+        assert client.get("/supplier/listing/new").status_code == 403
+        assert client.get("/supplier/service-areas").status_code == 403
+
+    client.post("/logout")
+    login = client.post("/login", data={
+        "email": "supplier-procurement-roles@company.test",
+        "password": "role-test-password-long",
+    })
+    assert login.status_code == 302
+    assert client.get("/supplier/listing/new").status_code == 200
+    assert client.get("/supplier/service-areas").status_code == 200
+
+    client.post("/logout")
+    register(client, "buyer", "buyer-owner-roles@company.test", "PT Buyer Roles")
+    with app.app_context():
+        buyer_owner = User.query.filter_by(email="buyer-owner-roles@company.test").one()
+        buyer_owner.company.verification_status = "verified"
+        buyer_company_id = buyer_owner.company_id
+        finance = User(
+            company_id=buyer_company_id,
+            email="buyer-finance-roles@company.test",
+            role="buyer",
+            company_role="finance",
+        )
+        finance.set_password("role-test-password-long")
+        procurement = User(
+            company_id=buyer_company_id,
+            email="buyer-procurement-roles@company.test",
+            role="buyer",
+            company_role="procurement",
+        )
+        procurement.set_password("role-test-password-long")
+        db.session.add_all([finance, procurement])
+        db.session.commit()
+
+    client.post("/logout")
+    login = client.post("/login", data={
+        "email": "buyer-finance-roles@company.test",
+        "password": "role-test-password-long",
+    })
+    assert login.status_code == 302
+    assert client.get("/buyer/rfq/new").status_code == 403
+
+    client.post("/logout")
+    login = client.post("/login", data={
+        "email": "buyer-procurement-roles@company.test",
+        "password": "role-test-password-long",
+    })
+    assert login.status_code == 302
+    assert client.get("/buyer/rfq/new").status_code == 200
