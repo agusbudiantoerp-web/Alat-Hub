@@ -732,6 +732,10 @@ def create_app(test_config=None):
     )
     if test_config:
         app.config.update(test_config)
+    # Derive the secure-cookie default from the effective application config,
+    # while still allowing an explicit test/deployment override.
+    if not (test_config and "SESSION_COOKIE_SECURE" in test_config):
+        app.config["SESSION_COOKIE_SECURE"] = app.config.get("FLASK_ENV") == "production"
     if not app.config.get("SECRET_KEY"):
         if app.config.get("TESTING"):
             app.config["SECRET_KEY"] = "test-only-secret"
