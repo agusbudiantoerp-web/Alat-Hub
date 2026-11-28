@@ -3281,7 +3281,9 @@ def create_app(test_config=None):
             query = query.filter(AuditLog.created_at >= start)
         if end:
             query = query.filter(AuditLog.created_at < end + timedelta(days=1))
-        rows = query.order_by(AuditLog.created_at.asc(), AuditLog.id.asc()).limit(10000).all()
+        rows = query.order_by(AuditLog.created_at.asc(), AuditLog.id.asc()).limit(10001).all()
+        truncated = len(rows) > 10000
+        rows = rows[:10000]
 
         def safe_audit_cell(value):
             value = "" if value is None else str(value)
@@ -3298,6 +3300,8 @@ def create_app(test_config=None):
                 safe_audit_cell(row.details)])
         response = Response("\ufeff" + output.getvalue(), mimetype="text/csv; charset=utf-8")
         response.headers["Content-Disposition"] = f'attachment; filename="alathub-audit-{start_text or "all"}-{end_text or "all"}.csv"'
+        if truncated:
+            writer.writerow(["export_notice", "", "", "", "", "", "Hasil dibatasi maksimal 10000 aktivitas; persempit rentang tanggal untuk data lebih lengkap."])
         response.headers["Cache-Control"] = "no-store"
         return response
 
