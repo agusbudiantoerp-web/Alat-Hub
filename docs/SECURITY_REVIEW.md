@@ -2,7 +2,7 @@
 
 **Review date:** 28 November 2026  
 **Branch reviewed:** main  
-**Reviewed HEAD:** 956b4f4b15a6eea6c8211a9e221285ad47106d8b  
+**Reviewed HEAD:** 84f8c12eb2a96e14c41343f41fe5054f1a174f27  
 **Review type:** source-level review of current repository and regression-test coverage. This is not a penetration test, a complete independent security audit, or evidence that CI passed.
 
 ## Scope reviewed
@@ -45,7 +45,7 @@
 
 ## Current known release blockers
 
-1. **CI is unverified.** Latest run 46107571450 for the reviewed source HEAD concluded failure. Both matrix jobs are returned without step summaries or readable logs. The result cannot be interpreted as a pytest failure or success. The workflow has now been expanded to run the full application suite on both SQLite and PostgreSQL 16, in addition to migration/schema checks; this new PostgreSQL test path is not verified until a runner completes it.
+1. **CI is unverified.** Latest run 46110824341 for the reviewed source HEAD concluded failure. Both matrix jobs (`Python 3.11` and `Python 3.12`) are returned without step summaries or readable logs (`steps: null`, `logs_url: null`). The result cannot be interpreted as a pytest failure or success. The workflow has now been expanded to run the full application suite on both SQLite and PostgreSQL 16, in addition to migration/schema checks; this new PostgreSQL test path is not verified until a runner completes it.
 2. **PostgreSQL race verification is outstanding.** Run the concurrency matrix on PostgreSQL 16 staging; SQLite does not implement equivalent row-level locking semantics.
 3. **Infrastructure is not provisioned by this repository.** Production requires PostgreSQL, shared Redis, private S3-compatible object storage, reachable ClamAV, secrets, HTTPS/domain, monitoring, backups, and a verified restore drill.
 4. **External operational services are not configured.** Email/SMS/push delivery, support ownership, incident response, and legal/privacy/retention terms need operational setup and approval.
