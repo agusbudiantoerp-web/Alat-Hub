@@ -2,7 +2,7 @@
 
 **Review date:** 28 November 2026  
 **Branch reviewed:** main  
-**Reviewed HEAD:** 84f8c12eb2a96e14c41343f41fe5054f1a174f27  
+**Reviewed source HEAD:** 3b0e11c9bb2e0e01adb4cd3af142632d0962e9c2  
 **Review type:** source-level review of current repository and regression-test coverage. This is not a penetration test, a complete independent security audit, or evidence that CI passed.
 
 ## Scope reviewed
@@ -40,7 +40,15 @@
 - Secure session-cookie default follows the effective Flask environment (`FLASK_ENV=production`), while an explicit configuration override remains available for controlled test/deployment setups.
 - Continue adversarial tests for withdrawn/expired invitations, suspended companies, stale eligibility, and cross-company message IDs on PostgreSQL.
 
-### 5. Payment, refund, commission, and lifecycle consistency
+### 5. Private document upload controls
+
+- Upload requests are bounded by the application request limit; the document route separately reads at most 8 MiB plus one byte and rejects empty or oversized files.
+- The route allows only PDF, JPEG, and PNG extensions and checks the corresponding leading file signature before scanning.
+- ClamAV INSTREAM scanning runs before private storage. Malware detections are rejected and audited; scanner errors or invalid responses fail closed with service-unavailable behavior.
+- Local development objects use exclusive creation and restrictive POSIX permissions. Production startup requires PostgreSQL, shared Redis, configured private object storage, and ClamAV.
+- The signature check is a basic type gate, not full structural parsing or content-disarm/reconstruction. PDF/image parser hardening and malware scanning remain necessary operational controls.
+
+### 6. Payment, refund, commission, and lifecycle consistency
 
 - Payment submission is limited to the buyer company and pre-fulfillment order states; it is blocked after refunds are recorded.
 - Payment review and refund writes serialize through the parent Order before the PaymentRecord; cumulative refunds and reference uniqueness are checked.
