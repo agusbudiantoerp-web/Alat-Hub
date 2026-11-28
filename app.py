@@ -2684,7 +2684,11 @@ def create_app(test_config=None):
             note = require_platform_safe_text(request.form.get("admin_note", "").strip())
         except (ValueError, ArithmeticError) as exc:
             abort(400, description="Nominal, referensi, atau catatan refund tidak valid.")
-        if not amount.is_finite() or amount <= 0 or amount.quantize(Decimal("0.01")) != amount:
+        try:
+            normalized_amount = amount.quantize(Decimal("0.01"))
+        except InvalidOperation:
+            abort(400, description="Nominal refund terlalu besar atau formatnya tidak valid.")
+        if not amount.is_finite() or amount <= 0 or normalized_amount != amount:
             abort(400, description="Nominal refund harus lebih besar dari nol dan maksimal dua angka desimal.")
         reference = " ".join(reference.split())
         if not reference or len(reference) > 120 or not note or len(note) > 500:
