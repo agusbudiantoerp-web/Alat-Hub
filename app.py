@@ -1538,8 +1538,11 @@ def create_app(test_config=None):
         rfq = RFQ.query.filter_by(id=rfq_id).with_for_update().populate_existing().first_or_404()
         if rfq.buyer_company_id != current_user.company_id:
             abort(404)
-        if current_user.company.verification_status != "verified":
-            abort(403, description="Perusahaan buyer harus terverifikasi untuk mengundang supplier.")
+        buyer_company = Company.query.filter_by(
+            id=current_user.company_id
+        ).with_for_update().populate_existing().first_or_404()
+        if buyer_company.verification_status != "verified":
+            abort(409, description="Status verifikasi buyer berubah; undangan supplier tidak dapat dikirim.")
         if rfq.status != "open" or Order.query.filter_by(rfq_id=rfq.id).first():
             abort(409, description="Undangan hanya dapat dikirim selama RFQ masih terbuka.")
         # Refresh supplier compliance after acquiring the parent RFQ lock;
@@ -1889,6 +1892,15 @@ def create_app(test_config=None):
         )
         claims = WarrantyClaim.query.filter_by(order_id=order.id).order_by(WarrantyClaim.created_at.desc()).all()
         if request.method == "POST":
+            # Warranty claims and responses share the order-first lock order
+            # with lifecycle, payment, and fulfillment mutations.
+            order = Order.query.filter_by(id=order_id).with_for_update().populate_existing().first_or_404()
+            if current_user.company_id not in (order.buyer_company_id, order.supplier_company_id):
+                abort(404)
+            quote = db.session.get(Quote, order.quote_id)
+            accepted_receipt = GoodsReceipt.query.filter_by(order_id=order.id, receipt_status="accepted").first()
+            can_open_claim = order.status == "completed" or accepted_receipt is not None
+            claims = WarrantyClaim.query.filter_by(order_id=order.id).order_by(WarrantyClaim.created_at.desc()).all()
             action = request.form.get("action", "")
             if action == "open_claim":
                 require_company_role("owner", "admin", "procurement")
@@ -2086,7 +2098,9 @@ def create_app(test_config=None):
     @role_required("supplier")
     @company_role_required("owner", "admin", "procurement", "staff")
     def create_order_delivery(order_id):
-        order = db.get_or_404(Order, order_id)
+        # Serialize fulfillment writes with order cancellation/completion and
+        # payment/refund transitions using the shared parent-order lock.
+        order = Order.query.filter_by(id=order_id).with_for_update().populate_existing().first_or_404()
         if current_user.company_id != order.supplier_company_id:
             abort(404)
         if order.status not in ("supplier_confirmed", "in_progress"):
@@ -2129,7 +2143,9 @@ def create_app(test_config=None):
     @role_required("supplier")
     @company_role_required("owner", "admin", "procurement", "staff")
     def update_order_delivery_status(order_id, delivery_id):
-        order = db.get_or_404(Order, order_id)
+        # Always lock parent order before delivery rows; receipt and lifecycle
+        # routes use this same order to prevent conflicting fulfillment writes.
+        order = Order.query.filter_by(id=order_id).with_for_update().populate_existing().first_or_404()
         delivery = OrderDelivery.query.filter_by(id=delivery_id, order_id=order.id).with_for_update().populate_existing().first()
         if current_user.company_id != order.supplier_company_id:
             abort(404)
@@ -2167,7 +2183,9 @@ def create_app(test_config=None):
     @role_required("buyer")
     @company_role_required("owner", "admin", "procurement", "staff")
     def record_goods_receipt(order_id, delivery_id):
-        order = db.get_or_404(Order, order_id)
+        # Parent order first, then delivery: duplicate receipts and order
+        # cancellation/completion must serialize on the same order row.
+        order = Order.query.filter_by(id=order_id).with_for_update().populate_existing().first_or_404()
         delivery = OrderDelivery.query.filter_by(id=delivery_id, order_id=order.id).with_for_update().populate_existing().first()
         if current_user.company_id != order.buyer_company_id:
             abort(404)
