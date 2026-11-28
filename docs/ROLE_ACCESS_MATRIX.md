@@ -46,3 +46,9 @@ Administrator platform memiliki route administrasi terpisah untuk verifikasi/sus
 ## Status validasi
 
 Pemeriksaan kode dan penambahan regression tests telah dilakukan bertahap. Namun, GitHub Actions pada run terakhir yang terdokumentasi tidak menyediakan steps/log yang dapat diperiksa. Karena itu, matriks ini belum dinyatakan lulus secara menyeluruh dan bukan bukti production readiness.
+
+## Catatan kontrol RFQ dan undangan
+
+- Award/keputusan penawaran membaca ulang status Company buyer di bawah lock RFQ; award juga memeriksa ulang Company supplier. Perusahaan buyer suspended/rejected tidak dapat menerima penawaran atau mengubah keputusan quote.
+- Undangan anggota perusahaan diserialisasi dengan lock Company dan dilindungi unique partial index untuk email pending; konflik duplikasi ditangani sebagai pesan, bukan server error.
+- Race PostgreSQL tetap harus diuji pada staging; perubahan ini bukan bukti bahwa seluruh concurrency matrix sudah lulus.
