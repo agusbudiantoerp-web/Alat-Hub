@@ -23,7 +23,7 @@ verification, qualified RFQs, supplier quotations, and platform-recorded orders.
 - Supplier quotations require explicit warranty / after-sales terms (or an explicit no-warranty declaration). Eligible buyers can open post-acceptance warranty claims; suppliers can review and decide, and buyers confirm resolution. Claim status history is append-only and claim notes remain inside the authenticated order workspace.
 - CSRF protection, login rate limits, secure cookie settings, and production SECRET_KEY enforcement.
 - Heuristic contact-detail detection on company registration, listing, RFQ, quotation, order-note, and RFQ-message text fields; the shared text-validation helper rejects free-text payloads above 10,000 characters before pattern scanning.
-- In-platform RFQ messaging with participant authorization and contact-detail blocking.
+- In-platform RFQ messaging with participant authorization, contact-detail blocking, and RFQ/company row-lock rechecks so suspended companies cannot send through an existing authenticated session.
 - User-scoped in-app notifications for incoming quotations, quote decisions, accepted orders, messages, order status changes, disputes, and supplier invitations; notification content is screened centrally and destinations are restricted to internal application paths.
 - Supplier-managed service-area provinces, normalized against Indonesia's 38 official province names, to match RFQs beyond the supplier's home province.
 - Database-readiness health endpoint and baseline HTTP security headers.
