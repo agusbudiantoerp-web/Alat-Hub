@@ -1069,6 +1069,13 @@ def create_app(test_config=None):
     def invite_company_member():
         email_input = request.form.get("email", "").strip()
         try:
+            # Serialize invitation creation against company suspension and
+            # concurrent invitations for the same tenant.
+            company = Company.query.filter_by(
+                id=current_user.company_id
+            ).with_for_update().populate_existing().first_or_404()
+            if company.verification_status in ("suspended", "rejected"):
+                abort(409, description="Perusahaan yang ditangguhkan/ditolak tidak dapat mengundang anggota.")
             if len(email_input) > 254:
                 raise ValueError("Email maksimal 254 karakter.")
             email = validate_email(email_input, check_deliverability=False).normalized.lower()
@@ -1104,6 +1111,9 @@ def create_app(test_config=None):
         except (ValueError, EmailNotValidError) as exc:
             db.session.rollback()
             flash(str(exc))
+        except IntegrityError:
+            db.session.rollback()
+            flash("Undangan aktif untuk email tersebut sudah dibuat. Muat ulang daftar anggota.")
         return redirect(url_for("company_team"))
 
     @app.post("/company/team/invitation/<int:invitation_id>/revoke")
