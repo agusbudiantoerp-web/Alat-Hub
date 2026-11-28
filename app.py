@@ -1271,6 +1271,13 @@ def create_app(test_config=None):
         if current_user.company.verification_status != "verified":
             abort(403, description="Perusahaan harus diverifikasi sebelum membuat listing publik.")
         if request.method == "POST":
+            # Lock and refresh compliance inside the write transaction. The
+            # page-level check above is only a UX guard and may be stale.
+            supplier_company = Company.query.filter_by(
+                id=current_user.company_id
+            ).with_for_update().populate_existing().first_or_404()
+            if supplier_company.verification_status != "verified":
+                abort(409, description="Status verifikasi perusahaan berubah; listing tidak dapat diajukan.")
             try:
                 title = bounded_platform_text(request.form.get("title"), "Nama listing", 180, required=True)
                 description = bounded_platform_text(request.form.get("description"), "Deskripsi", 5000)
@@ -1290,9 +1297,9 @@ def create_app(test_config=None):
                     raise ValueError("Harga indikatif harus berupa angka valid dan tidak negatif.")
                 if stock_qty < 1 or stock_qty > 10_000_000:
                     raise ValueError("Jumlah unit/stok harus antara 1 dan 10.000.000.")
-                item = Listing(company_id=current_user.company_id, title=title, description=description,
+                item = Listing(company_id=supplier_company.id, title=title, description=description,
                     listing_type=kind, category=category,
-                    province=current_user.company.province, city=current_user.company.city,
+                    province=supplier_company.province, city=supplier_company.city,
                     brand=brand, model=model, capacity=capacity, condition=condition,
                     price_amount=price_amount, price_unit=price_unit or None, stock_qty=stock_qty)
                 if not item.category:
@@ -1323,7 +1330,10 @@ def create_app(test_config=None):
             listing.status = "paused"
             event = "LISTING_PAUSED"
         elif action == "resubmit" and listing.status == "paused":
-            if current_user.company.verification_status != "verified":
+            supplier_company = Company.query.filter_by(
+                id=listing.company_id
+            ).with_for_update().populate_existing().first_or_404()
+            if supplier_company.verification_status != "verified":
                 abort(403, description="Perusahaan harus terverifikasi untuk mengajukan publikasi.")
             listing.status = "pending_review"
             event = "LISTING_RESUBMITTED"
@@ -3538,7 +3548,11 @@ def create_app(test_config=None):
         listing = Listing.query.filter_by(id=listing_id).with_for_update().populate_existing().first_or_404()
         if listing.status != "pending_review":
             abort(409, description="Hanya listing yang menunggu review dapat dipublikasikan.")
-        if listing.company.verification_status != "verified":
+        # Re-read compliance under a row lock before making the listing public.
+        supplier_company = Company.query.filter_by(
+            id=listing.company_id
+        ).with_for_update().populate_existing().first_or_404()
+        if supplier_company.verification_status != "verified":
             abort(409, description="Verifikasi perusahaan diperlukan.")
         listing.status = "published"
         db.session.add(AuditLog(actor_user_id=current_user.id, event="LISTING_PUBLISHED", object_type="listing", object_id=listing.id))
