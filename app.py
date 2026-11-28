@@ -1315,7 +1315,7 @@ def create_app(test_config=None):
     @role_required("supplier")
     @company_role_required("owner", "admin", "procurement")
     def update_supplier_listing_status(listing_id):
-        listing = db.get_or_404(Listing, listing_id)
+        listing = Listing.query.filter_by(id=listing_id).with_for_update().populate_existing().first_or_404()
         if listing.company_id != current_user.company_id:
             abort(404)
         action = request.form.get("action", "")
@@ -3489,7 +3489,7 @@ def create_app(test_config=None):
     @app.post("/admin/listing/<int:listing_id>/reject")
     @role_required("admin")
     def reject_listing(listing_id):
-        listing = db.get_or_404(Listing, listing_id)
+        listing = Listing.query.filter_by(id=listing_id).with_for_update().populate_existing().first_or_404()
         if listing.status != "pending_review":
             abort(409, description="Hanya listing yang menunggu review dapat ditolak.")
         reason = safe_form_text("reason")
@@ -3504,7 +3504,7 @@ def create_app(test_config=None):
     @app.post("/admin/listing/<int:listing_id>/publish")
     @role_required("admin")
     def publish_listing(listing_id):
-        listing = db.get_or_404(Listing, listing_id)
+        listing = Listing.query.filter_by(id=listing_id).with_for_update().populate_existing().first_or_404()
         if listing.status != "pending_review":
             abort(409, description="Hanya listing yang menunggu review dapat dipublikasikan.")
         if listing.company.verification_status != "verified":
