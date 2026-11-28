@@ -566,6 +566,46 @@ def test_accepting_quote_creates_single_order(client, app):
         assert invoice.total_amount == invoice.subtotal + invoice.tax_amount + invoice.delivery_charge
 
 
+def test_suspended_buyer_company_cannot_award_existing_quote(client, app):
+    register(client, "buyer", "suspended-award-buyer@company.test", "PT Suspended Award Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="suspended-award-buyer@company.test").one()
+        supplier = Company(name="PT Eligible Award Supplier", province="Kalimantan Timur",
+            city="Balikpapan", verification_status="verified")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="RFQ after buyer suspension",
+            category="Excavator", description="Existing quote must not be awarded",
+            quantity=1, unit="unit", province="Kalimantan Timur", city="Balikpapan")
+        db.session.add_all([supplier, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.id,
+            unit_price=1000000, lead_time="3 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.commit()
+        buyer_company_id, quote_id = buyer.company_id, quote.id
+
+    admin_client = app.test_client()
+    admin_client.post("/login", data={
+        "email": "admin@alathub.test", "password": "admin-password-very-long",
+    })
+    assert admin_client.post(
+        f"/admin/company/{buyer_company_id}/suspend",
+        data={"reason": "Pemeriksaan kepatuhan"},
+    ).status_code == 302
+    # Reactivate only the member login in this isolated regression so the
+    # request reaches the locked company-compliance check in accept_quote.
+    with app.app_context():
+        buyer = User.query.filter_by(email="suspended-award-buyer@company.test").one()
+        buyer.is_active = True
+        db.session.commit()
+
+    response = client.post(f"/buyer/quote/{quote_id}/accept")
+    assert response.status_code == 409
+    with app.app_context():
+        assert Order.query.filter_by(rfq_id=RFQ.query.one().id).count() == 0
+        assert Quote.query.get(quote_id).status == "submitted"
+        assert RFQ.query.one().status == "open"
+
+
 def test_only_one_competing_quote_can_be_awarded_for_an_rfq(client, app):
     register(client, "buyer", "single-award@company.test", "PT Single Award Buyer")
     with app.app_context():
