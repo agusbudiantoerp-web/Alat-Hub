@@ -922,9 +922,25 @@ def create_app(test_config=None):
     @app.get("/notifications")
     @login_required
     def notifications():
-        items = Notification.query.filter_by(recipient_user_id=current_user.id).order_by(
-            Notification.created_at.desc()
-        ).limit(100).all()
+        records = Notification.query.filter_by(
+            recipient_user_id=current_user.id
+        ).order_by(Notification.created_at.desc()).limit(100).all()
+        # Re-validate persisted rows at the display boundary as well as when
+        # creating them. This protects users from legacy or manually inserted
+        # unsafe target URLs that predate the current payload validator.
+        items = []
+        for record in records:
+            safe_title, safe_body, safe_target = _safe_notification_payload(
+                record.title, record.body, record.target_url
+            )
+            items.append({
+                "id": record.id,
+                "title": safe_title,
+                "body": safe_body,
+                "target_url": safe_target,
+                "is_read": record.is_read,
+                "created_at": record.created_at,
+            })
         return page("Notifikasi", """
         <div class="panel"><h1>Notifikasi AlatHub</h1>
         <form method="post" action="/notifications/read-all"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Tandai semua dibaca</button></form>
