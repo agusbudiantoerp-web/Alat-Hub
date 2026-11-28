@@ -3298,10 +3298,10 @@ def create_app(test_config=None):
             writer.writerow([row.id, row.created_at.isoformat(), row.actor_user_id or "system",
                 safe_audit_cell(row.event), safe_audit_cell(row.object_type), row.object_id,
                 safe_audit_cell(row.details)])
-        response = Response("\ufeff" + output.getvalue(), mimetype="text/csv; charset=utf-8")
-        response.headers["Content-Disposition"] = f'attachment; filename="alathub-audit-{start_text or "all"}-{end_text or "all"}.csv"'
         if truncated:
             writer.writerow(["export_notice", "", "", "", "", "", "Hasil dibatasi maksimal 10000 aktivitas; persempit rentang tanggal untuk data lebih lengkap."])
+        response = Response("\ufeff" + output.getvalue(), mimetype="text/csv; charset=utf-8")
+        response.headers["Content-Disposition"] = f'attachment; filename="alathub-audit-{start_text or "all"}-{end_text or "all"}.csv"'
         response.headers["Cache-Control"] = "no-store"
         return response
 
