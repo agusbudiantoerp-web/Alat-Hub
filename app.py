@@ -1109,7 +1109,7 @@ def create_app(test_config=None):
     @app.post("/company/team/invitation/<int:invitation_id>/revoke")
     @company_role_required("owner", "admin")
     def revoke_company_invitation(invitation_id):
-        invitation = db.get_or_404(CompanyInvitation, invitation_id)
+        invitation = CompanyInvitation.query.filter_by(id=invitation_id).with_for_update().first_or_404()
         if invitation.company_id != current_user.company_id or invitation.status != "pending":
             abort(404)
         invitation.status = "revoked"
@@ -1123,7 +1123,7 @@ def create_app(test_config=None):
     @app.post("/company/team/member/<int:user_id>/status")
     @company_role_required("owner", "admin")
     def update_company_member_status(user_id):
-        member = db.get_or_404(User, user_id)
+        member = User.query.filter_by(id=user_id).with_for_update().populate_existing().first_or_404()
         if member.company_id != current_user.company_id:
             abort(404)
         if member.id == current_user.id or member.company_role == "owner":
@@ -1163,7 +1163,7 @@ def create_app(test_config=None):
                 invitation.status = "expired"
                 db.session.commit()
             abort(404)
-        company = db.session.get(Company, invitation.company_id)
+        company = Company.query.filter_by(id=invitation.company_id).with_for_update().populate_existing().first()
         inviter = db.session.get(User, invitation.invited_by_user_id)
         if (
             company is None
@@ -3376,7 +3376,7 @@ def create_app(test_config=None):
     @app.post("/admin/company/<int:company_id>/verify")
     @role_required("admin")
     def verify_company(company_id):
-        company = db.get_or_404(Company, company_id)
+        company = Company.query.filter_by(id=company_id).with_for_update().populate_existing().first_or_404()
         if company.verification_status != "pending":
             abort(409, description="Hanya perusahaan berstatus menunggu verifikasi yang dapat diverifikasi.")
         company.verification_status = "verified"
@@ -3387,7 +3387,7 @@ def create_app(test_config=None):
     @app.post("/admin/company/<int:company_id>/reject")
     @role_required("admin")
     def reject_company(company_id):
-        company = db.get_or_404(Company, company_id)
+        company = Company.query.filter_by(id=company_id).with_for_update().populate_existing().first_or_404()
         if company.verification_status != "pending":
             abort(409, description="Hanya perusahaan yang menunggu verifikasi dapat ditolak.")
         if any(member.role == "admin" for member in company.users):
@@ -3406,7 +3406,7 @@ def create_app(test_config=None):
     @app.post("/admin/company/<int:company_id>/suspend")
     @role_required("admin")
     def suspend_company(company_id):
-        company = db.get_or_404(Company, company_id)
+        company = Company.query.filter_by(id=company_id).with_for_update().populate_existing().first_or_404()
         reason = safe_form_text("reason")
         if company.verification_status == "suspended":
             abort(409, description="Perusahaan sudah dinonaktifkan.")
@@ -3428,7 +3428,7 @@ def create_app(test_config=None):
     @app.post("/admin/company/<int:company_id>/restore")
     @role_required("admin")
     def restore_company(company_id):
-        company = db.get_or_404(Company, company_id)
+        company = Company.query.filter_by(id=company_id).with_for_update().populate_existing().first_or_404()
         if company.verification_status != "suspended":
             abort(409, description="Hanya perusahaan yang ditangguhkan dapat dipulihkan.")
         if any(member.role == "admin" for member in company.users):
