@@ -5,6 +5,7 @@ Gunakan checklist ini bersama pemilik deployment dan operator. Jangan menandai i
 ## A. Repository dan quality gate
 - [ ] Branch/commit release ditentukan dan source ditinjau.
 - [ ] GitHub Actions memperoleh runner; compile dan seluruh pytest selesai dengan status sukses.
+- [ ] Hosting memeriksa `/health` untuk database readiness; `/health/live` hanya dipakai untuk process liveness.
 - [ ] Integration test PostgreSQL dan E2E buyer → supplier → admin → order → payment → dispute/refund dijalankan.
 - [ ] Uji konkurensi pembayaran/refund: order dan payment row terkunci konsisten, refund kumulatif tidak melewati pembayaran, referensi duplikat menghasilkan konflik terkendali, dan audit trail tercatat.
 - [ ] Uji konkurensi lifecycle: perubahan status, unggah dokumen, dan update fulfillment terserialisasi terhadap pembayaran/refund pada PostgreSQL.
