@@ -109,3 +109,9 @@ Gunakan dua perusahaan berbeda (buyer dan supplier), satu admin, dan data sintet
 - Backup, monitoring, incident response, legal terms, atau support owner belum ditetapkan.
 
 **GO** hanya setelah semua release blocker di `docs/PRODUCTION_GO_LIVE_CHECKLIST.md` ditutup, hasil staging ditandatangani owner/operator, dan commit SHA rilis tercatat.
+
+## RFQ, award, dan undangan tim — acceptance tambahan
+
+- Award dan keputusan quote mengunci RFQ lalu membaca ulang Company buyer; award juga membaca ulang Company supplier sebelum membuat Order. Perusahaan buyer yang suspended/rejected tidak dapat memproses keputusan atau memenangkan quote.
+- Pembuatan undangan anggota mengunci Company sebelum memeriksa status dan duplikasi email. Konflik unique index ditangani sebagai pesan yang dapat dipulihkan, bukan error server.
+- Pada PostgreSQL staging, verifikasi race suspend buyer vs award/decision, suspend supplier vs quote submit/decline, dan dua undangan anggota dengan email yang sama. SQLite tidak membuktikan perilaku row-level lock.
