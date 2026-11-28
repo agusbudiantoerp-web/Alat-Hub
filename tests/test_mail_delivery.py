@@ -40,3 +40,43 @@ def test_smtp_failure_is_sanitized(monkeypatch):
     with pytest.raises(mail_delivery.MailDeliveryError) as error:
         mail_delivery.send_company_invitation_email("member@example.com", "https://example.com/invite/token", "PT Demo", "staff")
     assert "private server detail" not in str(error.value)
+
+
+def test_sends_implicit_tls_email_and_authenticates(monkeypatch):
+    class FakeSSL(FakeSMTP):
+        authenticated = None
+        def login(self, username, password):
+            FakeSSL.authenticated = (username, password)
+
+    monkeypatch.setenv("SMTP_HOST", "smtp.example.com")
+    monkeypatch.setenv("SMTP_FROM", "noreply@example.com")
+    monkeypatch.setenv("SMTP_PORT", "465")
+    monkeypatch.setenv("SMTP_USE_SSL", "true")
+    monkeypatch.setenv("SMTP_USERNAME", "mailer")
+    monkeypatch.setenv("SMTP_PASSWORD", "secret-value")
+    monkeypatch.setattr(mail_delivery.smtplib, "SMTP_SSL", FakeSSL)
+    assert mail_delivery.send_company_invitation_email(
+        "member@example.com", "https://example.com/invite/token", "PT Demo", "staff"
+    ) is True
+    assert FakeSSL.authenticated == ("mailer", "secret-value")
+    assert FakeSSL.sent[-1]["To"] == "member@example.com"
+
+
+def test_rejects_invalid_smtp_port(monkeypatch):
+    monkeypatch.setenv("SMTP_HOST", "smtp.example.com")
+    monkeypatch.setenv("SMTP_FROM", "noreply@example.com")
+    monkeypatch.setenv("SMTP_PORT", "70000")
+    with pytest.raises(ValueError):
+        mail_delivery.send_company_invitation_email(
+            "member@example.com", "https://example.com/invite/token", "PT Demo", "staff"
+        )
+
+
+def test_rejects_header_injection_in_invitation_fields(monkeypatch):
+    monkeypatch.setenv("SMTP_HOST", "smtp.example.com")
+    monkeypatch.setenv("SMTP_FROM", "noreply@example.com")
+    with pytest.raises(ValueError):
+        mail_delivery.send_company_invitation_email(
+            "member@example.com\\r\\nBcc: attacker@example.com",
+            "https://example.com/invite/token", "PT Demo", "staff"
+        )
