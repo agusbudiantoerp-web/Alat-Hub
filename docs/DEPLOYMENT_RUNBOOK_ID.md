@@ -115,3 +115,5 @@ Gunakan dua perusahaan berbeda (buyer dan supplier), satu admin, dan data sintet
 - Award dan keputusan quote mengunci RFQ lalu membaca ulang Company buyer; award juga membaca ulang Company supplier sebelum membuat Order. Perusahaan buyer yang suspended/rejected tidak dapat memproses keputusan atau memenangkan quote.
 - Pembuatan undangan anggota mengunci Company sebelum memeriksa status dan duplikasi email. Konflik unique index ditangani sebagai pesan yang dapat dipulihkan, bukan error server.
 - Pada PostgreSQL staging, verifikasi race suspend buyer vs award/decision, suspend supplier vs quote submit/decline, dan dua undangan anggota dengan email yang sama. SQLite tidak membuktikan perilaku row-level lock.
+
+- Mutasi RFQ lain mengikuti lock order RFQ -> Company -> Invitation: buyer close/withdraw mengunci Company buyer; supplier decline mengunci Company supplier. Uji race suspend/reject terhadap masing-masing aksi pada PostgreSQL sebelum go-live.
