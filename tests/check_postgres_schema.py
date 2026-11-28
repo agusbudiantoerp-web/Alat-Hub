@@ -45,6 +45,7 @@ with engine.connect() as connection:
 
     for table, expected in required_indexes.items():
         actual = {index["name"] for index in inspector.get_indexes(table)}
+        actual.update(item["name"] for item in inspector.get_unique_constraints(table))
         missing = sorted(expected - actual)
         if missing:
             raise SystemExit(f"Missing indexes on {table}: {missing}")
