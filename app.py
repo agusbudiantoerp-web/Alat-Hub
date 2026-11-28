@@ -2708,7 +2708,17 @@ def create_app(test_config=None):
     @app.post("/admin/payments/<int:payment_id>/refund")
     @role_required("admin")
     def record_payment_refund(payment_id):
-        payment = PaymentRecord.query.filter_by(id=payment_id).with_for_update().first_or_404()
+        # Serialize refunds with payment review and other refund requests by
+        # locking the parent order before refreshing/locking the payment row.
+        payment_ref = db.session.get(PaymentRecord, payment_id)
+        if payment_ref is None:
+            abort(404)
+        order = Order.query.filter_by(id=payment_ref.order_id).with_for_update().populate_existing().first()
+        if order is None:
+            abort(404)
+        payment = PaymentRecord.query.filter_by(id=payment_id).with_for_update().populate_existing().first()
+        if payment is None:
+            abort(404)
         if payment.status != "verified":
             abort(409, description="Refund hanya dapat dicatat untuk pembayaran yang sudah diverifikasi.")
         try:
@@ -2738,8 +2748,11 @@ def create_app(test_config=None):
         refund = PaymentRefund(payment_id=payment.id, recorded_by_user_id=current_user.id,
             amount=amount, transaction_reference=reference, admin_note=note)
         db.session.add(refund)
-        db.session.flush()
-        order = db.session.get(Order, payment.order_id)
+        try:
+            db.session.flush()
+        except IntegrityError:
+            db.session.rollback()
+            abort(409, description="Referensi refund sudah digunakan pada transaksi lain.")
         db.session.add(AuditLog(actor_user_id=current_user.id, event="PAYMENT_REFUND_RECORDED",
             object_type="order", object_id=order.id,
             details=f"Refund #{refund.id} pembayaran #{payment.id}: Rp {amount}; referensi {reference}; {note}"[:500]))
