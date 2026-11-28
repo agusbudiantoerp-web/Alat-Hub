@@ -3697,6 +3697,11 @@ def test_company_owner_can_deactivate_and_reactivate_member_without_overriding_p
         member = db.session.get(User, member_id)
         assert member.is_active is True
         assert member.company_member_active is False
+        app_module.notify_company(
+            member.company_id, "Uji notifikasi", "Notifikasi setelah offboarding.", "/dashboard"
+        )
+        db.session.flush()
+        assert Notification.query.filter_by(recipient_user_id=member_id).count() == 0
         assert AuditLog.query.filter_by(
             event="COMPANY_MEMBER_ACCESS_DISABLED", object_id=member_id
         ).count() == 1
@@ -3770,6 +3775,10 @@ def test_company_member_access_migration_is_idempotent_after_metadata_baseline(a
     with app.app_context():
         with db.engine.begin() as connection:
             migration.op = Operations(MigrationContext.configure(connection))
+            assert "company_member_active" in {
+                item["name"] for item in sa.inspect(connection).get_columns("user")
+            }
+            connection.exec_driver_sql("ALTER TABLE user DROP COLUMN company_member_active")
             migration.upgrade()
             migration.upgrade()
             columns = {item["name"] for item in sa.inspect(connection).get_columns("user")}
