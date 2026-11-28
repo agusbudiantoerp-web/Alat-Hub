@@ -54,3 +54,6 @@ GitHub Actions runs #496–#551, termasuk perubahan migrasi, fitur multi-user, p
 - Menambahkan regression case 5.000 digit pada alur refund admin; validasi ini belum dapat dinyatakan lulus sampai workflow memperoleh runner dan menjalankan pytest.
 - Commit implementasi: `6d067e3d8d92585ff03d49e581106f3875156846`; commit regression test: `ccf68df5b60c7a7df33715cbed82a5530b652b5a`.
 - Tidak mengubah batas produk: refund tetap pencatatan manual setelah dana benar-benar ditransfer, bukan proses transfer otomatis.
+
+- Audit tambahan: aksi admin untuk menandai komisi diterima dan membebaskan komisi kini mengambil row lock pada ledger, lalu memeriksa ulang status; regression test memastikan waiver tidak dapat diulang setelah status berubah. Perubahan ini tetap memerlukan CI yang benar-benar menjalankan pytest untuk validasi final.
+- Commit: `241574bc88988aaecf3a2dd0e98f284a568b6f1a` (locking), `233e82fc6c0dbc5b41c87cd9a28e00416f2b1bb5` (test).
