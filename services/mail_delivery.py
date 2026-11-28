@@ -24,6 +24,8 @@ def send_company_invitation_email(recipient: str, invitation_url: str, company_n
     host = os.environ["SMTP_HOST"].strip()
     sender = os.environ["SMTP_FROM"].strip()
     port = int(os.getenv("SMTP_PORT", "587"))
+    if not 1 <= port <= 65535:
+        raise ValueError("SMTP_PORT must be between 1 and 65535.")
     username = os.getenv("SMTP_USERNAME", "")
     password = os.getenv("SMTP_PASSWORD", "")
     use_ssl = os.getenv("SMTP_USE_SSL", "").strip().lower() in {"1", "true", "yes"}
