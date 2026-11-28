@@ -1,0 +1,59 @@
+"""Read-only PostgreSQL schema acceptance check after Alembic migrations.
+
+This script intentionally does not create, alter, or delete application data.
+Run only against the dedicated CI database (or a reviewed staging database).
+"""
+import os
+import sys
+
+from sqlalchemy import create_engine, inspect, text
+
+
+url = os.environ.get("DATABASE_URL", "").strip()
+if not url.startswith(("postgresql://", "postgresql+psycopg://")):
+    raise SystemExit("DATABASE_URL must point to the dedicated PostgreSQL test database.")
+
+engine = create_engine(url, pool_pre_ping=True)
+required_tables = {
+    "company",
+    "user",
+    "rfq",
+    "payment_refund",
+    "company_invitation",
+    "alembic_version",
+}
+required_user_columns = {"company_role", "company_member_active"}
+required_indexes = {
+    "payment_refund": {"uq_payment_refund_transaction_reference_normalized"},
+    "company_invitation": {
+        "uq_company_invitation_token_hash",
+        "uq_company_invitation_pending_email",
+    },
+}
+
+with engine.connect() as connection:
+    inspector = inspect(connection)
+    tables = set(inspector.get_table_names())
+    missing_tables = sorted(required_tables - tables)
+    if missing_tables:
+        raise SystemExit(f"Missing required PostgreSQL tables after migration: {missing_tables}")
+
+    user_columns = {column["name"] for column in inspector.get_columns("user")}
+    missing_columns = sorted(required_user_columns - user_columns)
+    if missing_columns:
+        raise SystemExit(f"Missing migrated user columns: {missing_columns}")
+
+    for table, expected in required_indexes.items():
+        actual = {index["name"] for index in inspector.get_indexes(table)}
+        missing = sorted(expected - actual)
+        if missing:
+            raise SystemExit(f"Missing indexes on {table}: {missing}")
+
+    revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+    if revision != "0012_company_member_access":
+        raise SystemExit(f"Unexpected Alembic revision: {revision!r}")
+
+print("PostgreSQL migration schema check: PASS")
+print(f"Alembic revision: {revision}")
+print(f"Verified tables: {', '.join(sorted(required_tables - {'alembic_version'}))}")
+print("Verified company-member columns and transaction/invitation unique indexes.")
