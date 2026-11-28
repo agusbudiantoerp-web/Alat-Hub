@@ -1484,7 +1484,7 @@ def create_app(test_config=None):
         <form method="post" action="/buyer/quote/{{ q.id }}/accept"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Terima penawaran</button></form>
         <form method="post" action="/buyer/quote/{{ q.id }}/decision"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button name="decision" value="revision_requested">Minta revisi</button></form>
         <form method="post" action="/buyer/quote/{{ q.id }}/decision"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button name="decision" value="declined">Tolak penawaran</button></form>
-        </div>{% endif %}</article>
+        </div>{% else %}<p class="muted">Jabatan akun Anda hanya dapat melihat rincian penawaran; keputusan komersial tersedia bagi Owner, Admin, atau Procurement.</p>{% endif %}</article>
         {% else %}<p>Belum ada penawaran.</p>{% endfor %}""", rfq=rfq, quotes=quotes,
             eligible_suppliers=eligible_suppliers)
 
