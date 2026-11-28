@@ -1343,6 +1343,13 @@ def create_app(test_config=None):
             abort(403, description="Perusahaan buyer harus diverifikasi sebelum mempublikasikan RFQ.")
         if request.method == "POST":
             try:
+                # Refresh and lock the buyer company before creating the RFQ so
+                # a concurrent compliance suspension cannot pass on stale ORM state.
+                buyer_company = Company.query.filter_by(
+                    id=current_user.company_id
+                ).with_for_update().populate_existing().first_or_404()
+                if buyer_company.verification_status != "verified":
+                    abort(409, description="Status verifikasi perusahaan berubah; RFQ tidak dapat dipublikasikan.")
                 title = bounded_platform_text(request.form.get("title"), "Judul RFQ", 180, required=True)
                 description = bounded_platform_text(request.form.get("description"), "Deskripsi", 5000)
                 item_descriptions = request.form.getlist("item_description")
@@ -1376,10 +1383,10 @@ def create_app(test_config=None):
                     needed_date = date.fromisoformat(needed_date_raw)
                     if needed_date < date.today():
                         raise ValueError("Tanggal kebutuhan tidak boleh berada di masa lalu.")
-                rfq = RFQ(buyer_company_id=current_user.company_id, title=title, description=description,
+                rfq = RFQ(buyer_company_id=buyer_company.id, title=title, description=description,
                     category=bounded_platform_text(request.form.get("category"), "Kategori RFQ", 100, required=True), quantity=quantity,
-                    unit=bounded_platform_text(request.form.get("unit", "unit"), "Satuan RFQ", 40, required=True), province=current_user.company.province,
-                    city=current_user.company.city, needed_date=needed_date)
+                    unit=bounded_platform_text(request.form.get("unit", "unit"), "Satuan RFQ", 40, required=True), province=buyer_company.province,
+                    city=buyer_company.city, needed_date=needed_date)
                 if not rfq.category or not rfq.unit:
                     raise ValueError("Kategori dan satuan wajib diisi.")
                 db.session.add(rfq)
@@ -1535,10 +1542,14 @@ def create_app(test_config=None):
             abort(403, description="Perusahaan buyer harus terverifikasi untuk mengundang supplier.")
         if rfq.status != "open" or Order.query.filter_by(rfq_id=rfq.id).first():
             abort(409, description="Undangan hanya dapat dikirim selama RFQ masih terbuka.")
-        supplier = db.get_or_404(Company, supplier_company_id)
+        # Refresh supplier compliance after acquiring the parent RFQ lock;
+        # this follows the same RFQ -> Company lock order used by quote award.
+        supplier = Company.query.filter_by(
+            id=supplier_company_id
+        ).with_for_update().populate_existing().first_or_404()
         eligible_listing = Listing.query.filter_by(
             company_id=supplier.id, category=rfq.category, status="published"
-        ).first()
+        ).populate_existing().first()
         if (supplier.id == rfq.buyer_company_id or supplier.verification_status != "verified"
             or not eligible_listing or not supplier_covers_province(
                 supplier.id, supplier.province, rfq.province
