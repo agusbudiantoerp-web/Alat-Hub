@@ -4636,7 +4636,7 @@ def test_clamav_instream_wire_protocol_uses_length_prefixed_chunks(monkeypatch):
 
         def makefile(self, mode):
             assert mode == "rb"
-            return io.BytesIO(b"stream: OK\\0")
+            return io.BytesIO(b"stream: OK\0")
 
     connection = FakeConnection()
     monkeypatch.setattr(malware_scan.socket, "create_connection",
@@ -4647,7 +4647,7 @@ def test_clamav_instream_wire_protocol_uses_length_prefixed_chunks(monkeypatch):
         "CLAMAV_HOST": "clamav", "CLAMAV_PORT": 3310, "CLAMAV_TIMEOUT": 2,
     }) is None
 
-    assert connection.sent[0] == b"zINSTREAM\\0"
+    assert connection.sent[0] == b"zINSTREAM\0"
     assert connection.sent[1] == struct.pack("!I", 64 * 1024) + content[:64 * 1024]
     assert connection.sent[2] == struct.pack("!I", 17) + content[64 * 1024:]
     assert connection.sent[3] == struct.pack("!I", 0)
