@@ -1008,9 +1008,18 @@ def create_app(test_config=None):
         <option value="finance">Finance</option><option value="staff">Staff</option></select>
         <button>Kirim undangan</button></form>
         {% endif %}
-        <h2>Anggota aktif</h2>{% for member in members %}
+        <h2>Anggota perusahaan</h2>{% for member in members %}
         <article class="item"><b>{{ member.email }}</b> · {{ member.company_role }} ·
-        {% if member.id == current_user.id %}Anda{% else %}{{ "Aktif" if member.is_active else "Nonaktif" }}{% endif %}
+        {% if member.id == current_user.id %}Anda
+        {% elif not member.is_active %}Ditangguhkan administrator AlatHub
+        {% elif not member.company_member_active %}Dinonaktifkan oleh perusahaan
+        {% else %}Aktif{% endif %}
+        {% if can_manage and member.id != current_user.id and member.company_role != 'owner' and (current_user.company_role == 'owner' or member.company_role != 'admin') and member.is_active %}
+        <form method="post" action="/company/team/member/{{ member.id }}/status">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% if member.company_member_active %}<input type="hidden" name="action" value="deactivate"><button class="secondary">Nonaktifkan akses perusahaan</button>
+        {% else %}<input type="hidden" name="action" value="reactivate"><button>Aktifkan akses perusahaan</button>{% endif %}
+        </form>{% endif %}
         </article>{% endfor %}
         <h2>Undangan menunggu</h2>{% for invitation in invitations %}
         <article class="item">{{ invitation.email }} · {{ invitation.company_role }} · berlaku sampai {{ invitation.expires_at }}
@@ -1075,6 +1084,39 @@ def create_app(test_config=None):
             details=f"Undangan untuk {invitation.email} dibatalkan."))
         db.session.commit()
         flash("Undangan dibatalkan.")
+        return redirect(url_for("company_team"))
+
+    @app.post("/company/team/member/<int:user_id>/status")
+    @company_role_required("owner", "admin")
+    def update_company_member_status(user_id):
+        member = db.get_or_404(User, user_id)
+        if member.company_id != current_user.company_id:
+            abort(404)
+        if member.id == current_user.id or member.company_role == "owner":
+            abort(409, description="Pemilik perusahaan dan akun yang sedang digunakan tidak dapat dinonaktifkan dari menu ini.")
+        if current_user.company_role == "admin" and member.company_role == "admin":
+            abort(403, description="Admin perusahaan tidak dapat menonaktifkan akun Admin lain.")
+        if not member.is_active:
+            abort(409, description="Akun sedang ditangguhkan administrator AlatHub; hubungi administrator.")
+        action = request.form.get("action", "")
+        if action == "deactivate":
+            if not member.company_member_active:
+                abort(409, description="Akses perusahaan anggota sudah nonaktif.")
+            member.company_member_active = False
+            event = "COMPANY_MEMBER_ACCESS_DISABLED"
+            details = f"Akses perusahaan untuk {member.email} dinonaktifkan."
+        elif action == "reactivate":
+            if member.company_member_active:
+                abort(409, description="Akses perusahaan anggota sudah aktif.")
+            member.company_member_active = True
+            event = "COMPANY_MEMBER_ACCESS_RESTORED"
+            details = f"Akses perusahaan untuk {member.email} diaktifkan kembali."
+        else:
+            abort(400, description="Aksi status anggota tidak valid.")
+        db.session.add(AuditLog(actor_user_id=current_user.id, event=event,
+            object_type="user", object_id=member.id, details=details))
+        db.session.commit()
+        flash("Akses anggota perusahaan diperbarui.")
         return redirect(url_for("company_team"))
 
     @app.route("/company/invitation/<token>", methods=["GET", "POST"])
