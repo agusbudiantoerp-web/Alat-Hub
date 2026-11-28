@@ -54,6 +54,27 @@ def save_private_file(storage_name: str, content: bytes, config) -> None:
         target.write(content)
 
 
+def delete_private_file(storage_name: str, config) -> None:
+    """Delete a previously stored private object after a failed database commit."""
+    storage_name = _validate_storage_name(storage_name)
+    settings = _s3_config(config)
+    if settings:
+        import boto3
+        client = boto3.client(
+            "s3", endpoint_url=settings["endpoint_url"],
+            region_name=settings["region"], aws_access_key_id=settings["access_key"],
+            aws_secret_access_key=settings["secret_key"],
+        )
+        client.delete_object(Bucket=settings["bucket"], Key=storage_name)
+        return
+
+    path = Path(config["PRIVATE_UPLOAD_DIR"]) / storage_name
+    try:
+        path.unlink()
+    except FileNotFoundError:
+        pass
+
+
 def read_private_file(storage_name: str, config) -> bytes:
     storage_name = _validate_storage_name(storage_name)
     settings = _s3_config(config)
