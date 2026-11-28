@@ -4200,6 +4200,13 @@ def test_suspended_supplier_cannot_create_or_resubmit_listing(client, app):
         f"/admin/company/{company_id}/suspend",
         data={"reason": "Pemeriksaan kepatuhan"},
     ).status_code == 302
+    # Keep the member account active in this isolated test so the request
+    # reaches the company-compliance guard (normal suspension also disables
+    # member accounts and would redirect to login before route execution).
+    with app.app_context():
+        supplier = User.query.filter_by(email="suspended-listing-write@company.test").one()
+        supplier.is_active = True
+        db.session.commit()
 
     assert client.post(f"/supplier/listing/{listing_id}/status", data={
         "action": "resubmit",
