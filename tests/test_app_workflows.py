@@ -3918,9 +3918,13 @@ def test_order_workspace_and_actions_are_isolated_from_unrelated_buyer(client, a
         delivery = OrderDelivery(order_id=order.id, carrier="Armada internal",
             tracking_reference="SJ-SCOPE-01", status="delivered",
             created_by_user_id=supplier.id)
-        db.session.add(delivery)
+        document = OrderDocument(order_id=order.id, uploaded_by_user_id=supplier.id,
+            uploaded_by_company_id=supplier_company.id, original_name="bukti.pdf",
+            storage_name="scope-private-document.pdf", document_type="Bukti transfer",
+            size_bytes=128)
+        db.session.add_all([delivery, document])
         db.session.commit()
-        order_id, delivery_id = order.id, delivery.id
+        order_id, delivery_id, document_id = order.id, delivery.id, document.id
 
     outsider_client = app.test_client()
     login = outsider_client.post("/login", data={
@@ -3931,6 +3935,9 @@ def test_order_workspace_and_actions_are_isolated_from_unrelated_buyer(client, a
 
     assert outsider_client.get(f"/orders/{order_id}").status_code == 404
     assert outsider_client.get(f"/orders/{order_id}/invoice").status_code == 404
+    assert outsider_client.get(
+        f"/orders/{order_id}/documents/{document_id}"
+    ).status_code == 404
     assert outsider_client.get(f"/orders/{order_id}/deliveries").status_code == 404
     assert outsider_client.get(f"/orders/{order_id}/warranty").status_code == 404
     assert outsider_client.get(f"/orders/{order_id}/dispute").status_code == 404
