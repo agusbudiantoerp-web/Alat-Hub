@@ -3988,3 +3988,46 @@ def test_notification_page_sanitizes_legacy_persisted_target_urls(client, app):
     assert b'href="/dashboard"' in response.data
     assert b'attacker.example' not in response.data
 
+
+
+def test_admin_dispute_resolution_updates_state_and_audit_trail(client, app):
+    register(client, "buyer", "dispute-resolution-buyer@company.test", "PT Dispute Resolution Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="dispute-resolution-buyer@company.test").one()
+        supplier = Company(name="PT Dispute Resolution Supplier", province="Kalimantan Timur",
+            city="Balikpapan", verification_status="verified")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="RFQ dispute resolution",
+            category="Excavator", description="Dispute resolution fixture", quantity=1, unit="unit",
+            province="Kalimantan Timur", city="Balikpapan")
+        db.session.add_all([supplier, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.id,
+            unit_price=1000000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id, buyer_company_id=buyer.company_id,
+            supplier_company_id=supplier.id, status="in_progress")
+        db.session.add(order)
+        db.session.flush()
+        dispute = Dispute(order_id=order.id, opened_by_user_id=buyer.id,
+            category="delivery", description="Pengiriman belum lengkap", status="open")
+        db.session.add(dispute)
+        db.session.commit()
+        order_id, dispute_id = order.id, dispute.id
+
+    admin_client = app.test_client()
+    admin_client.post("/login", data={
+        "email": "admin@alathub.test", "password": "admin-password-very-long",
+    })
+    response = admin_client.post(f"/admin/dispute/{dispute_id}/resolve", data={
+        "status": "resolved", "resolution_note": "Penyelesaian disepakati dan diverifikasi admin",
+    })
+    assert response.status_code == 302
+    with app.app_context():
+        dispute = db.session.get(Dispute, dispute_id)
+        assert dispute.status == "resolved"
+        assert dispute.resolved_by_user_id is not None
+        assert dispute.resolved_at is not None
+        assert AuditLog.query.filter_by(
+            event="DISPUTE_STATUS_CHANGED", object_type="dispute", object_id=dispute_id
+        ).count() == 1
