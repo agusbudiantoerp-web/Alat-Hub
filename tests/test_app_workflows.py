@@ -3835,3 +3835,72 @@ def test_company_member_access_migration_is_idempotent_after_metadata_baseline(a
             migration.upgrade()
             columns = {item["name"] for item in sa.inspect(connection).get_columns("user")}
             assert "company_member_active" in columns
+
+def test_order_workspace_and_actions_are_isolated_from_unrelated_buyer(client, app):
+    register(client, "buyer", "scope-buyer@company.test", "PT Scope Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="scope-buyer@company.test").one()
+        supplier_company = Company(name="PT Scope Supplier", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        supplier = User(email="scope-supplier@company.test", role="supplier",
+            company=supplier_company)
+        supplier.set_password("correct-horse-battery-staple")
+        outsider_company = Company(name="PT Scope Outsider", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        outsider = User(email="scope-outsider@company.test", role="buyer",
+            company=outsider_company)
+        outsider.set_password("correct-horse-battery-staple")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Scope test rental",
+            category="Excavator", description="Unit untuk proyek", quantity=1, unit="unit",
+            province="DKI Jakarta", city="Jakarta")
+        db.session.add_all([supplier_company, supplier, outsider_company, outsider, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=1500000, lead_time="3 hari", valid_until=date.today()+timedelta(days=7),
+            warranty_terms="Garansi 30 hari")
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer.company_id, supplier_company_id=supplier_company.id,
+            status="in_progress")
+        db.session.add(order)
+        db.session.flush()
+        delivery = OrderDelivery(order_id=order.id, carrier="Armada internal",
+            tracking_reference="SJ-SCOPE-01", status="delivered",
+            created_by_user_id=supplier.id)
+        db.session.add(delivery)
+        db.session.commit()
+        order_id, delivery_id = order.id, delivery.id
+
+    outsider_client = app.test_client()
+    login = outsider_client.post("/login", data={
+        "email": "scope-outsider@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    assert login.status_code == 302
+
+    assert outsider_client.get(f"/orders/{order_id}").status_code == 404
+    assert outsider_client.get(f"/orders/{order_id}/invoice").status_code == 404
+    assert outsider_client.get(f"/orders/{order_id}/deliveries").status_code == 404
+    assert outsider_client.get(f"/orders/{order_id}/warranty").status_code == 404
+    assert outsider_client.get(f"/orders/{order_id}/dispute").status_code == 404
+    assert outsider_client.post(f"/orders/{order_id}/messages", data={
+        "body": "Pesan tidak berhak",
+    }).status_code == 404
+    assert outsider_client.post(f"/orders/{order_id}/updates", data={
+        "milestone": "received", "description": "Tidak berhak",
+    }).status_code == 404
+    assert outsider_client.post(f"/orders/{order_id}/status", data={
+        "status": "cancelled", "reason": "Tidak berhak",
+    }).status_code == 404
+    assert outsider_client.post(f"/orders/{order_id}/documents", data={
+        "document_type": "Dokumen", "document": (BytesIO(b""), ""),
+    }, content_type="multipart/form-data").status_code == 404
+    assert outsider_client.post(
+        f"/orders/{order_id}/deliveries/{delivery_id}/receipt",
+        data={"receipt_status": "accepted", "notes": "Tidak berhak"},
+    ).status_code == 404
+    assert outsider_client.post(f"/orders/{order_id}/dispute", data={
+        "category": "other", "description": "Tidak berhak",
+    }).status_code == 404
+
