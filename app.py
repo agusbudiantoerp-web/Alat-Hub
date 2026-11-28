@@ -1932,12 +1932,12 @@ def create_app(test_config=None):
         {% for claim in claims %}<article class="item"><b>Klaim #{{ claim.id }} · {{ claim.category }} · {{ claim.status }}</b>
         <p>{{ claim.description }}</p><p>Tanggapan terakhir: {{ claim.resolution or 'Belum ada' }}</p>
         <small>Dibuat {{ claim.created_at }} · Diperbarui {{ claim.updated_at }}</small>
-        {% if is_supplier and claim.status == 'open' %}
+        {% if is_supplier and current_user.company_role in ['owner', 'admin', 'procurement', 'staff'] and claim.status == 'open' %}
           <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="action" value="supplier_response"><input type="hidden" name="claim_id" value="{{ claim.id }}">
           <input type="hidden" name="status" value="under_review"><label>Catatan pemeriksaan</label>
           <textarea name="resolution" maxlength="1000" required></textarea><button>Mulai pemeriksaan</button></form>
-        {% elif is_supplier and claim.status == 'under_review' %}
+        {% elif is_supplier and current_user.company_role in ['owner', 'admin', 'procurement', 'staff'] and claim.status == 'under_review' %}
           <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="action" value="supplier_response"><input type="hidden" name="claim_id" value="{{ claim.id }}">
           <label>Keputusan supplier</label><select name="status"><option value="approved">Setujui klaim</option><option value="rejected">Tolak klaim</option></select>
@@ -1947,6 +1947,7 @@ def create_app(test_config=None):
           <input type="hidden" name="action" value="buyer_confirm_resolution"><input type="hidden" name="claim_id" value="{{ claim.id }}">
           <label>Konfirmasi hasil penyelesaian</label><textarea name="resolution" maxlength="1000" required></textarea>
           <button>Konfirmasi klaim selesai</button></form>
+        {% elif is_supplier %}<p class="muted">Jabatan akun Anda hanya dapat melihat klaim garansi; tanggapan supplier dikelola Owner, Admin, Procurement, atau Staff.</p>
         {% endif %}
         <h3>Riwayat klaim</h3>{% for event in event_map[claim.id] %}
           <p>{{ event.event_type }} · {{ event.from_status or '—' }} → {{ event.to_status }} · {{ event.created_at }}</p>
