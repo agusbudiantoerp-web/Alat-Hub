@@ -1935,6 +1935,8 @@ def test_commission_rate_snapshot_due_and_waiver_are_audited(client, app):
         "reason": "Pengecualian komersial yang disetujui"
     })
     assert waived.status_code == 302
+    duplicate_waiver = admin_client.post(f"/admin/commission/{ledger.id}/waive", data={"reason": "Percobaan status kedua"})
+    assert duplicate_waiver.status_code == 409
     with app.app_context():
         ledger = CommissionLedger.query.one()
         assert ledger.status == "waived"
