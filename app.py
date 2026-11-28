@@ -211,6 +211,8 @@ class Listing(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     company_id = db.Column(db.Integer, db.ForeignKey("company.id"), nullable=False, index=True)
     company = db.relationship("Company")
+    photos = db.relationship("ListingPhoto", backref="listing", cascade="all, delete-orphan",
+        order_by="ListingPhoto.id")
     listing_type = db.Column(db.String(20), nullable=False)  # equipment, rental, truck, part
     title = db.Column(db.String(180), nullable=False)
     category = db.Column(db.String(100), nullable=False)
@@ -225,6 +227,18 @@ class Listing(db.Model):
     price_unit = db.Column(db.String(40))
     stock_qty = db.Column(db.Integer, default=1, nullable=False)
     status = db.Column(db.String(24), default="pending_review", nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class ListingPhoto(db.Model):
+    """Private listing image served only through an authorization-checked route."""
+    __tablename__ = "listing_photo"
+    id = db.Column(db.Integer, primary_key=True)
+    listing_id = db.Column(db.Integer, db.ForeignKey("listing.id"), nullable=False, index=True)
+    storage_name = db.Column(db.String(80), unique=True, nullable=False)
+    original_name = db.Column(db.String(255), nullable=False)
+    content_type = db.Column(db.String(32), nullable=False)
+    size_bytes = db.Column(db.Integer, nullable=False)
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
 
 
@@ -899,7 +913,10 @@ def create_app(test_config=None):
         <form method="get" class="panel"><label>Kata kunci</label><input name="q" value="{{ search_text }}" placeholder="Excavator, hydraulic filter, dump truck">
         <label>Jenis listing</label><select name="type"><option value="">Semua jenis</option><option value="equipment" {% if kind == 'equipment' %}selected{% endif %}>Jual alat berat</option><option value="rental" {% if kind == 'rental' %}selected{% endif %}>Rental</option><option value="truck" {% if kind == 'truck' %}selected{% endif %}>Dump truck</option><option value="part" {% if kind == 'part' %}selected{% endif %}>Spare part</option></select>
         <label>Kategori</label><input name="category" value="{{ category }}"><label>Provinsi</label><input name="province" value="{{ province }}"><button>Cari listing</button> <a href="/marketplace">Reset</a></form>
-        <div class="grid">{% for x in listings %}<article class="item"><span class="pill">{{ x.listing_type }}</span><h3>{{ x.title }}</h3>
+        <div class="grid">{% for x in listings %}<article class="item">
+        {% if x.photos %}<img src="{{ url_for('view_listing_photo', photo_id=x.photos[0].id) }}" alt="Foto {{ x.title }}" loading="lazy" style="width:100%;height:210px;object-fit:cover;border-radius:10px">
+        {% else %}<div class="muted" style="height:150px;display:grid;place-items:center;background:#f1f5f9;border-radius:10px">Foto belum diunggah</div>{% endif %}
+        <span class="pill">{{ x.listing_type }}</span><h3>{{ x.title }}</h3>
         <p>{{ x.description }}</p><p>{{ x.category }} · {{ x.city }}, {{ x.province }}</p>
         {% if x.price_amount is not none %}<p><b>Harga indikatif: Rp {{ x.price_amount }}{% if x.price_unit %} / {{ x.price_unit }}{% endif %}</b></p>{% else %}<p><b>Harga melalui permintaan penawaran (RFQ)</b></p>{% endif %}
         <small><a href="/supplier/company/{{ x.company_id }}">{{ x.company.name }} · Profil supplier</a> · {{ x.condition or '—' }} · Stok/unit: {{ x.stock_qty }}</small></article>{% else %}<p>Belum ada listing tersedia.</p>{% endfor %}</div>""", listings=listings, kind=kind, category=category, province=province, search_text=search_text)
@@ -1276,6 +1293,7 @@ def create_app(test_config=None):
             <a class="btn" href="/supplier/listing/new">Tambah listing</a><p><a class="btn" href="/supplier/performance">Kinerja &amp; rekam jejak supplier</a></p><h2>RFQ yang cocok</h2>
             {% for r in rfqs %}<article class="item"><h3>{{ r.title }}</h3><p>{{ r.category }} · {{ r.quantity }} {{ r.unit }} · {{ r.city }}</p><a href="/supplier/rfq/{{ r.id }}">Buat penawaran</a> · <a href="/rfq/{{ r.id }}/messages">Kanal komunikasi</a></article>{% else %}<p>Belum ada RFQ yang cocok dengan kategori dan provinsi perusahaan.</p>{% endfor %}
             <h2>Listing saya</h2>{% for x in listings %}<article class="item"><b>{{ x.title }}</b> — {{ x.status }}
+            <p>Foto: {{ x.photos|length }}/5</p><a href="/supplier/listing/{{ x.id }}/photos">Kelola foto listing</a>
             {% if x.status == 'published' %}<form method="post" action="/supplier/listing/{{ x.id }}/status"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button name="action" value="pause">Jeda listing</button></form>{% elif x.status == 'paused' %}<form method="post" action="/supplier/listing/{{ x.id }}/status"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button name="action" value="resubmit">Ajukan publikasi ulang</button></form>{% endif %}</article>{% endfor %}""", rfqs=rfqs, listings=listings, company=company)
         return page("Dashboard", "<h1>Dashboard</h1><p>Peran tidak dikenal.</p>")
 
@@ -1363,6 +1381,102 @@ def create_app(test_config=None):
         <label>Nama listing</label><input name="title" required><label>Jenis</label><select name="listing_type"><option value="equipment">Jual alat berat</option><option value="rental">Rental alat berat</option><option value="truck">Dump truck</option><option value="part">Spare part</option></select>
         <label>Kategori</label><input name="category" required><label>Brand</label><input name="brand"><label>Model</label><input name="model"><label>Kapasitas</label><input name="capacity"><label>Kondisi</label><input name="condition"><label>Harga indikatif (IDR, opsional)</label><input name="price_amount" type="number" min="0" step="0.01"><label>Satuan harga (contoh: per hari, per unit, per pcs)</label><input name="price_unit"><label>Jumlah unit / stok tersedia</label><input name="stock_qty" type="number" min="1" max="10000000" value="1" required><label>Deskripsi</label><textarea name="description" required></textarea><button>Kirim untuk review</button></form></div>"""
         return page("Tambah listing", body)
+
+    @app.route("/supplier/listing/<int:listing_id>/photos", methods=["GET", "POST"])
+    @role_required("supplier")
+    @company_role_required("owner", "admin", "procurement")
+    def manage_listing_photos(listing_id):
+        listing = Listing.query.filter_by(id=listing_id, company_id=current_user.company_id).first_or_404()
+        if request.method == "POST":
+            uploads = [item for item in request.files.getlist("photos") if item and item.filename]
+            if not uploads:
+                flash("Pilih minimal satu foto JPG, JPEG, atau PNG.")
+                return redirect(url_for("manage_listing_photos", listing_id=listing.id))
+            if len(uploads) > 5 or len(listing.photos) + len(uploads) > 5:
+                abort(400, description="Maksimal lima foto untuk setiap listing.")
+            stored = []
+            try:
+                for upload in uploads:
+                    filename = Path(upload.filename or "").name
+                    extension = Path(filename).suffix.lower()
+                    if extension not in (".jpg", ".jpeg", ".png"):
+                        raise ValueError("Format foto harus JPG, JPEG, atau PNG.")
+                    raw = upload.stream.read(5 * 1024 * 1024 + 1)
+                    if not raw or len(raw) > 5 * 1024 * 1024:
+                        raise ValueError("Ukuran setiap foto maksimal 5 MB.")
+                    if extension == ".png":
+                        valid, content_type = raw.startswith(b"\x89PNG\r\n\x1a\n"), "image/png"
+                    else:
+                        valid, content_type = raw.startswith(b"\xff\xd8\xff"), "image/jpeg"
+                    if not valid:
+                        raise ValueError("Isi file tidak sesuai dengan format gambar.")
+                    scan_upload(raw, app.config)
+                    storage_name = secrets.token_hex(24) + extension
+                    save_private_file(storage_name, raw, app.config)
+                    stored.append(storage_name)
+                    db.session.add(ListingPhoto(
+                        listing_id=listing.id, storage_name=storage_name,
+                        original_name=filename[:255] or ("foto" + extension),
+                        content_type=content_type, size_bytes=len(raw),
+                    ))
+                db.session.add(AuditLog(actor_user_id=current_user.id,
+                    event="LISTING_PHOTOS_UPLOADED", object_type="listing",
+                    object_id=listing.id, details=f"{len(stored)} foto listing ditambahkan."))
+                db.session.commit()
+                flash("Foto listing berhasil diunggah.")
+            except ValueError as exc:
+                db.session.rollback()
+                for name in stored:
+                    try: delete_private_file(name, app.config)
+                    except Exception: app.logger.exception("Gagal membersihkan foto listing.")
+                abort(400, description=str(exc))
+            except RuntimeError as exc:
+                db.session.rollback()
+                for name in stored:
+                    try: delete_private_file(name, app.config)
+                    except Exception: app.logger.exception("Gagal membersihkan foto listing.")
+                abort(503, description=str(exc))
+            except Exception:
+                db.session.rollback()
+                for name in stored:
+                    try: delete_private_file(name, app.config)
+                    except Exception: app.logger.exception("Gagal membersihkan foto listing.")
+                raise
+            return redirect(url_for("manage_listing_photos", listing_id=listing.id))
+        return page("Foto Listing", """
+        <section class="panel"><h1>Foto listing: {{ listing.title }}</h1>
+        <p>Unggah maksimal lima foto JPG/JPEG/PNG, masing-masing maksimal 5 MB.</p>
+        <form method="post" enctype="multipart/form-data">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>Pilih foto (bisa lebih dari satu)</label>
+        <input type="file" name="photos" accept=".jpg,.jpeg,.png,image/jpeg,image/png" multiple required>
+        <button>Unggah foto</button></form>
+        <h2>Foto tersimpan ({{ listing.photos|length }}/5)</h2>
+        <div class="grid">{% for photo in listing.photos %}
+        <article class="item"><img src="{{ url_for('view_listing_photo', photo_id=photo.id) }}" alt="Foto listing" style="width:100%;height:180px;object-fit:cover;border-radius:8px">
+        <small>{{ photo.original_name }} · {{ photo.size_bytes }} byte</small></article>
+        {% else %}<p>Belum ada foto.</p>{% endfor %}</div>
+        <p><a href="/dashboard">Kembali ke dashboard</a></p></section>
+        """, listing=listing)
+
+    @app.get("/listing-photos/<int:photo_id>")
+    def view_listing_photo(photo_id):
+        photo = db.get_or_404(ListingPhoto, photo_id)
+        listing = db.get_or_404(Listing, photo.listing_id)
+        public = listing.status == "published" and listing.company.verification_status == "verified"
+        owner = current_user.is_authenticated and current_user.company_id == listing.company_id
+        admin = current_user.is_authenticated and current_user.role == "admin"
+        if not (public or owner or admin):
+            abort(404)
+        try:
+            raw = read_private_file(photo.storage_name, app.config)
+        except FileNotFoundError:
+            abort(404)
+        response = send_file(BytesIO(raw), mimetype=photo.content_type,
+            download_name=photo.original_name, as_attachment=False, max_age=300)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Cache-Control"] = "public, max-age=300" if public else "private, max-age=300"
+        return response
 
     @app.post("/supplier/listing/<int:listing_id>/status")
     @role_required("supplier")
