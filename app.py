@@ -26,7 +26,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from email_validator import EmailNotValidError, validate_email
 
 from services.contact_guard import require_platform_safe_text
-from services.private_storage import read_private_file, save_private_file
+from services.private_storage import delete_private_file, read_private_file, save_private_file
 from services.malware_scan import scan_upload
 
 db = SQLAlchemy()
@@ -3055,19 +3055,32 @@ def create_app(test_config=None):
             app.logger.exception("Order document malware scan unavailable")
             abort(503, description=str(exc))
         storage_name = secrets.token_hex(24) + extension
-        save_private_file(storage_name, raw, app.config)
-        doc = OrderDocument(order_id=order.id, uploaded_by_user_id=current_user.id,
-            uploaded_by_company_id=current_user.company_id, original_name=original_name,
-            storage_name=storage_name, document_type=document_type, size_bytes=len(raw))
-        db.session.add(doc)
-        db.session.flush()
-        db.session.add(AuditLog(actor_user_id=current_user.id, event="ORDER_DOCUMENT_UPLOADED",
-            object_type="order", object_id=order.id, details=f"Dokumen #{doc.id}: {document_type} ({len(raw)} byte)"))
-        other_company_id = order.supplier_company_id if current_user.company_id == order.buyer_company_id else order.buyer_company_id
-        notify_company(other_company_id, "Dokumen order baru",
-            f"Dokumen {document_type} ditambahkan pada order #{order.id}.",
-            url_for("order_detail", order_id=order.id))
-        db.session.commit()
+        stored = False
+        try:
+            save_private_file(storage_name, raw, app.config)
+            stored = True
+            doc = OrderDocument(order_id=order.id, uploaded_by_user_id=current_user.id,
+                uploaded_by_company_id=current_user.company_id, original_name=original_name,
+                storage_name=storage_name, document_type=document_type, size_bytes=len(raw))
+            db.session.add(doc)
+            db.session.flush()
+            db.session.add(AuditLog(actor_user_id=current_user.id, event="ORDER_DOCUMENT_UPLOADED",
+                object_type="order", object_id=order.id, details=f"Dokumen #{doc.id}: {document_type} ({len(raw)} byte)"))
+            other_company_id = order.supplier_company_id if current_user.company_id == order.buyer_company_id else order.buyer_company_id
+            notify_company(other_company_id, "Dokumen order baru",
+                f"Dokumen {document_type} ditambahkan pada order #{order.id}.",
+                url_for("order_detail", order_id=order.id))
+            db.session.commit()
+        except Exception:
+            # Object storage is outside the SQL transaction. If persistence fails,
+            # roll back metadata/audit/notifications and remove the orphaned object.
+            db.session.rollback()
+            if stored:
+                try:
+                    delete_private_file(storage_name, app.config)
+                except Exception:
+                    app.logger.exception("Could not clean up orphaned private order document")
+            raise
         flash("Dokumen tersimpan secara privat pada order.")
         return redirect(url_for("order_detail", order_id=order.id))
 
