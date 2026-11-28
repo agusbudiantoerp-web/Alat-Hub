@@ -78,6 +78,8 @@ Gunakan dua perusahaan berbeda (buyer dan supplier), satu admin, dan data sintet
 - Admin memeriksa mutasi bank secara independen, kemudian verifikasi/menolak.
 - Uji nominal kurang/lebih, pembayaran duplikat, bukti tidak valid, dan akses lintas perusahaan.
 - Pastikan dokumen tidak dapat diakses tanpa sesi peserta order; bucket tidak boleh menghasilkan URL publik.
+- Uji akses dokumen dengan ID dokumen dari order lain pada URL order yang sah; respons harus 404 dan tidak membaca object storage.
+- Kirim dua request invoice pertama secara bersamaan pada PostgreSQL; pastikan parent Order lock membuat invoice dan snapshot OrderItem hanya terbentuk sekali, tanpa IntegrityError atau duplikasi.
 - Uji file bersih, file EICAR dalam lingkungan terkendali, file signature palsu, ukuran di atas batas, dan scanner tidak tersedia.
 - Tegaskan bahwa alur ini adalah pencatatan pembayaran manual, bukan payment gateway, escrow, atau settlement otomatis.
 
