@@ -2133,6 +2133,13 @@ def test_supplier_commission_statement_is_private_and_printable(client, app):
         "email": "statement-outsider@company.test", "password": "correct-horse-battery-staple"
     })
     assert outsider_client.get(f"/commission/{ledger_id}/invoice").status_code == 404
+    # Simulate a corrupt/legacy ledger tenant key: matching the ledger alone
+    # must not expose another supplier's order or buyer commercial details.
+    with app.app_context():
+        ledger = db.session.get(CommissionLedger, ledger_id)
+        ledger.supplier_company_id = Company.query.filter_by(name="PT Other Supplier").one().id
+        db.session.commit()
+    assert outsider_client.get(f"/commission/{ledger_id}/invoice").status_code == 404
     assert client.get(f"/commission/{ledger_id}/invoice").status_code == 302
 
 
