@@ -66,3 +66,9 @@ jobs:
           SECRET_KEY: ci-only-secret
           DATABASE_URL: sqlite:///ci-tests.db
         run: python -m pytest -q
+      - name: Run application workflow tests on PostgreSQL
+        env:
+          SECRET_KEY: ci-only-secret
+          DATABASE_URL: postgresql+psycopg://alathub_ci:ci-only-password@localhost:5432/alathub_ci
+          ALATHUB_TEST_DATABASE_URL: postgresql+psycopg://alathub_ci:ci-only-password@localhost:5432/alathub_ci
+        run: python -m pytest -q
