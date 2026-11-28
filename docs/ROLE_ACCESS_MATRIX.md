@@ -37,7 +37,7 @@ Administrator platform memiliki route administrasi terpisah untuk verifikasi/sus
 
 ## Batasan dan pekerjaan yang masih diperlukan
 
-1. Matriks di atas perlu dikonversi menjadi parameterized negative tests untuk seluruh route dan seluruh role, termasuk kombinasi buyer/supplier dan perusahaan lintas akun.
+1. Regression coverage mencakup pembatasan finance/staff pada listing dan service area supplier serta RFQ buyer; perluas bertahap menjadi parameterized negative tests untuk seluruh route dan seluruh role, termasuk kombinasi buyer/supplier dan perusahaan lintas akun.
 2. Jalankan test suite pada PostgreSQL 16 serta SQLite, dan verifikasi CI dengan log/steps yang tersedia.
 3. Audit terus-menerus setiap route baru, terutama route download, export, notifikasi, invoice, refund, dan perubahan state.
 4. Uji concurrency pada penerimaan pembayaran, award quote, penutupan RFQ, penerimaan barang, serta perubahan status order.
