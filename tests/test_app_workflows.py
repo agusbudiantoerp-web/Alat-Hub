@@ -4170,3 +4170,50 @@ def test_supplier_finance_staff_and_buyer_procurement_permissions_are_enforced(c
     })
     assert login.status_code == 302
     assert client.get("/buyer/rfq/new").status_code == 200
+
+
+def test_suspended_supplier_cannot_create_or_resubmit_listing(client, app):
+    register(client, "supplier", "suspended-listing-write@company.test", "PT Suspended Listing")
+    with app.app_context():
+        supplier = User.query.filter_by(email="suspended-listing-write@company.test").one()
+        supplier.company.verification_status = "verified"
+        listing = Listing(
+            company_id=supplier.company_id,
+            listing_type="rental",
+            title="Paused Excavator",
+            category="Excavator",
+            description="Listing yang sedang dijeda.",
+            province="Kalimantan Timur",
+            city="Balikpapan",
+            status="paused",
+        )
+        db.session.add(listing)
+        db.session.commit()
+        company_id, listing_id = supplier.company_id, listing.id
+
+    admin_client = app.test_client()
+    admin_client.post("/login", data={
+        "email": "admin@alathub.test",
+        "password": "admin-password-very-long",
+    })
+    assert admin_client.post(
+        f"/admin/company/{company_id}/suspend",
+        data={"reason": "Pemeriksaan kepatuhan"},
+    ).status_code == 302
+
+    assert client.post(f"/supplier/listing/{listing_id}/status", data={
+        "action": "resubmit",
+    }).status_code == 403
+    assert client.post("/supplier/listing/new", data={
+        "title": "New excavator",
+        "listing_type": "rental",
+        "category": "Excavator",
+        "description": "Rental unit untuk proyek.",
+        "price_amount": "1000000",
+        "price_unit": "per hari",
+        "stock_qty": "1",
+    }).status_code in (403, 409)
+
+    with app.app_context():
+        assert db.session.get(Listing, listing_id).status == "paused"
+        assert Listing.query.filter_by(title="New excavator").count() == 0
