@@ -3912,6 +3912,38 @@ def test_order_workspace_and_actions_are_isolated_from_unrelated_buyer(client, a
         "category": "other", "description": "Tidak berhak",
     }).status_code == 404
 
+def test_bulk_mark_notifications_read_only_updates_current_user(client, app):
+    register(client, "buyer", "bulk-read-owner@company.test", "PT Bulk Read Owner")
+    register(client, "buyer", "bulk-read-other@company.test", "PT Bulk Read Other")
+    with app.app_context():
+        owner = User.query.filter_by(email="bulk-read-owner@company.test").one()
+        other = User.query.filter_by(email="bulk-read-other@company.test").one()
+        own_ids = []
+        for title in ("Pemberitahuan 1", "Pemberitahuan 2"):
+            item = Notification(recipient_user_id=owner.id, title=title,
+                body="Notifikasi privat", target_url="/dashboard", is_read=False)
+            db.session.add(item)
+            db.session.flush()
+            own_ids.append(item.id)
+        other_item = Notification(recipient_user_id=other.id, title="Milik akun lain",
+            body="Tetap belum dibaca", target_url="/dashboard", is_read=False)
+        db.session.add(other_item)
+        db.session.commit()
+        other_id = other_item.id
+
+    client.post("/login", data={
+        "email": "bulk-read-owner@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    response = client.post("/notifications/read-all")
+    assert response.status_code == 302
+    with app.app_context():
+        assert Notification.query.filter(
+            Notification.id.in_(own_ids), Notification.is_read.is_(True)
+        ).count() == 2
+        assert db.session.get(Notification, other_id).is_read is False
+
+
 def test_security_headers_are_present_on_public_responses(client):
     response = client.get("/health")
     assert response.status_code == 200
