@@ -28,6 +28,8 @@ Status repository: 28 November 2026. Ini adalah ringkasan implementasi yang terl
 
 - Audit lanjutan workspace order: detail, proforma invoice, pengiriman/penerimaan, garansi, sengketa, dan unduhan dokumen memeriksa keanggotaan perusahaan peserta sebelum menampilkan data; unduhan juga memverifikasi bahwa dokumen benar-benar milik order pada URL. Administrator platform memiliki akses dukungan lintas-order yang eksplisit pada detail/invoice/dokumen, tetapi tidak diberi tautan/form tindakan khusus peserta pada detail order. Pemeriksaan ini adalah review kode, bukan pengganti regression test lintas-perusahaan dan role matrix pada runner.
 
+- Matriks otorisasi internal Owner/Admin/Procurement/Finance/Staff didokumentasikan di `docs/ROLE_ACCESS_MATRIX.md`, mencakup RFQ, komunikasi, listing, pembayaran, fulfillment, milestone, order, sengketa, dan garansi. Dokumen tersebut secara eksplisit membedakan hak baca dari hak POST dan mencatat kebutuhan negative tests parameterized; dokumentasi ini tidak dianggap sebagai bukti seluruh kombinasi role telah lulus.
+
 ## Masih menjadi release blockers
 
 1. Jalankan seluruh pytest/compile suite pada runner yang benar-benar dialokasikan; workflow sekarang memeriksa migrasi fresh PostgreSQL 16 dua kali, tetapi hasil run setelah perubahan ini tetap harus sukses diverifikasi. Tambahkan integration tests PostgreSQL dan buyer–supplier–admin E2E.
