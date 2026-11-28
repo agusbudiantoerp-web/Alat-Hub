@@ -923,12 +923,25 @@ def create_app(test_config=None):
         ).limit(100).all()
         return page("Notifikasi", """
         <div class="panel"><h1>Notifikasi AlatHub</h1>
+        <form method="post" action="/notifications/read-all"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Tandai semua dibaca</button></form>
         {% for n in items %}<article class="item"><b>{{ n.title }}</b>{% if not n.is_read %}<span class="pill">Baru</span>{% endif %}
         <p>{{ n.body }}</p><small>{{ n.created_at }}</small>
         <a href="{{ n.target_url }}">Buka detail</a>
         {% if not n.is_read %}<form method="post" action="/notifications/{{ n.id }}/read"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Tandai dibaca</button></form>{% endif %}
         </article>{% else %}<p>Belum ada notifikasi.</p>{% endfor %}</div>
         """, items=items)
+
+    @app.post("/notifications/read-all")
+    @login_required
+    def mark_all_notifications_read():
+        # Restrict the bulk update to the authenticated recipient; never trust
+        # notification IDs supplied by the browser for this operation.
+        Notification.query.filter_by(
+            recipient_user_id=current_user.id, is_read=False
+        ).update({Notification.is_read: True}, synchronize_session=False)
+        db.session.commit()
+        flash("Semua notifikasi Anda ditandai telah dibaca.")
+        return redirect(url_for("notifications"))
 
     @app.post("/notifications/<int:notification_id>/read")
     @login_required
