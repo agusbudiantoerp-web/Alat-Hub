@@ -1652,6 +1652,17 @@ def test_order_documents_are_private_and_participant_scoped(client, app, tmp_pat
         db.session.commit()
         order_id = order.id
 
+    # A matching extension alone is insufficient: reject malformed content
+    # before any private object or SQL metadata is created.
+    malformed = client.post(f"/orders/{order_id}/documents", data={
+        "document_type": "Surat jalan",
+        "document": (BytesIO(b"not really a PDF"), "spoofed.pdf"),
+    }, content_type="multipart/form-data")
+    assert malformed.status_code == 400
+    with app.app_context():
+        assert OrderDocument.query.filter_by(order_id=order_id).count() == 0
+        assert not (tmp_path / "private-order-files").exists()
+
     uploaded = client.post(f"/orders/{order_id}/documents", data={
         "document_type": "Surat jalan",
         "document": (BytesIO(b"%PDF-1.7\\nprivate proof"), "surat-jalan.pdf"),
