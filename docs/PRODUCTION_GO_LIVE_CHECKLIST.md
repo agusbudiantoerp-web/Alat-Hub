@@ -9,7 +9,7 @@ Gunakan checklist ini bersama pemilik deployment dan operator. Jangan menandai i
 - [ ] Uji konkurensi pembayaran/refund: order dan payment row terkunci konsisten, refund kumulatif tidak melewati pembayaran, referensi duplikat menghasilkan konflik terkendali, dan audit trail tercatat.
 - [ ] Uji konkurensi lifecycle: perubahan status, unggah dokumen, dan update fulfillment terserialisasi terhadap pembayaran/refund pada PostgreSQL.
 - [ ] Uji konkurensi sengketa: pembukaan sengketa dan keputusan admin terserialisasi dengan lifecycle order; verifikasi tidak ada keputusan sengketa yang tertimpa request bersamaan.
-- [ ] Uji konkurensi sengketa: pembukaan sengketa dan keputusan admin terserialisasi dengan lifecycle order; verifikasi tidak ada keputusan sengketa yang tertimpa request bersamaan.
+- [ ] Negative test sengketa: buyer/supplier tidak dapat memutus sengketa sebagai admin; keputusan final tidak dapat ditimpa pengiriman ulang atau request usang.
 - [ ] Negative authorization tests: user dari company lain, role salah, user suspended/nonaktif oleh perusahaan, akses dokumen dan invoice.
 - [ ] Security review seluruh POST/write routes, CSRF, input/contact guard, rate limit, file upload, dan exports.
 - [ ] Dependensi ditinjau dan vulnerability scan dilakukan.
