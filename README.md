@@ -33,7 +33,7 @@ verification, qualified RFQs, supplier quotations, and platform-recorded orders.
 - Admin dispute queue at `/admin/disputes` supports status and minimum-age filters, oldest-first ordering, 24/72-hour internal priority labels, bounded results, and existing audited resolution actions. The age thresholds are operational indicators, not contractual SLA.
 - Admin moderation dashboard supports keyword search across company/listing/location, status filters, and bounded result sets to keep the review queue manageable.
 - Admin can manage individual non-admin member accounts without suspending the entire verified company; every account status change is recorded in the audit trail.
-- Render deployment blueprint and automated test workflow.
+- Render deployment blueprint, automated test workflow, and an unauthenticated post-deploy smoke-test script (`scripts/smoke_test.py`).
 
 ## Local setup
 
