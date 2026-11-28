@@ -32,6 +32,7 @@
 ### 4. RFQ communications and order messaging
 
 - RFQ messaging checks buyer ownership, awarded supplier participation, or the supplier's current listing/category/region eligibility while the RFQ remains open.
+- RFQ message writes lock and refresh the RFQ first, then lock and refresh the sender Company; verification status, award participation, listing eligibility, service-area coverage, and RFQ state are re-read after the locks. A suspended company with an already-authenticated session cannot continue sending messages.
 - After award, buyer messaging is restricted to the awarded supplier; suppliers message the buyer company.
 - Order messaging is restricted to buyer/supplier participants and allowed internal company roles.
 - Continue adversarial tests for withdrawn/expired invitations, suspended companies, stale eligibility, and cross-company message IDs on PostgreSQL.
