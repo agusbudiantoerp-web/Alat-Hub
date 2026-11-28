@@ -1167,13 +1167,23 @@ def create_app(test_config=None):
     @limiter.limit("10 per hour")
     def accept_company_invitation(token):
         token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
-        invitation = CompanyInvitation.query.filter_by(token_hash=token_hash).with_for_update().first()
+        # Read the immutable tenant key first, then lock Company before the
+        # invitation row. Invitation creation uses the same Company -> Invitation
+        # order, avoiding a deadlock when an expired invitation is replaced.
+        invitation_ref = CompanyInvitation.query.filter_by(token_hash=token_hash).first()
+        if invitation_ref is None:
+            abort(404)
+        company = Company.query.filter_by(
+            id=invitation_ref.company_id
+        ).with_for_update().populate_existing().first()
+        invitation = CompanyInvitation.query.filter_by(
+            id=invitation_ref.id, token_hash=token_hash
+        ).with_for_update().populate_existing().first()
         if not invitation or invitation.status != "pending" or not is_future_utc(invitation.expires_at):
             if invitation and invitation.status == "pending":
                 invitation.status = "expired"
                 db.session.commit()
             abort(404)
-        company = Company.query.filter_by(id=invitation.company_id).with_for_update().populate_existing().first()
         inviter = db.session.get(User, invitation.invited_by_user_id)
         if (
             company is None
