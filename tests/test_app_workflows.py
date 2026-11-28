@@ -608,7 +608,7 @@ def test_order_status_transitions_are_role_authorized(client, app):
         rfq = RFQ(buyer_company_id=buyer.company_id, title="Rental excavator",
             category="Excavator", description="Rental unit", quantity=1, unit="unit",
             province="Kalimantan Timur", city="Balikpapan")
-        db.session.add_all([supplier_company, supplier, rfq])
+        db.session.add_all([supplier_company, supplier, staff, rfq])
         db.session.flush()
         quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
             unit_price=1000000, lead_time="3 hari", valid_until=date.today()+timedelta(days=7))
@@ -644,10 +644,21 @@ def test_order_status_transitions_are_role_authorized(client, app):
         buyer = User.query.filter_by(email="buyer@company.test").one()
         db.session.add(PaymentRecord(order_id=order_id, submitted_by_user_id=buyer.id,
             amount=1000000, transaction_reference="TRX-VERIFIED-ORDER", status="verified"))
+        staff = User(email="buyer-staff@company.test", role="buyer",
+            company_id=buyer.company_id, company_role="staff")
+        staff.set_password("buyer-staff-password-long")
+        db.session.add(staff)
         db.session.commit()
     assert supplier_client.post(f"/orders/{order_id}/status",
         data={"status": "in_progress"}).status_code == 302
 
+    staff_client = app.test_client()
+    staff_client.post("/login", data={
+        "email": "buyer-staff@company.test",
+        "password": "buyer-staff-password-long",
+    })
+    assert staff_client.post(f"/orders/{order_id}/status",
+        data={"status": "completed"}).status_code == 403
     assert client.post(f"/orders/{order_id}/status",
         data={"status": "completed"}).status_code == 302
     with app.app_context():
@@ -2773,6 +2784,9 @@ def test_warranty_claim_requires_buyer_supplier_workflow_and_records_history(cli
         supplier = User(email="warranty-supplier@company.test", role="supplier",
             company=supplier_company)
         supplier.set_password("correct-horse-battery-staple")
+        staff = User(email="warranty-buyer-staff@company.test", role="buyer",
+            company_id=buyer.company_id, company_role="staff")
+        staff.set_password("buyer-staff-password-long")
         rfq = RFQ(buyer_company_id=buyer.company_id, title="Pengadaan seal hydraulic",
             category="Spare Part", description="Seal hydraulic untuk excavator",
             quantity=2, unit="pcs", province="Kalimantan Timur", city="Balikpapan")
@@ -2823,6 +2837,16 @@ def test_warranty_claim_requires_buyer_supplier_workflow_and_records_history(cli
         "status": "approved", "resolution": "Klaim disetujui; penggantian seal disiapkan.",
     })
     assert approved.status_code == 302
+
+    staff_client = app.test_client()
+    staff_client.post("/login", data={
+        "email": "warranty-buyer-staff@company.test",
+        "password": "buyer-staff-password-long",
+    })
+    assert staff_client.post(f"/orders/{order_id}/warranty", data={
+        "action": "buyer_confirm_resolution", "claim_id": str(claim_id),
+        "resolution": "Staff mencoba menyelesaikan klaim.",
+    }).status_code == 403
 
     resolved = client.post(f"/orders/{order_id}/warranty", data={
         "action": "buyer_confirm_resolution", "claim_id": str(claim_id),
