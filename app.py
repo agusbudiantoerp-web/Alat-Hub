@@ -2652,7 +2652,17 @@ def create_app(test_config=None):
     @app.post("/admin/commission/<int:ledger_id>/mark-paid")
     @role_required("admin")
     def mark_commission_paid(ledger_id):
-        ledger = CommissionLedger.query.filter_by(id=ledger_id).with_for_update().populate_existing().first_or_404()
+        ledger_ref = db.session.get(CommissionLedger, ledger_id)
+        if ledger_ref is None:
+            abort(404)
+        order = Order.query.filter_by(id=ledger_ref.order_id).with_for_update().populate_existing().first()
+        if order is None:
+            abort(404)
+        ledger = CommissionLedger.query.filter_by(
+            id=ledger_id, order_id=order.id
+        ).with_for_update().populate_existing().first_or_404()
+        if ledger.supplier_company_id != order.supplier_company_id:
+            abort(409, description="Data perusahaan pada ledger komisi tidak konsisten dengan order.")
         if ledger.status != "due":
             abort(409, description="Hanya komisi jatuh tempo yang dapat dicatat lunas.")
         try:
@@ -2674,7 +2684,17 @@ def create_app(test_config=None):
     @app.post("/admin/commission/<int:ledger_id>/waive")
     @role_required("admin")
     def waive_commission(ledger_id):
-        ledger = CommissionLedger.query.filter_by(id=ledger_id).with_for_update().populate_existing().first_or_404()
+        ledger_ref = db.session.get(CommissionLedger, ledger_id)
+        if ledger_ref is None:
+            abort(404)
+        order = Order.query.filter_by(id=ledger_ref.order_id).with_for_update().populate_existing().first()
+        if order is None:
+            abort(404)
+        ledger = CommissionLedger.query.filter_by(
+            id=ledger_id, order_id=order.id
+        ).with_for_update().populate_existing().first_or_404()
+        if ledger.supplier_company_id != order.supplier_company_id:
+            abort(409, description="Data perusahaan pada ledger komisi tidak konsisten dengan order.")
         if ledger.status not in ("due", "pending_completion"):
             abort(409, description="Komisi tidak dapat dibebaskan pada status ini.")
         try:
