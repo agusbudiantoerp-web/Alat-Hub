@@ -1215,6 +1215,10 @@ def test_admin_audit_trail_is_admin_only_and_filterable(client, app):
     assert client.get("/admin/audit").status_code == 403
 
 def test_health_checks_database_and_security_headers(client):
+    live = client.get("/health/live")
+    assert live.status_code == 200
+    assert live.json == {"status": "ok", "service": "alathub"}
+
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json["database"] == "ready"
