@@ -61,10 +61,11 @@ jobs:
         run: python tests/check_postgres_schema.py
       - name: Compile Python source
         run: python -m compileall -q app.py wsgi.py services tests
-      - name: Run automated tests
+      - name: Run application workflow tests on SQLite
         env:
           SECRET_KEY: ci-only-secret
           DATABASE_URL: sqlite:///ci-tests.db
+          ALATHUB_TEST_DATABASE_URL: sqlite:///ci-tests.db
         run: python -m pytest -q
       - name: Run application workflow tests on PostgreSQL
         env:
