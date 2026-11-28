@@ -1840,6 +1840,30 @@ def create_app(test_config=None):
         if not (is_buyer or is_awarded_supplier or is_eligible_supplier):
             abort(404)
         if request.method == "POST":
+            # Serialize RFQ communication against closure/award and company
+            # compliance changes. Re-read eligibility only after the RFQ and
+            # sender-company locks have been acquired.
+            rfq = RFQ.query.filter_by(id=rfq_id).with_for_update().populate_existing().first_or_404()
+            sender_company = Company.query.filter_by(
+                id=current_user.company_id
+            ).with_for_update().populate_existing().first()
+            if sender_company is None or sender_company.verification_status != "verified":
+                abort(409, description="Perusahaan harus berstatus verified untuk mengirim pesan RFQ.")
+            is_buyer = current_user.company_id == rfq.buyer_company_id
+            is_awarded_supplier = Order.query.filter_by(
+                rfq_id=rfq.id, supplier_company_id=current_user.company_id
+            ).first() is not None
+            eligible_listing = Listing.query.filter_by(
+                company_id=current_user.company_id, category=rfq.category, status="published"
+            ).populate_existing().first()
+            is_eligible_supplier = (
+                current_user.role == "supplier"
+                and supplier_covers_province(current_user.company_id, sender_company.province, rfq.province)
+                and eligible_listing is not None
+                and rfq.status == "open"
+            )
+            if not (is_buyer or is_awarded_supplier or is_eligible_supplier):
+                abort(404)
             require_company_role("owner", "admin", "procurement")
             try:
                 body = bounded_platform_text(request.form.get("body"), "Pesan", 2000, required=True)
