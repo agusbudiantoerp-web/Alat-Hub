@@ -1011,6 +1011,7 @@ def create_app(test_config=None):
         <h2>Anggota perusahaan</h2>{% for member in members %}
         <article class="item"><b>{{ member.email }}</b> · {{ member.company_role }} ·
         {% if member.id == current_user.id %}Anda
+        {% elif member.company.verification_status in ['suspended', 'rejected'] %}Perusahaan ditangguhkan/ditolak
         {% elif not member.is_active %}Ditangguhkan administrator AlatHub
         {% elif not member.company_member_active %}Dinonaktifkan oleh perusahaan
         {% else %}Aktif{% endif %}
@@ -3291,7 +3292,7 @@ def create_app(test_config=None):
         {% if c.verification_status == 'pending' %}<form method="post" action="/admin/company/{{ c.id }}/verify"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Verifikasi</button></form>
         <form method="post" action="/admin/company/{{ c.id }}/reject"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input name="reason" maxlength="400" placeholder="Alasan penolakan" required><button>Tolak perusahaan</button></form>{% endif %}
         {% if c.verification_status != 'suspended' %}<form method="post" action="/admin/company/{{ c.id }}/suspend"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input name="reason" maxlength="400" placeholder="Alasan penangguhan" required><button>Nonaktifkan perusahaan</button></form>{% else %}<form method="post" action="/admin/company/{{ c.id }}/restore"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Aktifkan kembali</button></form>{% endif %}
-        <details><summary>Kelola akun anggota ({{ c.users|length }})</summary>{% for member in c.users %}<div class="item"><b>{{ member.email }}</b> · {{ member.role }} · {% if member.is_active %}Aktif{% else %}Nonaktif{% endif %}
+        <details><summary>Kelola akun anggota ({{ c.users|length }})</summary>{% for member in c.users %}<div class="item"><b>{{ member.email }}</b> · {{ member.role }} · {% if member.is_active and member.company_member_active %}Aktif{% elif not member.is_active %}Ditangguhkan AlatHub/perusahaan{% else %}Dinonaktifkan oleh perusahaan{% endif %}
         {% if member.role != 'admin' and c.verification_status == 'verified' %}<form method="post" action="/admin/user/{{ member.id }}/status"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% if member.is_active %}<input type="hidden" name="action" value="suspend"><input name="reason" maxlength="400" placeholder="Alasan penonaktifan akun" required><button>Nonaktifkan akun</button>{% else %}<input type="hidden" name="action" value="restore"><button>Aktifkan akun</button>{% endif %}</form>{% endif %}</div>{% endfor %}</details></article>{% else %}<p>Tidak ada perusahaan yang cocok dengan filter.</p>{% endfor %}
         <h2>Listing ({{ listings|length }})</h2>{% for x in listings %}<article class="item">{{ x.title }} — {{ x.status }} · {{ x.city }}, {{ x.province }}
         {% if x.status == 'pending_review' %}<form method="post" action="/admin/listing/{{ x.id }}/publish"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Setujui</button></form>
