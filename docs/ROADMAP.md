@@ -45,6 +45,7 @@ Status repository: 28 November 2026. Ini adalah ringkasan implementasi yang terl
 
 - Regression coverage ditambahkan untuk security headers browser (nosniff, frame deny, referrer, CSP, permissions policy) dan `Cache-Control: no-store, private` pada workspace autentikasi. Test commit `2be4b67`; hasil eksekusi masih menunggu runner CI yang benar-benar menjalankan job.
 
+- Penguatan validasi tujuan tautan notifikasi: selain menolak URL eksternal/protokol aktif, sekarang menolak backslash dan karakter kontrol untuk mencegah URL mirip authority serta header/control injection; regression cases ditambahkan.
 - Notifikasi: endpoint POST “tandai semua dibaca” menandai hanya notifikasi milik pengguna aktif (query scoped pada recipient server-side), dengan regression test isolasi antar-akun. Implementasi dan test sudah masuk repository; status eksekusi tetap mengikuti runner CI yang dapat diverifikasi.
 
 ## Status CI dan deployment
