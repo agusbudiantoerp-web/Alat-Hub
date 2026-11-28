@@ -903,6 +903,43 @@ def test_rfq_messages_stay_in_platform_and_block_contact_exchange(client, app):
 
 
 
+def test_suspended_rfq_message_sender_is_rejected_after_compliance_lock(client, app):
+    register(client, "buyer", "rfq-lock-buyer@company.test", "PT RFQ Lock Buyer")
+    register(client, "supplier", "rfq-lock-supplier@company.test", "PT RFQ Lock Supplier")
+    with app.app_context():
+        buyer = User.query.filter_by(email="rfq-lock-buyer@company.test").one()
+        supplier = User.query.filter_by(email="rfq-lock-supplier@company.test").one()
+        supplier.company.verification_status = "verified"
+        listing = Listing(company_id=supplier.company_id, listing_type="equipment",
+            title="Excavator 20 ton", category="Excavator", description="Unit excavator",
+            province="Kalimantan Timur", city="Balikpapan", status="published")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Rental excavator",
+            category="Excavator", description="Kebutuhan unit", quantity=1, unit="unit",
+            province="Kalimantan Timur", city="Balikpapan")
+        db.session.add_all([listing, rfq])
+        db.session.commit()
+        supplier_id, rfq_id = supplier.id, rfq.id
+        supplier.company.verification_status = "suspended"
+        # Isolate the route-level compliance guard from the login guard.
+        supplier.is_active = True
+        db.session.commit()
+
+    supplier_client = app.test_client()
+    login = supplier_client.post("/login", data={
+        "email": "rfq-lock-supplier@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    assert login.status_code == 302
+    response = supplier_client.post(f"/rfq/{rfq_id}/messages", data={
+        "body": "Mohon konfirmasi ketersediaan unit.",
+    })
+    assert response.status_code == 409
+    with app.app_context():
+        from app import RFQMessage
+        assert RFQMessage.query.filter_by(rfq_id=rfq_id).count() == 0
+        assert AuditLog.query.filter_by(event="RFQ_MESSAGE_SENT").count() == 0
+
+
 def test_buyer_can_request_quote_revision_and_supplier_can_resubmit(client, app):
     register(client, "buyer", "buyer@company.test", "PT Buyer")
     with app.app_context():
