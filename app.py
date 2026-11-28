@@ -2509,8 +2509,12 @@ def create_app(test_config=None):
         order = Order.query.filter_by(id=order_id).with_for_update().populate_existing().first_or_404()
         if current_user.role != "buyer" or current_user.company_id != order.buyer_company_id:
             abort(404)
-        if order.status == "cancelled":
-            abort(409)
+        if order.status not in ("created", "supplier_confirmed"):
+            abort(409, description="Konfirmasi pembayaran hanya dapat diajukan sebelum order mulai berjalan atau selesai.")
+        if PaymentRefund.query.join(PaymentRecord).filter(
+            PaymentRecord.order_id == order.id
+        ).first():
+            abort(409, description="Pengajuan pembayaran baru tidak dapat dibuat setelah refund mulai dicatat.")
         invoice = ensure_order_invoice(order, current_user.id)
         if invoice is None:
             abort(409, description="Proforma invoice belum tersedia.")
