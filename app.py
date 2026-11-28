@@ -3055,10 +3055,12 @@ def create_app(test_config=None):
             app.logger.exception("Order document malware scan unavailable")
             abort(503, description=str(exc))
         storage_name = secrets.token_hex(24) + extension
-        stored = False
+        storage_write_attempted = False
         try:
+            # Mark the attempt before writing: a partial local write or an
+            # ambiguous S3 network failure may still have created an object.
+            storage_write_attempted = True
             save_private_file(storage_name, raw, app.config)
-            stored = True
             doc = OrderDocument(order_id=order.id, uploaded_by_user_id=current_user.id,
                 uploaded_by_company_id=current_user.company_id, original_name=original_name,
                 storage_name=storage_name, document_type=document_type, size_bytes=len(raw))
@@ -3073,9 +3075,12 @@ def create_app(test_config=None):
             db.session.commit()
         except Exception:
             # Object storage is outside the SQL transaction. If persistence fails,
-            # roll back metadata/audit/notifications and remove the orphaned object.
-            db.session.rollback()
-            if stored:
+            # roll back metadata/audit/notifications and remove the attempted object.
+            try:
+                db.session.rollback()
+            except Exception:
+                app.logger.exception("Could not roll back failed order document transaction")
+            if storage_write_attempted:
                 try:
                     delete_private_file(storage_name, app.config)
                 except Exception:
