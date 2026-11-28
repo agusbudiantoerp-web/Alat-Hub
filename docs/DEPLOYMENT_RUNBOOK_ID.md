@@ -57,6 +57,22 @@ Start command blueprint saat ini menjalankan migrasi sebelum Gunicorn. Untuk dat
 - Atur health-check hosting ke `/health/live` untuk liveness dan `/health` untuk readiness. Jangan menganggap HTTP 200 liveness sebagai bukti database, Redis, object storage, atau ClamAV sehat.
 - Readiness saat ini hanya memvalidasi database. Pemeriksaan Redis, object storage, dan ClamAV tetap menjadi bagian smoke test staging/monitoring operator; jangan menambahkan operasi upload atau scan ke endpoint health publik.
 
+## Smoke test pasca-deploy
+
+Repository menyediakan pemeriksaan HTTP tanpa autentikasi yang dapat dijalankan dari mesin operator setelah deployment:
+
+```bash
+python scripts/smoke_test.py https://domain-marketplace-anda
+```
+
+Untuk local development saja:
+
+```bash
+python scripts/smoke_test.py http://127.0.0.1:5000 --allow-http
+```
+
+Script memeriksa liveness, database readiness, beranda, login, marketplace, dan dua security header dasar. Script tidak membuat akun atau transaksi, tidak menguji Redis/object storage/ClamAV, dan bukan pengganti acceptance test staging maupun uji otorisasi.
+
 ## 4. Staging acceptance test
 
 Gunakan dua perusahaan berbeda (buyer dan supplier), satu admin, dan data sintetis. Jangan memakai data pelanggan nyata.
