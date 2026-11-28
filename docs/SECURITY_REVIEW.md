@@ -2,7 +2,7 @@
 
 **Review date:** 28 November 2026  
 **Branch reviewed:** main  
-**Reviewed source HEAD:** 3b0e11c9bb2e0e01adb4cd3af142632d0962e9c2  
+**Reviewed source HEAD:** e52123387db4227c86da66c2407bc367f3a264f9  
 **Review type:** source-level review of current repository and regression-test coverage. This is not a penetration test, a complete independent security audit, or evidence that CI passed.
 
 ## Scope reviewed
@@ -46,6 +46,7 @@
 - The route allows only PDF, JPEG, and PNG extensions and checks the corresponding leading file signature before scanning.
 - ClamAV INSTREAM scanning runs before private storage. Malware detections are rejected and audited; scanner errors or invalid responses fail closed with service-unavailable behavior.
 - Local development objects use exclusive creation and restrictive POSIX permissions. Production startup requires PostgreSQL, shared Redis, configured private object storage, and ClamAV.
+- Regression coverage now rejects a spoofed `.pdf` filename containing non-PDF bytes before any object or SQL metadata is created.
 - The signature check is a basic type gate, not full structural parsing or content-disarm/reconstruction. PDF/image parser hardening and malware scanning remain necessary operational controls.
 
 ### 6. Payment, refund, commission, and lifecycle consistency
