@@ -2418,7 +2418,9 @@ def create_app(test_config=None):
     @app.get("/orders/<int:order_id>/invoice")
     @login_required
     def order_invoice(order_id):
-        order = db.get_or_404(Order, order_id)
+        # Invoice creation snapshots commercial terms and order lines. Serialize
+        # the first read/creation with quote acceptance and all order mutations.
+        order = Order.query.filter_by(id=order_id).with_for_update().populate_existing().first_or_404()
         if current_user.role != "admin" and current_user.company_id not in (order.buyer_company_id, order.supplier_company_id):
             abort(404)
         invoice = ensure_order_invoice(order, current_user.id)
@@ -2960,9 +2962,9 @@ def create_app(test_config=None):
             order.buyer_company_id, order.supplier_company_id
         ):
             abort(404)
-        doc = db.get_or_404(OrderDocument, document_id)
-        if doc.order_id != order.id:
-            abort(404)
+        # Scope the document lookup to the already-authorized parent order;
+        # unrelated document IDs are indistinguishable from missing documents.
+        doc = OrderDocument.query.filter_by(id=document_id, order_id=order.id).first_or_404()
         try:
             raw = read_private_file(doc.storage_name, app.config)
         except FileNotFoundError:
