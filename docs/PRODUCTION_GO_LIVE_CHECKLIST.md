@@ -72,4 +72,6 @@ Catatan audit sumber 28 November 2026 tersedia pada docs/SECURITY_REVIEW.md. Rev
 
 - [ ] Admin member status race: perubahan status anggota memakai lock Company -> User; uji restore/suspend anggota bersamaan dengan suspend/restore perusahaan pada PostgreSQL. Pastikan status perusahaan non-verified tidak dapat menghasilkan akun anggota aktif.
 
+- [ ] Uji isolasi notifikasi lintas akun: inbox hanya menampilkan notifikasi penerima aktif; POST tandai-dibaca untuk ID milik akun lain harus 404 dan tidak mengubah status notifikasi.
+- [ ] Uji konfigurasi cookie sesi production: `FLASK_ENV=production` menghasilkan `SESSION_COOKIE_SECURE=True`, dengan override eksplisit hanya untuk test yang memang memerlukannya.
 - [ ] Uji race pesan RFQ pada PostgreSQL: suspend/reject perusahaan pengirim vs POST pesan; route harus mengunci RFQ lalu Company pengirim, membaca ulang status verified dan kelayakan peserta setelah lock, serta tidak membuat pesan/notifikasi/audit untuk pengirim non-verified.
