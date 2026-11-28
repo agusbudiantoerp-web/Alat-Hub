@@ -176,7 +176,11 @@ def _safe_notification_payload(title, body, target_url):
     except ValueError:
         safe_title = "Pembaruan AlatHub"
         safe_body = "Ada pembaruan transaksi. Silakan buka detail melalui dashboard AlatHub."
-    safe_target = target_url if isinstance(target_url, str) and target_url.startswith("/") and not target_url.startswith("//") else "/dashboard"
+    safe_target = (target_url if isinstance(target_url, str)
+        and target_url.startswith("/") and not target_url.startswith("//")
+        and "\\" not in target_url
+        and not any(ord(char) < 32 or ord(char) == 127 for char in target_url)
+        else "/dashboard")
     return safe_title[:160], safe_body[:500], safe_target[:500]
 
 
