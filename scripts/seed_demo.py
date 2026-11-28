@@ -6,6 +6,8 @@ The command is idempotent and never deletes or edits existing user records.
 """
 from decimal import Decimal
 
+from sqlalchemy import inspect
+
 from app import create_app, db, Company, Listing, RFQ
 
 
@@ -13,7 +15,7 @@ def seed():
     app = create_app()
     with app.app_context():
         # Do not create or migrate schema implicitly: require the normal setup path.
-        inspector = db.inspect(db.engine)
+        inspector = inspect(db.engine)
         required = {"company", "listing", "rfq"}
         existing = set(inspector.get_table_names())
         missing = required - existing
