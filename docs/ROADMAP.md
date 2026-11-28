@@ -75,3 +75,8 @@ GitHub Actions runs #496–#551, termasuk perubahan migrasi, fitur multi-user, p
 - Invitation revocation locks the invitation row; member access changes lock and refresh the target user row.
 - Admin verify/reject/suspend/restore operations lock and refresh the company row, serializing competing compliance decisions. PostgreSQL integration verification remains a release gate.
 - Regression coverage verifies that a pending invitation does not create a user after the company becomes suspended.
+
+
+### Listing moderation consistency
+- Supplier pause/resubmit and admin publish/reject actions now lock and refresh the listing row before checking its current state. This prevents stale moderation submissions from overwriting a prior decision on PostgreSQL.
+- Regression coverage verifies that a rejected listing cannot subsequently be published or rejected again through stale requests. SQLite tests cover state guards; PostgreSQL race verification remains a release gate.
