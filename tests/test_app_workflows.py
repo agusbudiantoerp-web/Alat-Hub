@@ -4705,28 +4705,32 @@ def test_company_invitation_mail_failure_keeps_manual_link_and_hides_error(
         assert invitation.token_hash != match.group(1)
 
 
-def test_health_liveness_does_not_depend_on_database(client, app, monkeypatch):
+def test_health_liveness_does_not_depend_on_database(client, monkeypatch):
     def unavailable(*args, **kwargs):
         raise RuntimeError("private database connection detail")
 
     monkeypatch.setattr(app_module.db.session, "execute", unavailable)
     response = client.get("/health/live")
     assert response.status_code == 200
-    assert response.get_json() == {"status": "alive"}
+    assert response.get_json() == {"status": "ok", "service": "alathub"}
 
 
-def test_health_readiness_checks_database_without_leaking_errors(client, app, monkeypatch):
+def test_health_readiness_checks_database_without_leaking_errors(client, monkeypatch):
     def unavailable(*args, **kwargs):
         raise RuntimeError("private database connection detail")
 
     monkeypatch.setattr(app_module.db.session, "execute", unavailable)
-    response = client.get("/health/ready")
+    response = client.get("/health")
     assert response.status_code == 503
-    assert response.get_json() == {"status": "not_ready"}
+    assert response.get_json() == {
+        "status": "degraded", "service": "alathub", "database": "unavailable"
+    }
     assert b"private database connection detail" not in response.data
 
 
 def test_health_readiness_returns_ready_when_database_is_available(client):
-    response = client.get("/health/ready")
+    response = client.get("/health")
     assert response.status_code == 200
-    assert response.get_json() == {"status": "ready"}
+    assert response.get_json() == {
+        "status": "ok", "service": "alathub", "database": "ready"
+    }
