@@ -1084,6 +1084,7 @@ def create_app(test_config=None):
             company is None
             or company.verification_status in ("suspended", "rejected")
             or inviter is None
+            or not inviter.is_active
             or inviter.company_id != company.id
             or inviter.role not in ("buyer", "supplier")
         ):
@@ -1835,7 +1836,7 @@ def create_app(test_config=None):
                 if target not in allowed.get(claim.status, ()):
                     abort(409, description="Transisi status klaim tidak valid.")
             elif action == "buyer_confirm_resolution":
-                require_company_role("owner", "admin", "procurement", "staff")
+                require_company_role("owner", "admin", "procurement")
                 if not is_buyer or claim.status != "approved":
                     abort(403)
                 target = "resolved"
@@ -2669,7 +2670,9 @@ def create_app(test_config=None):
         if target in ("supplier_confirmed", "in_progress"):
             require_company_role("owner", "admin", "procurement", "staff")
         elif target == "completed":
-            require_company_role("owner", "admin", "procurement", "staff")
+            # Final commercial acceptance is reserved for accountable buyer
+            # management/procurement, not operational staff.
+            require_company_role("owner", "admin", "procurement")
         elif target == "cancelled":
             require_company_role("owner", "admin", "procurement")
         allowed = {
