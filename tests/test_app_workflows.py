@@ -864,7 +864,7 @@ def test_buyer_can_request_quote_revision_and_supplier_can_resubmit(client, app)
         rfq = RFQ(buyer_company_id=buyer.company_id, title="Rental excavator",
             category="Excavator", description="Rental unit", quantity=1, unit="unit",
             province="Kalimantan Timur", city="Balikpapan")
-        db.session.add_all([supplier_company, supplier, rfq])
+        db.session.add_all([finance, supplier_company, supplier, rfq])
         db.session.flush()
         quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
             unit_price=1000000, lead_time="3 hari", valid_until=date.today()+timedelta(days=7))
@@ -2691,6 +2691,9 @@ def test_order_delivery_and_buyer_goods_receipt_are_tracked(client, app):
     register(client, "buyer", "delivery-buyer@company.test", "PT Delivery Buyer")
     with app.app_context():
         buyer = User.query.filter_by(email="delivery-buyer@company.test").one()
+        finance = User(email="delivery-finance@company.test", role="buyer",
+            company_id=buyer.company_id, company_role="finance")
+        finance.set_password("delivery-finance-password-long")
         supplier_company = Company(name="PT Delivery Supplier", province="Kalimantan Timur",
             city="Balikpapan", verification_status="verified")
         supplier = User(email="delivery-supplier@company.test", role="supplier",
@@ -2766,6 +2769,17 @@ def test_order_delivery_and_buyer_goods_receipt_are_tracked(client, app):
     workspace = client.get(f"/orders/{order_id}/deliveries")
     assert workspace.status_code == 200
     assert b"Pengiriman #"+str(delivery_id).encode() in workspace.data
+
+    finance_client = app.test_client()
+    finance_login = finance_client.post("/login", data={
+        "email": "delivery-finance@company.test",
+        "password": "delivery-finance-password-long",
+    })
+    assert finance_login.status_code == 302
+    finance_workspace = finance_client.get(f"/orders/{order_id}/deliveries")
+    assert finance_workspace.status_code == 200
+    assert f"/orders/{order_id}/deliveries/{delivery_id}/receipt".encode() not in finance_workspace.data
+    assert f"/orders/{order_id}/deliveries".encode() not in finance_workspace.data
     rejected_receipt = client.post(
         f"/orders/{order_id}/deliveries/{delivery_id}/receipt",
         data={"receipt_status": "accepted", "notes": "Hubungi 0812-3456-7890"},
