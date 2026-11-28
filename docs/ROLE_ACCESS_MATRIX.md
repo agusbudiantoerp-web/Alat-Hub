@@ -31,6 +31,11 @@ Catatan:
 - Akses unggah dokumen tidak berarti dokumen publik. File berada di private storage, dibatasi peserta order, diperiksa signature/ukuran, dan dipindai ClamAV sesuai konfigurasi.
 - Transisi status order tetap bergantung pada state machine, pembayaran terverifikasi, sengketa aktif, dan refund. Hak internal saja tidak melewati aturan bisnis tersebut.
 
+## Notifikasi
+
+- Setiap akun hanya dapat melihat dan menandai dibaca notifikasi dengan `recipient_user_id` miliknya sendiri.
+- Bulk mark-as-read membatasi query ke penerima yang sedang login; ID notifikasi dari pengguna lain ditolak tanpa mengubah statusnya.
+
 ## Administrator platform AlatHub
 
 Administrator platform memiliki route administrasi terpisah untuk verifikasi/suspensi perusahaan, moderasi listing, pemeriksaan pembayaran dan pencatatan refund, pengelolaan komisi, penanganan sengketa, audit, serta laporan operasional. Akses admin ke detail order, invoice, dan unduhan dokumen merupakan akses dukungan lintas-order. UI detail order menyembunyikan kontrol/tautan yang khusus untuk peserta transaksi; administrator tidak otomatis menjadi buyer atau supplier.
