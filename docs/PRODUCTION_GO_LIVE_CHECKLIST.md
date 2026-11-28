@@ -48,3 +48,6 @@ Gunakan checklist ini bersama pemilik deployment dan operator. Jangan menandai i
 - [ ] Uji pengiriman ulang keputusan moderasi listing: publish/reject atas listing yang sudah berubah status harus menghasilkan konflik tanpa audit event duplikat.
 - [ ] Uji race publikasi RFQ vs suspend/reject buyer dan pengiriman undangan RFQ vs suspend/reject supplier pada PostgreSQL; setiap aksi harus membaca ulang status compliance setelah lock dan menolak aksi yang tidak lagi memenuhi syarat.
 - [ ] Uji race fulfillment pada PostgreSQL: create/update delivery, goods receipt, warranty claim/response vs cancel/complete order, payment review, dan refund; semua mutasi harus mengunci parent order lebih dahulu lalu row turunan.
+
+- [ ] Uji race RFQ pada PostgreSQL: suspend buyer vs award/keputusan quote, suspend supplier vs pengiriman quote/decline undangan, serta penutupan RFQ vs undangan/quote; setiap write harus mengunci RFQ lebih dahulu lalu Company terkait dan membaca ulang status compliance.
+- [ ] Uji race undangan tim pada PostgreSQL: dua undangan email sama dan suspend perusahaan vs pembuatan undangan; pastikan unique partial index mencegah duplikasi dan konflik ditangani tanpa HTTP 500.
