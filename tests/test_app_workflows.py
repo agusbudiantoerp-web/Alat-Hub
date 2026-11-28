@@ -3635,6 +3635,12 @@ def test_inactive_inviter_cannot_redeem_outstanding_company_invitation(client, a
 
     assert app.test_client().get(f"/company/invitation/{token}").status_code == 404
     with app.app_context():
+        inviter = User.query.filter_by(email="inactive-inviter@company.test").one()
+        inviter.is_active = True
+        inviter.company_member_active = False
+        db.session.commit()
+    assert app.test_client().get(f"/company/invitation/{token}").status_code == 404
+    with app.app_context():
         assert User.query.filter_by(email="new-staff@company.test").count() == 0
 
 
