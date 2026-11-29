@@ -27,6 +27,7 @@ required_tables = {
     "delivery_evidence", "rental_evidence",
     "company_invitation",
     "rental_booking",
+    "commission_ledger",
     "alembic_version",
 }
 required_user_columns = {"company_role", "company_member_active"}
@@ -53,6 +54,7 @@ required_indexes = {
         "uq_company_invitation_pending_email",
     },
     "rental_booking": {"ix_rental_booking_listing_dates_status"},
+    "commission_ledger": {"uq_commission_paid_reference_normalized"},
 }
 
 with engine.connect() as connection:
@@ -133,10 +135,10 @@ with engine.connect() as connection:
         raise SystemExit("Missing rental pricing-period constraint.")
 
     revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    if revision != "0024_rental_evidence":
+    if revision != "0025_commission_receipt_reference_guard":
         raise SystemExit(f"Unexpected Alembic revision: {revision!r}")
 
 print("PostgreSQL migration schema check: PASS")
 print(f"Alembic revision: {revision}")
 print(f"Verified tables: {', '.join(sorted(required_tables - {'alembic_version'}))}")
-print("Verified company-member, rental contract/handover and pricing periods, Midtrans payment/webhook, transactional email outbox, spare-part reservations, stock-adjustment ledger, dispute discussion and private delivery and rental evidence schema, plus required indexes.")
+print("Verified company-member, rental contract/handover and pricing periods, Midtrans payment/webhook, transactional email outbox, spare-part reservations, stock-adjustment ledger, dispute discussion, private delivery and rental evidence, and unique paid commission receipt references, plus required indexes.")
