@@ -25,8 +25,8 @@ Isi melalui dashboard hosting atau secret manager, bukan melalui commit Git:
 - `DATABASE_URL`: connection string PostgreSQL dari provider; gunakan koneksi privat/TLS sesuai fasilitas provider.
 - `RATELIMIT_STORAGE_URI`: URL Redis yang dapat dijangkau service (contoh skema TLS: `rediss://...`).
 - `OBJECT_STORAGE_BUCKET`, `OBJECT_STORAGE_ACCESS_KEY`, `OBJECT_STORAGE_SECRET_KEY`: bucket dan credential khusus aplikasi dengan hak minimum.
-- `OBJECT_STORAGE_ENDPOINT_URL`: isi jika provider S3-compatible memerlukannya.
-- `OBJECT_STORAGE_REGION`: region bucket; default aplikasi `us-east-1`.
+- `OBJECT_STORAGE_ENDPOINT_URL`: opsional untuk AWS S3/default endpoint; isi hanya jika provider S3-compatible memerlukannya. Jika diisi, wajib HTTPS.
+- `OBJECT_STORAGE_REGION`: region bucket; default aplikasi `us-east-1` jika tidak diisi.
 - `CLAMAV_HOST`: hostname internal/private ClamAV.
 - `PUBLIC_BASE_URL`: origin HTTPS resmi tanpa path, misalnya `https://marketplace.domain-anda.id`; wajib untuk production dan dipakai sebagai origin tautan email.
 - `MIDTRANS_SERVER_KEY` dan `MIDTRANS_MODE`: opsional sampai merchant disetujui. Mulai dari `sandbox`; daftarkan `https://domain-anda.id/payments/midtrans/notification` pada dashboard Midtrans dan uji notifikasi settlement, gagal, duplikat, nominal salah, dan signature salah. Jangan mengaktifkan production sebelum uji sandbox dan rekonsiliasi selesai.
