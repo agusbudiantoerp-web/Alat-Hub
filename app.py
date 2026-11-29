@@ -1279,7 +1279,7 @@ def create_app(test_config=None):
         {% elif row.status == 'confirmed' %}<p>Tarif: Rp {{ row.daily_rate }} / hari / unit · Mobilisasi: Rp {{ row.mobilization_fee }} · Demobilisasi: Rp {{ row.demobilization_fee }}</p>
         <p>Operator: {{ 'Termasuk' if row.operator_included else 'Tidak termasuk' }} · BBM: {{ 'Termasuk' if row.fuel_included else 'Tidak termasuk' }}{% if row.overtime_hourly_rate %} · Lembur/jam: Rp {{ row.overtime_hourly_rate }}{% endif %}</p><p>Ketentuan: {{ row.contract_terms }}</p>
         {% if not row.handover_at %}<form method="post" action="/supplier/rentals/{{ row.id }}/decision"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Catatan serah-terima unit</label><textarea name="handover_notes" maxlength="1500" required></textarea><button name="decision" value="handover">Catat serah-terima</button></form>
-        {% else %}<p>Serah-terima: {{ row.handover_at }} · {{ row.handover_notes }}</p><form method="post" action="/supplier/rentals/{{ row.id }}/decision"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Catatan pengembalian dan kondisi unit</label><textarea name="return_notes" maxlength="1500" required></textarea><button name="decision" value="complete">Catat pengembalian & selesaikan</button></form>{% endif %}{% endif %}
+        {% else %}<p>Serah-terima: {{ row.handover_at }} · {{ row.handover_notes }}</p><form method="post" action="/supplier/rentals/{{ row.id }}/decision"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Catatan pengembalian dan kondisi unit</label><textarea name="return_notes" maxlength="1500" required></textarea><button name="decision" value="complete">Catat pengembalian & selesaikan</button></form>{% endif %}{% if row.status == 'confirmed' and row.start_date > today and not row.handover_at %}<form method="post" action="/supplier/rentals/{{ row.id }}/decision"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Alasan pembatalan oleh supplier</label><textarea name="supplier_note" maxlength="1000" required></textarea><button class="secondary" name="decision" value="cancel">Batalkan booking sebelum mulai</button></form>{% endif %}{% endif %}
         {% if row.supplier_note %}<p>Catatan supplier: {{ row.supplier_note }}</p>{% endif %}{% if row.returned_at %}<p>Dikembalikan: {{ row.returned_at }} · {{ row.return_notes }}</p>{% endif %}</article>
         {% else %}<p>Belum ada permintaan rental.</p>{% endfor %}</section>""", rows=rows)
 
@@ -1401,6 +1401,14 @@ def create_app(test_config=None):
             booking.status = "rejected"
             event, title = "RENTAL_BOOKING_REJECTED", "Permintaan rental ditolak"
             body = f"Supplier menolak permintaan rental {listing.title}. Catatan: {note}"
+        elif decision == "cancel":
+            if booking.status != "confirmed" or booking.start_date <= date.today() or booking.handover_at is not None:
+                abort(409, description="Supplier hanya dapat membatalkan booking terkonfirmasi sebelum tanggal mulai dan sebelum serah-terima.")
+            if not note:
+                abort(400, description="Alasan pembatalan wajib diisi.")
+            booking.status = "cancelled"
+            event, title = "RENTAL_BOOKING_CANCELLED_BY_SUPPLIER", "Booking rental dibatalkan supplier"
+            body = f"Supplier membatalkan booking rental {listing.title} untuk {booking.start_date} sampai {booking.end_date}. Alasan: {note}"
         elif decision == "complete":
             if booking.status != "confirmed" or booking.handover_at is None or date.today() < booking.end_date:
                 abort(409, description="Rental harus sudah diserahterimakan dan mencapai tanggal akhir sebelum diselesaikan.")
