@@ -503,3 +503,10 @@ The Hostinger VPS scaffold is still not deployed. The preflight checks configura
 - Re-ran failed jobs for workflow run `46264087943` on source HEAD `7ca3943be381f9349b10c686ecdb030014e0e042` (attempt 2).
 - Python 3.11 and Python 3.12 jobs again completed as failures with `steps: null` and `logs_url: null`. No migration, compile, SQLite, or PostgreSQL test step was executed or reported.
 - This is still a runner-allocation/evidence blocker, not a known failing test assertion. Do not mark tests as passed; keep production NO-GO pending real CI execution and staging acceptance.
+
+### Private listing-photo stale-session authorization — 29 November 2026
+
+- Audit found private photos for unpublished/paused listings could still be read by a deactivated supplier member whose login session remained active. Public photos for published listings at verified companies remain public by design.
+- Hardened `GET /listing-photos/<photo_id>`: private owner access now requires supplier role, matching company and active membership; admin access remains separate.
+- Added regression tests for membership revocation after login and preservation of anonymous access to public listing photos.
+- Commits: `d417ae2` (application), `d733cd3` (tests), `349b37c` (release readiness). Runtime execution remains pending CI runner allocation.
