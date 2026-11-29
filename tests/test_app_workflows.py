@@ -4861,8 +4861,12 @@ def test_rental_booking_request_confirmation_and_capacity_conflict(client, app):
 
     client.post("/logout")
     client.post("/login", data={"email":"rental-supplier@company.test","password":"correct-horse-battery-staple"})
-    accepted = client.post(f"/supplier/rentals/{booking_id}/decision", data={"decision":"confirm", "daily_rate":"2500000", "mobilization_fee":"1500000", "demobilization_fee":"1000000", "overtime_hourly_rate":"150000", "operator_included":"yes", "fuel_included":"yes", "contract_terms":"10 jam kerja per hari; solar termasuk; mobilisasi sesuai lokasi proyek."})
+    accepted = client.post(f"/supplier/rentals/{booking_id}/decision", data={"decision":"confirm", "daily_rate":"2500000", "pricing_period":"weekly", "mobilization_fee":"1500000", "demobilization_fee":"1000000", "overtime_hourly_rate":"150000", "operator_included":"yes", "fuel_included":"yes", "contract_terms":"10 jam kerja per hari; solar termasuk; mobilisasi sesuai lokasi proyek."})
     assert accepted.status_code == 302
+    buyer_summary = client.get("/rental-bookings")
+    assert buyer_summary.status_code == 200
+    assert b"Ditagihkan 1 periode" in buyer_summary.data
+    assert b"5000000" in buyer_summary.data
     calendar = client.get("/supplier/rentals/calendar?month=2027-01")
     assert calendar.status_code == 200
     assert b"2 terpesan" in calendar.data
@@ -4870,6 +4874,7 @@ def test_rental_booking_request_confirmation_and_capacity_conflict(client, app):
         confirmed = db.session.get(RentalBooking, booking_id)
         assert confirmed.status == "confirmed"
         assert confirmed.daily_rate == Decimal("2500000")
+        assert confirmed.pricing_period == "weekly"
         assert confirmed.mobilization_fee == Decimal("1500000")
         assert confirmed.demobilization_fee == Decimal("1000000")
         assert confirmed.overtime_hourly_rate == Decimal("150000")
