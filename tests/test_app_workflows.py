@@ -4768,6 +4768,9 @@ def test_rental_booking_request_confirmation_and_capacity_conflict(client, app):
     client.post("/login", data={"email":"rental-supplier@company.test","password":"correct-horse-battery-staple"})
     accepted = client.post(f"/supplier/rentals/{booking_id}/decision", data={"decision":"confirm", "daily_rate":"2500000", "mobilization_fee":"1500000", "demobilization_fee":"1000000", "overtime_hourly_rate":"150000", "operator_included":"yes", "fuel_included":"yes", "contract_terms":"10 jam kerja per hari; solar termasuk; mobilisasi sesuai lokasi proyek."})
     assert accepted.status_code == 302
+    calendar = client.get("/supplier/rentals/calendar?month=2027-01")
+    assert calendar.status_code == 200
+    assert b"2 terpesan" in calendar.data
     with app.app_context():
         confirmed = db.session.get(RentalBooking, booking_id)
         assert confirmed.status == "confirmed"
