@@ -20,6 +20,7 @@ required_tables = {
     "rfq",
     "payment_refund",
     "company_invitation",
+    "rental_booking",
     "alembic_version",
 }
 required_user_columns = {"company_role", "company_member_active"}
@@ -29,6 +30,7 @@ required_indexes = {
         "uq_company_invitation_token_hash",
         "uq_company_invitation_pending_email",
     },
+    "rental_booking": {"ix_rental_booking_listing_dates_status"},
 }
 
 with engine.connect() as connection:
@@ -51,10 +53,10 @@ with engine.connect() as connection:
             raise SystemExit(f"Missing indexes on {table}: {missing}")
 
     revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    if revision != "0012_company_member_access":
+    if revision != "0013_rental_bookings":
         raise SystemExit(f"Unexpected Alembic revision: {revision!r}")
 
 print("PostgreSQL migration schema check: PASS")
 print(f"Alembic revision: {revision}")
 print(f"Verified tables: {', '.join(sorted(required_tables - {'alembic_version'}))}")
-print("Verified company-member columns and transaction/invitation unique indexes.")
+print("Verified company-member columns, payment/invitation indexes, and rental booking date index.")
