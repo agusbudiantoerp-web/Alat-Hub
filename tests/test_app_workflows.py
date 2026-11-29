@@ -3105,7 +3105,7 @@ def test_order_delivery_and_buyer_goods_receipt_are_tracked(client, app):
         assert receipt.receipt_status == "accepted"
         assert receipt.buyer_company_id == User.query.filter_by(
             email="delivery-buyer@company.test").one().company_id
-        assert OrderDeliveryEvent.query.filter_by(delivery_id=delivery_id).count() == 5
+        assert OrderDeliveryEvent.query.filter_by(delivery_id=delivery_id).count() == 6
         assert OrderDelivery.query.filter_by(id=delivery_id).one().status == "delivered"
 
     duplicate = client.post(
@@ -3116,6 +3116,16 @@ def test_order_delivery_and_buyer_goods_receipt_are_tracked(client, app):
     buyer_evidence = client.get(f"/delivery-evidence/{evidence_id}")
     assert buyer_evidence.status_code == 200
     assert buyer_evidence.data == b"%PDF-1.7 shipment proof"
+    buyer_receipt_upload = client.post(
+        f"/orders/{order_id}/deliveries/{delivery_id}/evidence",
+        data={"evidence_type": "receipt", "evidence": (BytesIO(b"%PDF-1.7 goods receipt"), "bukti-terima.pdf")},
+        content_type="multipart/form-data",
+    )
+    assert buyer_receipt_upload.status_code == 302
+    with app.app_context():
+        receipt_evidence = DeliveryEvidence.query.filter_by(
+            order_id=order_id, evidence_type="receipt").one()
+        assert receipt_evidence.size_bytes == len(b"%PDF-1.7 goods receipt")
     outsider = app.test_client()
     register(outsider, "buyer", "delivery-outsider@company.test", "PT Delivery Outsider")
     denied = outsider.get(f"/delivery-evidence/{evidence_id}")
