@@ -4,6 +4,7 @@ import os
 import math
 import secrets
 import hashlib
+import re
 import csv
 import calendar as calendar_module
 from pathlib import Path
@@ -31,6 +32,7 @@ from services.contact_guard import require_platform_safe_text
 from services.private_storage import delete_private_file, read_private_file, save_private_file
 from services.malware_scan import scan_upload
 from services.mail_delivery import send_company_invitation_email, MailDeliveryError
+import services.payment_gateway as payment_gateway
 
 db = SQLAlchemy()
 migrate = Migrate()
@@ -393,6 +395,10 @@ class PaymentRecord(db.Model):
     admin_note = db.Column(db.String(500), default="")
     reviewed_by_user_id = db.Column(db.Integer, db.ForeignKey("user.id"))
     reviewed_at = db.Column(db.DateTime(timezone=True))
+    provider_order_id = db.Column(db.String(80), unique=True, index=True)
+    provider_redirect_url = db.Column(db.String(1000))
+    provider_mode = db.Column(db.String(16))
+    paid_at = db.Column(db.DateTime(timezone=True))
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
     __table_args__ = (
         db.Index(
@@ -408,6 +414,19 @@ class PaymentRecord(db.Model):
             postgresql_where=text("status IN ('submitted', 'verified')"),
         ),
     )
+
+
+class PaymentGatewayEvent(db.Model):
+    """Idempotent record of verified provider notifications; no card data is stored."""
+    __tablename__ = "payment_gateway_event"
+    id = db.Column(db.Integer, primary_key=True)
+    event_key = db.Column(db.String(64), nullable=False, unique=True, index=True)
+    payment_id = db.Column(db.Integer, db.ForeignKey("payment_record.id"), index=True)
+    provider_order_id = db.Column(db.String(80), nullable=False, index=True)
+    provider_status = db.Column(db.String(40), nullable=False, default="unknown")
+    processing_result = db.Column(db.String(40), nullable=False)
+    received_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+    processed_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
 
 
 class PaymentRefund(db.Model):
@@ -781,6 +800,8 @@ def create_app(test_config=None):
         CLAMAV_PORT=int(os.getenv("CLAMAV_PORT", "3310")),
         CLAMAV_TIMEOUT=float(os.getenv("CLAMAV_TIMEOUT", "8")),
         RATELIMIT_STORAGE_URI=os.getenv("RATELIMIT_STORAGE_URI", "memory://"),
+        MIDTRANS_SERVER_KEY=os.getenv("MIDTRANS_SERVER_KEY", ""),
+        MIDTRANS_MODE=os.getenv("MIDTRANS_MODE", "sandbox"),
     )
     if test_config:
         app.config.update(test_config)
@@ -2756,6 +2777,10 @@ def create_app(test_config=None):
         {% for refund in refunds %}<article class="item"><b>Rp {{ refund.amount }}</b> · Referensi transfer {{ refund.transaction_reference }} · {{ refund.created_at }}<p>{{ refund.admin_note }}</p></article>{% endfor %}
         {% endif %}
         {% if current_user.role == 'buyer' and current_user.company_role in ['owner', 'admin', 'finance'] and not payment_locked and order.status != 'cancelled' %}
+        <form method="post" action="/orders/{{ order.id }}/payments/midtrans" class="item">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <p>Checkout online melalui Midtrans (tersedia setelah merchant AlatHub mengaktifkan kredensial).</p>
+        <button>Bayar online via Midtrans</button></form>
         <form method="post" action="/orders/{{ order.id }}/payments" class="item">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>Referensi transfer bank (unggah dokumen bertipe persis “Bukti transfer” pada bagian dokumen order terlebih dahulu)</label>
@@ -2952,6 +2977,125 @@ def create_app(test_config=None):
         <p class="muted">Proforma invoice ini adalah ringkasan komersial, bukan faktur pajak dan bukan bukti pembayaran.</p>
         <p>Untuk mencetak atau menyimpan sebagai PDF, gunakan fitur Cetak pada browser (Ctrl+P).</p> <a href="/orders/{{ order.id }}">Kembali ke order</a></section>"""
         return page("Proforma Invoice", body, invoice=invoice, order=order)
+
+
+    @app.post("/orders/<int:order_id>/payments/midtrans")
+    @login_required
+    @limiter.limit("5 per hour")
+    @company_role_required("owner", "admin", "finance")
+    def start_midtrans_payment(order_id):
+        if not app.config.get("MIDTRANS_SERVER_KEY"):
+            abort(503, description="Pembayaran online belum diaktifkan. Silakan gunakan transfer manual.")
+        order = Order.query.filter_by(id=order_id).with_for_update().populate_existing().first_or_404()
+        if current_user.role != "buyer" or current_user.company_id != order.buyer_company_id:
+            abort(404)
+        if order.status not in ("created", "supplier_confirmed"):
+            abort(409, description="Checkout hanya tersedia untuk order yang belum berjalan atau selesai.")
+        if PaymentRefund.query.join(PaymentRecord).filter(PaymentRecord.order_id == order.id).first():
+            abort(409, description="Checkout baru tidak tersedia setelah proses refund dimulai.")
+        invoice = ensure_order_invoice(order, current_user.id)
+        if invoice is None:
+            abort(409, description="Proforma invoice belum tersedia.")
+        existing = PaymentRecord.query.filter(
+            PaymentRecord.order_id == order.id,
+            PaymentRecord.status.in_(("submitted", "verified"))
+        ).with_for_update().first()
+        if existing:
+            if existing.method == "midtrans_snap" and existing.status == "submitted" and existing.provider_redirect_url:
+                return redirect(existing.provider_redirect_url)
+            abort(409, description="Order sudah memiliki pembayaran aktif. Selesaikan atau minta admin meninjau pembayaran tersebut.")
+        payment = PaymentRecord(order_id=order.id, submitted_by_user_id=current_user.id,
+            amount=invoice.total_amount, method="midtrans_snap",
+            transaction_reference=f"MIDTRANS-{order.id}-{secrets.token_hex(12)}",
+            status="submitted")
+        try:
+            db.session.add(payment)
+            db.session.flush()
+            checkout = payment_gateway.create_snap_checkout(
+                order_id=str(order.id), payment_id=payment.id, amount=invoice.total_amount,
+                item_name=invoice.description, customer_email=current_user.email,
+                config=app.config)
+            payment.provider_order_id = checkout["provider_order_id"]
+            payment.provider_redirect_url = checkout["redirect_url"]
+            payment.provider_mode = checkout["mode"]
+            db.session.add(AuditLog(actor_user_id=current_user.id, event="MIDTRANS_CHECKOUT_CREATED",
+                object_type="order", object_id=order.id,
+                details=f"Checkout Midtrans dibuat untuk pembayaran #{payment.id} ({checkout['mode']})."))
+            db.session.commit()
+        except payment_gateway.PaymentGatewayError as exc:
+            db.session.rollback()
+            abort(503, description=str(exc))
+        except (ValueError, IntegrityError):
+            db.session.rollback()
+            abort(400, description="Nominal atau data checkout tidak valid. Periksa proforma invoice.")
+        return redirect(checkout["redirect_url"], code=303)
+
+
+    @app.post("/payments/midtrans/notification")
+    @csrf.exempt
+    @limiter.limit("120 per minute")
+    def midtrans_notification():
+        notification = request.get_json(silent=True)
+        if not isinstance(notification, dict) or not payment_gateway.verify_midtrans_notification(
+            notification, config=app.config
+        ):
+            abort(401, description="Notifikasi pembayaran tidak valid.")
+        provider_order_id = notification.get("order_id", "")
+        match = re.fullmatch(r"AH-([1-9][0-9]{0,11})-P([1-9][0-9]{0,11})", provider_order_id)
+        if not match:
+            abort(400, description="ID transaksi provider tidak valid.")
+        order_id, payment_id = int(match.group(1)), int(match.group(2))
+        try:
+            canonical = payment_gateway.fetch_midtrans_status(provider_order_id, config=app.config)
+        except payment_gateway.PaymentGatewayError:
+            abort(503, description="Status transaksi belum dapat direkonsiliasi; provider dapat mengirim notifikasi ulang.")
+        if not payment_gateway.notification_matches_provider(notification, canonical):
+            abort(409, description="Data notifikasi tidak cocok dengan status kanonis provider.")
+        try:
+            canonical_amount = Decimal(str(canonical.get("gross_amount")))
+        except (InvalidOperation, ValueError, TypeError):
+            abort(409, description="Nominal transaksi provider tidak valid.")
+        if not canonical_amount.is_finite() or canonical.get("currency") not in (None, "IDR"):
+            abort(409, description="Mata uang atau nominal transaksi provider tidak valid.")
+        event_key = hashlib.sha256(
+            json.dumps(notification, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+        order = Order.query.filter_by(id=order_id).with_for_update().populate_existing().first()
+        if order is None:
+            abort(404)
+        payment = PaymentRecord.query.filter_by(id=payment_id, order_id=order_id).with_for_update().populate_existing().first()
+        if payment is None or payment.method != "midtrans_snap" or payment.provider_order_id != provider_order_id:
+            abort(404)
+        if canonical_amount != Decimal(str(payment.amount)):
+            abort(409, description="Nominal provider tidak sama dengan proforma invoice AlatHub.")
+        if PaymentGatewayEvent.query.filter_by(event_key=event_key).first():
+            return {"ok": True, "duplicate": True}, 200
+        paid = payment_gateway.provider_status_is_paid(canonical)
+        result = "paid" if paid else "not_paid"
+        event = PaymentGatewayEvent(event_key=event_key, payment_id=payment.id,
+            provider_order_id=provider_order_id,
+            provider_status=str(canonical.get("transaction_status") or "unknown")[:40],
+            processing_result=result)
+        db.session.add(event)
+        if paid and payment.status == "submitted":
+            payment.status = "verified"
+            payment.paid_at = utcnow()
+            payment.reviewed_at = payment.paid_at
+            payment.admin_note = "Dikonfirmasi otomatis melalui notifikasi Midtrans dan rekonsiliasi status provider."
+            db.session.add(AuditLog(actor_user_id=None, event="MIDTRANS_PAYMENT_VERIFIED",
+                object_type="order", object_id=order.id,
+                details=f"Pembayaran Midtrans #{payment.id} terkonfirmasi; status provider settlement/capture accepted."))
+            notify_company(order.buyer_company_id, "Pembayaran berhasil",
+                f"Pembayaran order #{order.id} telah dikonfirmasi oleh Midtrans.",
+                url_for("order_detail", order_id=order.id))
+            notify_company(order.supplier_company_id, "Pembayaran order terkonfirmasi",
+                f"Pembayaran order #{order.id} telah dikonfirmasi oleh Midtrans.",
+                url_for("order_detail", order_id=order.id))
+        elif payment.status != "submitted":
+            event.processing_result = "ignored_terminal"
+        db.session.commit()
+        return {"ok": True, "paid": bool(paid and payment.status == "verified")}, 200
+
 
     @app.post("/orders/<int:order_id>/payments")
     @login_required
