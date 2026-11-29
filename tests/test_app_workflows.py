@@ -6835,3 +6835,47 @@ def test_legacy_admin_invitation_from_company_admin_is_revoked_on_acceptance(cli
             event="COMPANY_INVITATION_REVOKED",
             object_id=invitation_id,
         ).count() == 1
+
+
+def test_registration_rejects_password_over_maximum_length(client, app):
+    response = client.post("/register", data={
+        "company_name": "PT Password Bound",
+        "email": "password-bound@company.test",
+        "password": "x" * (app_module.MAX_PASSWORD_LENGTH + 1),
+        "role": "buyer",
+        "province": "DKI Jakarta",
+        "city": "Jakarta",
+    }, follow_redirects=True)
+    assert "Password maksimal" in response.get_data(as_text=True)
+    with app.app_context():
+        assert User.query.filter_by(email="password-bound@company.test").first() is None
+
+
+def test_login_rejects_oversized_password_without_authenticating(client, app):
+    register(client, "buyer", "oversized-login@company.test", "PT Oversized Login")
+    client.post("/logout")
+    response = client.post("/login", data={
+        "email": "oversized-login@company.test",
+        "password": "x" * (app_module.MAX_PASSWORD_LENGTH + 1),
+    })
+    assert response.status_code == 200
+    assert "Email atau password tidak valid." in response.get_data(as_text=True)
+    assert b"Dashboard" not in response.data
+
+
+def test_company_invitation_rejects_password_over_maximum_length(client, app):
+    import re
+    register(client, "buyer", "bounded-inviter@company.test", "PT Bounded Invitation")
+    created = client.post("/company/team/invite", data={
+        "email": "bounded-invitee@company.test", "company_role": "staff",
+    }, follow_redirects=True)
+    match = re.search(r"http://localhost/company/invitation/([A-Za-z0-9_-]+)", created.get_data(as_text=True))
+    assert match
+    invitee = app.test_client()
+    response = invitee.post(f"/company/invitation/{match.group(1)}",
+        data={"password": "x" * (app_module.MAX_PASSWORD_LENGTH + 1)}, follow_redirects=True)
+    assert "Password maksimal" in response.get_data(as_text=True)
+    with app.app_context():
+        assert User.query.filter_by(email="bounded-invitee@company.test").first() is None
+        invitation = CompanyInvitation.query.filter_by(email="bounded-invitee@company.test").one()
+        assert invitation.status == "pending"
