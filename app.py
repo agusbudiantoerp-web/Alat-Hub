@@ -1148,7 +1148,7 @@ def create_app(test_config=None):
             "Disallow: /notifications",
             f"Sitemap: {base}/sitemap.xml",
         ]
-        return Response("\\n".join(rules) + "\\n", mimetype="text/plain")
+        return Response("\n".join(rules) + "\n", mimetype="text/plain")
 
     @app.get("/sitemap.xml")
     def sitemap_xml():
@@ -1161,7 +1161,7 @@ def create_app(test_config=None):
         public_listings = Listing.query.join(Company).filter(
             Listing.status == "published",
             Company.verification_status == "verified",
-        ).order_by(Listing.updated_at.desc() if hasattr(Listing, "updated_at") else Listing.created_at.desc()).limit(5000).all()
+        ).order_by(Listing.created_at.desc()).limit(5000).all()
         locations.extend(base + url_for("marketplace_listing_detail", listing_id=item.id) for item in public_listings)
         entries = "".join(f"<url><loc>{xml_escape(location)}</loc></url>" for location in locations)
         xml = '<?xml version="1.0" encoding="UTF-8"?>' + '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + entries + "</urlset>"
