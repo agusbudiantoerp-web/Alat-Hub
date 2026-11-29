@@ -93,6 +93,6 @@ def test_invitation_rejects_configured_sender_header_injection(monkeypatch):
 
 def test_transactional_email_rejects_configured_sender_header_injection(monkeypatch):
     monkeypatch.setenv("SMTP_HOST", "smtp.example.com")
-    monkeypatch.setenv("SMTP_FROM", "noreply@example.com\nBcc: attacker@example.com")
+    monkeypatch.setenv("SMTP_FROM", "noreply@example.com\r\nBcc: attacker@example.com")
     with pytest.raises(mail_delivery.MailDeliveryError, match="pengirim email tidak valid"):
         mail_delivery.send_transactional_email("member@example.com", "Status order", "Order updated")
