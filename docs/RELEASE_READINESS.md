@@ -58,3 +58,8 @@ Ini adalah kegagalan alokasi runner GitHub Actions, bukan hasil test aplikasi. S
 **NO-GO untuk production publik pada commit yang diperiksa.**
 
 Perubahan source selanjutnya dapat terus diintegrasikan ke `main`, tetapi status GO hanya boleh diberikan setelah seluruh blocker di atas memiliki bukti eksekusi, hasil staging, dan persetujuan operator. Pertahankan data existing; backup dan review schema wajib sebelum migrasi database yang sudah berisi data.
+
+
+### Payment reconciliation update — 29 November 2026
+
+Midtrans webhook matching was tightened: signed event status code must match the canonical provider status response; supplied transaction/fraud status fields must also match; canonical currency must be IDR and gross amount must match exactly. Regression tests are committed. The latest code still requires active GitHub Actions runner allocation and sandbox merchant acceptance; production payment is not approved.
