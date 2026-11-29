@@ -68,3 +68,10 @@ Midtrans webhook matching was tightened: signed event status code must match the
 ### Latest payment hardening — 29 November 2026
 
 Midtrans adapter now rejects non-object provider responses, non-string tokens/redirect URLs, cross-environment Snap hosts, nonstandard ports, URL userinfo/fragments, and status responses with a mismatched transaction ID. Strict webhook-to-canonical status matching is also in place. Regression tests are committed but remain unverified until Actions executes on a runner.
+
+
+### Admin verification queue update — 29 November 2026
+
+- The dedicated company-verification queue is now paginated at 50 pending companies per page, ordered by registration time and ID. It displays the total pending count and provides previous/next navigation; page numbers are validated and clamped to the available range.
+- The queue filters strictly to `verification_status = pending`; already verified, rejected, or suspended companies are not shown as awaiting review. The verify action remains a separate admin-only POST and rejects any company that is no longer pending.
+- Added a regression test covering 51 pending companies, exclusion of an already verified company, page navigation, and out-of-range page clamping. Test execution remains unverified while GitHub Actions jobs fail before runner steps.
