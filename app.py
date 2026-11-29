@@ -4043,7 +4043,17 @@ def create_app(test_config=None):
     @app.get("/admin/commission")
     @role_required("admin")
     def admin_commission():
-        ledger = CommissionLedger.query.order_by(CommissionLedger.created_at.desc()).limit(500).all()
+        per_page = 50
+        try:
+            page_number = max(1, int(request.args.get("page", "1")))
+        except (TypeError, ValueError):
+            page_number = 1
+        total_rows = CommissionLedger.query.count()
+        page_count = max(1, (total_rows + per_page - 1) // per_page)
+        page_number = min(page_number, page_count)
+        ledger = CommissionLedger.query.order_by(
+            CommissionLedger.created_at.desc(), CommissionLedger.id.desc()
+        ).offset((page_number - 1) * per_page).limit(per_page).all()
         total_due = db.session.query(func.coalesce(func.sum(CommissionLedger.commission_amount), 0)).filter(
             CommissionLedger.status == "due").scalar()
         rate = current_commission_bps()
@@ -4068,8 +4078,14 @@ def create_app(test_config=None):
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input name="reason" maxlength="500" placeholder="Alasan pembebasan komisi" required>
         <button>Waive komisi (catat alasan)</button></form>{% endif %}
-        {% if row.admin_note %}<p>Catatan: {{ row.admin_note }}</p>{% endif %}</article>{% else %}<p>Belum ada catatan komisi.</p>{% endfor %}</section>"""
-        return page("Komisi AlatHub", body, ledger=ledger, total_due=total_due, rate=rate)
+        {% if row.admin_note %}<p>Catatan: {{ row.admin_note }}</p>{% endif %}</article>{% else %}<p>Belum ada catatan komisi.</p>{% endfor %}
+        <nav aria-label="Navigasi halaman ledger komisi" class="item">
+        <p>Menampilkan {{ ledger|length }} dari {{ total_rows }} ledger · Halaman {{ page_number }} dari {{ page_count }}</p>
+        {% if page_number > 1 %}<a href="{{ url_for('admin_commission', page=page_number-1) }}">← Sebelumnya</a>{% endif %}
+        {% if page_number < page_count %}<a href="{{ url_for('admin_commission', page=page_number+1) }}">Berikutnya →</a>{% endif %}
+        </nav></section>"""
+        return page("Komisi AlatHub", body, ledger=ledger, total_due=total_due, rate=rate,
+                    total_rows=total_rows, page_number=page_number, page_count=page_count)
 
     @app.get("/commission/<int:ledger_id>/invoice")
     @login_required
