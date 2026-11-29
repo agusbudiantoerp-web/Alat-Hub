@@ -66,3 +66,19 @@ AlatHub V1 is **not declared production-ready** until:
 - [ ] release commit and rollback plan are recorded.
 
 This tracker should be updated in GitHub as work is completed. A checked box requires evidence (commit, test output, configuration validation or operator sign-off), not merely the presence of a route or documentation.
+
+## Work completed in the GitHub-first finalization pass (29 November 2026)
+
+A Hostinger VPS deployment scaffold has now been committed to `main`:
+- `Dockerfile` (Python 3.12 slim, Gunicorn, non-root application user)
+- `docker-compose.hostinger.yml` (web, PostgreSQL 16, Redis 7, ClamAV and Caddy; database/cache/scanner are not published on host ports)
+- `deploy/Caddyfile` (HTTPS reverse proxy and baseline response headers)
+- `deploy/entrypoint.sh` (Alembic upgrade before Gunicorn)
+- `.env.hostinger.example` (template with placeholders only)
+- `deploy/HOSTINGER_VPS_DEPLOYMENT_ID.md` (staging-first operator instructions)
+- `scripts/hostinger_preflight.sh` (configuration/syntax preflight)
+- README links to the deployment scaffold.
+
+Relevant commits: `24e66e7`, `a15b770`, `e0ca5b3`, `7bb5b2e`, `89ee2b3`, `95706cd`, `80b523b`, `b780224` (plus associated configuration commits).
+
+**Validation state:** files are present on GitHub, but Compose/Caddy has not been run against an actual Hostinger VPS and no deployment has been performed. Operator must configure DNS, secrets and private S3-compatible storage. The scaffold does not transfer an existing SQLite/local database into production; any data migration requires a separate backup, schema review and controlled migration plan. CI runner allocation and all release acceptance tests remain blockers.
