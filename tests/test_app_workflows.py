@@ -5255,3 +5255,36 @@ def test_supplier_can_link_spare_part_listing_to_quote_line(client, app):
         quote_line = QuoteItem.query.filter_by(quote_id=quote.id).one()
         assert quote_line.listing_id == listing_id
         assert db.session.get(Listing, listing_id).stock_qty == 8
+
+
+
+def test_marketplace_spare_part_listing_prefills_buyer_rfq(client, app):
+    register(client, "buyer", "parts-prefill-buyer@company.test", "PT Parts Prefill Buyer")
+    register(client, "supplier", "parts-prefill-supplier@company.test", "PT Parts Prefill Supplier")
+    with app.app_context():
+        buyer = User.query.filter_by(email="parts-prefill-buyer@company.test").one()
+        supplier = User.query.filter_by(email="parts-prefill-supplier@company.test").one()
+        buyer.company.verification_status = "verified"
+        supplier.company.verification_status = "verified"
+        listing = Listing(company_id=supplier.company_id, listing_type="part",
+            title="Komatsu Hydraulic Return Filter", category="Spare Part",
+            description="Filter return hydraulic untuk excavator Komatsu.",
+            brand="Komatsu", model="PC200", province="Kalimantan Timur",
+            city="Balikpapan", price_amount=850000, price_unit="per pcs",
+            stock_qty=12, status="published")
+        db.session.add(listing)
+        db.session.commit()
+        listing_id = listing.id
+
+    client.post("/login", data={
+        "email": "parts-prefill-buyer@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    marketplace = client.get("/marketplace?type=part")
+    assert marketplace.status_code == 200
+    assert f"/buyer/rfq/new?listing_id={listing_id}".encode() in marketplace.data
+    prefilled = client.get(f"/buyer/rfq/new?listing_id={listing_id}")
+    assert prefilled.status_code == 200
+    assert b"Permintaan penawaran: Komatsu Hydraulic Return Filter" in prefilled.data
+    assert b"Komatsu Hydraulic Return Filter" in prefilled.data
+    assert b"Spare Part" in prefilled.data
