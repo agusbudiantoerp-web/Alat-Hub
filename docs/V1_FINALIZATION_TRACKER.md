@@ -24,7 +24,7 @@ This tracker is the release control document for the owner's requested GitHub-fi
 
 ### A. Business workflow completeness
 - [ ] Trace every buyer, supplier, company-member and admin journey against the current routes and templates.
-- [x] Implement initial rental date-range requests, supplier confirmation/rejection, capacity conflict checks, cancellation, completion state, notifications and audit trail (migration 0013; tests added; execution pending).\n- [ ] Add calendar visualization, rental-specific price periods, mobilization/operator/BBM/overtime contract snapshots, and signed handover/return documents.
+- [x] Implement initial rental date-range requests, supplier confirmation/rejection, capacity conflict checks, cancellation, completion state, notifications and audit trail (migration 0013; tests added; execution pending).\n- [ ] Add calendar visualization and rental-specific price periods.\n- [x] Capture daily rate, mobilization/demobilization, overtime rate, operator/BBM inclusion and contract terms at supplier confirmation (migration 0014).\n- [x] Add supplier handover and return notes/timestamps and expose contract/handover details to the buyer (migration 0014; workflow test added; execution pending).
 - [ ] Verify sale/spare-parts order lifecycle, stock reservation/decrement rules and fulfillment exceptions.
 - [ ] Confirm RFQ/quote/order statuses, expiry, revisions, duplicate submissions, idempotency and audit history across all roles.
 - [ ] Confirm no account, company, listing, RFQ, order or private file is exposed cross-tenant.
@@ -116,3 +116,18 @@ Commits: `75acbfe` (model/routes/forms), `52264ad` (migration), `0afbfd6` (workf
 ### CI status after rental workflow commits (29 November 2026)
 
 Workflow runs for the rental model/routes/migration/tests (including run `46235345250`, attempt 2) again failed before runner allocation: both Python matrix jobs report `runner_id=0` and zero steps. No compile, pytest, or PostgreSQL migration command was executed by GitHub Actions. The latest rental code and schema gate remain committed but unvalidated by CI; do not interpret these run conclusions as code-test failures or passes.
+
+
+## Rental contract and handover extension (29 November 2026)
+
+Committed to `main`:
+- Migration `0014_rental_contract_handover` adds rental price/fee snapshots, operator and fuel inclusion flags, overtime rate, contract terms, handover timestamp/notes and return timestamp/notes. Existing booking rows are preserved with safe defaults.
+- Supplier confirmation now requires a positive daily rate and contract terms; optional mobilization, demobilization and overtime values are validated as non-negative bounded IDR amounts.
+- Supplier can record handover only on/after the booking start date. Completion requires a recorded handover, the rental end date to have arrived, and mandatory return-condition notes.
+- Buyer rental detail page shows agreed contract terms, estimated base rental charge (daily rate × units × inclusive rental days), fees and handover/return records.
+- Workflow test extended to assert commercial terms, overlapping-capacity protection, handover and return lifecycle.
+- PostgreSQL schema gate now expects migration 0014 and the new contract/handover columns.
+
+Commits: `0c1325e` (model/routes/forms), `7a9a9cd` (migration), `b4309f2` (workflow test), `e05de26` (PostgreSQL schema gate), `5084f21` (buyer contract view).
+
+**Limitations:** the displayed base charge excludes taxes, deposits, overtime hours actually consumed and any other negotiated charge; it is not a final invoice. The handover/return records are currently text-and-timestamp audit records, not signed documents or photo evidence. Calendar visualization and daily/weekly/monthly rate periods remain open. CI has not yet executed these changes.
