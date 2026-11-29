@@ -94,3 +94,12 @@ Latest runs inspected: `46117569761`, `46117565715`, and `46117554459`. Both mat
 ### CI status update — 28 November 2026, commit 810bc23
 
 The ClamAV INSTREAM regression tests now assert the protocol's NUL-terminated reply, chunk framing (64 KiB), empty payload terminator, malware rejection, malformed/truncated/oversized reply rejection, and fail-closed behavior. GitHub Actions run [46119341443](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46119341443) was triggered for this commit, but both Python matrix jobs ended before runner allocation (runner_id=0, no steps). This provides no pytest result. Do not mark the tests as passed or failed; they remain unexecuted pending GitHub-hosted runner availability. Go-live remains NO-GO.
+
+
+### Klarifikasi integrasi pembayaran — 29 November 2026
+
+Catatan lama di atas yang menyebut pembayaran hanya pencatatan manual sudah **disupersesi** oleh integrasi Midtrans Snap pada source saat ini. Buyer checkout dapat membuat transaksi Snap; webhook diverifikasi dengan signature SHA-512, status direkonsiliasi melalui API provider, dan event diproses secara idempotent. Pembayaran hanya dikonfirmasi dari status provider yang diterima, bukan dari redirect browser.
+
+Namun, integrasi source **belum berarti gateway siap live**. Merchant approval, server key, konfigurasi URL webhook, sandbox acceptance, pengujian expiry/retry/refund, dan rekonsiliasi operasional masih wajib. Manual bank-transfer verification tetap tersedia sebagai jalur terpisah. AlatHub bukan escrow dan tidak melakukan payout supplier otomatis.
+
+Rental date-range booking, supplier confirmation/capacity locking, tarif harian/mingguan/bulanan, cancellation reason, serta bukti handover/return privat juga sudah ada pada source; seluruh alur tetap harus diuji pada PostgreSQL staging sebelum rilis.
