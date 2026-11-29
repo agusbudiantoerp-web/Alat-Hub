@@ -2,7 +2,7 @@
 
 Tanggal pemeriksaan: 29 November 2026  
 Branch: `main`  
-Commit yang diperiksa: `5b2de4f915ed51f6b88facfd734ee2b5f1f05402`
+Commit yang diperiksa: `a3f45f8738fa5fe45d20b4f524f6cd436e03d91f`
 
 Dokumen ini merangkum status source dan prasyarat rilis. Keberadaan implementasi di repository bukan bukti bahwa alur telah lulus pengujian atau siap menerima transaksi publik.
 
@@ -23,12 +23,11 @@ Dokumen ini merangkum status source dan prasyarat rilis. Keberadaan implementasi
 
 ## 2. Kondisi CI yang teramati
 
-Workflow terbaru: [GitHub Actions run 46249119130](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46249119130).
+Pembaruan source pada commit ini juga menambahkan enforcement bukti transfer manual di sisi server dan retry Midtrans menggunakan payment attempt/provider order ID yang sama setelah timeout. Regression tests telah ditambahkan; eksekusinya tetap menunggu runner GitHub Actions.
 
-Pada retry attempt 2, kedua job matrix (Python 3.11 dan 3.12) berakhir sebelum langkah pertama:
-- `runner_id=0`
-- `steps=[]`
-- tidak ada langkah compile, migration, schema check, atau pytest yang dijalankan.
+Workflow terbaru: [GitHub Actions run 46252602457](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46252602457) pada commit `a3f45f8738fa5fe45d20b4f524f6cd436e03d91f`.
+
+Kedua job matrix (Python 3.11 dan 3.12) berakhir sebelum langkah pertama; API GitHub mengembalikan `steps: null` dan `logs_url: null`. Tidak ada langkah compile, migration, schema check, atau pytest yang dapat dibuktikan telah dijalankan.
 
 Ini adalah kegagalan alokasi runner GitHub Actions, bukan hasil test aplikasi. Status seluruh test tetap **UNVERIFIED**. Jangan menandai CI lulus atau menyimpulkan ada bug aplikasi hanya dari run tersebut.
 
