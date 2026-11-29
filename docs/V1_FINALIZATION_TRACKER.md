@@ -343,3 +343,13 @@ CI retry for dispute discussion revision
 - Workflow run `46248449566` telah dicoba ulang melalui GitHub Actions; kedua job Python 3.11 dan 3.12 kembali selesai dengan failure sebelum langkah pertama dicatat (`steps: null`).
 - Tidak ada bukti bahwa compile, pytest, atau migrasi benar-benar dijalankan. Status pengujian tetap **UNVERIFIED**, bukan PASS dan bukan kegagalan test aplikasi.
 - Rental evidence migration 0024 dan seluruh perubahan terkait telah masuk ke `main`; perlu validasi ulang saat runner tersedia dan pada PostgreSQL staging.
+
+
+## Halaman detail listing publik dan penguatan akses bukti rental (29 November 2026)
+
+- Setiap listing marketplace kini memiliki URL detail permanen yang dapat dibagikan, dengan deskripsi, kategori, merek/model, lokasi, kondisi, stok, harga indikatif, foto privat, profil supplier, dan CTA sesuai tipe listing.
+- Detail hanya menampilkan listing berstatus published milik perusahaan terverifikasi. Buyer terverifikasi dapat langsung menuju RFQ atau mengajukan rental dari halaman detail; pengunjung anonim diarahkan untuk masuk.
+- Regression test mencakup detail listing yang sah, CTA buyer, dan penolakan listing dari perusahaan pending.
+- Penguatan keamanan bukti rental: tenant diverifikasi sebelum row lock untuk menghindari cross-tenant lock contention; unduhan dibatasi eksplisit ke role buyer/supplier perusahaan yang bertransaksi atau admin platform.
+- Regression test bukti rental kini juga mencakup unggahan bukti pengembalian setelah booking selesai.
+- Validasi test masih menunggu CI runner menjalankan job dan hasil PostgreSQL; tidak ada klaim test lulus.
