@@ -291,3 +291,11 @@ CI retry for dispute discussion revision
 
 - Latest workflow run `46240995364` initially completed before job steps were recorded (both Python jobs had `steps: null`). Failed jobs were explicitly re-queued for retry at 2026-11-29 08:06 UTC.
 - The retry also completed immediately with failure and no recorded job steps (`steps: null` for both Python matrix jobs). This confirms the runner allocation/infrastructure issue remains; no migration or workflow test code was executed, so test status remains unverified.
+
+## Revisi data pengiriman (29 November 2026)
+
+- Supplier Owner/Admin/Procurement/Staff dapat memperbarui ekspedisi, nomor surat jalan/referensi, dan estimasi tiba selama pengiriman masih disiapkan atau dalam perjalanan.
+- Perubahan wajib memiliki alasan; data kontak eksternal ditolak. Setelah barang ditandai tiba atau buyer mencatat penerimaan, detail pengiriman dikunci.
+- Perubahan menggunakan penguncian parent order lalu delivery, menulis event append-only dan audit log, serta mengirim notifikasi buyer.
+- Halaman pengiriman menyediakan form revisi hanya pada status yang memenuhi syarat. Regression test menutup perubahan sah, penolakan referensi kontak, event/audit, dan alur penerimaan yang telah ada.
+- Migrasi tidak diperlukan karena menggunakan tabel event dan audit yang sudah tersedia. Validasi tetap menunggu runner CI yang benar-benar mengeksekusi suite dan PostgreSQL staging.
