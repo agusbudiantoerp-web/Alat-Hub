@@ -290,4 +290,4 @@ Validation remains pending actual CI runner execution and PostgreSQL staging. Th
 CI retry for dispute discussion revision
 
 - Latest workflow run `46240995364` initially completed before job steps were recorded (both Python jobs had `steps: null`). Failed jobs were explicitly re-queued for retry at 2026-11-29 08:06 UTC.
-- Retry status at the time of this note: queued. Until both matrix jobs actually execute migration and workflow tests, test status remains unverified.
+- The retry also completed immediately with failure and no recorded job steps (`steps: null` for both Python matrix jobs). This confirms the runner allocation/infrastructure issue remains; no migration or workflow test code was executed, so test status remains unverified.
