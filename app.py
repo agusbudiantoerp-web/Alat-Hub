@@ -907,6 +907,7 @@ def role_required(*roles):
         @wraps(fn)
         @login_required
         def wrapped(*args, **kwargs):
+            require_active_company_membership()
             if current_user.role not in roles:
                 abort(403)
             return fn(*args, **kwargs)
@@ -1863,6 +1864,7 @@ def create_app(test_config=None):
     @app.get("/company/team")
     @login_required
     def company_team():
+        require_active_company_membership()
         members = User.query.filter_by(company_id=current_user.company_id).order_by(User.created_at.asc()).all()
         invitations = CompanyInvitation.query.filter_by(
             company_id=current_user.company_id, status="pending"
@@ -2085,6 +2087,7 @@ def create_app(test_config=None):
     @app.get("/dashboard")
     @login_required
     def dashboard():
+        require_active_company_membership()
         if current_user.role == "buyer":
             company = current_user.company
             rfqs = RFQ.query.filter_by(buyer_company_id=current_user.company_id).order_by(RFQ.created_at.desc()).all()
