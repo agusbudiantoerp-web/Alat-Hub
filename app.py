@@ -3056,7 +3056,7 @@ def create_app(test_config=None):
             canonical_amount = Decimal(str(canonical.get("gross_amount")))
         except (InvalidOperation, ValueError, TypeError):
             abort(409, description="Nominal transaksi provider tidak valid.")
-        if not canonical_amount.is_finite() or canonical.get("currency") not in (None, "IDR"):
+        if not canonical_amount.is_finite() or canonical.get("currency") != "IDR":
             abort(409, description="Mata uang atau nominal transaksi provider tidak valid.")
         event_key = hashlib.sha256(
             json.dumps(notification, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -3379,6 +3379,8 @@ def create_app(test_config=None):
             abort(404)
         if payment.status != "submitted":
             abort(409, description="Pembayaran sudah pernah ditinjau.")
+        if payment.method == "midtrans_snap":
+            abort(409, description="Pembayaran Midtrans hanya dapat dikonfirmasi melalui webhook provider yang telah direkonsiliasi.")
         decision = request.form.get("decision")
         note = request.form.get("admin_note", "").strip()
         try:
