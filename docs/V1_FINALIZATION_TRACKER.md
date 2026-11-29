@@ -233,3 +233,15 @@ Workflow run [46237855037](https://github.com/agusbudiantoerp-web/Alat-Hub/actio
 ## CI after reservation-expiry implementation (29 November 2026)
 
 The workflow for the revision containing migration 0018 and the automatic stock-expiry worker was run as [46238049508](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46238049508). Its retry attempt 2 again ended before runner allocation for both Python versions (`runner_id=0`, zero steps). Therefore migration 0018, the stock expiry tests, and the full regression suite remain unexecuted by GitHub Actions. Keep release status NO-GO until an actual runner executes all jobs successfully.
+
+
+## Supplier spare-part inventory control (29 November 2026)
+
+Committed to `main`:
+- Migration `0019_inventory_adjustment_ledger` creates an append-only stock-adjustment record with before/delta/after quantities, supplier company, actor, reason and timestamp. Existing listing stock is not rewritten by the migration.
+- Supplier workspace now has `/supplier/inventory`, showing each company's own spare-part stock, low-stock indication (5 units or fewer), and the latest 50 adjustment records.
+- Authorized supplier owner/admin/procurement members can post positive stock receipts or negative corrections. The listing row is locked before validation and update; negative final stock, zero changes, oversized deltas, invalid reasons, unverified suppliers and cross-company listing IDs are rejected.
+- Every accepted adjustment writes the inventory ledger and platform audit event in the same database transaction.
+- Workflow tests cover successful receipt, negative-stock rejection and cross-tenant denial. PostgreSQL schema gate now requires migration 0019 and its indexes.
+
+Validation remains pending: GitHub Actions must execute the new tests and migration gate on a real runner. Inventory adjustment does not bypass order reservations; suppliers should reconcile physical stock and open reservations before recording a correction. Release status remains NO-GO until CI and staging acceptance pass.
