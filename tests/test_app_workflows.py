@@ -7,7 +7,7 @@ import os
 import pytest
 import app as app_module
 
-from app import AuditLog, CommissionLedger, Company, CompanyInvitation, CompanyServiceArea, Dispute, DisputeMessage, GoodsReceipt, Listing, ListingPhoto, Notification, Order, OrderDelivery, OrderDeliveryEvent, OrderDocument, OrderInvoice, OrderItem, OrderMessage, OrderUpdate, EmailOutbox, InventoryAdjustment, OrderInventoryReservation, PaymentGatewayEvent, PaymentRecord, PaymentRefund, PlatformSetting, Quote, QuoteItem, RentalBooking, RentalEvidence, RFQ, RFQItem, RFQInvitation, User, WarrantyClaim, WarrantyClaimEvent, create_app, db
+from app import AuditLog, CommissionLedger, Company, CompanyInvitation, CompanyServiceArea, Dispute, DisputeMessage, GoodsReceipt, Listing, ListingPhoto, Notification, Order, OrderDelivery, OrderDeliveryEvent, OrderDocument, OrderInvoice, OrderItem, OrderMessage, OrderUpdate, EmailOutbox, PasswordResetToken, InventoryAdjustment, OrderInventoryReservation, PaymentGatewayEvent, PaymentRecord, PaymentRefund, PlatformSetting, Quote, QuoteItem, RentalBooking, RentalEvidence, RFQ, RFQItem, RFQInvitation, User, WarrantyClaim, WarrantyClaimEvent, create_app, db
 
 
 @pytest.fixture()
@@ -6879,3 +6879,82 @@ def test_company_invitation_rejects_password_over_maximum_length(client, app):
         assert User.query.filter_by(email="bounded-invitee@company.test").first() is None
         invitation = CompanyInvitation.query.filter_by(email="bounded-invitee@company.test").one()
         assert invitation.status == "pending"
+
+
+def test_password_reset_uses_single_use_hashed_token_and_transactional_outbox(client, app):
+    import re
+
+    register(client, "buyer", "reset-account@company.test", "PT Reset Account")
+    client.post("/logout")
+    requested = client.post("/password-reset", data={
+        "email": "reset-account@company.test",
+    }, follow_redirects=True)
+    assert requested.status_code == 200
+    assert "Jika email terdaftar dan akun aktif" in requested.get_data(as_text=True)
+
+    with app.app_context():
+        queued = EmailOutbox.query.filter_by(
+            recipient_email="reset-account@company.test",
+            subject="Atur ulang password AlatHub",
+        ).one()
+        token_match = re.search(r"/password-reset/([A-Za-z0-9_-]+)", queued.body)
+        assert token_match
+        raw_token = token_match.group(1)
+        token_hash = app_module.hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+        token_row = PasswordResetToken.query.filter_by(token_hash=token_hash).one()
+        assert raw_token not in token_row.token_hash
+        assert token_row.used_at is None
+        assert token_row.expires_at is not None
+
+    reset_url = f"/password-reset/{raw_token}"
+    assert client.get(reset_url).status_code == 200
+    invalid = client.post(reset_url, data={"password": "short"})
+    assert invalid.status_code == 200
+    assert "Password minimal 12 karakter" in invalid.get_data(as_text=True)
+
+    changed = client.post(reset_url, data={
+        "password": "a-new-secure-password-2026",
+    }, follow_redirects=True)
+    assert changed.status_code == 200
+    assert "Password berhasil diperbarui" in changed.get_data(as_text=True)
+    assert client.get(reset_url).status_code == 404
+
+    login = client.post("/login", data={
+        "email": "reset-account@company.test",
+        "password": "a-new-secure-password-2026",
+    }, follow_redirects=True)
+    assert login.status_code == 200
+    assert b"Dashboard Buyer" in login.data
+
+
+def test_password_reset_request_does_not_disclose_unknown_email(client, app):
+    unknown = client.post("/password-reset", data={
+        "email": "not-registered@company.test",
+    }, follow_redirects=True)
+    assert unknown.status_code == 200
+    assert "Jika email terdaftar dan akun aktif" in unknown.get_data(as_text=True)
+    with app.app_context():
+        assert EmailOutbox.query.filter_by(
+            recipient_email="not-registered@company.test"
+        ).count() == 0
+
+
+def test_password_reset_expired_token_is_rejected(client, app):
+    import re
+    from datetime import timedelta
+
+    register(client, "buyer", "expired-reset@company.test", "PT Expired Reset")
+    client.post("/logout")
+    client.post("/password-reset", data={"email": "expired-reset@company.test"})
+    with app.app_context():
+        queued = EmailOutbox.query.filter_by(
+            recipient_email="expired-reset@company.test",
+            subject="Atur ulang password AlatHub",
+        ).one()
+        token = re.search(r"/password-reset/([A-Za-z0-9_-]+)", queued.body).group(1)
+        token_hash = app_module.hashlib.sha256(token.encode("utf-8")).hexdigest()
+        reset = PasswordResetToken.query.filter_by(token_hash=token_hash).one()
+        reset.expires_at = app_module.utcnow() - timedelta(minutes=1)
+        db.session.commit()
+    assert client.get(f"/password-reset/{token}").status_code == 404
+
