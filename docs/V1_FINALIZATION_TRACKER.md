@@ -530,3 +530,11 @@ The Hostinger VPS scaffold is still not deployed. The preflight checks configura
 - Hardened invitation acceptance as well as invitation creation: a pending Admin invitation created by a company Admin under older rules is now revoked at acceptance and cannot create a privileged account. Only an Owner-originated Admin invitation remains acceptable.
 - Added a regression test that seeds a legacy pending invitation from an Admin, attempts acceptance, and asserts HTTP 404, revoked status, no user creation, and an audit event.
 - Runtime execution remains pending because GitHub Actions runner jobs have been failing before any steps are initialized.
+
+
+### Rental capacity and lifecycle audit — 30 November 2026
+
+- Re-inspected rental request, supplier confirmation/rejection, buyer/supplier cancellation, handover/completion, and availability calculation in the current main branch.
+- Source review confirms confirmation serializes on the listing row with PostgreSQL `FOR UPDATE`, re-reads the booking under lock, and uses an inclusive-date sweep-line peak occupancy calculation before confirming. Availability reports peak concurrent occupancy over the requested date range; pending requests do not reserve stock by design.
+- Buyer cancellation takes the same listing lock before changing a confirmed booking to cancelled. Supplier cancellation is restricted to confirmed bookings before start and before handover. No capacity race or incorrect aggregate was established in this review, so no speculative code change was made.
+- Latest Actions run `46266681474` has both matrix jobs fail before runner initialization: `steps: []`, `runner_id: 0`, empty runner identity, and no logs URL. This is GitHub runner provisioning/startup evidence, not a test assertion result. Migration, compile, SQLite, and PostgreSQL tests remain unexecuted; production remains NO-GO until real CI/staging evidence exists.
