@@ -4,14 +4,14 @@ This scaffold is not proof that a VPS has been provisioned or production deploye
 
 ## Prerequisites
 - Linux VPS, Docker Engine/Compose, domain DNS pointing to VPS, inbound TCP 80/443.
-- Private S3-compatible bucket with HTTPS endpoint and least-privilege credentials.
+- Private S3-compatible bucket and least-privilege credentials. A custom endpoint is optional for providers with a standard SDK endpoint; if configured, it must use HTTPS.
 - Operator-managed .env; never commit populated secrets.
 - Backup plan for PostgreSQL and object storage, with tested restore.
 
 ## Staging
 1. Clone repository and checkout the reviewed release commit.
 2. Copy .env.hostinger.example to .env; replace all placeholders. Generate a long random SECRET_KEY and strong DB/Redis passwords. URL-encode the database password in DATABASE_URL; protect .env (e.g. chmod 600).
-3. Configure domain and ACME email. Ensure S3 bucket is private and endpoint uses HTTPS.
+3. Configure domain and ACME email. Ensure S3 bucket is private. Set OBJECT_STORAGE_ENDPOINT_URL only when required by the provider; any custom endpoint must use HTTPS. OBJECT_STORAGE_REGION defaults to us-east-1 if omitted.
 4. Validate the Compose configuration. The web entrypoint runs the repository's Alembic upgrade before Gunicorn starts. Back up and review an existing database schema before first deployment; do not run migrations against the only copy of live data. Keep a single web instance during startup migrations. Validate and start:
    ```bash
    docker compose --env-file .env -f docker-compose.hostinger.yml config --quiet
@@ -24,12 +24,12 @@ This scaffold is not proof that a VPS has been provisioned or production deploye
    ```
 6. Verify HTTPS, /health/live, /health and scripts/smoke_test.py. Perform authenticated staging acceptance using synthetic buyer/supplier/admin accounts.
 7. Create first admin interactively: `docker compose --env-file .env -f docker-compose.hostinger.yml exec web flask --app wsgi create-admin`. Never seed demo accounts into production; never reset or delete an existing database.
-8. Before production, test backup/restore, private uploads and malware scanning, payment manual-review workflow and rollback.
+8. Before production, test backup/restore, private uploads and malware scanning, manual bank-transfer and Midtrans sandbox payment workflows and rollback.
 
 ## Application notes
 - Compose supplies PostgreSQL, Redis and ClamAV. External S3-compatible private storage is required by the production guard.
 - The app is not directly published; Caddy is the public HTTP(S) entry point and obtains TLS. App ProxyFix trusts one proxy hop.
 - ClamAV first-run signature updates may take time. Confirm daemon readiness before file acceptance; uploads must fail closed if scanner is unavailable.
 - Do not expose PostgreSQL, Redis or ClamAV ports. Restrict SSH and use firewall.
-- Payment is currently manual bank verification; this deployment does not add gateway, escrow or automatic payout.
+- Midtrans Snap checkout/webhook are integrated in source but must remain disabled until merchant approval, credentials and sandbox acceptance are complete. Manual bank verification remains available. No escrow, automatic refund transfer or supplier payout is provided.
 - CI must execute and pass on an allocated runner before release. Compose does not replace staging acceptance.
