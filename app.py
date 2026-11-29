@@ -419,6 +419,8 @@ class QuoteItem(db.Model):
     unit = db.Column(db.String(40), nullable=False)
     unit_price = db.Column(db.Numeric(18, 2), nullable=False)
     line_total = db.Column(db.Numeric(18, 2), nullable=False)
+    listing_id = db.Column(db.Integer, db.ForeignKey("listing.id"), index=True)
+    listing = db.relationship("Listing")
     quote = db.relationship("Quote", backref=db.backref("items", cascade="all, delete-orphan", order_by="QuoteItem.position"))
     rfq_item = db.relationship("RFQItem")
     __table_args__ = (
@@ -558,6 +560,23 @@ class OrderItem(db.Model):
         db.CheckConstraint("quantity > 0", name="ck_order_item_quantity_positive"),
         db.CheckConstraint("unit_price > 0", name="ck_order_item_price_positive"),
         db.CheckConstraint("line_total > 0", name="ck_order_item_total_positive"),
+    )
+
+
+class OrderInventoryReservation(db.Model):
+    """Spare-part stock removed from availability while an awarded order is active."""
+    __tablename__ = "order_inventory_reservation"
+    id = db.Column(db.Integer, primary_key=True)
+    order_id = db.Column(db.Integer, db.ForeignKey("order.id"), nullable=False, index=True)
+    quote_item_id = db.Column(db.Integer, db.ForeignKey("quote_item.id"), nullable=False, unique=True, index=True)
+    listing_id = db.Column(db.Integer, db.ForeignKey("listing.id"), nullable=False, index=True)
+    quantity = db.Column(db.Integer, nullable=False)
+    status = db.Column(db.String(16), nullable=False, default="reserved")
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+    released_at = db.Column(db.DateTime(timezone=True))
+    __table_args__ = (
+        db.CheckConstraint("quantity > 0", name="ck_order_inventory_reservation_quantity"),
+        db.CheckConstraint("status IN ('reserved','released','consumed')", name="ck_order_inventory_reservation_status"),
     )
 
 
@@ -2203,6 +2222,9 @@ def create_app(test_config=None):
         rfq = db.get_or_404(RFQ, rfq_id)
         company = current_user.company
         eligible = Listing.query.filter_by(company_id=company.id, category=rfq.category, status="published").first()
+        available_part_listings = Listing.query.filter_by(company_id=company.id,
+            category=rfq.category, listing_type="part", status="published").filter(
+                Listing.stock_qty > 0).order_by(Listing.title.asc()).all()
         if not eligible or not supplier_covers_province(company.id, company.province, rfq.province) or rfq.status != "open" or company.verification_status != "verified":
             abort(404)
         invitation = RFQInvitation.query.filter_by(
@@ -2254,7 +2276,23 @@ def create_app(test_config=None):
                     line_total = (line_price * Decimal(str(line.quantity))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
                     if line_total > Decimal("9999999999999999.99"):
                         raise ValueError(f"Nilai item '{line.description}' melampaui batas transaksi.")
-                    quote_lines.append((line, line_price, line_total))
+                    raw_listing_id = request.form.get(f"item_listing_id_{line.id}", "").strip()
+                    linked_listing = None
+                    if raw_listing_id:
+                        if not raw_listing_id.isdigit():
+                            raise ValueError(f"Listing stok untuk item '{line.description}' tidak valid.")
+                        linked_listing = Listing.query.filter_by(
+                            id=int(raw_listing_id), company_id=company.id, category=rfq.category,
+                            listing_type="part", status="published"
+                        ).with_for_update().populate_existing().first()
+                        if linked_listing is None:
+                            raise ValueError(f"Listing spare part untuk item '{line.description}' tidak lagi tersedia.")
+                        requested_stock = Decimal(str(line.quantity))
+                        if requested_stock != requested_stock.to_integral_value():
+                            raise ValueError("Reservasi stok spare part hanya mendukung jumlah unit bulat.")
+                        if linked_listing.stock_qty <= 0:
+                            raise ValueError(f"Stok {linked_listing.title} sudah habis.")
+                    quote_lines.append((line, line_price, line_total, linked_listing))
                 subtotal = sum((row[2] for row in quote_lines), Decimal("0.00"))
                 # Keep the legacy unit_price field meaningful for one-line RFQs;
                 # multi-line RFQs store the aggregate subtotal in that legacy field.
@@ -2300,10 +2338,11 @@ def create_app(test_config=None):
                     db.session.add(quote)
                     db.session.flush()
                     event_name = "QUOTE_SUBMITTED"
-                for position, (line, line_price, line_total) in enumerate(quote_lines, 1):
+                for position, (line, line_price, line_total, linked_listing) in enumerate(quote_lines, 1):
                     db.session.add(QuoteItem(quote_id=quote.id, rfq_item_id=line.id,
                         position=position, description=line.description, quantity=line.quantity,
-                        unit=line.unit, unit_price=line_price, line_total=line_total))
+                        unit=line.unit, unit_price=line_price, line_total=line_total,
+                        listing_id=linked_listing.id if linked_listing else None))
                 invitation = RFQInvitation.query.filter_by(
                     rfq_id=rfq.id, supplier_company_id=company.id
                 ).first()
@@ -2329,10 +2368,11 @@ def create_app(test_config=None):
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         {% for line in rfq.items %}<fieldset class="item"><legend>{{ loop.index }}. {{ line.description }}</legend><p>Kebutuhan: {{ line.quantity }} {{ line.unit }}</p>
         {% set prior = (existing_quote.items | selectattr('rfq_item_id', 'equalto', line.id) | list | first) if existing_quote else none %}
-        <label>Harga satuan item (IDR)</label><input name="item_price_{{ line.id }}" type="number" min="1" step="0.01" value="{{ prior.unit_price if prior else '' }}" required></fieldset>{% endfor %}
+        <label>Harga satuan item (IDR)</label><input name="item_price_{{ line.id }}" type="number" min="1" step="0.01" value="{{ prior.unit_price if prior else '' }}" required>
+        {% if available_part_listings %}<label>Hubungkan ke stok spare part (opsional)</label><select name="item_listing_id_{{ line.id }}"><option value="">Penawaran di luar stok listing</option>{% for listing in available_part_listings %}<option value="{{ listing.id }}" {% if prior and prior.listing_id == listing.id %}selected{% endif %}>{{ listing.title }} · stok {{ listing.stock_qty }}</option>{% endfor %}</select>{% endif %}</fieldset>{% endfor %}
         <label>Pajak total (IDR)</label><input name="tax_amount" type="number" min="0" step="0.01" value="0"><label>Biaya pengiriman / mobilisasi (IDR)</label><input name="delivery_charge" type="number" min="0" step="0.01" value="0"><label>Lead time / ketersediaan</label><input name="lead_time" required><label>Berlaku sampai</label><input name="valid_until" type="date" required>
         <label>Ketentuan garansi / dukungan purna jual (wajib; tulis “Tidak ada garansi” bila tidak berlaku)</label><input name="warranty_terms" maxlength="500" value="{{ existing_quote.warranty_terms if existing_quote else '' }}" required>
-         <label>Catatan penawaran</label><textarea name="notes">{{ existing_quote.notes if existing_quote else '' }}</textarea><button>{{ 'Perbarui penawaran kedaluwarsa' if expired_existing_quote else ('Kirim revisi' if existing_quote else 'Kirim penawaran') }}</button></form></div>""", rfq=rfq, existing_quote=existing_quote, expired_existing_quote=expired_existing_quote, invitation=invitation)
+         <label>Catatan penawaran</label><textarea name="notes">{{ existing_quote.notes if existing_quote else '' }}</textarea><button>{{ 'Perbarui penawaran kedaluwarsa' if expired_existing_quote else ('Kirim revisi' if existing_quote else 'Kirim penawaran') }}</button></form></div>""", rfq=rfq, existing_quote=existing_quote, expired_existing_quote=expired_existing_quote, invitation=invitation, available_part_listings=available_part_listings)
 
     @app.route("/rfq/<int:rfq_id>/messages", methods=["GET", "POST"])
     @login_required
@@ -2960,6 +3000,26 @@ def create_app(test_config=None):
             abort(409, description="Supplier tidak lagi memenuhi status verifikasi AlatHub; penawaran tidak dapat dimenangkan.")
         if Order.query.filter_by(rfq_id=rfq.id).first():
             abort(409)
+        quote_items = QuoteItem.query.filter_by(quote_id=quote.id).order_by(QuoteItem.id.asc()).all()
+        stock_requirements = {}
+        for quote_item in quote_items:
+            if quote_item.listing_id is None:
+                continue
+            quantity = Decimal(str(quote_item.quantity))
+            if quantity != quantity.to_integral_value():
+                abort(409, description="Jumlah spare part yang ditautkan ke stok harus berupa unit bulat.")
+            stock_requirements[quote_item.listing_id] = stock_requirements.get(
+                quote_item.listing_id, 0) + int(quantity)
+        locked_listings = {}
+        for listing_id in sorted(stock_requirements):
+            listing = Listing.query.filter_by(id=listing_id).with_for_update().populate_existing().first()
+            if (listing is None or listing.company_id != quote.supplier_company_id
+                or listing.listing_type != "part" or listing.category != rfq.category
+                or listing.status != "published"):
+                abort(409, description="Listing spare part pada penawaran tidak lagi memenuhi syarat.")
+            if listing.stock_qty < stock_requirements[listing_id]:
+                abort(409, description=f"Stok {listing.title} tidak mencukupi untuk order ini.")
+            locked_listings[listing_id] = listing
         from datetime import date
         if quote.valid_until < date.today():
             abort(409, description="Masa berlaku penawaran telah berakhir.")
@@ -2973,6 +3033,15 @@ def create_app(test_config=None):
         except IntegrityError:
             db.session.rollback()
             abort(409, description="RFQ ini sudah dimenangkan oleh penawaran lain. Muat ulang halaman untuk melihat status terbaru.")
+        for quote_item in quote_items:
+            if quote_item.listing_id is None:
+                continue
+            listing = locked_listings[quote_item.listing_id]
+            quantity = int(Decimal(str(quote_item.quantity)))
+            listing.stock_qty -= quantity
+            db.session.add(OrderInventoryReservation(order_id=order.id,
+                quote_item_id=quote_item.id, listing_id=listing.id,
+                quantity=quantity, status="reserved"))
         ensure_order_invoice(order, current_user.id)
         ensure_commission_snapshot(order, current_user.id)
         db.session.add(AuditLog(actor_user_id=current_user.id, event="QUOTE_ACCEPTED_ORDER_CREATED", object_type="order", object_id=order.id))
@@ -3707,6 +3776,29 @@ def create_app(test_config=None):
                 if Decimal(str(refunded_total)) < Decimal(str(verified_payment.amount)):
                     abort(409, description="Order dengan pembayaran terverifikasi hanya dapat dibatalkan setelah seluruh nominal pembayaran dikembalikan dan refund tercatat lengkap oleh admin.")
         previous = order.status
+        reservations = OrderInventoryReservation.query.filter_by(order_id=order.id, status="reserved").all()
+        if target == "cancelled" and reservations:
+            listing_ids = sorted({row.listing_id for row in reservations})
+            locked_inventory = {
+                row.id: row for row in Listing.query.filter(Listing.id.in_(listing_ids))
+                    .order_by(Listing.id.asc()).with_for_update().populate_existing().all()
+            }
+            for reservation in reservations:
+                listing = locked_inventory.get(reservation.listing_id)
+                if listing is None:
+                    abort(409, description="Listing inventori tidak ditemukan; hubungi administrator sebelum membatalkan order.")
+                listing.stock_qty += reservation.quantity
+                reservation.status = "released"
+                reservation.released_at = utcnow()
+            db.session.add(AuditLog(actor_user_id=current_user.id, event="ORDER_PART_STOCK_RELEASED",
+                object_type="order", object_id=order.id,
+                details=f"Stok spare part dilepas kembali untuk {len(reservations)} baris order."))
+        elif target == "completed" and reservations:
+            for reservation in reservations:
+                reservation.status = "consumed"
+            db.session.add(AuditLog(actor_user_id=current_user.id, event="ORDER_PART_STOCK_CONSUMED",
+                object_type="order", object_id=order.id,
+                details=f"Stok spare part difinalisasi untuk {len(reservations)} baris order."))
         order.status = target
         if target == "completed":
             ledger = CommissionLedger.query.filter_by(order_id=order.id).first()
