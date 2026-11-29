@@ -297,6 +297,26 @@ class Listing(db.Model):
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
 
 
+class InventoryAdjustment(db.Model):
+    """Immutable audit record for supplier-initiated spare-part stock changes."""
+    __tablename__ = "inventory_adjustment"
+    id = db.Column(db.Integer, primary_key=True)
+    listing_id = db.Column(db.Integer, db.ForeignKey("listing.id"), nullable=False, index=True)
+    company_id = db.Column(db.Integer, db.ForeignKey("company.id"), nullable=False, index=True)
+    actor_user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    quantity_before = db.Column(db.Integer, nullable=False)
+    quantity_delta = db.Column(db.Integer, nullable=False)
+    quantity_after = db.Column(db.Integer, nullable=False)
+    reason = db.Column(db.String(300), nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+    listing = db.relationship("Listing")
+    __table_args__ = (
+        db.CheckConstraint("quantity_before >= 0 AND quantity_after >= 0", name="ck_inventory_adjustment_nonnegative"),
+        db.CheckConstraint("quantity_delta <> 0", name="ck_inventory_adjustment_nonzero_delta"),
+        db.CheckConstraint("quantity_before + quantity_delta = quantity_after", name="ck_inventory_adjustment_balance"),
+    )
+
+
 class ListingPhoto(db.Model):
     """Private listing image served only through an authorization-checked route."""
     __tablename__ = "listing_photo"
@@ -1689,7 +1709,7 @@ def create_app(test_config=None):
             )), company.verification_status == "verified").order_by(RFQ.created_at.desc()).all()
             listings = Listing.query.filter_by(company_id=company.id).all()
             return page("Dashboard Supplier", """<h1>Dashboard Supplier</h1><p>Status perusahaan: {{ company.verification_status }}</p>
-            <a class="btn" href="/supplier/listing/new">Tambah listing</a><p><a class="btn" href="/supplier/performance">Kinerja &amp; rekam jejak supplier</a></p><h2>RFQ yang cocok</h2>
+            <a class="btn" href="/supplier/listing/new">Tambah listing</a><p><a class="btn" href="/supplier/performance">Kinerja &amp; rekam jejak supplier</a></p><p><a class="btn" href="/supplier/inventory">Kelola stok spare part</a></p><h2>RFQ yang cocok</h2>
             {% for r in rfqs %}<article class="item"><h3>{{ r.title }}</h3><p>{{ r.category }} · {{ r.quantity }} {{ r.unit }} · {{ r.city }}</p><a href="/supplier/rfq/{{ r.id }}">Buat penawaran</a> · <a href="/rfq/{{ r.id }}/messages">Kanal komunikasi</a></article>{% else %}<p>Belum ada RFQ yang cocok dengan kategori dan provinsi perusahaan.</p>{% endfor %}
             <h2>Listing saya</h2>{% for x in listings %}<article class="item"><b>{{ x.title }}</b> — {{ x.status }}
             <p>Foto: {{ x.photos|length }}/5</p><a href="/supplier/listing/{{ x.id }}/photos">Kelola foto listing</a>
@@ -1726,6 +1746,73 @@ def create_app(test_config=None):
             acceptance_pct=acceptance_pct, order_total=order_total,
             completed_orders=completed_orders, active_orders=active_orders,
             completion_pct=completion_pct, dispute_total=dispute_total, dispute_open=dispute_open)
+
+    @app.get("/supplier/inventory")
+    @role_required("supplier")
+    def supplier_inventory():
+        listings = Listing.query.filter_by(
+            company_id=current_user.company_id, listing_type="part"
+        ).order_by(Listing.stock_qty.asc(), Listing.title.asc()).all()
+        adjustments = InventoryAdjustment.query.filter_by(
+            company_id=current_user.company_id
+        ).order_by(InventoryAdjustment.created_at.desc()).limit(50).all()
+        return page("Persediaan Spare Part", """
+        <h1>Persediaan Spare Part</h1>
+        <p>Stok yang tampil adalah stok tersedia setelah dikurangi reservasi order aktif. Setiap koreksi dicatat dan tidak dapat mengubah stok menjadi negatif.</p>
+        {% for item in listings %}<article class="item">
+        <b>{{ item.title }}</b> · {{ item.status }} · <b>{{ item.stock_qty }} unit tersedia</b>
+        {% if item.stock_qty <= 5 %}<span class="pill">Stok rendah</span>{% endif %}
+        <form method="post" action="{{ url_for('adjust_part_stock', listing_id=item.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>Perubahan stok (+ masuk / - koreksi keluar)</label>
+        <input name="quantity_delta" type="number" min="-1000000" max="1000000" step="1" required>
+        <label>Alasan / referensi dokumen</label><input name="reason" maxlength="300" required>
+        <button>Simpan perubahan stok</button></form></article>
+        {% else %}<p>Belum ada listing spare part.</p>{% endfor %}
+        <h2>Riwayat perubahan stok</h2>
+        {% for row in adjustments %}<article class="item">
+        {{ row.created_at.strftime('%d-%m-%Y %H:%M UTC') }} · {{ row.listing.title }} ·
+        {{ '%+d'|format(row.quantity_delta) }} unit · {{ row.quantity_before }} → {{ row.quantity_after }}
+        <p>{{ row.reason }}</p></article>{% else %}<p>Belum ada penyesuaian stok.</p>{% endfor %}
+        """, listings=listings, adjustments=adjustments)
+
+    @app.post("/supplier/listing/<int:listing_id>/stock-adjustment")
+    @role_required("supplier")
+    @company_role_required("owner", "admin", "procurement")
+    @limiter.limit("30 per hour")
+    def adjust_part_stock(listing_id):
+        listing = Listing.query.filter_by(
+            id=listing_id, company_id=current_user.company_id, listing_type="part"
+        ).with_for_update().populate_existing().first_or_404()
+        company = Company.query.filter_by(id=current_user.company_id).with_for_update().populate_existing().first_or_404()
+        if company.verification_status != "verified" or listing.status not in ("published", "paused"):
+            abort(409, description="Hanya supplier terverifikasi yang dapat mengubah stok listing spare part aktif atau jeda.")
+        try:
+            raw_delta = request.form.get("quantity_delta", "").strip()
+            if not re.fullmatch(r"[+-]?\\d{1,7}", raw_delta):
+                raise ValueError("Perubahan stok harus bilangan bulat.")
+            delta = int(raw_delta)
+            reason = bounded_platform_text(request.form.get("reason"), "Alasan penyesuaian stok", 300, required=True)
+            if delta == 0 or abs(delta) > 1_000_000:
+                raise ValueError("Perubahan stok harus antara -1.000.000 dan 1.000.000, tidak boleh nol.")
+            before = int(listing.stock_qty or 0)
+            after = before + delta
+            if after < 0 or after > 10_000_000:
+                raise ValueError("Stok akhir tidak boleh negatif dan maksimal 10.000.000 unit.")
+        except ValueError as exc:
+            abort(400, description=str(exc))
+        listing.stock_qty = after
+        db.session.add(InventoryAdjustment(
+            listing_id=listing.id, company_id=company.id, actor_user_id=current_user.id,
+            quantity_before=before, quantity_delta=delta, quantity_after=after, reason=reason,
+        ))
+        db.session.add(AuditLog(actor_user_id=current_user.id, event="SPARE_PART_STOCK_ADJUSTED",
+            object_type="listing", object_id=listing.id,
+            details=f"Stok {before} -> {after}; delta {delta}; alasan: {reason}"[:500]))
+        db.session.commit()
+        flash(f"Stok {listing.title} diperbarui: {before} menjadi {after} unit.")
+        return redirect(url_for("supplier_inventory"))
+
 
     @app.route("/supplier/listing/new", methods=["GET", "POST"])
     @role_required("supplier")
