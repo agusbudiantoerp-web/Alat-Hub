@@ -24,6 +24,22 @@ services:
       timeout: 8s
       retries: 3
       start_period: 45s
+  mail-worker:
+    build: {context: ., dockerfile: Dockerfile}
+    restart: unless-stopped
+    command: ["sh", "-c", "while true; do flask --app wsgi process-mail-outbox --limit 50 || true; sleep 60; done"]
+    env_file: [.env]
+    environment:
+      FLASK_ENV: production
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
+      RATELIMIT_STORAGE_URI: redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}@redis:6379/0
+      CLAMAV_HOST: clamav
+      CLAMAV_PORT: "3310"
+    depends_on:
+      web: {condition: service_healthy}
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    networks: [backend]
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
