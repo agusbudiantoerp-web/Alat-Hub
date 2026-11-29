@@ -3051,6 +3051,27 @@ def test_order_delivery_and_buyer_goods_receipt_are_tracked(client, app):
     assert workspace.status_code == 200
     assert b"Pengiriman #"+str(delivery_id).encode() in workspace.data
 
+    from io import BytesIO
+    rejected_evidence = supplier_client.post(
+        f"/orders/{order_id}/deliveries/{delivery_id}/evidence",
+        data={"evidence_type": "arrival", "evidence": (BytesIO(b"not a pdf"), "bukti.pdf")},
+        content_type="multipart/form-data",
+    )
+    assert rejected_evidence.status_code == 400
+    uploaded_evidence = supplier_client.post(
+        f"/orders/{order_id}/deliveries/{delivery_id}/evidence",
+        data={"evidence_type": "arrival", "evidence": (BytesIO(b"%PDF-1.7 shipment proof"), "bukti-tiba.pdf")},
+        content_type="multipart/form-data",
+    )
+    assert uploaded_evidence.status_code == 302
+    with app.app_context():
+        evidence = DeliveryEvidence.query.filter_by(order_id=order_id).one()
+        evidence_id = evidence.id
+        assert evidence.evidence_type == "arrival"
+        assert evidence.content_type == "application/pdf"
+        assert AuditLog.query.filter_by(event="ORDER_DELIVERY_EVIDENCE_UPLOADED",
+            object_id=order_id).count() == 1
+
     finance_client = app.test_client()
     finance_login = finance_client.post("/login", data={
         "email": "delivery-finance@company.test",
@@ -3092,6 +3113,13 @@ def test_order_delivery_and_buyer_goods_receipt_are_tracked(client, app):
         data={"receipt_status": "partial", "notes": "Penerimaan kedua tidak boleh dibuat."},
     )
     assert duplicate.status_code == 409
+    buyer_evidence = client.get(f"/delivery-evidence/{evidence_id}")
+    assert buyer_evidence.status_code == 200
+    assert buyer_evidence.data == b"%PDF-1.7 shipment proof"
+    outsider = app.test_client()
+    register(outsider, "buyer", "delivery-outsider@company.test", "PT Delivery Outsider")
+    denied = outsider.get(f"/delivery-evidence/{evidence_id}")
+    assert denied.status_code == 404
 
 def test_warranty_claim_requires_buyer_supplier_workflow_and_records_history(client, app):
     register(client, "buyer", "warranty-buyer@company.test", "PT Warranty Buyer")
