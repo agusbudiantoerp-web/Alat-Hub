@@ -7,7 +7,7 @@ import os
 import pytest
 import app as app_module
 
-from app import AuditLog, CommissionLedger, Company, CompanyInvitation, CompanyServiceArea, Dispute, GoodsReceipt, Listing, Notification, Order, OrderDelivery, OrderDeliveryEvent, OrderDocument, OrderInvoice, OrderItem, OrderMessage, OrderUpdate, PaymentRecord, PaymentRefund, PlatformSetting, Quote, QuoteItem, RFQ, RFQItem, RFQInvitation, User, WarrantyClaim, WarrantyClaimEvent, create_app, db
+from app import AuditLog, CommissionLedger, Company, CompanyInvitation, CompanyServiceArea, Dispute, GoodsReceipt, Listing, Notification, Order, OrderDelivery, OrderDeliveryEvent, OrderDocument, OrderInvoice, OrderItem, OrderMessage, OrderUpdate, PaymentRecord, PaymentRefund, PlatformSetting, Quote, QuoteItem, RentalBooking, RFQ, RFQItem, RFQInvitation, User, WarrantyClaim, WarrantyClaimEvent, create_app, db
 
 
 @pytest.fixture()
@@ -4734,3 +4734,82 @@ def test_health_readiness_returns_ready_when_database_is_available(client):
     assert response.get_json() == {
         "status": "ok", "service": "alathub", "database": "ready"
     }
+
+
+def test_rental_booking_request_confirmation_and_capacity_conflict(client, app):
+    register(client, "buyer", "rental-buyer1@company.test", "PT Rental Buyer One")
+    register(client, "buyer", "rental-buyer2@company.test", "PT Rental Buyer Two")
+    register(client, "supplier", "rental-supplier@company.test", "PT Rental Supplier")
+    with app.app_context():
+        supplier = User.query.filter_by(email="rental-supplier@company.test").one()
+        buyer1 = User.query.filter_by(email="rental-buyer1@company.test").one()
+        buyer2 = User.query.filter_by(email="rental-buyer2@company.test").one()
+        supplier.company.verification_status = "verified"
+        buyer1.company.verification_status = "verified"
+        buyer2.company.verification_status = "verified"
+        listing = Listing(company_id=supplier.company_id, listing_type="rental",
+            title="Excavator Rental 20T", category="Excavator", description="Unit rental",
+            province="Kalimantan Timur", city="Balikpapan", stock_qty=2, status="published")
+        db.session.add(listing)
+        db.session.commit()
+        listing_id = listing.id
+
+    client.post("/logout")
+    client.post("/login", data={"email":"rental-buyer1@company.test","password":"correct-horse-battery-staple"})
+    first = client.post(f"/marketplace/listing/{listing_id}/rental-request", data={
+        "start_date":"2027-01-10","end_date":"2027-01-15","quantity":"2","buyer_note":"Lokasi proyek A"})
+    assert first.status_code == 302
+    with app.app_context():
+        booking = RentalBooking.query.one()
+        assert booking.status == "requested"
+        booking_id = booking.id
+
+    client.post("/logout")
+    client.post("/login", data={"email":"rental-supplier@company.test","password":"correct-horse-battery-staple"})
+    accepted = client.post(f"/supplier/rentals/{booking_id}/decision", data={"decision":"confirm"})
+    assert accepted.status_code == 302
+    with app.app_context():
+        assert db.session.get(RentalBooking, booking_id).status == "confirmed"
+
+    client.post("/logout")
+    client.post("/login", data={"email":"rental-buyer2@company.test","password":"correct-horse-battery-staple"})
+    second = client.post(f"/marketplace/listing/{listing_id}/rental-request", data={
+        "start_date":"2027-01-12","end_date":"2027-01-14","quantity":"1","buyer_note":"Proyek B"})
+    assert second.status_code == 302
+    with app.app_context():
+        second_booking = RentalBooking.query.filter_by(buyer_company_id=User.query.filter_by(
+            email="rental-buyer2@company.test").one().company_id).one()
+        second_id = second_booking.id
+
+    client.post("/logout")
+    client.post("/login", data={"email":"rental-supplier@company.test","password":"correct-horse-battery-staple"})
+    conflict = client.post(f"/supplier/rentals/{second_id}/decision", data={"decision":"confirm"})
+    assert conflict.status_code == 409
+    with app.app_context():
+        assert db.session.get(RentalBooking, second_id).status == "requested"
+
+
+def test_rental_booking_rejects_invalid_dates_and_cross_tenant_access(client, app):
+    register(client, "buyer", "rental-invalid-buyer@company.test", "PT Rental Invalid Buyer")
+    register(client, "supplier", "rental-invalid-supplier@company.test", "PT Rental Invalid Supplier")
+    with app.app_context():
+        buyer = User.query.filter_by(email="rental-invalid-buyer@company.test").one()
+        supplier = User.query.filter_by(email="rental-invalid-supplier@company.test").one()
+        buyer.company.verification_status = "verified"
+        supplier.company.verification_status = "verified"
+        listing = Listing(company_id=supplier.company_id, listing_type="rental", title="Truck rental",
+            category="Dump Truck", description="Rental truck", province="Kalimantan Timur",
+            city="Balikpapan", stock_qty=1, status="published")
+        db.session.add(listing)
+        db.session.commit()
+        listing_id = listing.id
+
+    client.post("/logout")
+    client.post("/login", data={"email":"rental-invalid-buyer@company.test","password":"correct-horse-battery-staple"})
+    invalid = client.post(f"/marketplace/listing/{listing_id}/rental-request", data={
+        "start_date":"2027-02-10","end_date":"2027-02-01","quantity":"1"})
+    assert invalid.status_code == 400
+    assert client.get("/supplier/rentals").status_code == 403
+    assert client.get("/rental-bookings").status_code == 200
+    with app.app_context():
+        assert RentalBooking.query.count() == 0
