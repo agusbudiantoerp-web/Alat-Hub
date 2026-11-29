@@ -2153,6 +2153,46 @@ def test_commission_rate_rejects_out_of_range_and_precision(client):
     assert admin_client.post("/admin/commission/rate", data={"rate_percent": "1.234"}).status_code == 400
 
 
+def test_admin_commission_ledger_is_paginated_and_clamps_page(client, app):
+    with app.app_context():
+        buyer_company = Company(name="PT Commission Page Buyer", province="DKI Jakarta", city="Jakarta")
+        supplier_company = Company(name="PT Commission Page Supplier", province="DKI Jakarta", city="Jakarta")
+        buyer = User(email="commission-page-buyer@company.test", role="buyer", company=buyer_company)
+        db.session.add_all([buyer_company, supplier_company, buyer])
+        db.session.flush()
+        for i in range(51):
+            rfq = RFQ(buyer_company_id=buyer_company.id, title=f"Commission page RFQ {i}",
+                category="Crane", description="Pagination fixture", quantity=1, unit="unit",
+                province="DKI Jakarta", city="Jakarta")
+            db.session.add(rfq)
+            db.session.flush()
+            quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+                unit_price=100000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
+            db.session.add(quote)
+            db.session.flush()
+            order = Order(rfq_id=rfq.id, quote_id=quote.id, buyer_company_id=buyer_company.id,
+                supplier_company_id=supplier_company.id, status="completed")
+            db.session.add(order)
+            db.session.flush()
+            db.session.add(CommissionLedger(order_id=order.id, supplier_company_id=supplier_company.id,
+                rate_bps=250, basis_amount=100000, commission_amount=2500, status="due"))
+        db.session.commit()
+
+    admin_client = app.test_client()
+    admin_client.post("/login", data={
+        "email": "admin@alathub.test", "password": "admin-password-very-long"
+    })
+    first = admin_client.get("/admin/commission")
+    second = admin_client.get("/admin/commission?page=2")
+    clamped = admin_client.get("/admin/commission?page=999")
+    assert first.status_code == second.status_code == clamped.status_code == 200
+    assert b"Menampilkan 50 dari 51 ledger" in first.data
+    assert b"Halaman 1 dari 2" in first.data
+    assert b"Menampilkan 1 dari 51 ledger" in second.data
+    assert b"Halaman 2 dari 2" in second.data
+    assert b"Halaman 2 dari 2" in clamped.data
+
+
 def test_admin_can_record_supplier_commission_receipt_once(client, app):
     with app.app_context():
         buyer_company = Company(name="PT Receipt Buyer", province="DKI Jakarta", city="Jakarta")
