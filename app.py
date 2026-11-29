@@ -5109,19 +5109,23 @@ def create_app(test_config=None):
     @app.get("/admin/verifications")
     @role_required("admin")
     def admin_company_verifications():
-        # Dedicated queue prevents pending companies being hidden by the
-        # general admin dashboard's 100-company cap or unrelated search filters.
-        companies = Company.query.filter(
-            Company.verification_status == "pending"
-        ).order_by(Company.created_at.asc(), Company.id.asc()).limit(500).all()
-        supplier_count = sum(
-            1 for company in companies
-            if any(member.role == "supplier" and member.is_active for member in company.users)
-        )
+        # Paginated, dedicated queue keeps every pending company reachable.
+        page_size = 50
+        try:
+            page_number = max(1, int(request.args.get("page", "1")))
+        except (TypeError, ValueError):
+            page_number = 1
+        pending_query = Company.query.filter(Company.verification_status == "pending")
+        total_pending = pending_query.count()
+        total_pages = max(1, (total_pending + page_size - 1) // page_size)
+        page_number = min(page_number, total_pages)
+        companies = pending_query.order_by(
+            Company.created_at.asc(), Company.id.asc()
+        ).offset((page_number - 1) * page_size).limit(page_size).all()
         body = """
         <section class="panel"><h1>Antrean Verifikasi Perusahaan</h1>
-        <p>Daftar khusus seluruh perusahaan yang berstatus menunggu verifikasi, terpisah dari filter pencarian dan daftar umum admin.</p>
-        <p><b>{{ companies|length }}</b> perusahaan menunggu verifikasi (maksimal 500 per tampilan).</p>
+        <p>Daftar khusus perusahaan berstatus menunggu verifikasi, terpisah dari daftar umum admin.</p>
+        <p><b>{{ total_pending }}</b> perusahaan menunggu verifikasi · Halaman {{ page_number }} dari {{ total_pages }} · {{ companies|length }} ditampilkan.</p>
         <p><a class="btn" href="/admin">Kembali ke Admin Control Center</a></p>
         {% for c in companies %}
         <article class="item"><h3>{{ c.name }}</h3>
@@ -5136,8 +5140,13 @@ def create_app(test_config=None):
         <label>Alasan penolakan</label><input name="reason" maxlength="400" required>
         <button class="secondary">Tolak perusahaan</button></form></article>
         {% else %}<p>Tidak ada perusahaan yang sedang menunggu verifikasi.</p>{% endfor %}
+        {% if total_pages > 1 %}<nav aria-label="Navigasi antrean verifikasi">
+        {% if page_number > 1 %}<a class="btn secondary" href="{{ url_for('admin_company_verifications', page=page_number - 1) }}">Sebelumnya</a>{% endif %}
+        {% if page_number < total_pages %}<a class="btn" href="{{ url_for('admin_company_verifications', page=page_number + 1) }}">Berikutnya</a>{% endif %}
+        </nav>{% endif %}
         </section>"""
-        return page("Verifikasi Perusahaan", body, companies=companies)
+        return page("Verifikasi Perusahaan", body, companies=companies,
+            total_pending=total_pending, page_number=page_number, total_pages=total_pages)
 
     @app.get("/admin")
     @role_required("admin")
