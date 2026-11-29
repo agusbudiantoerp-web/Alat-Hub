@@ -5216,9 +5216,18 @@ def test_suspended_company_member_cannot_read_order_or_private_delivery_evidence
             content_type="application/pdf",
             size_bytes=12,
         )
-        db.session.add(evidence)
+        document = OrderDocument(
+            order_id=order.id,
+            uploaded_by_user_id=supplier.id,
+            uploaded_by_company_id=supplier.company_id,
+            original_name="kontrak-uji.pdf",
+            storage_name="private-order-document.pdf",
+            document_type="Kontrak",
+            size_bytes=12,
+        )
+        db.session.add_all([evidence, document])
         db.session.commit()
-        order_id, evidence_id = order.id, evidence.id
+        order_id, evidence_id, document_id = order.id, evidence.id, document.id
 
     client.post("/logout")
     client.post("/login", data={
@@ -5230,6 +5239,8 @@ def test_suspended_company_member_cannot_read_order_or_private_delivery_evidence
         f"/orders/{order_id}/invoice",
         f"/orders/{order_id}/deliveries",
         f"/orders/{order_id}/dispute",
+        f"/orders/{order_id}/warranty",
+        f"/orders/{order_id}/documents/{document_id}",
         f"/delivery-evidence/{evidence_id}",
     ):
         response = client.get(path)
