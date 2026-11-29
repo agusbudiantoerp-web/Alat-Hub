@@ -2878,6 +2878,16 @@ def create_app(test_config=None):
           <article class="item"><b>Pengiriman #{{ delivery.id }} · {{ delivery.status }}</b>
           <p>Ekspedisi/armada: {{ delivery.carrier }} · Referensi: {{ delivery.tracking_reference or '—' }}</p>
           <p>Estimasi tiba: {{ delivery.estimated_arrival or 'Belum ditentukan' }}</p>
+          {% if is_supplier and current_user.company_role in ['owner', 'admin', 'procurement', 'staff'] and delivery.status in ['prepared', 'in_transit'] and not receipts.get(delivery.id) %}
+            <details><summary>Perbarui data pengiriman</summary>
+            <form method="post" action="/orders/{{ order.id }}/deliveries/{{ delivery.id }}/details">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <label>Ekspedisi / armada</label><input name="carrier" maxlength="100" value="{{ delivery.carrier }}" required>
+            <label>Nomor surat jalan / referensi internal</label><input name="tracking_reference" maxlength="120" value="{{ delivery.tracking_reference }}">
+            <label>Revisi estimasi tiba</label><input type="datetime-local" name="estimated_arrival" value="{{ delivery.estimated_arrival.strftime('%Y-%m-%dT%H:%M') if delivery.estimated_arrival else '' }}">
+            <label>Alasan perubahan</label><input name="note" maxlength="500" required>
+            <button>Simpan perubahan pengiriman</button></form></details>
+          {% endif %}
           {% if receipts.get(delivery.id) %}
             <p><b>Penerimaan: {{ receipts[delivery.id].receipt_status }}</b> · {{ receipts[delivery.id].received_at }}</p>
             <p>{{ receipts[delivery.id].notes }}</p>
@@ -2967,6 +2977,59 @@ def create_app(test_config=None):
             url_for("order_deliveries", order_id=order.id))
         db.session.commit()
         flash("Pengiriman berhasil dicatat.")
+        return redirect(url_for("order_deliveries", order_id=order.id))
+
+    @app.post("/orders/<int:order_id>/deliveries/<int:delivery_id>/details")
+    @role_required("supplier")
+    @company_role_required("owner", "admin", "procurement", "staff")
+    def update_order_delivery_details(order_id, delivery_id):
+        # Lock order then delivery, matching every other fulfillment mutation.
+        order = Order.query.filter_by(id=order_id).with_for_update().populate_existing().first_or_404()
+        delivery = OrderDelivery.query.filter_by(id=delivery_id, order_id=order.id).with_for_update().populate_existing().first()
+        if current_user.company_id != order.supplier_company_id:
+            abort(404)
+        if delivery is None:
+            abort(404)
+        if delivery.status not in ("prepared", "in_transit") or GoodsReceipt.query.filter_by(delivery_id=delivery.id).first():
+            abort(409, description="Data pengiriman tidak dapat diubah setelah barang tiba atau penerimaan dicatat.")
+        carrier = request.form.get("carrier", "").strip()
+        tracking = request.form.get("tracking_reference", "").strip()
+        eta_raw = request.form.get("estimated_arrival", "").strip()
+        note = request.form.get("note", "").strip()
+        try:
+            carrier = bounded_platform_text(carrier, "Nama pengangkut", 120, required=True)
+            tracking = bounded_platform_text(tracking, "Referensi pelacakan", 120) if tracking else ""
+            note = bounded_platform_text(note, "Alasan perubahan", 500, required=True)
+            eta = datetime.fromisoformat(eta_raw) if eta_raw else None
+            if eta and eta.tzinfo is None:
+                eta = eta.replace(tzinfo=timezone(timedelta(hours=7)))
+            if eta:
+                eta = eta.astimezone(timezone.utc)
+        except (ValueError, TypeError):
+            flash("Data pengiriman tidak valid atau mengandung kontak eksternal.")
+            return redirect(url_for("order_deliveries", order_id=order.id))
+        if not 2 <= len(carrier) <= 100 or len(tracking) > 120 or not note or (eta and eta <= utcnow()):
+            flash("Ekspedisi, referensi, alasan, atau estimasi tiba tidak valid.")
+            return redirect(url_for("order_deliveries", order_id=order.id))
+        previous = (delivery.carrier, delivery.tracking_reference, delivery.estimated_arrival)
+        updated = (carrier, tracking, eta)
+        if previous == updated:
+            flash("Tidak ada perubahan data pengiriman.")
+            return redirect(url_for("order_deliveries", order_id=order.id))
+        delivery.carrier = carrier
+        delivery.tracking_reference = tracking
+        delivery.estimated_arrival = eta
+        delivery.updated_at = utcnow()
+        db.session.add(OrderDeliveryEvent(delivery_id=delivery.id,
+            actor_user_id=current_user.id, event_type="delivery_details_updated",
+            from_status=delivery.status, to_status=delivery.status, note=note))
+        db.session.add(AuditLog(actor_user_id=current_user.id, event="ORDER_DELIVERY_DETAILS_UPDATED",
+            object_type="order", object_id=order.id, details=f"Data pengiriman #{delivery.id} diperbarui."))
+        notify_company(order.buyer_company_id, "Data pengiriman diperbarui",
+            f"Supplier memperbarui ekspedisi, referensi, atau estimasi tiba untuk order #{order.id}.",
+            url_for("order_deliveries", order_id=order.id))
+        db.session.commit()
+        flash("Data pengiriman berhasil diperbarui dan buyer telah diberi notifikasi.")
         return redirect(url_for("order_deliveries", order_id=order.id))
 
     @app.post("/orders/<int:order_id>/deliveries/<int:delivery_id>/status")
