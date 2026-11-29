@@ -4570,6 +4570,11 @@ def create_app(test_config=None):
                 continue
             rows.append({"dispute": dispute, "age_hours": age_hours,
                 "priority": "Prioritas tinggi" if age_hours >= 72 else ("Perlu perhatian" if age_hours >= 24 else "Normal")})
+        dispute_ids = [row["dispute"].id for row in rows]
+        messages = DisputeMessage.query.filter(DisputeMessage.dispute_id.in_(dispute_ids)).order_by(DisputeMessage.created_at.asc()).all() if dispute_ids else []
+        messages_by_dispute = {}
+        for message in messages:
+            messages_by_dispute.setdefault(message.dispute_id, []).append(message)
         body = """
         <section class="panel"><h1>Antrean Sengketa</h1>
         <p>Urutan paling lama lebih dahulu. Ambang 24/72 jam adalah indikator operasional internal, bukan SLA yang dijanjikan kepada pengguna.</p>
@@ -4584,13 +4589,15 @@ def create_app(test_config=None):
         <p>Ditampilkan maksimal 300 sengketa aktif.</p>
         {% for row in rows %}<article class="item"><b>Order #{{ row.dispute.order_id }} · {{ row.dispute.category }}</b>
         <p>Status: {{ row.dispute.status }} · Umur: <b>{{ row.age_hours }} jam</b> · {{ row.priority }}</p>
-        <p>{{ row.dispute.description }}</p>
+        <p>{{ row.dispute.description }}</p><h3>Diskusi peserta</h3>
+        {% for message in messages_by_dispute.get(row.dispute.id, []) %}<p><b>{% if message.author_company_id %}Peserta perusahaan{% else %}Tim AlatHub{% endif %}</b> · {{ message.created_at }}<br>{{ message.body }}</p>{% endfor %}
+        <form method="post" action="/disputes/{{ row.dispute.id }}/messages"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Tanggapan admin</label><textarea name="body" maxlength="3000" required></textarea><button>Kirim tanggapan</button></form>
         <form method="post" action="/admin/dispute/{{ row.dispute.id }}/resolve"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <select name="status"><option value="under_review">Dalam pemeriksaan</option><option value="resolved">Selesai</option><option value="rejected">Ditolak</option></select>
         <textarea name="resolution_note" placeholder="Catatan tindak lanjut / penyelesaian"></textarea><button>Perbarui sengketa</button></form></article>
         {% else %}<p>Tidak ada sengketa yang cocok dengan filter.</p>{% endfor %}
         </section>"""
-        return page("Antrean Sengketa", body, rows=rows, status_filter=status_filter, age_filter=age_filter)
+        return page("Antrean Sengketa", body, rows=rows, messages_by_dispute=messages_by_dispute, status_filter=status_filter, age_filter=age_filter)
 
     @app.get("/admin/verifications")
     @role_required("admin")
