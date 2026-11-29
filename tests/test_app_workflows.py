@@ -5490,3 +5490,56 @@ def test_rental_availability_rejects_invalid_date_range(client):
         'end_date': (start + timedelta(days=90)).isoformat(),
     })
     assert response.status_code == 400
+
+
+
+def test_buyer_rental_availability_uses_peak_confirmed_capacity(client, app):
+    register(client, 'supplier', 'rental-availability-supplier@company.test', 'PT Rental Availability')
+    register(client, 'buyer', 'rental-availability-buyer@company.test', 'PT Rental Availability Buyer')
+    with app.app_context():
+        supplier = User.query.filter_by(email='rental-availability-supplier@company.test').one()
+        supplier.company.verification_status = 'verified'
+        buyer = User.query.filter_by(email='rental-availability-buyer@company.test').one()
+        buyer.company.verification_status = 'verified'
+        listing = Listing(company_id=supplier.company_id, listing_type='rental',
+            title='Excavator 20 Ton', category='Excavator', description='Excavator rental',
+            province='Kalimantan Timur', city='Balikpapan', stock_qty=5, status='published')
+        db.session.add(listing)
+        db.session.flush()
+        start = date.today() + timedelta(days=10)
+        db.session.add(RentalBooking(listing_id=listing.id, buyer_company_id=buyer.company_id,
+            requested_by_user_id=buyer.id, start_date=start + timedelta(days=2),
+            end_date=start + timedelta(days=4), quantity=2, status='confirmed'))
+        db.session.commit()
+    response = client.get('/marketplace/rental-availability', query_string={
+        'start_date': start.isoformat(), 'end_date': (start + timedelta(days=6)).isoformat(),
+        'quantity': '4', 'province': 'Kalimantan Timur'})
+    assert response.status_code == 200
+    assert b'Excavator 20 Ton' in response.data
+    assert b'3 unit tersedia sepanjang rentang' in response.data
+    assert b'Unit tidak mencukupi' in response.data
+
+
+def test_buyer_rental_availability_excludes_pending_bookings(client, app):
+    register(client, 'supplier', 'rental-pending-supplier@company.test', 'PT Rental Pending')
+    register(client, 'buyer', 'rental-pending-buyer@company.test', 'PT Rental Pending Buyer')
+    with app.app_context():
+        supplier = User.query.filter_by(email='rental-pending-supplier@company.test').one()
+        supplier.company.verification_status = 'verified'
+        buyer = User.query.filter_by(email='rental-pending-buyer@company.test').one()
+        buyer.company.verification_status = 'verified'
+        start = date.today() + timedelta(days=12)
+        listing = Listing(company_id=supplier.company_id, listing_type='rental',
+            title='Bulldozer D6', category='Bulldozer', description='Rental bulldozer',
+            province='Jawa Barat', city='Bekasi', stock_qty=3, status='published')
+        db.session.add(listing)
+        db.session.flush()
+        db.session.add(RentalBooking(listing_id=listing.id, buyer_company_id=buyer.company_id,
+            requested_by_user_id=buyer.id, start_date=start, end_date=start + timedelta(days=2),
+            quantity=3, status='requested'))
+        db.session.commit()
+    response = client.get('/marketplace/rental-availability', query_string={
+        'start_date': start.isoformat(), 'end_date': (start + timedelta(days=2)).isoformat(),
+        'quantity': '3'})
+    assert response.status_code == 200
+    assert b'3 unit tersedia sepanjang rentang' in response.data
