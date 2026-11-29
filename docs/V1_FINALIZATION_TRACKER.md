@@ -13,7 +13,7 @@ This tracker is the release control document for the owner's requested GitHub-fi
 
 ## Important current limitations (do not advertise as completed)
 
-1. **No online payment gateway or escrow integration is evidenced in the current source.** Payment is a manual bank-transfer submission and admin verification workflow. Refund entries and commission settlement are records of bank operations, not automatic transfers.
+1. **Midtrans Snap checkout and signed webhook reconciliation are now integrated in source (migration 0015).** Buyer checkout creates a provider transaction; the webhook verifies SHA512 signature, fetches canonical provider status, checks order/payment identity, amount and IDR currency, records idempotent events, and only confirms `settlement` or accepted `capture`. This does not create escrow or automatic supplier payouts/refunds. Provider credentials, merchant approval, sandbox/live acceptance and operational webhook setup remain outstanding.
 2. **Rental booking is now implemented as a date-range request/confirmation workflow** (migration 0013): buyers request dates and unit counts, suppliers confirm/reject, overlapping confirmed bookings consume listing capacity, and buyers can cancel before the start date. A full visual calendar, rental-specific contract pricing (operator/BBM/overtime/mobilization), and signed handover/return documents remain outstanding.
 3. **Email delivery is limited/configurable** (company invitations); complete transactional email templates and deliverability for every lifecycle event are not confirmed.
 4. **Hostinger production deployment is not yet prepared or tested.** The current app is Flask and requires a Linux VPS environment for Python; production also requires PostgreSQL, shared Redis, private S3-compatible storage, reachable ClamAV, HTTPS, backup/restore, monitoring and secrets.
@@ -31,7 +31,7 @@ This tracker is the release control document for the owner's requested GitHub-fi
 
 ### B. Payments and money movement
 - [ ] Select a licensed/appropriate Indonesian payment provider and obtain merchant onboarding/API credentials outside Git.
-- [ ] Design provider adapter, signed webhook verification, idempotent event handling, payment state reconciliation, failure/retry handling and audit.
+- [x] Implement Midtrans Snap checkout, signed webhook verification, canonical status reconciliation, idempotent event ledger and payment audit (migration 0015; tests pending).\n- [ ] Complete provider sandbox acceptance, expiry/retry and refund reconciliation tests; configure production credentials only after merchant approval.
 - [ ] Confirm provider-supported refund and settlement model. Do not call the product escrow unless the legal/provider structure actually supports escrow.
 - [ ] Keep manual transfer mode clearly labelled as manual until gateway integration is configured and verified.
 
@@ -42,7 +42,7 @@ This tracker is the release control document for the owner's requested GitHub-fi
 - [ ] Add production domain, SEO metadata, sitemap/robots and accessible responsive layouts where missing.
 
 ### D. Engineering, security and operations
-- [ ] Run compile, all pytest suites, PostgreSQL 16 tests and migration upgrade on clean staging.
+- [ ] Run compile, all pytest suites, PostgreSQL 16 tests and migration upgrade on clean staging (schema gate now expects revision 0015).
 - [ ] Fix and rerun GitHub Actions only after runner allocation is available; inspect logs and preserve the true result.
 - [ ] Add/complete browser E2E acceptance covering buyer → supplier → admin → order → payment → fulfillment → dispute/refund/warranty.
 - [ ] Complete route-by-route authorization/CSRF/input/upload/tenant-isolation review and dependency scan.
@@ -145,3 +145,16 @@ This is a supplier operational monthly view, not yet a buyer-facing availability
 ### CI retry after rental contract and calendar changes (29 November 2026)
 
 The latest relevant workflow (`46235673551`, attempt 2) again failed before runner allocation. Both Python jobs have `runner_id=0` and zero steps. Therefore the new migration 0014, contract/handover routes, calendar route and tests remain unexecuted by CI. No code-test failure or pass can be inferred from this infrastructure outcome. Keep release status NO-GO until the workflow can allocate runners and all test commands complete.
+
+
+## Midtrans payment integration update (29 November 2026)
+
+Committed to `main`:
+- Buyer order detail now offers a separate Midtrans Snap checkout route; manual bank-transfer submission remains unchanged.
+- Checkout persists a pending payment attempt and provider transaction reference before redirecting to the provider. Browser return is never treated as payment confirmation.
+- Public webhook endpoint `POST /payments/midtrans/notification` is CSRF-exempt only for the provider callback, rate-limited, SHA512-signature verified, and reconciles each notification against Midtrans' canonical status API.
+- Provider order/payment IDs, amount and IDR currency are checked. Only `settlement` or `capture` with `fraud_status=accept` marks a payment verified.
+- `payment_gateway_event` stores hashed event keys and processing results for idempotency without retaining raw payment/card payloads.
+- Migration `0015_midtrans_payment_lifecycle` preserves all existing payment rows and adds nullable provider metadata.
+
+Activation requirements: set `MIDTRANS_SERVER_KEY` and `MIDTRANS_MODE`, configure the exact webhook URL in the Midtrans dashboard, complete sandbox checkout/notification tests, then obtain merchant approval before switching to production. The current integration does not provide escrow, automatic refunds, or supplier payouts. No credentials are stored in Git.
