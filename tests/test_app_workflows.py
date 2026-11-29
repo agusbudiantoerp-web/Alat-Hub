@@ -102,6 +102,17 @@ def test_registration_and_role_scoped_dashboard(client):
     assert client.get("/supplier/listing/new").status_code == 403
 
 
+def test_deactivated_company_member_cannot_read_dashboard_or_team(client, app):
+    register(client, "buyer", "inactive-dashboard@company.test", "PT Inactive Dashboard")
+    with app.app_context():
+        member = User.query.filter_by(email="inactive-dashboard@company.test").one()
+        member.company_member_active = False
+        db.session.commit()
+
+    assert client.get("/dashboard").status_code == 403
+    assert client.get("/company/team").status_code == 403
+
+
 def test_admin_moderation_reason_rejects_external_contact_details(client, app):
     with app.app_context():
         pending = Company(name="PT Pending Review", province="DKI Jakarta", city="Jakarta")
