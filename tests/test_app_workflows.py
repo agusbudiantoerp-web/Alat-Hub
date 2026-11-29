@@ -6041,6 +6041,10 @@ def test_admin_order_cancellation_releases_inventory_and_notifies_both_companies
             province="Jawa Barat", city="Bekasi")
         db.session.add_all([supplier_company, supplier, rfq])
         db.session.flush()
+        rfq_item = RFQItem(rfq_id=rfq.id, position=1, description="Filter",
+            quantity=2, unit="pcs")
+        db.session.add(rfq_item)
+        db.session.flush()
         quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
             unit_price=100000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
         db.session.add(quote)
@@ -6050,11 +6054,16 @@ def test_admin_order_cancellation_releases_inventory_and_notifies_both_companies
             province="Jawa Barat", city="Bekasi", stock_qty=2, status="published")
         db.session.add(listing)
         db.session.flush()
+        quote_item = QuoteItem(quote_id=quote.id, rfq_item_id=rfq_item.id, position=1,
+            description="Filter", quantity=2, unit="pcs", unit_price=100000,
+            line_total=200000, listing_id=listing.id)
+        db.session.add(quote_item)
+        db.session.flush()
         order = Order(rfq_id=rfq.id, quote_id=quote.id, buyer_company_id=buyer.company_id,
             supplier_company_id=supplier_company.id, status="created")
         db.session.add(order)
         db.session.flush()
-        reservation = OrderInventoryReservation(order_id=order.id, quote_item_id=None,
+        reservation = OrderInventoryReservation(order_id=order.id, quote_item_id=quote_item.id,
             listing_id=listing.id, quantity=2, status="reserved",
             expires_at=app_module.utcnow()+timedelta(hours=12))
         db.session.add(reservation)
@@ -6078,6 +6087,8 @@ def test_admin_order_cancellation_releases_inventory_and_notifies_both_companies
                 recipient_user_id=User.query.filter_by(company_id=company_id).first().id,
                 title="Status order diperbarui",
             ).count() == 1
+            recipient = User.query.filter_by(company_id=company_id).first()
             assert EmailOutbox.query.filter_by(
-                idempotency_key=f"order-status:{order_id}:cancelled"
+                recipient_email=recipient.email,
+                subject=f"Status order berubah · AlatHub #{order_id}",
             ).count() == 1
