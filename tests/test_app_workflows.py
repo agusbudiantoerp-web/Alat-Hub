@@ -6023,6 +6023,42 @@ def test_admin_company_verification_queue_is_paginated_and_only_shows_pending(cl
     assert invalid_page.status_code == 200
     assert b"Halaman 2 dari 2" in invalid_page.data
 
+
+def test_company_verification_requires_admin_and_pending_status(client, app):
+    register(client, "supplier", "verification-gate@company.test", "PT Verification Gate")
+    with app.app_context():
+        supplier = User.query.filter_by(email="verification-gate@company.test").one()
+        company_id = supplier.company_id
+        assert supplier.company.verification_status == "pending"
+
+    # A company owner cannot approve its own registration.
+    self_approval = client.post(f"/admin/company/{company_id}/verify")
+    assert self_approval.status_code == 403
+    with app.app_context():
+        assert db.session.get(Company, company_id).verification_status == "pending"
+
+    client.post("/logout")
+    admin_login = client.post("/login", data={
+        "email": "admin@alathub.test",
+        "password": "admin-password-very-long",
+    })
+    assert admin_login.status_code == 302
+    approval = client.post(f"/admin/company/{company_id}/verify")
+    assert approval.status_code == 302
+    with app.app_context():
+        company = db.session.get(Company, company_id)
+        assert company.verification_status == "verified"
+        assert AuditLog.query.filter_by(
+            event="COMPANY_VERIFIED", object_id=company_id
+        ).count() == 1
+
+    # A repeated approval cannot silently reprocess a non-pending company.
+    repeated = client.post(f"/admin/company/{company_id}/verify")
+    assert repeated.status_code == 409
+    with app.app_context():
+        assert db.session.get(Company, company_id).verification_status == "verified"
+
+
 def test_unverified_company_dashboards_explain_verification_gate(client, app):
     register(client, "buyer", "pending-dashboard-buyer@company.test", "PT Pending Dashboard Buyer")
     with app.app_context():
