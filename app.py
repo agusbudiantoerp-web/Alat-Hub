@@ -2778,10 +2778,10 @@ def create_app(test_config=None):
         {% for refund in refunds %}<article class="item"><b>Rp {{ refund.amount }}</b> · Referensi transfer {{ refund.transaction_reference }} · {{ refund.created_at }}<p>{{ refund.admin_note }}</p></article>{% endfor %}
         {% endif %}
         {% if current_user.role == 'buyer' and current_user.company_role in ['owner', 'admin', 'finance'] and not payment_locked and order.status != 'cancelled' %}
-        <form method="post" action="/orders/{{ order.id }}/payments/midtrans" class="item">
+        {% if midtrans_enabled %}<form method="post" action="/orders/{{ order.id }}/payments/midtrans" class="item">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <p>Checkout online melalui Midtrans (tersedia setelah merchant AlatHub mengaktifkan kredensial).</p>
-        <button>Bayar online via Midtrans</button></form>
+        <p>Checkout online melalui Midtrans.</p>
+        <button>Bayar online via Midtrans</button></form>{% endif %}
         <form method="post" action="/orders/{{ order.id }}/payments" class="item">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>Referensi transfer bank (unggah dokumen bertipe persis “Bukti transfer” pada bagian dokumen order terlebih dahulu)</label>
@@ -2829,7 +2829,7 @@ def create_app(test_config=None):
         {% if current_user.company_role in ['owner', 'admin', 'procurement'] and order.status in ['created','supplier_confirmed'] %}<button name="status" value="cancelled">Batalkan order</button>{% endif %}
         </form>{% endif %}</div>
         """
-        return page("Detail Order", body, order=order, quote=quote, timeline=timeline, updates=updates, documents=documents, messages=messages, commission=CommissionLedger.query.filter_by(order_id=order.id).first(), payment=PaymentRecord.query.filter_by(order_id=order.id).order_by(PaymentRecord.created_at.desc()).first(), payment_locked=PaymentRecord.query.filter(PaymentRecord.order_id == order.id, PaymentRecord.status.in_(("submitted", "verified"))).first(), refunds=refunds)
+        return page("Detail Order", body, order=order, quote=quote, timeline=timeline, updates=updates, documents=documents, messages=messages, commission=CommissionLedger.query.filter_by(order_id=order.id).first(), payment=PaymentRecord.query.filter_by(order_id=order.id).order_by(PaymentRecord.created_at.desc()).first(), payment_locked=PaymentRecord.query.filter(PaymentRecord.order_id == order.id, PaymentRecord.status.in_(("submitted", "verified"))).first(), midtrans_enabled=bool(app.config.get("MIDTRANS_SERVER_KEY")), refunds=refunds)
 
     @app.post("/buyer/quote/<int:quote_id>/decision")
     @role_required("buyer")
