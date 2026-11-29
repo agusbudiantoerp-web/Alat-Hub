@@ -1,0 +1,61 @@
+# AlatHub V1 — Release Readiness Snapshot
+
+Tanggal pemeriksaan: 29 November 2026  
+Branch: `main`  
+Commit yang diperiksa: `5b2de4f915ed51f6b88facfd734ee2b5f1f05402`
+
+Dokumen ini merangkum status source dan prasyarat rilis. Keberadaan implementasi di repository bukan bukti bahwa alur telah lulus pengujian atau siap menerima transaksi publik.
+
+## 1. Fitur yang sudah tersedia di source
+
+| Area | Implementasi pada source | Batas verifikasi |
+|---|---|---|
+| Akun & perusahaan | Registrasi, login, tim perusahaan, undangan, status compliance, moderasi admin | Uji role dan race PostgreSQL masih wajib |
+| Marketplace | Listing alat berat, dump truck, dan suku cadang; detail listing publik; foto privat; cakupan layanan | Uji browser desktop/mobile dan tenant isolation |
+| RFQ & quotation | RFQ buyer, invitation supplier, quote multi-item, revisi, award, snapshot order | E2E dan concurrency acceptance belum lulus |
+| Rental | Permintaan tanggal, kapasitas unit, konfirmasi supplier, pencarian availability, pembatalan, tarif harian/mingguan/bulanan, serah-terima/pengembalian dan bukti privat | Calendar UX, acceptance PostgreSQL, kontrak bisnis tetap perlu |
+| Stok suku cadang | Reservasi saat award quote, ledger penyesuaian, expiry 24 jam dan pelepasan stok saat pembatalan | Uji concurrency dan rekonsiliasi stok fisik |
+| Order & fulfillment | Invoice, dokumen privat, pengiriman, penerimaan, dispute, diskusi, garansi, audit | E2E lintas buyer/supplier/admin belum tersertifikasi |
+| Pembayaran | Integrasi Midtrans Snap dan webhook bertanda tangan, rekonsiliasi status kanonik, idempotency; pencatatan manual tetap tersedia | Merchant onboarding, credential, sandbox acceptance, konfigurasi webhook dan refund operations |
+| Notifikasi | Notifikasi in-app dan transactional email outbox, worker, retry dan dead-letter admin | SMTP/provider dan deliverability harus diuji |
+| SEO publik | Meta description, Open Graph dasar, canonical, robots dan sitemap | Domain resmi dan crawl/indexing setelah deploy |
+| Deployment | Docker Compose untuk Hostinger VPS: web, PostgreSQL, Redis, ClamAV, Caddy; preflight dan runbook | Belum dijalankan di VPS nyata; DNS, HTTPS, storage, secrets, backup dan restore belum diverifikasi |
+
+## 2. Kondisi CI yang teramati
+
+Workflow terbaru: [GitHub Actions run 46249119130](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46249119130).
+
+Pada retry attempt 2, kedua job matrix (Python 3.11 dan 3.12) berakhir sebelum langkah pertama:
+- `runner_id=0`
+- `steps=[]`
+- tidak ada langkah compile, migration, schema check, atau pytest yang dijalankan.
+
+Ini adalah kegagalan alokasi runner GitHub Actions, bukan hasil test aplikasi. Status seluruh test tetap **UNVERIFIED**. Jangan menandai CI lulus atau menyimpulkan ada bug aplikasi hanya dari run tersebut.
+
+## 3. Blocker sebelum produksi
+
+1. Pulihkan alokasi GitHub-hosted runner atau jalankan workflow identik pada runner Linux terkontrol; semua langkah wajib hijau.
+2. Jalankan migration upgrade dua kali pada database PostgreSQL staging kosong dan verifikasi revision serta constraints.
+3. Jalankan seluruh pytest pada SQLite dan PostgreSQL 16, termasuk uji concurrency dan cross-tenant authorization.
+4. Jalankan browser E2E buyer → supplier → admin → RFQ/quote → order → payment → fulfillment → dispute/refund/warranty.
+5. Provision Hostinger **VPS** (bukan shared hosting standar untuk aplikasi Flask ini), domain/DNS, HTTPS, firewall, PostgreSQL, Redis, ClamAV, private S3-compatible storage dan monitoring.
+6. Uji backup PostgreSQL + object storage dan restore ke environment terpisah.
+7. Konfigurasikan SMTP dan uji email; konfigurasikan Midtrans sandbox dan webhook sebelum mengaktifkan payment gateway.
+8. Selesaikan privacy policy, terms buyer/supplier, payment/refund/commission terms, data retention, support contact dan prosedur eskalasi sengketa.
+9. Buat admin pertama melalui prosedur interaktif; jangan gunakan akun demo/default untuk production.
+10. Lakukan staging smoke test dan minta persetujuan owner/operator sebelum production release.
+
+## 4. Batasan yang wajib dikomunikasikan
+
+- Midtrans integration di source tidak berarti merchant telah disetujui atau transaksi live telah diuji.
+- Integrasi ini bukan escrow dan tidak menyediakan automatic supplier payout.
+- Refund tetap mengikuti prosedur dan kemampuan provider/merchant yang telah disetujui; jangan menjanjikan refund otomatis sebelum acceptance.
+- Contact guard berbasis teks bukan jaminan anti-bypass; OCR/QR dan analisis konten gambar belum tersedia.
+- SMS/push notification belum tersedia; notifikasi in-app dan email outbox tersedia sesuai konfigurasi.
+- Deployment scaffold belum berarti aplikasi sudah online di Hostinger.
+
+## 5. Keputusan rilis
+
+**NO-GO untuk production publik pada commit yang diperiksa.**
+
+Perubahan source selanjutnya dapat terus diintegrasikan ke `main`, tetapi status GO hanya boleh diberikan setelah seluruh blocker di atas memiliki bukti eksekusi, hasil staging, dan persetujuan operator. Pertahankan data existing; backup dan review schema wajib sebelum migrasi database yang sudah berisi data.
