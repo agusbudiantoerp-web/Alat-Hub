@@ -21,12 +21,15 @@ required_tables = {
     "payment_refund",
     "payment_gateway_event",
     "email_outbox",
+    "order_inventory_reservation",
     "company_invitation",
     "rental_booking",
     "alembic_version",
 }
 required_user_columns = {"company_role", "company_member_active"}
 required_payment_columns = {"provider_order_id", "provider_redirect_url", "provider_mode", "paid_at"}
+required_inventory_reservation_columns = {"order_id", "quote_item_id", "listing_id", "quantity", "status", "created_at", "released_at"}
+required_quote_item_columns = {"listing_id"}
 required_email_outbox_columns = {"idempotency_key", "recipient_email", "subject", "body", "status", "attempt_count", "next_attempt_at", "sent_at", "last_error", "created_at"}
 required_gateway_event_columns = {"event_key", "payment_id", "provider_order_id", "provider_status", "processing_result", "received_at", "processed_at"}
 required_rental_columns = {"daily_rate", "mobilization_fee", "demobilization_fee", "operator_included", "fuel_included", "contract_terms", "handover_at", "handover_notes", "returned_at", "return_notes"}
@@ -34,6 +37,8 @@ required_indexes = {
     "payment_refund": {"uq_payment_refund_transaction_reference_normalized"},
     "payment_record": {"ix_payment_record_provider_order_id"},
     "email_outbox": {"ix_email_outbox_idempotency_key", "ix_email_outbox_due"},
+    "quote_item": {"ix_quote_item_listing_id"},
+    "order_inventory_reservation": {"ix_order_inventory_reservation_order_id", "ix_order_inventory_reservation_quote_item_id", "ix_order_inventory_reservation_listing_id"},
     "payment_gateway_event": {"ix_payment_gateway_event_event_key", "ix_payment_gateway_event_payment_id", "ix_payment_gateway_event_provider_order_id"},
     "company_invitation": {
         "uq_company_invitation_token_hash",
@@ -59,6 +64,16 @@ with engine.connect() as connection:
     if missing_payment_columns:
         raise SystemExit(f"Missing Midtrans payment columns: {missing_payment_columns}")
 
+    quote_item_columns = {column["name"] for column in inspector.get_columns("quote_item")}
+    missing_quote_item_columns = sorted(required_quote_item_columns - quote_item_columns)
+    if missing_quote_item_columns:
+        raise SystemExit(f"Missing quote inventory link columns: {missing_quote_item_columns}")
+
+    reservation_columns = {column["name"] for column in inspector.get_columns("order_inventory_reservation")}
+    missing_reservation_columns = sorted(required_inventory_reservation_columns - reservation_columns)
+    if missing_reservation_columns:
+        raise SystemExit(f"Missing inventory reservation columns: {missing_reservation_columns}")
+
     email_columns = {column["name"] for column in inspector.get_columns("email_outbox")}
     missing_email_columns = sorted(required_email_outbox_columns - email_columns)
     if missing_email_columns:
@@ -82,10 +97,10 @@ with engine.connect() as connection:
             raise SystemExit(f"Missing indexes on {table}: {missing}")
 
     revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    if revision != "0016_transactional_email_outbox":
+    if revision != "0017_spare_part_inventory_reservations":
         raise SystemExit(f"Unexpected Alembic revision: {revision!r}")
 
 print("PostgreSQL migration schema check: PASS")
 print(f"Alembic revision: {revision}")
 print(f"Verified tables: {', '.join(sorted(required_tables - {'alembic_version'}))}")
-print("Verified company-member, rental contract/handover, Midtrans payment/webhook and transactional email outbox schema, plus required indexes.")
+print("Verified company-member, rental contract/handover, Midtrans payment/webhook and transactional email outbox and spare-part inventory reservation schema, plus required indexes.")
