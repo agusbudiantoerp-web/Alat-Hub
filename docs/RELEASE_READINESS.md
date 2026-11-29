@@ -109,3 +109,11 @@ Midtrans adapter now rejects non-object provider responses, non-string tokens/re
 
 
 The PostgreSQL schema acceptance script now requires Alembic revision `0025_commission_receipt_reference_guard` and verifies the commission-ledger reference index. This prevents a successful migration run from being mistaken for a complete schema rollout when the latest guard is absent.
+
+
+### Suspended company-member access control — 29 November 2026
+
+- Added a shared active-membership guard to company-role decorators and in-route permission checks. Suspended buyer/supplier members can no longer use role-gated company workflows.
+- Added explicit active-membership checks to participant reads of order details, proforma invoices, delivery workspaces, private delivery evidence, private order documents, warranty claims, and order disputes. Admin access remains separate.
+- Added regression coverage that disables a buyer company member and verifies denial across the order workspace and private evidence/document endpoints.
+- This is application-level authorization hardening; execute the full regression suite and PostgreSQL-backed checks before production release.
