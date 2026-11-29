@@ -77,3 +77,30 @@ def test_checkout_rejects_invalid_order_and_missing_provider_secret():
     with pytest.raises(PaymentGatewayError, match="belum dikonfigurasi"):
         create_snap_checkout(order_id="1", payment_id=1, amount=1000,
             item_name="x", customer_email="a@b.test", config={})
+
+
+def test_notification_must_match_canonical_provider_status():
+    from services.payment_gateway import notification_matches_provider
+    webhook = {"order_id":"AH-17-P4","gross_amount":"10000.00"}
+    status = {"order_id":"AH-17-P4","gross_amount":"10000.00","transaction_status":"settlement"}
+    assert notification_matches_provider(webhook, status)
+    status["gross_amount"] = "9999.00"
+    assert not notification_matches_provider(webhook, status)
+
+
+def test_status_lookup_uses_api_host_and_auth_and_checks_order_id(monkeypatch):
+    captured = {}
+    class Response:
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def read(self, size): return b'{"order_id":"AH-17-P4","gross_amount":"10000.00","transaction_status":"settlement"}'
+    def fake_urlopen(request, timeout):
+        captured["url"] = request.full_url
+        captured["auth"] = request.get_header("Authorization")
+        return Response()
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    from services.payment_gateway import fetch_midtrans_status
+    status = fetch_midtrans_status("AH-17-P4", config={"MIDTRANS_SERVER_KEY":"secret","MIDTRANS_MODE":"sandbox"})
+    assert captured["url"] == "https://api.sandbox.midtrans.com/v2/AH-17-P4/status"
+    assert captured["auth"] == "Basic " + base64.b64encode(b"secret:").decode()
+    assert status["transaction_status"] == "settlement"
