@@ -6785,3 +6785,53 @@ def test_company_admin_cannot_invite_peer_admin(client, app):
         assert CompanyInvitation.query.filter_by(
             email="second-company-admin@company.test"
         ).count() == 0
+
+
+def test_legacy_admin_invitation_from_company_admin_is_revoked_on_acceptance(client, app):
+    import re
+    import hashlib
+
+    register(client, "buyer", "legacy-owner@company.test", "PT Legacy Invitation")
+    owner_invite = client.post("/company/team/invite", data={
+        "email": "legacy-admin@company.test", "company_role": "admin",
+    }, follow_redirects=True)
+    match = re.search(
+        r"http://localhost/company/invitation/([A-Za-z0-9_-]+)",
+        owner_invite.get_data(as_text=True),
+    )
+    assert match
+    admin_client = app.test_client()
+    assert admin_client.post(
+        f"/company/invitation/{match.group(1)}",
+        data={"password": "legacy-admin-password-long"},
+    ).status_code == 302
+
+    legacy_token = "legacy-admin-grant-created-before-policy-change"
+    with app.app_context():
+        admin = User.query.filter_by(email="legacy-admin@company.test").one()
+        invitation = CompanyInvitation(
+            company_id=admin.company_id,
+            invited_by_user_id=admin.id,
+            email="legacy-second-admin@company.test",
+            company_role="admin",
+            token_hash=hashlib.sha256(legacy_token.encode("utf-8")).hexdigest(),
+            expires_at=app_module.utcnow() + app_module.timedelta(days=2),
+        )
+        db.session.add(invitation)
+        db.session.commit()
+        invitation_id = invitation.id
+
+    invitee = app.test_client()
+    response = invitee.post(
+        f"/company/invitation/{legacy_token}",
+        data={"password": "legacy-invitee-password-long"},
+    )
+    assert response.status_code == 404
+    with app.app_context():
+        invitation = db.session.get(CompanyInvitation, invitation_id)
+        assert invitation.status == "revoked"
+        assert User.query.filter_by(email="legacy-second-admin@company.test").first() is None
+        assert AuditLog.query.filter_by(
+            event="COMPANY_INVITATION_REVOKED",
+            object_id=invitation_id,
+        ).count() == 1
