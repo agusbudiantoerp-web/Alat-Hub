@@ -16,7 +16,7 @@ from functools import wraps
 
 import click
 
-from flask import Flask, Response, abort, flash, redirect, render_template_string, request, url_for, send_file
+from flask import Flask, Response, abort, flash, redirect, render_template_string, request, url_for, send_file, current_app
 from flask_login import LoginManager, UserMixin, current_user, login_required, login_user, logout_user
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
@@ -868,6 +868,7 @@ def create_app(test_config=None):
         RATELIMIT_STORAGE_URI=os.getenv("RATELIMIT_STORAGE_URI", "memory://"),
         MIDTRANS_SERVER_KEY=os.getenv("MIDTRANS_SERVER_KEY", ""),
         MIDTRANS_MODE=os.getenv("MIDTRANS_MODE", "sandbox"),
+        PUBLIC_BASE_URL=os.getenv("PUBLIC_BASE_URL", "").rstrip("/"),
     )
     if test_config:
         app.config.update(test_config)
@@ -898,6 +899,8 @@ def create_app(test_config=None):
             raise RuntimeError("Production wajib mengonfigurasi bucket object storage privat beserta access key dan secret key; penyimpanan lokal tidak tahan restart/ephemeral hosting.")
         if not app.config.get("CLAMAV_HOST"):
             raise RuntimeError("Production wajib mengonfigurasi CLAMAV_HOST untuk pemindaian malware dokumen.")
+        if not (app.config.get("PUBLIC_BASE_URL") or "").startswith("https://"):
+            raise RuntimeError("PUBLIC_BASE_URL wajib berupa URL HTTPS resmi AlatHub untuk tautan email transaksional.")
 
     # Trust only the single HTTPS reverse proxy in front of the production app.
     # This ensures url_for(..., _external=True) emits HTTPS invitation links and
@@ -4518,7 +4521,7 @@ def create_app(test_config=None):
         ).order_by(EmailOutbox.id.asc()).limit(limit).all()
         for queued in pending:
             row = EmailOutbox.query.filter_by(id=queued.id).with_for_update().populate_existing().first()
-            if row is None or row.status not in ("pending", "retry") or row.next_attempt_at > utcnow():
+            if row is None or row.status not in ("pending", "retry") or is_future_utc(row.next_attempt_at):
                 db.session.rollback()
                 continue
             try:
