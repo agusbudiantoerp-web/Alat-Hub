@@ -5753,6 +5753,23 @@ def test_rental_handover_evidence_is_private_scanned_and_tenant_scoped(client, a
     assert buyer_condition.status_code == 302
     with app.app_context():
         assert RentalEvidence.query.filter_by(rental_booking_id=booking_id, evidence_type="condition").count() == 1
+        booking = db.session.get(RentalBooking, booking_id)
+        booking.status = "completed"
+        booking.returned_at = app_module.utcnow()
+        booking.return_notes = "Unit kembali dan diperiksa."
+        db.session.commit()
+    client.post("/logout")
+    client.post("/login", data={"email":"rental-evidence-supplier@company.test",
+        "password":"correct-horse-battery-staple"})
+    return_page = client.get("/supplier/rentals")
+    assert return_page.status_code == 200
+    return_upload = client.post(f"/rental-bookings/{booking_id}/evidence", data={
+        "evidence_type":"return", "evidence":(BytesIO(b"%PDF-1.7 return condition"), "return.pdf")})
+    assert return_upload.status_code == 302
+    with app.app_context():
+        assert RentalEvidence.query.filter_by(rental_booking_id=booking_id, evidence_type="return").count() == 1
+        assert AuditLog.query.filter_by(event="RENTAL_EVIDENCE_UPLOADED",
+            object_type="rental_booking", object_id=booking_id).count() == 2
     client.post("/logout")
     client.post("/login", data={"email":"rental-evidence-outsider@company.test",
         "password":"correct-horse-battery-staple"})
