@@ -245,3 +245,8 @@ Committed to `main`:
 - Workflow tests cover successful receipt, negative-stock rejection and cross-tenant denial. PostgreSQL schema gate now requires migration 0019 and its indexes.
 
 Validation remains pending: GitHub Actions must execute the new tests and migration gate on a real runner. Inventory adjustment does not bypass order reservations; suppliers should reconcile physical stock and open reservations before recording a correction. Release status remains NO-GO until CI and staging acceptance pass.
+
+
+## CI observation for inventory ledger revision (29 November 2026)
+
+Workflow run [46238997666](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46238997666) for the revision adding migration 0019 ended in failure with both matrix jobs reporting zero executed steps. The failed jobs were re-queued once; this is not a passing test result. The supplier inventory workflow tests and PostgreSQL migration gate remain unexecuted until GitHub allocates runners and reports actual steps.
