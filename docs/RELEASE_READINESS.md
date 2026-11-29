@@ -91,3 +91,11 @@ Midtrans adapter now rejects non-object provider responses, non-string tokens/re
 
 - The admin transactional-email queue now paginates at 50 rows per page. Status filters are retained while navigating; total count, page count, invalid page handling, and exclusion of records outside the selected status are covered by a regression test. Email content remains hidden in the admin list.
 - Source and regression test are committed. Test execution remains unverified until the GitHub Actions runner issue is resolved.
+
+
+### Commission receipt reconciliation guard — 29 November 2026
+
+- Admin commission settlement now normalizes bank references (trim and collapse whitespace) and rejects a reference already recorded as paid on another commission ledger.
+- A database-level case-insensitive unique expression index protects concurrent settlement attempts; the index applies only to paid rows with non-empty references, so pending, waived, and legacy blank references do not block one another.
+- Migration 0025 checks legacy paid-reference collisions before creating the index. If duplicate historical references exist, deployment stops with an actionable error; reconcile those records before retrying.
+- Added workflow and database-constraint regression tests. Execution remains unverified until GitHub Actions obtains a runner.
