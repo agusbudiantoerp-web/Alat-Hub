@@ -2198,6 +2198,88 @@ def test_admin_can_record_supplier_commission_receipt_once(client, app):
         assert AuditLog.query.filter_by(event="COMMISSION_MARKED_PAID",
             object_type="order", object_id=order_id).count() == 1
 
+def test_commission_receipt_reference_cannot_be_reused_across_ledgers(client, app):
+    with app.app_context():
+        buyer_company = Company(name="PT Commission Ref Buyer", province="DKI Jakarta", city="Jakarta")
+        supplier_company = Company(name="PT Commission Ref Supplier", province="DKI Jakarta", city="Jakarta")
+        buyer = User(email="commission-ref-buyer@company.test", role="buyer", company=buyer_company)
+        buyer.set_password("correct-horse-battery-staple")
+        rfqs = [
+            RFQ(buyer_company=buyer_company, title=f"Commission reference RFQ {i}",
+                category="Crane", description="Commission reference test", quantity=1,
+                unit="unit", province="DKI Jakarta", city="Jakarta")
+            for i in range(2)
+        ]
+        db.session.add_all([buyer_company, supplier_company, buyer, *rfqs])
+        db.session.flush()
+        ledgers = []
+        for rfq in rfqs:
+            quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+                unit_price=2000000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
+            db.session.add(quote)
+            db.session.flush()
+            order = Order(rfq_id=rfq.id, quote_id=quote.id, buyer_company_id=buyer_company.id,
+                supplier_company_id=supplier_company.id, status="completed")
+            db.session.add(order)
+            db.session.flush()
+            ledger = CommissionLedger(order_id=order.id, supplier_company_id=supplier_company.id,
+                rate_bps=250, basis_amount=2000000, commission_amount=50000, status="due")
+            db.session.add(ledger)
+            db.session.flush()
+            ledgers.append(ledger.id)
+        db.session.commit()
+
+    admin_client = app.test_client()
+    admin_client.post("/login", data={
+        "email": "admin@alathub.test", "password": "admin-password-very-long"
+    })
+    first = admin_client.post(f"/admin/commission/{ledgers[0]}/mark-paid", data={
+        "payment_reference": " BANK-COMMISSION-REF-001 "
+    })
+    assert first.status_code == 302
+    duplicate = admin_client.post(f"/admin/commission/{ledgers[1]}/mark-paid", data={
+        "payment_reference": "bank-commission-ref-001"
+    })
+    assert duplicate.status_code == 409
+    with app.app_context():
+        rows = [db.session.get(CommissionLedger, ledger_id) for ledger_id in ledgers]
+        assert [row.status for row in rows] == ["paid", "due"]
+        assert rows[0].payment_reference == "BANK-COMMISSION-REF-001"
+        assert rows[1].payment_reference in (None, "")
+
+
+def test_commission_paid_reference_is_unique_at_database_layer(app):
+    with app.app_context():
+        buyer_company = Company(name="PT Commission Index Buyer", province="DKI Jakarta", city="Jakarta")
+        supplier_company = Company(name="PT Commission Index Supplier", province="DKI Jakarta", city="Jakarta")
+        buyer = User(email="commission-index-buyer@company.test", role="buyer", company=buyer_company)
+        rfq = RFQ(buyer_company=buyer_company, title="Commission index RFQ", category="Crane",
+            description="Commission reference index", quantity=1, unit="unit",
+            province="DKI Jakarta", city="Jakarta")
+        db.session.add_all([buyer_company, supplier_company, buyer, rfq])
+        db.session.flush()
+        ledgers = []
+        for i in range(2):
+            quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+                unit_price=100000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
+            db.session.add(quote)
+            db.session.flush()
+            order = Order(rfq_id=rfq.id, quote_id=quote.id, buyer_company_id=buyer_company.id,
+                supplier_company_id=supplier_company.id, status="completed")
+            db.session.add(order)
+            db.session.flush()
+            ledger = CommissionLedger(order_id=order.id, supplier_company_id=supplier_company.id,
+                rate_bps=250, basis_amount=100000, commission_amount=2500,
+                status="paid", payment_reference=("BANK-REF-A" if i == 0 else "bank-ref-a"))
+            db.session.add(ledger)
+            ledgers.append(ledger)
+            if i == 0:
+                db.session.flush()
+        with pytest.raises(IntegrityError):
+            db.session.flush()
+        db.session.rollback()
+
+
 def test_commission_settlement_rejects_ledger_supplier_mismatch(client, app):
     with app.app_context():
         buyer_company = Company(name="PT Ledger Guard Buyer", province="DKI Jakarta", city="Jakarta")
