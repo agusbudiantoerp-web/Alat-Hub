@@ -114,3 +114,13 @@
 - Regression coverage added for mismatched provider status code, transaction status, and currency.
 - Implementation commit: `4f3b9db5b293503583689fd020aabc0e02984002`; regression commit: `02d71c6f0287d70dca8c3c20fca0d3dc9a7e8050`.
 - CI execution remains unverified because GitHub Actions jobs continue failing before runner allocation. Do not treat committed tests as passed.
+
+
+### Midtrans provider response validation — 29 November 2026
+
+- Checkout responses must be JSON objects with a non-empty string token and redirect URL.
+- Redirects must use HTTPS on the exact host for the configured environment (sandbox or production), with no credentials, fragment, or nonstandard port. A sandbox deployment cannot redirect a user to the production Snap host and vice versa.
+- Status lookup responses must be JSON objects whose `order_id` exactly matches the requested provider transaction.
+- Regression tests cover cross-environment URLs, nonstandard ports, userinfo, fragments, and non-object JSON responses.
+- Implementation commits: `5cb06a26bb9417b995aaa41db8175e30447d90c5`, `6d7f676a11eb11620ba7ea85619fdeef545eab65`; tests: `51ee45e8ca12020dda44f0eae70e73d4b8b6bd74`.
+- Tests remain unexecuted until GitHub Actions runner allocation is restored.
