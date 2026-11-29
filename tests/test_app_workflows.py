@@ -5748,6 +5748,11 @@ def test_rental_handover_evidence_is_private_scanned_and_tenant_scoped(client, a
     assert private_download.status_code == 200
     assert private_download.headers.get("Cache-Control") == "private, no-store"
     assert private_download.headers.get("X-Content-Type-Options") == "nosniff"
+    buyer_condition = client.post(f"/rental-bookings/{booking_id}/evidence", data={
+        "evidence_type":"condition", "evidence":(BytesIO(b"%PDF-1.7 buyer condition"), "condition.pdf")})
+    assert buyer_condition.status_code == 302
+    with app.app_context():
+        assert RentalEvidence.query.filter_by(rental_booking_id=booking_id, evidence_type="condition").count() == 1
     client.post("/logout")
     client.post("/login", data={"email":"rental-evidence-outsider@company.test",
         "password":"correct-horse-battery-staple"})
