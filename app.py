@@ -1763,6 +1763,7 @@ def create_app(test_config=None):
     @app.get("/notifications")
     @login_required
     def notifications():
+        require_active_company_membership()
         records = Notification.query.filter_by(
             recipient_user_id=current_user.id
         ).order_by(Notification.created_at.desc()).limit(100).all()
@@ -1795,6 +1796,7 @@ def create_app(test_config=None):
     @app.post("/notifications/read-all")
     @login_required
     def mark_all_notifications_read():
+        require_active_company_membership()
         # Restrict the bulk update to the authenticated recipient; never trust
         # notification IDs supplied by the browser for this operation.
         Notification.query.filter_by(
@@ -1807,6 +1809,7 @@ def create_app(test_config=None):
     @app.post("/notifications/<int:notification_id>/read")
     @login_required
     def mark_notification_read(notification_id):
+        require_active_company_membership()
         item = db.get_or_404(Notification, notification_id)
         if item.recipient_user_id != current_user.id:
             abort(404)
@@ -3323,6 +3326,7 @@ def create_app(test_config=None):
         is_buyer = current_user.company_id == order.buyer_company_id and current_user.role == "buyer"
         if not (is_supplier or is_buyer):
             abort(404)
+        require_active_company_membership()
         if current_user.company_role not in ("owner", "admin", "procurement", "staff"):
             abort(403)
         evidence_type = request.form.get("evidence_type", "").strip()
