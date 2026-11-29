@@ -386,3 +386,14 @@ Key implementation/test commits: `4f3b9db`, `02d71c6`, `5cb06a2`, `51ee45e`, `6d
 **Validation:** these tests are committed but have not executed because GitHub Actions still fails before runner allocation. Latest checked workflow run is [46253128634](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46253128634), with both matrix jobs returning no steps/logs. The runner blocker is tracked in [issue #3](https://github.com/agusbudiantoerp-web/Alat-Hub/issues/3). Do not mark payment acceptance or production readiness complete.
 
 Current source HEAD at this tracker update: `9ebca9d3f3c515d1687cd27682dbca33cf3ccc16`.
+
+
+## Hostinger preflight consistency update — 29 November 2026
+
+- The Hostinger preflight previously required `OBJECT_STORAGE_ENDPOINT_URL` and `OBJECT_STORAGE_REGION`, although the application and deployment docs support the standard AWS S3 endpoint and default region without those values.
+- Preflight now requires the bucket and least-privilege access credentials, treats custom endpoint/region as optional, and rejects a supplied custom endpoint unless it uses HTTPS.
+- Hostinger deployment notes now reflect current Midtrans source integration and the external merchant/sandbox activation prerequisites.
+- Commits: `a69890d` (preflight optional endpoint/region), `1be7e84` (HTTPS validation), `2960fb1` (Hostinger notes), `ecf7fcb` (Indonesian runbook).
+- Workflow run [46253301754](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46253301754) on HEAD `1be7e84d3598f52ddcc2e65c3cb0542f019003c9` again failed before runner steps/logs. No shell, migration, or pytest validation was produced.
+
+The Hostinger VPS scaffold is still not deployed. The preflight checks configuration and Compose syntax only; it cannot verify S3 credentials, DNS/TLS, Midtrans merchant status, migrations, backup/restore, or staging acceptance.
