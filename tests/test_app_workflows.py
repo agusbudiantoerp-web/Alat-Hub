@@ -7,7 +7,7 @@ import os
 import pytest
 import app as app_module
 
-from app import AuditLog, CommissionLedger, Company, CompanyInvitation, CompanyServiceArea, Dispute, GoodsReceipt, Listing, Notification, Order, OrderDelivery, OrderDeliveryEvent, OrderDocument, OrderInvoice, OrderItem, OrderMessage, OrderUpdate, EmailOutbox, OrderInventoryReservation, PaymentGatewayEvent, PaymentRecord, PaymentRefund, PlatformSetting, Quote, QuoteItem, RentalBooking, RFQ, RFQItem, RFQInvitation, User, WarrantyClaim, WarrantyClaimEvent, create_app, db
+from app import AuditLog, CommissionLedger, Company, CompanyInvitation, CompanyServiceArea, Dispute, GoodsReceipt, Listing, Notification, Order, OrderDelivery, OrderDeliveryEvent, OrderDocument, OrderInvoice, OrderItem, OrderMessage, OrderUpdate, EmailOutbox, InventoryAdjustment, OrderInventoryReservation, PaymentGatewayEvent, PaymentRecord, PaymentRefund, PlatformSetting, Quote, QuoteItem, RentalBooking, RFQ, RFQItem, RFQInvitation, User, WarrantyClaim, WarrantyClaimEvent, create_app, db
 
 
 @pytest.fixture()
@@ -5396,3 +5396,85 @@ def test_expiry_worker_does_not_release_part_stock_while_payment_is_pending(clie
         assert db.session.get(Order, order_id).status == "created"
         assert db.session.get(Listing, listing_id).stock_qty == 3
         assert OrderInventoryReservation.query.filter_by(order_id=order_id, status="reserved").count() == 1
+
+
+
+def test_supplier_spare_part_stock_adjustment_is_atomic_and_audited(client, app):
+    register(client, "supplier", "inventory-adjust@company.test", "PT Inventory Adjust")
+    with app.app_context():
+        supplier = User.query.filter_by(email="inventory-adjust@company.test").one()
+        supplier.company.verification_status = "verified"
+        listing = Listing(company_id=supplier.company_id, listing_type="part",
+            title="Hydraulic Seal Kit", category="Spare Part", description="Seal kit",
+            province="Kalimantan Timur", city="Balikpapan", stock_qty=8, status="published")
+        db.session.add(listing)
+        db.session.commit()
+        listing_id, company_id = listing.id, supplier.company_id
+
+    client.post("/login", data={
+        "email": "inventory-adjust@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    page = client.get("/supplier/inventory")
+    assert page.status_code == 200
+    assert b"Hydraulic Seal Kit" in page.data
+    response = client.post(f"/supplier/listing/{listing_id}/stock-adjustment", data={
+        "quantity_delta": "5", "reason": "Penerimaan PO pemasok INV-2026-001",
+    })
+    assert response.status_code == 302
+    with app.app_context():
+        listing = db.session.get(Listing, listing_id)
+        assert listing.stock_qty == 13
+        adjustment = InventoryAdjustment.query.filter_by(listing_id=listing_id).one()
+        assert (adjustment.quantity_before, adjustment.quantity_delta, adjustment.quantity_after) == (8, 5, 13)
+        assert adjustment.company_id == company_id
+        assert AuditLog.query.filter_by(event="SPARE_PART_STOCK_ADJUSTED", object_id=listing_id).count() == 1
+
+
+def test_supplier_stock_adjustment_cannot_make_inventory_negative(client, app):
+    register(client, "supplier", "inventory-negative@company.test", "PT Inventory Negative")
+    with app.app_context():
+        supplier = User.query.filter_by(email="inventory-negative@company.test").one()
+        supplier.company.verification_status = "verified"
+        listing = Listing(company_id=supplier.company_id, listing_type="part",
+            title="Fuel Pump Seal", category="Spare Part", description="Seal",
+            province="Kalimantan Timur", city="Balikpapan", stock_qty=2, status="published")
+        db.session.add(listing)
+        db.session.commit()
+        listing_id = listing.id
+    client.post("/login", data={
+        "email": "inventory-negative@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    response = client.post(f"/supplier/listing/{listing_id}/stock-adjustment", data={
+        "quantity_delta": "-3", "reason": "Koreksi stok",
+    })
+    assert response.status_code == 400
+    with app.app_context():
+        assert db.session.get(Listing, listing_id).stock_qty == 2
+        assert InventoryAdjustment.query.filter_by(listing_id=listing_id).count() == 0
+
+
+def test_supplier_inventory_adjustment_is_tenant_scoped(client, app):
+    register(client, "supplier", "inventory-owner@company.test", "PT Inventory Owner")
+    register(client, "supplier", "inventory-outsider@company.test", "PT Inventory Outsider")
+    with app.app_context():
+        owner = User.query.filter_by(email="inventory-owner@company.test").one()
+        owner.company.verification_status = "verified"
+        listing = Listing(company_id=owner.company_id, listing_type="part",
+            title="Private Spare Part", category="Spare Part", description="Part",
+            province="Kalimantan Timur", city="Balikpapan", stock_qty=4, status="published")
+        db.session.add(listing)
+        db.session.commit()
+        listing_id = listing.id
+    client.post("/login", data={
+        "email": "inventory-outsider@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    response = client.post(f"/supplier/listing/{listing_id}/stock-adjustment", data={
+        "quantity_delta": "1", "reason": "Tidak berhak",
+    })
+    assert response.status_code == 404
+    with app.app_context():
+        assert db.session.get(Listing, listing_id).stock_qty == 4
+        assert InventoryAdjustment.query.filter_by(listing_id=listing_id).count() == 0
