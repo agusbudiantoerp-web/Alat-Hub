@@ -653,6 +653,25 @@ class OrderDeliveryEvent(db.Model):
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
 
 
+class DeliveryEvidence(db.Model):
+    """Private, malware-scanned shipment evidence attached to a delivery."""
+    __tablename__ = "delivery_evidence"
+    id = db.Column(db.Integer, primary_key=True)
+    delivery_id = db.Column(db.Integer, db.ForeignKey("order_delivery.id"), nullable=False, index=True)
+    order_id = db.Column(db.Integer, db.ForeignKey("order.id"), nullable=False, index=True)
+    uploaded_by_user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    evidence_type = db.Column(db.String(24), nullable=False)
+    storage_name = db.Column(db.String(80), unique=True, nullable=False)
+    original_name = db.Column(db.String(255), nullable=False)
+    content_type = db.Column(db.String(32), nullable=False)
+    size_bytes = db.Column(db.Integer, nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+    __table_args__ = (
+        db.CheckConstraint("evidence_type IN ('dispatch','arrival','receipt')", name="ck_delivery_evidence_type"),
+        db.CheckConstraint("size_bytes > 0 AND size_bytes <= 10485760", name="ck_delivery_evidence_size"),
+    )
+
+
 class WarrantyClaim(db.Model):
     __tablename__ = "warranty_claim"
     id = db.Column(db.Integer, primary_key=True)
@@ -2871,6 +2890,11 @@ def create_app(test_config=None):
             OrderDelivery.order_id == order.id
         ).order_by(OrderDeliveryEvent.created_at.asc()).all()
         receipts = {row.delivery_id: row for row in GoodsReceipt.query.filter_by(order_id=order.id).all()}
+        evidence_rows = DeliveryEvidence.query.filter_by(order_id=order.id).order_by(
+            DeliveryEvidence.created_at.asc()).all()
+        evidence_by_delivery = {}
+        for evidence in evidence_rows:
+            evidence_by_delivery.setdefault(evidence.delivery_id, []).append(evidence)
         body = """
         <div class="panel"><h1>Pengiriman & penerimaan · Order #{{ order.id }}</h1>
         <p>RFQ: {{ quote.rfq.title }} · Status order: {{ order.status }}</p>
@@ -2887,6 +2911,23 @@ def create_app(test_config=None):
             <label>Revisi estimasi tiba</label><input type="datetime-local" name="estimated_arrival" value="{{ delivery.estimated_arrival.strftime('%Y-%m-%dT%H:%M') if delivery.estimated_arrival else '' }}">
             <label>Alasan perubahan</label><input name="note" maxlength="500" required>
             <button>Simpan perubahan pengiriman</button></form></details>
+          {% endif %}
+          {% for evidence in evidence_by_delivery.get(delivery.id, []) %}
+            <p><a href="{{ url_for('view_delivery_evidence', evidence_id=evidence.id) }}">Bukti {{ evidence.evidence_type }}: {{ evidence.original_name }}</a> · {{ evidence.size_bytes }} byte · {{ evidence.created_at }}</p>
+          {% endfor %}
+          {% if is_supplier and current_user.company_role in ['owner', 'admin', 'procurement', 'staff'] and delivery.status in ['prepared', 'in_transit', 'delivered'] %}
+            <form method="post" enctype="multipart/form-data" action="/orders/{{ order.id }}/deliveries/{{ delivery.id }}/evidence" class="item">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <label>Jenis bukti</label><select name="evidence_type"><option value="dispatch">Surat jalan / dispatch</option><option value="arrival">Bukti barang tiba</option></select>
+            <label>File JPG, PNG, atau PDF (maksimal 10 MB)</label><input type="file" name="evidence" accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf" required>
+            <button>Unggah bukti pengiriman</button></form>
+          {% endif %}
+          {% if is_buyer and current_user.company_role in ['owner', 'admin', 'procurement', 'staff'] and receipts.get(delivery.id) %}
+            <form method="post" enctype="multipart/form-data" action="/orders/{{ order.id }}/deliveries/{{ delivery.id }}/evidence" class="item">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="evidence_type" value="receipt">
+            <label>Bukti penerimaan / kondisi barang (JPG, PNG, PDF; maksimal 10 MB)</label><input type="file" name="evidence" accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf" required>
+            <button>Unggah bukti penerimaan</button></form>
           {% endif %}
           {% if receipts.get(delivery.id) %}
             <p><b>Penerimaan: {{ receipts[delivery.id].receipt_status }}</b> · {{ receipts[delivery.id].received_at }}</p>
@@ -2932,7 +2973,8 @@ def create_app(test_config=None):
         """
         return page("Pengiriman & Penerimaan", body, order=order,
             quote=db.session.get(Quote, order.quote_id), deliveries=deliveries,
-            events=events, receipts=receipts, is_buyer=is_buyer, is_supplier=is_supplier)
+            events=events, receipts=receipts, evidence_by_delivery=evidence_by_delivery,
+            is_buyer=is_buyer, is_supplier=is_supplier)
 
     @app.post("/orders/<int:order_id>/deliveries")
     @role_required("supplier")
@@ -2978,6 +3020,103 @@ def create_app(test_config=None):
         db.session.commit()
         flash("Pengiriman berhasil dicatat.")
         return redirect(url_for("order_deliveries", order_id=order.id))
+
+    @app.post("/orders/<int:order_id>/deliveries/<int:delivery_id>/evidence")
+    @login_required
+    def upload_delivery_evidence(order_id, delivery_id):
+        order = Order.query.filter_by(id=order_id).with_for_update().populate_existing().first_or_404()
+        delivery = OrderDelivery.query.filter_by(id=delivery_id, order_id=order.id).with_for_update().populate_existing().first()
+        if delivery is None:
+            abort(404)
+        is_supplier = current_user.company_id == order.supplier_company_id and current_user.role == "supplier"
+        is_buyer = current_user.company_id == order.buyer_company_id and current_user.role == "buyer"
+        if not (is_supplier or is_buyer):
+            abort(404)
+        if current_user.company_role not in ("owner", "admin", "procurement", "staff"):
+            abort(403)
+        evidence_type = request.form.get("evidence_type", "").strip()
+        allowed = ({"dispatch", "arrival"} if is_supplier else {"receipt"})
+        if evidence_type not in allowed:
+            abort(400, description="Jenis bukti tidak sesuai dengan peran perusahaan.")
+        if is_supplier and delivery.status not in ("prepared", "in_transit", "delivered"):
+            abort(409)
+        if is_buyer and not GoodsReceipt.query.filter_by(delivery_id=delivery.id).first():
+            abort(409, description="Bukti penerimaan hanya dapat diunggah setelah hasil penerimaan dicatat.")
+        upload = request.files.get("evidence")
+        if upload is None or not upload.filename:
+            abort(400, description="Pilih file bukti terlebih dahulu.")
+        filename = upload.filename.rsplit("/", 1)[-1].rsplit("\\\\", 1)[-1].strip()
+        extension = Path(filename).suffix.lower()
+        raw = upload.stream.read(10 * 1024 * 1024 + 1)
+        if not raw or len(raw) > 10 * 1024 * 1024:
+            abort(400, description="Ukuran bukti wajib 1 byte hingga 10 MB.")
+        signatures = {
+            ".jpg": (raw.startswith(b"\\xff\\xd8\\xff"), "image/jpeg"),
+            ".jpeg": (raw.startswith(b"\\xff\\xd8\\xff"), "image/jpeg"),
+            ".png": (raw.startswith(b"\\x89PNG\\r\\n\\x1a\\n"), "image/png"),
+            ".pdf": (raw.startswith(b"%PDF-"), "application/pdf"),
+        }
+        valid = signatures.get(extension)
+        if not valid or not valid[0]:
+            abort(400, description="Format atau isi file tidak valid. Gunakan JPG, PNG, atau PDF.")
+        try:
+            scan_upload(raw, app.config)
+        except ValueError as exc:
+            abort(400, description=str(exc))
+        except RuntimeError as exc:
+            abort(503, description=str(exc))
+        storage_name = secrets.token_hex(24) + extension
+        stored = False
+        try:
+            save_private_file(storage_name, raw, app.config)
+            stored = True
+            evidence = DeliveryEvidence(delivery_id=delivery.id, order_id=order.id,
+                uploaded_by_user_id=current_user.id, evidence_type=evidence_type,
+                storage_name=storage_name, original_name=filename[:255] or ("bukti" + extension),
+                content_type=valid[1], size_bytes=len(raw))
+            db.session.add(evidence)
+            db.session.add(OrderDeliveryEvent(delivery_id=delivery.id,
+                actor_user_id=current_user.id, event_type="evidence_uploaded",
+                from_status=delivery.status, to_status=delivery.status,
+                note=f"Bukti {evidence_type} diunggah."))
+            db.session.add(AuditLog(actor_user_id=current_user.id,
+                event="ORDER_DELIVERY_EVIDENCE_UPLOADED", object_type="order",
+                object_id=order.id, details=f"Bukti {evidence_type} untuk pengiriman #{delivery.id}."))
+            other_company = order.buyer_company_id if is_supplier else order.supplier_company_id
+            notify_company(other_company, "Bukti pengiriman diperbarui",
+                f"Bukti {evidence_type} untuk order #{order.id} telah diunggah.",
+                url_for("order_deliveries", order_id=order.id))
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            if stored:
+                try:
+                    delete_private_file(storage_name, app.config)
+                except Exception:
+                    app.logger.exception("Gagal membersihkan bukti pengiriman yang gagal disimpan.")
+            raise
+        flash("Bukti pengiriman berhasil diunggah.")
+        return redirect(url_for("order_deliveries", order_id=order.id))
+
+    @app.get("/delivery-evidence/<int:evidence_id>")
+    @login_required
+    def view_delivery_evidence(evidence_id):
+        evidence = db.get_or_404(DeliveryEvidence, evidence_id)
+        order = db.get_or_404(Order, evidence.order_id)
+        if current_user.role != "admin" and current_user.company_id not in (
+            order.buyer_company_id, order.supplier_company_id
+        ):
+            abort(404)
+        try:
+            raw = read_private_file(evidence.storage_name, app.config)
+        except FileNotFoundError:
+            abort(404)
+        response = send_file(BytesIO(raw), mimetype=evidence.content_type,
+            download_name=evidence.original_name, as_attachment=True, max_age=0)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Cache-Control"] = "private, no-store"
+        response.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
+        return response
 
     @app.post("/orders/<int:order_id>/deliveries/<int:delivery_id>/details")
     @role_required("supplier")
