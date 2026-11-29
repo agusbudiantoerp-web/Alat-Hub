@@ -1174,8 +1174,8 @@ def create_app(test_config=None):
             flash("Email atau password tidak valid.")
         return page("Masuk", """<div class="panel"><h1>Masuk AlatHub</h1><form method="post">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <label>Email</label><input name="email" type="email" required><label>Password</label><input name="password" type="password" required>
-        <button>Masuk</button></form></div>""")
+        <label>Email</label><input name="email" type="email" maxlength="254" required><label>Password</label><input name="password" type="password" maxlength="256" required>
+        <button>Masuk</button></form><p><a href="/password-reset">Lupa password?</a></p></div>""")
 
     @app.route("/password-reset", methods=["GET", "POST"])
     @limiter.limit("3 per hour", methods=["POST"])
