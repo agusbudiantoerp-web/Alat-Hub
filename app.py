@@ -310,6 +310,7 @@ class InventoryAdjustment(db.Model):
     reason = db.Column(db.String(300), nullable=False)
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
     listing = db.relationship("Listing")
+    evidence = db.relationship("RentalEvidence", backref="booking", order_by="RentalEvidence.created_at.asc()")
     __table_args__ = (
         db.CheckConstraint("quantity_before >= 0 AND quantity_after >= 0", name="ck_inventory_adjustment_nonnegative"),
         db.CheckConstraint("quantity_delta <> 0", name="ck_inventory_adjustment_nonzero_delta"),
@@ -364,6 +365,24 @@ class RentalBooking(db.Model):
         db.CheckConstraint("pricing_period IN ('daily','weekly','monthly')", name="ck_rental_booking_pricing_period"),
         db.CheckConstraint("status IN ('requested','confirmed','rejected','cancelled','completed')", name="ck_rental_booking_status"),
         db.Index("ix_rental_booking_listing_dates_status", "listing_id", "start_date", "end_date", "status"),
+    )
+
+
+class RentalEvidence(db.Model):
+    """Private, malware-scanned handover, condition and return evidence for rentals."""
+    __tablename__ = "rental_evidence"
+    id = db.Column(db.Integer, primary_key=True)
+    rental_booking_id = db.Column(db.Integer, db.ForeignKey("rental_booking.id"), nullable=False, index=True)
+    uploaded_by_user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    evidence_type = db.Column(db.String(24), nullable=False)
+    storage_name = db.Column(db.String(80), unique=True, nullable=False)
+    original_name = db.Column(db.String(255), nullable=False)
+    content_type = db.Column(db.String(32), nullable=False)
+    size_bytes = db.Column(db.Integer, nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+    __table_args__ = (
+        db.CheckConstraint("evidence_type IN ('handover','condition','return')", name="ck_rental_evidence_type"),
+        db.CheckConstraint("size_bytes > 0 AND size_bytes <= 10485760", name="ck_rental_evidence_size"),
     )
 
 
@@ -1266,6 +1285,9 @@ def create_app(test_config=None):
         {% if row.returned_at %}<p>Pengembalian: {{ row.returned_at }} · {{ row.return_notes }}</p>{% endif %}
         {% if row.status in ['requested','confirmed'] and row.start_date > today %}
         <form method="post" action="/rental-bookings/{{ row.id }}/cancel"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Alasan pembatalan (wajib)</label><textarea name="cancellation_reason" maxlength="1000" required></textarea><button class="secondary">Batalkan permintaan / booking</button></form>{% endif %}
+        <h4>Bukti serah-terima, kondisi, dan pengembalian</h4>
+        {% for evidence in row.evidence %}<p><a href="{{ url_for('view_rental_evidence', evidence_id=evidence.id) }}">Unduh {{ evidence.evidence_type }} · {{ evidence.original_name }}</a> · {{ evidence.created_at }}</p>{% endfor %}
+        {% if row.handover_at and not row.returned_at and row.status == 'confirmed' %}<form method="post" enctype="multipart/form-data" action="{{ url_for('upload_rental_evidence', booking_id=row.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="evidence_type" value="condition"><label>Unggah bukti kondisi unit selama masa sewa (JPG/PNG/PDF, maks. 10 MB)</label><input type="file" name="evidence" accept=".jpg,.jpeg,.png,.pdf" required><button>Unggah bukti kondisi</button></form>{% endif %}
         {% if row.cancellation_reason %}<p>Alasan pembatalan: {{ row.cancellation_reason }}</p>{% endif %}
         {% if row.supplier_note %}<p>Catatan supplier: {{ row.supplier_note }}</p>{% endif %}</article>
         {% else %}<p>Belum ada permintaan rental.</p>{% endfor %}</section>""", rows=rows, today=date.today())
@@ -1298,6 +1320,96 @@ def create_app(test_config=None):
         flash("Permintaan / booking rental dibatalkan.")
         return redirect(url_for("rental_bookings"))
 
+    @app.post("/rental-bookings/<int:booking_id>/evidence")
+    @login_required
+    def upload_rental_evidence(booking_id):
+        booking = RentalBooking.query.filter_by(id=booking_id).with_for_update().populate_existing().first_or_404()
+        listing = Listing.query.filter_by(id=booking.listing_id).first_or_404()
+        is_supplier = current_user.role == "supplier" and current_user.company_id == listing.company_id
+        is_buyer = current_user.role == "buyer" and current_user.company_id == booking.buyer_company_id
+        if not (is_supplier or is_buyer):
+            abort(404)
+        if current_user.company_role not in ("owner", "admin", "procurement", "staff"):
+            abort(403)
+        evidence_type = request.form.get("evidence_type", "").strip()
+        if is_supplier:
+            allowed = ({"handover"} if booking.handover_at and not booking.returned_at
+                       else ({"return"} if booking.returned_at else set()))
+        else:
+            allowed = {"condition"} if booking.handover_at and not booking.returned_at else set()
+        if evidence_type not in allowed:
+            abort(409, description="Bukti hanya dapat diunggah pada tahap serah-terima, masa sewa, atau pengembalian yang sesuai.")
+        upload = request.files.get("evidence")
+        if upload is None or not upload.filename:
+            abort(400, description="Pilih file bukti terlebih dahulu.")
+        filename = upload.filename.replace("\\", "/").rsplit("/", 1)[-1].strip()
+        extension = Path(filename).suffix.lower()
+        raw = upload.stream.read(10 * 1024 * 1024 + 1)
+        if not raw or len(raw) > 10 * 1024 * 1024:
+            abort(400, description="Ukuran bukti wajib 1 byte hingga 10 MB.")
+        signatures = {
+            ".jpg": (raw.startswith(b"\xff\xd8\xff"), "image/jpeg"),
+            ".jpeg": (raw.startswith(b"\xff\xd8\xff"), "image/jpeg"),
+            ".png": (raw.startswith(b"\x89PNG\r\n\x1a\n"), "image/png"),
+            ".pdf": (raw.startswith(b"%PDF-"), "application/pdf"),
+        }
+        valid = signatures.get(extension)
+        if not valid or not valid[0]:
+            abort(400, description="Format atau isi file tidak valid. Gunakan JPG, PNG, atau PDF.")
+        try:
+            scan_upload(raw, app.config)
+        except ValueError as exc:
+            abort(400, description=str(exc))
+        except RuntimeError as exc:
+            abort(503, description=str(exc))
+        storage_name = secrets.token_hex(24) + extension
+        storage_write_attempted = False
+        try:
+            storage_write_attempted = True
+            save_private_file(storage_name, raw, app.config)
+            evidence = RentalEvidence(rental_booking_id=booking.id,
+                uploaded_by_user_id=current_user.id, evidence_type=evidence_type,
+                storage_name=storage_name, original_name=filename[:255] or ("bukti" + extension),
+                content_type=valid[1], size_bytes=len(raw))
+            db.session.add(evidence)
+            db.session.add(AuditLog(actor_user_id=current_user.id,
+                event="RENTAL_EVIDENCE_UPLOADED", object_type="rental_booking",
+                object_id=booking.id, details=f"Bukti {evidence_type} diunggah untuk booking #{booking.id}."))
+            other_company = booking.buyer_company_id if is_supplier else listing.company_id
+            notify_company(other_company, "Bukti rental diperbarui",
+                f"Bukti {evidence_type} untuk booking rental #{booking.id} telah diunggah.",
+                url_for("supplier_rentals") if is_supplier else url_for("rental_bookings"))
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            if storage_write_attempted:
+                try:
+                    delete_private_file(storage_name, app.config)
+                except Exception:
+                    app.logger.exception("Gagal membersihkan bukti rental yang gagal disimpan.")
+            raise
+        flash("Bukti rental berhasil diunggah.")
+        return redirect(url_for("supplier_rentals") if is_supplier else url_for("rental_bookings"))
+
+    @app.get("/rental-evidence/<int:evidence_id>")
+    @login_required
+    def view_rental_evidence(evidence_id):
+        evidence = db.get_or_404(RentalEvidence, evidence_id)
+        booking = db.get_or_404(RentalBooking, evidence.rental_booking_id)
+        listing = db.get_or_404(Listing, booking.listing_id)
+        if current_user.role != "admin" and current_user.company_id not in (booking.buyer_company_id, listing.company_id):
+            abort(404)
+        try:
+            raw = read_private_file(evidence.storage_name, app.config)
+        except FileNotFoundError:
+            abort(404)
+        response = send_file(BytesIO(raw), mimetype=evidence.content_type,
+            download_name=evidence.original_name, as_attachment=True, max_age=0)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Cache-Control"] = "private, no-store"
+        response.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
+        return response
+
     @app.get("/supplier/rentals")
     @role_required("supplier")
     def supplier_rentals():
@@ -1322,6 +1434,9 @@ def create_app(test_config=None):
         <p>Operator: {{ 'Termasuk' if row.operator_included else 'Tidak termasuk' }} · BBM: {{ 'Termasuk' if row.fuel_included else 'Tidak termasuk' }}{% if row.overtime_hourly_rate %} · Lembur/jam: Rp {{ row.overtime_hourly_rate }}{% endif %}</p><p>Ketentuan: {{ row.contract_terms }}</p>
         {% if not row.handover_at %}<form method="post" action="/supplier/rentals/{{ row.id }}/decision"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Catatan serah-terima unit</label><textarea name="handover_notes" maxlength="1500" required></textarea><button name="decision" value="handover">Catat serah-terima</button></form>
         {% else %}<p>Serah-terima: {{ row.handover_at }} · {{ row.handover_notes }}</p><form method="post" action="/supplier/rentals/{{ row.id }}/decision"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Catatan pengembalian dan kondisi unit</label><textarea name="return_notes" maxlength="1500" required></textarea><button name="decision" value="complete">Catat pengembalian & selesaikan</button></form>{% endif %}{% if row.status == 'confirmed' and row.start_date > today and not row.handover_at %}<form method="post" action="/supplier/rentals/{{ row.id }}/decision"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Alasan pembatalan oleh supplier</label><textarea name="supplier_note" maxlength="1000" required></textarea><button class="secondary" name="decision" value="cancel">Batalkan booking sebelum mulai</button></form>{% endif %}{% endif %}
+        <h4>Bukti serah-terima dan pengembalian</h4>
+        {% for evidence in row.evidence %}<p><a href="{{ url_for('view_rental_evidence', evidence_id=evidence.id) }}">Unduh {{ evidence.evidence_type }} · {{ evidence.original_name }}</a> · {{ evidence.created_at }}</p>{% endfor %}
+        {% if row.status == 'confirmed' and row.handover_at and not row.returned_at %}<form method="post" enctype="multipart/form-data" action="{{ url_for('upload_rental_evidence', booking_id=row.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="evidence_type" value="handover"><label>Foto/dokumen serah-terima unit (JPG/PNG/PDF, maks. 10 MB)</label><input type="file" name="evidence" accept=".jpg,.jpeg,.png,.pdf" required><button>Unggah bukti serah-terima</button></form>{% elif row.returned_at %}<form method="post" enctype="multipart/form-data" action="{{ url_for('upload_rental_evidence', booking_id=row.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="evidence_type" value="return"><label>Foto/dokumen kondisi saat pengembalian (JPG/PNG/PDF, maks. 10 MB)</label><input type="file" name="evidence" accept=".jpg,.jpeg,.png,.pdf" required><button>Unggah bukti pengembalian</button></form>{% endif %}
         {% if row.cancellation_reason %}<p>Alasan pembatalan buyer: {{ row.cancellation_reason }}</p>{% endif %}{% if row.supplier_note %}<p>Catatan supplier: {{ row.supplier_note }}</p>{% endif %}{% if row.returned_at %}<p>Dikembalikan: {{ row.returned_at }} · {{ row.return_notes }}</p>{% endif %}</article>
         {% else %}<p>Belum ada permintaan rental.</p>{% endfor %}</section>""", rows=rows)
 
