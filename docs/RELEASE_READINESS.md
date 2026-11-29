@@ -169,3 +169,10 @@ The PostgreSQL schema acceptance script now requires Alembic revision `0025_comm
 - Regression coverage was added for an accepted company admin attempting to invite a peer admin; expected result is HTTP 403 with no invitation row created.
 - Commits: `376b0f1` (application), `e32bab9` (regression test), `2db5b5b` (finalization tracker).
 - The commit-triggered Actions run `46265995055` still reports both Python matrix jobs failed with `steps: null` and `logs_url: null`. The application test has therefore not been executed or verified. Production remains NO-GO.
+
+
+### Legacy invitation privilege revalidation — 29 November 2026
+
+- Hardened invitation acceptance as well as invitation creation: a pending Admin invitation created by a company Admin under older rules is now revoked at acceptance and cannot create a privileged account. Only an Owner-originated Admin invitation remains acceptable.
+- Added a regression test that seeds a legacy pending invitation from an Admin, attempts acceptance, and asserts HTTP 404, revoked status, no user creation, and an audit event.
+- Runtime execution remains pending because GitHub Actions runner jobs have been failing before any steps are initialized.
