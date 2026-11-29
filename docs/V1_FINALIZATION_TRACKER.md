@@ -112,3 +112,7 @@ Committed to `main`:
 Commits: `75acbfe` (model/routes/forms), `52264ad` (migration), `0afbfd6` (workflow tests), `dbe1035` (navigation), `01e3d02` (PostgreSQL schema gate).
 
 **Validation boundary:** these changes are committed but have not yet passed CI or browser acceptance. PostgreSQL row-lock behavior must be verified in the CI/staging database before production use. The implementation is a booking-request and capacity-reservation foundation, not yet a complete rental contract/calendar system.
+
+### CI status after rental workflow commits (29 November 2026)
+
+Workflow runs for the rental model/routes/migration/tests (including run `46235345250`, attempt 2) again failed before runner allocation: both Python matrix jobs report `runner_id=0` and zero steps. No compile, pytest, or PostgreSQL migration command was executed by GitHub Actions. The latest rental code and schema gate remain committed but unvalidated by CI; do not interpret these run conclusions as code-test failures or passes.
