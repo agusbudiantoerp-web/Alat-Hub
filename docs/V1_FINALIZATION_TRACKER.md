@@ -24,7 +24,7 @@ This tracker is the release control document for the owner's requested GitHub-fi
 
 ### A. Business workflow completeness
 - [ ] Trace every buyer, supplier, company-member and admin journey against the current routes and templates.
-- [x] Implement initial rental date-range requests, supplier confirmation/rejection, capacity conflict checks, cancellation, completion state, notifications and audit trail (migration 0013; tests added; execution pending).\n- [x] Add supplier monthly rental calendar with confirmed-booking capacity by day (implementation committed; test execution pending).\n- [ ] Add daily/weekly/monthly price periods and customer-facing availability calendar.\n- [x] Capture daily rate, mobilization/demobilization, overtime rate, operator/BBM inclusion and contract terms at supplier confirmation (migration 0014).\n- [x] Add supplier handover and return notes/timestamps and expose contract/handover details to the buyer (migration 0014; workflow test added; execution pending).
+- [x] Implement initial rental date-range requests, supplier confirmation/rejection, capacity conflict checks, cancellation, completion state, notifications and audit trail (migration 0013; tests added; execution pending).\n- [x] Add supplier monthly rental calendar with confirmed-booking capacity by day (implementation committed; test execution pending).\n- [x] Add daily/weekly/monthly price periods (migration 0022) and buyer-facing rental availability search by date, province, and required unit quantity; regression coverage is committed, execution pending.\n- [x] Capture daily rate, mobilization/demobilization, overtime rate, operator/BBM inclusion and contract terms at supplier confirmation (migration 0014).\n- [x] Add supplier handover and return notes/timestamps and expose contract/handover details to the buyer (migration 0014; workflow test added; execution pending).
 - [ ] Verify sale/spare-parts order lifecycle, stock reservation/decrement rules and fulfillment exceptions.
 - [ ] Confirm RFQ/quote/order statuses, expiry, revisions, duplicate submissions, idempotency and audit history across all roles.
 - [ ] Confirm no account, company, listing, RFQ, order or private file is exposed cross-tenant.
@@ -42,7 +42,7 @@ This tracker is the release control document for the owner's requested GitHub-fi
 - [ ] Add production domain, SEO metadata, sitemap/robots and accessible responsive layouts where missing.
 
 ### D. Engineering, security and operations
-- [ ] Run compile, all pytest suites, PostgreSQL 16 tests and migration upgrade on clean staging (schema gate now expects revision 0015).
+- [ ] Run compile, all pytest suites, PostgreSQL 16 tests and migration upgrade on clean staging (schema gate currently expects revision 0024_rental_evidence).
 - [ ] Fix and rerun GitHub Actions only after runner allocation is available; inspect logs and preserve the true result.
 - [ ] Add/complete browser E2E acceptance covering buyer → supplier → admin → order → payment → fulfillment → dispute/refund/warranty.
 - [ ] Complete route-by-route authorization/CSRF/input/upload/tenant-isolation review and dependency scan.
@@ -90,7 +90,7 @@ Relevant commits: `24e66e7`, `a15b770`, `e0ca5b3`, `7bb5b2e`, `89ee2b3`, `95706c
 - Added `services/payment_gateway.py` as a standalone Midtrans Snap adapter: whole-IDR validation, HTTPS provider endpoints, server-key Basic auth, deterministic idempotency key, strict redirect-host validation and SHA-512 notification signature verification.
 - Added `tests/test_payment_gateway.py` for amount validation, checkout request shape/auth/idempotency, redirect rejection and signature tampering.
 - Added optional Midtrans sandbox environment placeholders to `.env.hostinger.example`; no credentials or secrets were committed.
-- **Important integration boundary:** the adapter is not yet connected to the order payment submission, durable webhook event ledger, provider-status reconciliation or automatic order transition. The production payment workflow remains manual review; do not enable online payment or mark checkout complete until those paths are implemented and tested. Provider credentials and merchant onboarding are external prerequisites.
+- **Payment integration update:** the earlier standalone-adapter limitation is superseded. Midtrans checkout, durable webhook event ledger, canonical provider-status reconciliation, idempotency and automatic paid/failed state transitions are now integrated in source (migration 0015). Production activation remains blocked on merchant credentials, sandbox acceptance, webhook configuration and merchant approval; no escrow or automatic supplier payouts are provided. Provider credentials and merchant onboarding are external prerequisites.
 - GitHub Actions was triggered for adapter commits (runs `46231398197` and `46231396102`); observed failure/cancellation before useful test evidence. Treat the suite as unexecuted until logs show actual runner steps.
 
 ### CI retry observation (29 November 2026)
@@ -140,7 +140,7 @@ Commits: `0c1325e` (model/routes/forms), `7a9a9cd` (migration), `b4309f2` (workf
 - Added a workflow assertion for the calendar's displayed capacity.
 - Commits: `c1a01b3` (calendar route and navigation), `e889aec` (calendar capacity test).
 
-This is a supplier operational monthly view, not yet a buyer-facing availability search or a daily/weekly/monthly pricing engine. CI/browser execution remains pending.
+Buyer-facing availability search and daily/weekly/monthly rate periods are now implemented (migrations 0013/0022); CI/browser execution remains pending.
 
 ### CI retry after rental contract and calendar changes (29 November 2026)
 
@@ -335,3 +335,11 @@ CI retry for dispute discussion revision
 - Setiap unggahan menulis audit log dan notifikasi ke perusahaan lawan transaksi. Bukti ditampilkan pada kedua workspace rental.
 - Migration 0024 menambahkan metadata bukti rental dan constraints tanpa mengubah booking atau data existing. Regression test mencakup file palsu, unggahan sah, unduhan privat, audit, notifikasi, dan penolakan outsider.
 - Acceptance penuh tetap menunggu CI runner yang menjalankan seluruh langkah dan PostgreSQL staging; belum ada klaim kelulusan produksi.
+
+
+## CI runner retry setelah bukti rental (29 November 2026)
+
+- Commit terbaru saat audit: `45d8a8d4c03de630116dfdb2704286d08688bf4e`.
+- Workflow run `46248449566` telah dicoba ulang melalui GitHub Actions; kedua job Python 3.11 dan 3.12 kembali selesai dengan failure sebelum langkah pertama dicatat (`steps: null`).
+- Tidak ada bukti bahwa compile, pytest, atau migrasi benar-benar dijalankan. Status pengujian tetap **UNVERIFIED**, bukan PASS dan bukan kegagalan test aplikasi.
+- Rental evidence migration 0024 dan seluruh perubahan terkait telah masuk ke `main`; perlu validasi ulang saat runner tersedia dan pada PostgreSQL staging.
