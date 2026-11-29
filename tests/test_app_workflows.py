@@ -1045,6 +1045,14 @@ def test_order_dispute_is_recorded_and_admin_can_resolve(client, app):
         "body": "Tim AlatHub meminta kedua pihak melampirkan bukti jadwal dan kondisi unit."
     })
     assert admin_reply.status_code == 302
+    admin_queue = admin.get("/admin/disputes")
+    assert admin_queue.status_code == 200
+    assert b"Supplier sedang menyiapkan unit pengganti" in admin_queue.data
+    outsider = app.test_client()
+    register(outsider, "buyer", "dispute-outsider@company.test", "PT Dispute Outsider")
+    assert outsider.post(f"/disputes/{dispute_id}/messages", data={
+        "body": "Tidak berhak mengakses sengketa ini."
+    }).status_code == 404
     buyer_thread = client.get(f"/orders/{order_id}/dispute")
     assert b"Supplier sedang menyiapkan unit pengganti" in buyer_thread.data
     assert b"Tim AlatHub meminta kedua pihak" in buyer_thread.data
