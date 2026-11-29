@@ -369,3 +369,20 @@ CI retry for dispute discussion revision
 - HEAD release work: `f50e213e422d13989587358d395e8ffc281339de`.
 - Workflow run `46249072185` untuk HEAD tersebut gagal sebelum runner menjalankan job; kedua matrix job Python 3.11/3.12 memiliki `steps: null`.
 - Failed jobs telah diminta untuk dijalankan ulang. Hasil retry harus diperiksa kembali; status aplikasi dan migration test tetap **UNVERIFIED** hingga ada step log nyata.
+
+
+## Payment security follow-up — 29 November 2026
+
+The earlier Midtrans integration summary above has been further hardened and the current source now includes:
+
+- Manual bank-transfer review requires a private `Bukti transfer` document uploaded by the buyer company to the same order. The server enforces this independently of the admin UI.
+- Midtrans checkout persists the payment attempt and deterministic provider order ID before network I/O. Retry reuses the same payment ID/idempotency key after timeout. A nullable provider ID is used before assignment to avoid collision on the unique provider-order index; legacy `pending` attempts are repaired on retry.
+- Webhook processing requires SHA-512 signature verification, canonical status API lookup, exact order/amount match, IDR currency, matching status code and mandatory matching transaction status; supplied fraud status must match too.
+- Snap redirect URL must use the exact host for the configured sandbox/production environment, HTTPS, standard port, no userinfo/fragment, and provider response must be a JSON object with a non-empty token. Status lookup must return the requested provider order ID.
+- Regression tests cover missing manual proof, provider timeout retry reuse, stale/mismatched webhook status, invalid environment/port/userinfo/fragment redirects, and malformed provider JSON.
+
+Key implementation/test commits: `4f3b9db`, `02d71c6`, `5cb06a2`, `51ee45e`, `6d7f676`, `169afce`, `c541c96`, `728c5d8`, `83bc431`.
+
+**Validation:** these tests are committed but have not executed because GitHub Actions still fails before runner allocation. Latest checked workflow run is [46253128634](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46253128634), with both matrix jobs returning no steps/logs. The runner blocker is tracked in [issue #3](https://github.com/agusbudiantoerp-web/Alat-Hub/issues/3). Do not mark payment acceptance or production readiness complete.
+
+Current source HEAD at this tracker update: `9ebca9d3f3c515d1687cd27682dbca33cf3ccc16`.
