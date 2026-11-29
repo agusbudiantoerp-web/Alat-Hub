@@ -19,14 +19,19 @@ required_tables = {
     "user",
     "rfq",
     "payment_refund",
+    "payment_gateway_event",
     "company_invitation",
     "rental_booking",
     "alembic_version",
 }
 required_user_columns = {"company_role", "company_member_active"}
+required_payment_columns = {"provider_order_id", "provider_redirect_url", "provider_mode", "paid_at"}
+required_gateway_event_columns = {"event_key", "payment_id", "provider_order_id", "provider_status", "processing_result", "received_at", "processed_at"}
 required_rental_columns = {"daily_rate", "mobilization_fee", "demobilization_fee", "operator_included", "fuel_included", "contract_terms", "handover_at", "handover_notes", "returned_at", "return_notes"}
 required_indexes = {
     "payment_refund": {"uq_payment_refund_transaction_reference_normalized"},
+    "payment_record": {"ix_payment_record_provider_order_id"},
+    "payment_gateway_event": {"ix_payment_gateway_event_event_key", "ix_payment_gateway_event_payment_id", "ix_payment_gateway_event_provider_order_id"},
     "company_invitation": {
         "uq_company_invitation_token_hash",
         "uq_company_invitation_pending_email",
@@ -46,6 +51,16 @@ with engine.connect() as connection:
     if missing_columns:
         raise SystemExit(f"Missing migrated user columns: {missing_columns}")
 
+    payment_columns = {column["name"] for column in inspector.get_columns("payment_record")}
+    missing_payment_columns = sorted(required_payment_columns - payment_columns)
+    if missing_payment_columns:
+        raise SystemExit(f"Missing Midtrans payment columns: {missing_payment_columns}")
+
+    gateway_event_columns = {column["name"] for column in inspector.get_columns("payment_gateway_event")}
+    missing_gateway_event_columns = sorted(required_gateway_event_columns - gateway_event_columns)
+    if missing_gateway_event_columns:
+        raise SystemExit(f"Missing payment gateway event columns: {missing_gateway_event_columns}")
+
     rental_columns = {column["name"] for column in inspector.get_columns("rental_booking")}
     missing_rental_columns = sorted(required_rental_columns - rental_columns)
     if missing_rental_columns:
@@ -59,10 +74,10 @@ with engine.connect() as connection:
             raise SystemExit(f"Missing indexes on {table}: {missing}")
 
     revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    if revision != "0014_rental_contract_handover":
+    if revision != "0015_midtrans_payment_lifecycle":
         raise SystemExit(f"Unexpected Alembic revision: {revision!r}")
 
 print("PostgreSQL migration schema check: PASS")
 print(f"Alembic revision: {revision}")
 print(f"Verified tables: {', '.join(sorted(required_tables - {'alembic_version'}))}")
-print("Verified company-member and rental contract/handover columns, payment/invitation indexes, and rental booking date index.")
+print("Verified company-member, rental contract/handover and Midtrans payment/webhook columns, plus payment/invitation and rental indexes.")
