@@ -29,7 +29,6 @@ def upgrade():
         sa.Column("processing_result", sa.String(length=40), nullable=False),
         sa.Column("received_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("processed_at", sa.DateTime(timezone=True), nullable=False),
-        sa.UniqueConstraint("event_key", name="uq_payment_gateway_event_key"),
     )
     op.create_index("ix_payment_gateway_event_event_key", "payment_gateway_event", ["event_key"], unique=True)
     op.create_index("ix_payment_gateway_event_payment_id", "payment_gateway_event", ["payment_id"])
