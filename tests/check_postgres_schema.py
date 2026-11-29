@@ -28,7 +28,7 @@ required_tables = {
 }
 required_user_columns = {"company_role", "company_member_active"}
 required_payment_columns = {"provider_order_id", "provider_redirect_url", "provider_mode", "paid_at"}
-required_inventory_reservation_columns = {"order_id", "quote_item_id", "listing_id", "quantity", "status", "created_at", "released_at"}
+required_inventory_reservation_columns = {"order_id", "quote_item_id", "listing_id", "quantity", "status", "created_at", "released_at", "expires_at"}
 required_quote_item_columns = {"listing_id"}
 required_email_outbox_columns = {"idempotency_key", "recipient_email", "subject", "body", "status", "attempt_count", "next_attempt_at", "sent_at", "last_error", "created_at"}
 required_gateway_event_columns = {"event_key", "payment_id", "provider_order_id", "provider_status", "processing_result", "received_at", "processed_at"}
@@ -38,7 +38,7 @@ required_indexes = {
     "payment_record": {"ix_payment_record_provider_order_id"},
     "email_outbox": {"ix_email_outbox_idempotency_key", "ix_email_outbox_due"},
     "quote_item": {"ix_quote_item_listing_id"},
-    "order_inventory_reservation": {"ix_order_inventory_reservation_order_id", "ix_order_inventory_reservation_quote_item_id", "ix_order_inventory_reservation_listing_id"},
+    "order_inventory_reservation": {"ix_order_inventory_reservation_order_id", "ix_order_inventory_reservation_quote_item_id", "ix_order_inventory_reservation_listing_id", "ix_order_inventory_reservation_expires_at"},
     "payment_gateway_event": {"ix_payment_gateway_event_event_key", "ix_payment_gateway_event_payment_id", "ix_payment_gateway_event_provider_order_id"},
     "company_invitation": {
         "uq_company_invitation_token_hash",
@@ -97,7 +97,7 @@ with engine.connect() as connection:
             raise SystemExit(f"Missing indexes on {table}: {missing}")
 
     revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    if revision != "0017_spare_part_inventory_reservations":
+    if revision != "0018_spare_part_reservation_expiry":
         raise SystemExit(f"Unexpected Alembic revision: {revision!r}")
 
 print("PostgreSQL migration schema check: PASS")
