@@ -523,3 +523,10 @@ The Hostinger VPS scaffold is still not deployed. The preflight checks configura
 - The invitation form now hides the Admin option from company admins, and the POST route independently enforces the owner-only rule (UI restrictions are not treated as authorization).
 - Added regression coverage that creates an owner, invites/accepts a company admin, then verifies the admin receives HTTP 403 and cannot create a peer-admin invitation.
 - Source and regression test have been committed. Test execution remains unverified until GitHub Actions runs actual steps.
+
+
+### Legacy invitation privilege revalidation — 29 November 2026
+
+- Hardened invitation acceptance as well as invitation creation: a pending Admin invitation created by a company Admin under older rules is now revoked at acceptance and cannot create a privileged account. Only an Owner-originated Admin invitation remains acceptable.
+- Added a regression test that seeds a legacy pending invitation from an Admin, attempts acceptance, and asserts HTTP 404, revoked status, no user creation, and an audit event.
+- Runtime execution remains pending because GitHub Actions runner jobs have been failing before any steps are initialized.
