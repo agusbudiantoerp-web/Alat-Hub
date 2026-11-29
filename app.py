@@ -1073,6 +1073,8 @@ def create_app(test_config=None):
         <p>{{ x.description }}</p><p>{{ x.category }} · {{ x.city }}, {{ x.province }}</p>
         {% if x.price_amount is not none %}<p><b>Harga indikatif: Rp {{ x.price_amount }}{% if x.price_unit %} / {{ x.price_unit }}{% endif %}</b></p>{% else %}<p><b>Harga melalui permintaan penawaran (RFQ)</b></p>{% endif %}
         <small><a href="/supplier/company/{{ x.company_id }}">{{ x.company.name }} · Profil supplier</a> · {{ x.condition or '—' }} · Stok/unit: {{ x.stock_qty }}</small>
+        {% if current_user.is_authenticated and current_user.role == 'buyer' and current_user.company_id != x.company_id and x.listing_type != 'rental' %}
+        <p><a class="btn" href="{{ url_for('new_rfq', listing_id=x.id) }}">Minta penawaran untuk listing ini</a></p>{% endif %}
         {% if x.listing_type == 'rental' and current_user.is_authenticated and current_user.role == 'buyer' and current_user.company_id != x.company_id %}
         <form method="post" action="/marketplace/listing/{{ x.id }}/rental-request" class="item"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>Tanggal mulai</label><input type="date" name="start_date" min="{{ today }}" required><label>Tanggal akhir</label><input type="date" name="end_date" min="{{ today }}" required>
@@ -1907,6 +1909,16 @@ def create_app(test_config=None):
     def new_rfq():
         if current_user.company.verification_status != "verified":
             abort(403, description="Perusahaan buyer harus diverifikasi sebelum mempublikasikan RFQ.")
+        prefill_listing = None
+        prefill_listing_id = request.args.get("listing_id", type=int)
+        if prefill_listing_id:
+            prefill_listing = Listing.query.join(Company).filter(
+                Listing.id == prefill_listing_id,
+                Listing.status == "published",
+                Company.verification_status == "verified",
+            ).first()
+            if prefill_listing is None or prefill_listing.company_id == current_user.company_id or prefill_listing.listing_type == "rental":
+                abort(404)
         if request.method == "POST":
             try:
                 # Refresh and lock the buyer company before creating the RFQ so
@@ -1989,15 +2001,17 @@ def create_app(test_config=None):
             except (ValueError, TypeError, InvalidOperation) as exc:
                 db.session.rollback()
                 flash(str(exc))
-        return page("Buat RFQ", """<div class="panel"><h1>Buat RFQ</h1><form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <label>Judul kebutuhan</label><input name="title" required><label>Kategori utama (samakan dengan kategori supplier)</label><input name="category" required>
+        return page("Buat RFQ", """<div class="panel"><h1>Buat RFQ</h1>
+        {% if prefill_listing %}<p class="notice">RFQ dimulai dari listing <b>{{ prefill_listing.title }}</b>. Periksa dan sesuaikan spesifikasi serta jumlah sebelum dipublikasikan.</p>{% endif %}
+        <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>Judul kebutuhan</label><input name="title" value="{{ ('Permintaan penawaran: ' ~ prefill_listing.title) if prefill_listing else '' }}" required><label>Kategori utama (samakan dengan kategori supplier)</label><input name="category" value="{{ prefill_listing.category if prefill_listing else '' }}" required>
         <h3>Daftar kebutuhan (maksimal 10 item)</h3><p>Isi minimal satu baris; baris kosong diabaikan.</p>
         {% for i in range(10) %}<fieldset class="item"><legend>Item {{ i + 1 }}</legend>
-        <label>Nama / spesifikasi item</label><input name="item_description" maxlength="240" {% if i == 0 %}required{% endif %}>
-        <label>Kuantitas</label><input name="item_quantity" type="number" min="0.01" step="0.01" {% if i == 0 %}required{% endif %}>
+        <label>Nama / spesifikasi item</label><input name="item_description" maxlength="240" value="{{ prefill_listing.title if i == 0 and prefill_listing else '' }}" {% if i == 0 %}required{% endif %}>
+        <label>Kuantitas</label><input name="item_quantity" type="number" min="0.01" step="0.01" value="{% if i == 0 and prefill_listing %}1{% endif %}" {% if i == 0 %}required{% endif %}>
         <label>Satuan</label><input name="item_unit" maxlength="40" value="{% if i == 0 %}unit{% endif %}" {% if i == 0 %}required{% endif %}></fieldset>{% endfor %}
         <label>Tanggal kebutuhan (opsional)</label><input name="needed_date" type="date" min="{{ today }}">
-        <label>Spesifikasi / ruang lingkup umum</label><textarea name="description" required></textarea><button>Publikasikan RFQ</button></form></div>""", today=__import__("datetime").date.today().isoformat())
+        <label>Spesifikasi / ruang lingkup umum</label><textarea name="description" required>{{ prefill_listing.description if prefill_listing else '' }}</textarea><button>Publikasikan RFQ</button></form></div>""", today=__import__("datetime").date.today().isoformat(), prefill_listing=prefill_listing)
 
     @app.post("/buyer/rfq/<int:rfq_id>/close")
     @role_required("buyer")
