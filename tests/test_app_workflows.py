@@ -2311,6 +2311,30 @@ def test_commission_receipt_migration_refuses_legacy_duplicate_paid_references(a
     spec.loader.exec_module(migration)
 
     with app.app_context():
+        buyer_company = Company(name="PT Legacy Commission Buyer", province="DKI Jakarta", city="Jakarta")
+        supplier_company = Company(name="PT Legacy Commission Supplier", province="DKI Jakarta", city="Jakarta")
+        buyer_user = User(email="legacy-commission-buyer@company.test", role="buyer", company=buyer_company)
+        rfqs = [
+            RFQ(buyer_company=buyer_company, title=f"Legacy commission {i}", category="Crane",
+                description="Migration duplicate fixture", quantity=1, unit="unit",
+                province="DKI Jakarta", city="Jakarta")
+            for i in range(2)
+        ]
+        db.session.add_all([buyer_company, supplier_company, buyer_user, *rfqs])
+        db.session.flush()
+        orders = []
+        for rfq in rfqs:
+            quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+                unit_price=100000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
+            db.session.add(quote)
+            db.session.flush()
+            order = Order(rfq_id=rfq.id, quote_id=quote.id, buyer_company_id=buyer_company.id,
+                supplier_company_id=supplier_company.id, status="completed")
+            db.session.add(order)
+            db.session.flush()
+            orders.append(order.id)
+        db.session.commit()
+
         with db.engine.begin() as connection:
             migration.op = Operations(MigrationContext.configure(connection))
             migration.op.drop_index(
@@ -2321,35 +2345,15 @@ def test_commission_receipt_migration_refuses_legacy_duplicate_paid_references(a
                     (order_id, supplier_company_id, rate_bps, basis_amount,
                      commission_amount, status, payment_reference, created_at)
                 VALUES
-                    (1, 1, 250, 100000, 2500, 'paid', 'LEGACY-BANK-REF', CURRENT_TIMESTAMP),
-                    (2, 1, 250, 100000, 2500, 'paid', ' legacy-bank-ref ', CURRENT_TIMESTAMP)
-            """)) if False else None
-            # Use real foreign-key parents so this also works with SQLite FK enforcement.
-            buyer = Company(name="PT Legacy Commission Buyer", province="DKI Jakarta", city="Jakarta")
-            supplier = Company(name="PT Legacy Commission Supplier", province="DKI Jakarta", city="Jakarta")
-            buyer_user = User(email="legacy-commission-buyer@company.test", role="buyer", company=buyer)
-            rfqs = [
-                RFQ(buyer_company=buyer, title=f"Legacy commission {i}", category="Crane",
-                    description="Migration duplicate fixture", quantity=1, unit="unit",
-                    province="DKI Jakarta", city="Jakarta")
-                for i in range(2)
-            ]
-            db.session.add_all([buyer, supplier, buyer_user, *rfqs])
-            db.session.flush()
-            for rfq in rfqs:
-                quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.id,
-                    unit_price=100000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
-                db.session.add(quote)
-                db.session.flush()
-                order = Order(rfq_id=rfq.id, quote_id=quote.id, buyer_company_id=buyer.id,
-                    supplier_company_id=supplier.id, status="completed")
-                db.session.add(order)
-                db.session.flush()
-                db.session.add(CommissionLedger(order_id=order.id, supplier_company_id=supplier.id,
-                    rate_bps=250, basis_amount=100000, commission_amount=2500,
-                    status="paid", payment_reference="LEGACY-BANK-REF" if len(rfqs) == 2 and rfq.id == rfqs[0].id
-                    else " legacy-bank-ref "))
-            db.session.commit()
+                    (:order_one, :supplier, 250, 100000, 2500, 'paid',
+                     'LEGACY-BANK-REF', CURRENT_TIMESTAMP),
+                    (:order_two, :supplier, 250, 100000, 2500, 'paid',
+                     ' legacy-bank-ref ', CURRENT_TIMESTAMP)
+            """), {
+                "order_one": orders[0],
+                "order_two": orders[1],
+                "supplier": supplier_company.id,
+            })
             with pytest.raises(RuntimeError, match="case/whitespace-equivalent"):
                 migration.upgrade()
 
