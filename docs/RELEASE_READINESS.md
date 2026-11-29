@@ -99,3 +99,10 @@ Midtrans adapter now rejects non-object provider responses, non-string tokens/re
 - A database-level case-insensitive unique expression index protects concurrent settlement attempts; the index applies only to paid rows with non-empty references, so pending, waived, and legacy blank references do not block one another.
 - Migration 0025 checks legacy paid-reference collisions before creating the index. If duplicate historical references exist, deployment stops with an actionable error; reconcile those records before retrying.
 - Added workflow and database-constraint regression tests. Execution remains unverified until GitHub Actions obtains a runner.
+
+
+### Commission ledger administration — 29 November 2026
+
+- The admin commission ledger now displays 50 rows per page, with deterministic newest-first ordering, total-row/page counts, previous/next navigation, and clamping for invalid or out-of-range page numbers.
+- The aggregate amount of commission currently due remains calculated across the full ledger, not just the visible page.
+- Added regression coverage for a 51-row ledger and page clamping. Execution remains unverified until the Actions runner issue is resolved.
