@@ -14,10 +14,11 @@ This tracker is the release control document for the owner's requested GitHub-fi
 ## Important current limitations (do not advertise as completed)
 
 1. **No online payment gateway or escrow integration is evidenced in the current source.** Payment is a manual bank-transfer submission and admin verification workflow. Refund entries and commission settlement are records of bank operations, not automatic transfers.
-2. **Email delivery is limited/configurable** (company invitations); complete transactional email templates and deliverability for every lifecycle event are not confirmed.
-3. **Hostinger production deployment is not yet prepared or tested.** The current app is Flask and requires a Linux VPS environment for Python; production also requires PostgreSQL, shared Redis, private S3-compatible storage, reachable ClamAV, HTTPS, backup/restore, monitoring and secrets.
-4. **End-to-end and PostgreSQL concurrency acceptance has not passed.** The latest GitHub Actions run at audit time completed as failure before allocating a runner (runner_id=0, no steps). This is infrastructure/runner evidence, not a pytest result. No test pass may be claimed until a runner actually executes the jobs.
-5. The repository's go-live checklist currently declares NO-GO until CI, schema/migrations, security, infrastructure and operational readiness are verified.
+2. **Rental booking calendar and date-range conflict prevention are not yet implemented/evidenced.** Rental listing availability is currently represented as listings and RFQ/order workflows, not a live booking calendar with atomic date locks.
+3. **Email delivery is limited/configurable** (company invitations); complete transactional email templates and deliverability for every lifecycle event are not confirmed.
+4. **Hostinger production deployment is not yet prepared or tested.** The current app is Flask and requires a Linux VPS environment for Python; production also requires PostgreSQL, shared Redis, private S3-compatible storage, reachable ClamAV, HTTPS, backup/restore, monitoring and secrets.
+5. **End-to-end and PostgreSQL concurrency acceptance has not passed.** The latest GitHub Actions run at audit time completed as failure before allocating a runner (runner_id=0, no steps). This is infrastructure/runner evidence, not a pytest result. No test pass may be claimed until a runner actually executes the jobs.
+6. The repository's go-live checklist currently declares NO-GO until CI, schema/migrations, security, infrastructure and operational readiness are verified.
 
 ## V1 completion workstream
 
@@ -82,3 +83,12 @@ A Hostinger VPS deployment scaffold has now been committed to `main`:
 Relevant commits: `24e66e7`, `a15b770`, `e0ca5b3`, `7bb5b2e`, `89ee2b3`, `95706cd`, `80b523b`, `b780224` (plus associated configuration commits).
 
 **Validation state:** files are present on GitHub, but Compose/Caddy has not been run against an actual Hostinger VPS and no deployment has been performed. Operator must configure DNS, secrets and private S3-compatible storage. The scaffold does not transfer an existing SQLite/local database into production; any data migration requires a separate backup, schema review and controlled migration plan. CI runner allocation and all release acceptance tests remain blockers.
+
+
+## Additional GitHub-first engineering work (29 November 2026)
+
+- Added `services/payment_gateway.py` as a standalone Midtrans Snap adapter: whole-IDR validation, HTTPS provider endpoints, server-key Basic auth, deterministic idempotency key, strict redirect-host validation and SHA-512 notification signature verification.
+- Added `tests/test_payment_gateway.py` for amount validation, checkout request shape/auth/idempotency, redirect rejection and signature tampering.
+- Added optional Midtrans sandbox environment placeholders to `.env.hostinger.example`; no credentials or secrets were committed.
+- **Important integration boundary:** the adapter is not yet connected to the order payment submission, durable webhook event ledger, provider-status reconciliation or automatic order transition. The production payment workflow remains manual review; do not enable online payment or mark checkout complete until those paths are implemented and tested. Provider credentials and merchant onboarding are external prerequisites.
+- GitHub Actions was triggered for adapter commits (runs `46231398197` and `46231396102`); observed failure/cancellation before useful test evidence. Treat the suite as unexecuted until logs show actual runner steps.
