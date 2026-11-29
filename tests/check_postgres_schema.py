@@ -24,6 +24,7 @@ required_tables = {
     "order_inventory_reservation",
     "inventory_adjustment",
     "dispute_message",
+    "delivery_evidence",
     "company_invitation",
     "rental_booking",
     "alembic_version",
@@ -44,6 +45,7 @@ required_indexes = {
     "order_inventory_reservation": {"ix_order_inventory_reservation_order_id", "ix_order_inventory_reservation_quote_item_id", "ix_order_inventory_reservation_listing_id", "ix_order_inventory_reservation_expires_at"},
     "inventory_adjustment": {"ix_inventory_adjustment_listing_id", "ix_inventory_adjustment_company_id"},
     "dispute_message": {"ix_dispute_message_dispute_id", "ix_dispute_message_author_company_id"},
+    "delivery_evidence": {"ix_delivery_evidence_delivery_id", "ix_delivery_evidence_order_id"},
     "payment_gateway_event": {"ix_payment_gateway_event_event_key", "ix_payment_gateway_event_payment_id", "ix_payment_gateway_event_provider_order_id"},
     "company_invitation": {
         "uq_company_invitation_token_hash",
@@ -109,11 +111,19 @@ with engine.connect() as connection:
         if missing:
             raise SystemExit(f"Missing indexes on {table}: {missing}")
 
+    evidence_columns = {column["name"] for column in inspector.get_columns("delivery_evidence")}
+    required_evidence_columns = {"delivery_id", "order_id", "uploaded_by_user_id", "evidence_type", "storage_name", "original_name", "content_type", "size_bytes", "created_at"}
+    if not required_evidence_columns.issubset(evidence_columns):
+        raise SystemExit(f"Missing delivery evidence columns: {sorted(required_evidence_columns - evidence_columns)}")
+    evidence_checks = {item["name"] for item in inspector.get_check_constraints("delivery_evidence")}
+    if not {"ck_delivery_evidence_type", "ck_delivery_evidence_size"}.issubset(evidence_checks):
+        raise SystemExit("Missing delivery evidence constraints.")
+
     revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    if revision != "0020_dispute_messages":
+    if revision != "0021_delivery_evidence":
         raise SystemExit(f"Unexpected Alembic revision: {revision!r}")
 
 print("PostgreSQL migration schema check: PASS")
 print(f"Alembic revision: {revision}")
 print(f"Verified tables: {', '.join(sorted(required_tables - {'alembic_version'}))}")
-print("Verified company-member, rental contract/handover, Midtrans payment/webhook, transactional email outbox, spare-part reservations, stock-adjustment ledger and dispute discussion schema, plus required indexes.")
+print("Verified company-member, rental contract/handover, Midtrans payment/webhook, transactional email outbox, spare-part reservations, stock-adjustment ledger, dispute discussion and private delivery evidence schema, plus required indexes.")
