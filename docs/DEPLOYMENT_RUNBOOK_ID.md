@@ -29,9 +29,9 @@ Isi melalui dashboard hosting atau secret manager, bukan melalui commit Git:
 - `OBJECT_STORAGE_REGION`: region bucket; default aplikasi `us-east-1`.
 - `CLAMAV_HOST`: hostname internal/private ClamAV.
 - `CLAMAV_PORT=3310` dan `CLAMAV_TIMEOUT=8` kecuali infrastruktur memerlukan nilai lain.
-- Pengiriman undangan perusahaan melalui SMTP bersifat opsional: set `SMTP_HOST`, `SMTP_FROM`, dan `SMTP_PORT` (default `587`, STARTTLS).
+- Pengiriman undangan dan email transaksi melalui SMTP bersifat opsional: set `SMTP_HOST`, `SMTP_FROM`, dan `SMTP_PORT` (default `587`, STARTTLS). Set `PUBLIC_BASE_URL` ke origin HTTPS resmi AlatHub; production menolak startup bila nilai ini tidak valid.
 - Jika provider memakai implicit TLS, set `SMTP_USE_SSL=true` dan port yang diberikan provider (umumnya `465`). Jika autentikasi diperlukan, set `SMTP_USERNAME` dan `SMTP_PASSWORD` sebagai secrets.
-- Tanpa `SMTP_HOST` atau `SMTP_FROM`, undangan tetap dibuat dan aplikasi menampilkan tautan privat untuk dibagikan manual. Jika SMTP gagal, tautan fallback tetap ditampilkan; jangan masukkan token atau credential ke log.
+- Tanpa `SMTP_HOST` atau `SMTP_FROM`, undangan tetap dibuat dan aplikasi menampilkan tautan privat untuk dibagikan manual; email transaksi tetap berada di antrean. Worker `mail-worker` menjalankan `flask --app wsgi process-mail-outbox --limit 50` setiap 60 detik. SMTP failure dicoba ulang dengan backoff hingga delapan kali; pesan yang gagal permanen masuk status `dead` untuk pemeriksaan admin/operasional.
 
 Jangan menempelkan nilai credential ke issue, chat, screenshot, atau file konfigurasi yang masuk Git. Rotasi secret jika pernah terekspos.
 
@@ -122,7 +122,7 @@ Gunakan dua perusahaan berbeda (buyer dan supplier), satu admin, dan data sintet
 
 - Pembayaran, refund, dan penerimaan komisi masih dicatat/verifikasi manual oleh admin. AlatHub tidak memegang atau memindahkan dana.
 - Filter kontak berbasis teks bersifat heuristik. OCR, QR extraction, dan moderasi kontak di dalam gambar/dokumen belum tersedia.
-- Email undangan anggota perusahaan telah mendukung SMTP opsional; provider tetap harus dikonfigurasi dan diuji pada staging. Notifikasi email transaksi lain, SMS, dan push belum tersedia; notifikasi dalam aplikasi berbasis database.
+- Email undangan dan email transaksi telah mendukung SMTP opsional. Outbox email transaksional disimpan di database, diproses oleh worker terpisah, memakai idempotency key dan retry backoff; provider SMTP tetap harus dikonfigurasi dan diuji pada staging. SMS dan push belum tersedia; notifikasi dalam aplikasi berbasis database.
 - CI, PostgreSQL integration test, E2E, backup/restore, dan deployment harus dibuktikan pada environment nyata; keberadaan file workflow atau blueprint bukan bukti kelulusan.
 - Dokumen legal, privasi, retensi, syarat buyer/supplier, mekanisme komisi, dukungan, dan eskalasi sengketa harus disetujui sebelum menerima transaksi publik.
 
