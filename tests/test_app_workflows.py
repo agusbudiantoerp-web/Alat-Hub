@@ -3006,6 +3006,28 @@ def test_order_delivery_and_buyer_goods_receipt_are_tracked(client, app):
         delivery_id = delivery.id
         assert delivery.status == "prepared"
 
+    rejected_details = supplier_client.post(
+        f"/orders/{order_id}/deliveries/{delivery_id}/details",
+        data={"carrier": "Armada Supplier", "tracking_reference": "sales@example.com",
+            "estimated_arrival": "", "note": "Perubahan jadwal operasional."},
+    )
+    assert rejected_details.status_code == 302
+    updated_details = supplier_client.post(
+        f"/orders/{order_id}/deliveries/{delivery_id}/details",
+        data={"carrier": "Armada Supplier Regional", "tracking_reference": "SJ-ALH-0001-R1",
+            "estimated_arrival": "", "note": "Armada pengganti telah ditetapkan."},
+    )
+    assert updated_details.status_code == 302
+    with app.app_context():
+        delivery = OrderDelivery.query.filter_by(id=delivery_id).one()
+        assert delivery.carrier == "Armada Supplier Regional"
+        assert delivery.tracking_reference == "SJ-ALH-0001-R1"
+        update_event = OrderDeliveryEvent.query.filter_by(
+            delivery_id=delivery_id, event_type="delivery_details_updated").one()
+        assert "pengganti" in update_event.note.lower()
+        assert AuditLog.query.filter_by(
+            event="ORDER_DELIVERY_DETAILS_UPDATED", object_id=order_id).count() == 1
+
     rejected_status_note = supplier_client.post(
         f"/orders/{order_id}/deliveries/{delivery_id}/status",
         data={"status": "in_transit", "note": "Hubungi procurement@example.com"},
@@ -3062,7 +3084,7 @@ def test_order_delivery_and_buyer_goods_receipt_are_tracked(client, app):
         assert receipt.receipt_status == "accepted"
         assert receipt.buyer_company_id == User.query.filter_by(
             email="delivery-buyer@company.test").one().company_id
-        assert OrderDeliveryEvent.query.filter_by(delivery_id=delivery_id).count() == 4
+        assert OrderDeliveryEvent.query.filter_by(delivery_id=delivery_id).count() == 5
         assert OrderDelivery.query.filter_by(id=delivery_id).one().status == "delivered"
 
     duplicate = client.post(
