@@ -1324,16 +1324,25 @@ def create_app(test_config=None):
     @app.post("/rental-bookings/<int:booking_id>/evidence")
     @login_required
     def upload_rental_evidence(booking_id):
-        booking = RentalBooking.query.filter_by(id=booking_id).with_for_update().populate_existing().first_or_404()
-        listing = Listing.query.filter_by(id=booking.listing_id).first_or_404()
-        is_supplier = current_user.role == "supplier" and current_user.company_id == listing.company_id
-        is_buyer = current_user.role == "buyer" and current_user.company_id == booking.buyer_company_id
+        # Authorize the tenant before taking row locks, then re-read under lock.
+        booking_ref = db.session.get(RentalBooking, booking_id)
+        if booking_ref is None:
+            abort(404)
+        listing_ref = db.session.get(Listing, booking_ref.listing_id)
+        if listing_ref is None:
+            abort(404)
+        is_supplier = current_user.role == "supplier" and current_user.company_id == listing_ref.company_id
+        is_buyer = current_user.role == "buyer" and current_user.company_id == booking_ref.buyer_company_id
         if not (is_supplier or is_buyer):
             abort(404)
         if not current_user.company_member_active:
             abort(403)
         if current_user.company_role not in ("owner", "admin", "procurement", "staff"):
             abort(403)
+        listing = Listing.query.filter_by(id=listing_ref.id).with_for_update().populate_existing().first_or_404()
+        booking = RentalBooking.query.filter_by(id=booking_id).with_for_update().populate_existing().first_or_404()
+        if (is_supplier and booking.listing_id != listing.id) or (is_buyer and booking.buyer_company_id != current_user.company_id):
+            abort(404)
         evidence_type = request.form.get("evidence_type", "").strip()
         if is_supplier:
             allowed = ({"handover"} if booking.handover_at and not booking.returned_at
@@ -1400,10 +1409,11 @@ def create_app(test_config=None):
         evidence = db.get_or_404(RentalEvidence, evidence_id)
         booking = db.get_or_404(RentalBooking, evidence.rental_booking_id)
         listing = db.get_or_404(Listing, booking.listing_id)
-        if current_user.role != "admin" and current_user.company_id not in (booking.buyer_company_id, listing.company_id):
-            abort(404)
-        if current_user.role != "admin" and not current_user.company_member_active:
-            abort(404)
+        if current_user.role != "admin":
+            is_buyer_member = current_user.role == "buyer" and current_user.company_id == booking.buyer_company_id
+            is_supplier_member = current_user.role == "supplier" and current_user.company_id == listing.company_id
+            if not (is_buyer_member or is_supplier_member) or not current_user.company_member_active:
+                abort(404)
         try:
             raw = read_private_file(evidence.storage_name, app.config)
         except FileNotFoundError:
