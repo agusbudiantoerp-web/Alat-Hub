@@ -359,6 +359,7 @@ class RentalBooking(db.Model):
     reviewed_at = db.Column(db.DateTime(timezone=True))
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
     listing = db.relationship("Listing")
+    evidence = db.relationship("RentalEvidence", backref="booking", order_by="RentalEvidence.created_at.asc()")
     __table_args__ = (
         db.CheckConstraint("end_date >= start_date", name="ck_rental_booking_date_order"),
         db.CheckConstraint("quantity > 0", name="ck_rental_booking_quantity_positive"),
