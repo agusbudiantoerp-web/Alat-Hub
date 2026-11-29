@@ -12,6 +12,14 @@ class MailDeliveryError(RuntimeError):
 def smtp_is_configured() -> bool:
     return bool(os.getenv("SMTP_HOST", "").strip() and os.getenv("SMTP_FROM", "").strip())
 
+
+def _configured_sender() -> str:
+    """Return a safe configured From header or fail with a sanitized error."""
+    sender = os.getenv("SMTP_FROM", "").strip()
+    if not sender or len(sender) > 255 or "\r" in sender or "\n" in sender:
+        raise MailDeliveryError("Konfigurasi alamat pengirim email tidak valid.")
+    return sender
+
 def send_company_invitation_email(recipient: str, invitation_url: str, company_name: str, company_role: str) -> bool:
     """Send an invitation email; return False when SMTP is not configured."""
     if not smtp_is_configured():
@@ -22,7 +30,7 @@ def send_company_invitation_email(recipient: str, invitation_url: str, company_n
     if any("\r" in value or "\n" in value for value in (recipient, company_name, company_role)):
         raise ValueError("Email fields contain invalid line breaks.")
     host = os.environ["SMTP_HOST"].strip()
-    sender = os.environ["SMTP_FROM"].strip()
+    sender = _configured_sender()
     port = int(os.getenv("SMTP_PORT", "587"))
     if not 1 <= port <= 65535:
         raise ValueError("SMTP_PORT must be between 1 and 65535.")
