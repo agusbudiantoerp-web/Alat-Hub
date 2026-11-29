@@ -8,7 +8,7 @@ Status repository: 28 November 2026. Ini adalah ringkasan implementasi yang terl
 - Verifikasi, penolakan, suspend/restore perusahaan dan member; listing hanya dipublikasikan setelah review admin dan perusahaan terverifikasi.
 - Katalog alat berat, rental, dump truck, dan spare part; pencarian/filter; harga indikatif/stok; area layanan supplier.
 - RFQ buyer, supplier matching, undangan supplier khusus yang tervalidasi dan diaudit, penawaran/revisi/validity, quote comparison, keputusan buyer, dan pembuatan order. Pengiriman/revisi penawaran serta keputusan buyer memakai penguncian RFQ-first yang sama dengan penutupan dan award untuk mencegah race condition pada PostgreSQL.
-- Pesan RFQ/order dalam platform, notifikasi internal, audit trail, status order, milestone, sengketa, proforma invoice, dan dokumen privat peserta order.
+- Pesan RFQ/order dalam platform, notifikasi internal, audit trail, status order, milestone, sengketa, proforma invoice, dan dokumen privat peserta order. Sengketa aktif mendukung diskusi tercatat buyer–supplier–admin melalui migrasi 0020, dengan isolasi peserta order, notifikasi, audit log, dan penutupan diskusi setelah keputusan final.
 - Pembayaran manual: buyer submit referensi dan bukti, admin mencocokkan mutasi lalu verifikasi/menolak. Refund manual dicatat setelah transfer aktual; order/milestone dikunci setelah refund dimulai. Tidak ada gateway, escrow, payout, atau transfer otomatis.
 - Ledger komisi supplier dengan snapshot tarif, status due, waiver, dan pencatatan pembayaran manual.
 - Admin dashboard, antrean verifikasi/listing/sengketa, laporan CSV terbatas, dan dashboard kinerja supplier berbasis transaksi platform.
@@ -33,6 +33,12 @@ Status repository: 28 November 2026. Ini adalah ringkasan implementasi yang terl
 - Regression test sengketa diperkuat: buyer peserta tidak dapat memanggil endpoint keputusan admin, keputusan final yang sudah tersimpan menolak pengiriman ulang dengan konflik, dan audit event tidak bertambah akibat request usang. Ini menguji batas otorisasi dan sifat terminal keputusan; hasil eksekusi tetap menunggu CI runner yang dapat diverifikasi.
 
 - Regression test baru `test_order_workspace_and_actions_are_isolated_from_unrelated_buyer` menambahkan negative coverage untuk akses lintas perusahaan pada detail order, invoice, pengiriman, garansi, sengketa, pesan, milestone, status order, unggah dokumen, dan penerimaan barang. Test sudah di-commit tetapi belum dapat dinyatakan lulus sebelum runner CI menyediakan steps/log yang dapat diverifikasi.
+
+### Pembaruan sengketa — 29 November 2026
+
+- Ruang diskusi sengketa telah ditambahkan untuk buyer, supplier, dan admin. Riwayat pesan terlihat pada halaman sengketa peserta dan antrean admin; pesan baru menimbulkan notifikasi serta audit event.
+- Migrasi 0020 menambah tabel `dispute_message` tanpa mengubah data sengketa lama. Pesan dibatasi 3.000 karakter, tidak boleh kosong, dan hanya dapat dikirim selama sengketa aktif.
+- Regression tests mencakup diskusi tiga pihak, validasi pesan, isolasi perusahaan lain, antrean admin, dan penolakan pesan setelah sengketa selesai. Semua tetap menunggu runner CI yang benar-benar menjalankan steps.
 
 ## Masih menjadi release blockers
 
