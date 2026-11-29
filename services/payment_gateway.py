@@ -154,7 +154,11 @@ def notification_matches_provider(notification: dict, provider_status: dict) -> 
         return False
     webhook_transaction_status = notification.get("transaction_status")
     canonical_transaction_status = provider_status.get("transaction_status")
-    if webhook_transaction_status is not None and str(webhook_transaction_status).lower() != str(canonical_transaction_status or "").lower():
+    if (not isinstance(webhook_transaction_status, str) or not webhook_transaction_status
+            or webhook_transaction_status.lower() != str(canonical_transaction_status or "").lower()):
+        return False
+    webhook_currency = notification.get("currency")
+    if webhook_currency is not None and webhook_currency != "IDR":
         return False
     webhook_fraud_status = notification.get("fraud_status")
     canonical_fraud_status = provider_status.get("fraud_status")
