@@ -269,3 +269,11 @@ Status keanggotaan perusahaan memiliki flag terpisah dari suspensi administrator
 The runs after the previous verification snapshot are `46117569761` (source `b174e5327a86fb15b0f21800ea9f81cab689128d`), `46117565715`, and `46117554459`. Both Python matrix jobs end before a runner is assigned: GitHub job metadata reports `runner_id=0`, no steps, and no log URL. The job-log endpoint returns no stored log. **No test result can be inferred from these runs**; migrations, schema checks, compile, and pytest remain unverified.
 
 Tracking issue: [#3 — GitHub Actions runner allocation release blocker](https://github.com/agusbudiantoerp-web/Alat-Hub/issues/3). Repository owner must inspect Settings → Actions → Runners and account/repository Actions permissions, included compute/billing/spending limits, or arrange a secured eligible runner. Do not change the CI test matrix to mask an infrastructure allocation issue.
+
+
+### Alur verifikasi perusahaan
+
+- Semua pendaftaran mandiri melalui halaman **Daftar perusahaan** menetapkan `verification_status=pending` secara eksplisit, baik untuk akun buyer maupun supplier. Status tidak bergantung pada default model database.
+- Supplier baru harus menunggu keputusan admin di **Admin Control Center → Antrean verifikasi perusahaan** (`/admin/verifications`). Listing supplier tidak dapat dipublikasikan sebelum perusahaan berstatus `verified`.
+- Perusahaan yang dibuat bersamaan dengan bootstrap akun administrator melalui perintah `create-admin` berstatus `verified` secara sengaja agar akun operasional admin dapat digunakan. Perusahaan admin tersebut bukan pengajuan supplier dan tidak perlu di-approve melalui antrean supplier.
+- Jangan mengubah status perusahaan lama secara massal. Jika perusahaan yang sudah ada perlu diperiksa ulang, admin harus melakukan review terpisah berdasarkan dokumen dan identitas perusahaan.
