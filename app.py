@@ -13,6 +13,7 @@ from io import BytesIO, StringIO
 from datetime import date, datetime, timezone, timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from functools import wraps
+from xml.sax.saxutils import escape as xml_escape
 
 import click
 
@@ -908,7 +909,13 @@ def require_company_role(*roles):
 
 BASE = """
 <!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{{ title }} · AlatHub</title><style>
+<title>{{ title }} · AlatHub</title>
+<meta name="description" content="AlatHub adalah marketplace B2B Indonesia untuk pengadaan alat berat, dump truck, rental, dan spare part dari perusahaan supplier terverifikasi.">
+<meta name="robots" content="{{ robots_directive }}">
+{% if canonical_url %}<link rel="canonical" href="{{ canonical_url }}"><meta property="og:url" content="{{ canonical_url }}">{% endif %}
+<meta property="og:type" content="website"><meta property="og:site_name" content="AlatHub"><meta property="og:title" content="{{ title }} · AlatHub">
+<meta property="og:description" content="Marketplace B2B alat berat, dump truck, rental, dan spare part dari supplier terverifikasi.">
+<style>
 :root{font-family:Inter,system-ui,sans-serif;color:#18212f;background:#f4f6f8}body{margin:0}
 header{background:#10243a;color:white;padding:16px max(20px,calc((100% - 1100px)/2));display:flex;gap:18px;align-items:center;flex-wrap:wrap}
 header a{color:white;text-decoration:none}.brand{font-weight:800;font-size:22px;margin-right:auto}
@@ -931,8 +938,13 @@ def page(title, body, **context):
         unread_notifications = Notification.query.filter_by(
             recipient_user_id=current_user.id, is_read=False
         ).count()
+    public_endpoints = {"home", "marketplace", "marketplace_listing_detail", "rental_availability", "supplier_company_profile"}
+    robots_directive = "index,follow" if request.endpoint in public_endpoints else "noindex,nofollow"
+    public_base = (current_app.config.get("PUBLIC_BASE_URL") or request.url_root).rstrip("/")
+    canonical_url = public_base + request.path
     return render_template_string(BASE, title=title, body=inner,
-        unread_notifications=unread_notifications)
+        unread_notifications=unread_notifications, robots_directive=robots_directive,
+        canonical_url=canonical_url)
 
 
 def create_app(test_config=None):
@@ -1116,6 +1128,44 @@ def create_app(test_config=None):
     def logout():
         logout_user()
         return redirect(url_for("home"))
+
+    @app.get("/robots.txt")
+    def robots_txt():
+        base = (app.config.get("PUBLIC_BASE_URL") or request.url_root).rstrip("/")
+        rules = [
+            "User-agent: *",
+            "Allow: /",
+            "Disallow: /admin/",
+            "Disallow: /dashboard",
+            "Disallow: /buyer/",
+            "Disallow: /orders/",
+            "Disallow: /payments/",
+            "Disallow: /rental-bookings",
+            "Disallow: /supplier/rentals",
+            "Disallow: /supplier/inventory",
+            "Disallow: /supplier/service-areas",
+            "Disallow: /company/team",
+            "Disallow: /notifications",
+            f"Sitemap: {base}/sitemap.xml",
+        ]
+        return Response("\\n".join(rules) + "\\n", mimetype="text/plain")
+
+    @app.get("/sitemap.xml")
+    def sitemap_xml():
+        base = (app.config.get("PUBLIC_BASE_URL") or request.url_root).rstrip("/")
+        locations = [
+            base + url_for("home"),
+            base + url_for("marketplace"),
+            base + url_for("rental_availability"),
+        ]
+        public_listings = Listing.query.join(Company).filter(
+            Listing.status == "published",
+            Company.verification_status == "verified",
+        ).order_by(Listing.updated_at.desc() if hasattr(Listing, "updated_at") else Listing.created_at.desc()).limit(5000).all()
+        locations.extend(base + url_for("marketplace_listing_detail", listing_id=item.id) for item in public_listings)
+        entries = "".join(f"<url><loc>{xml_escape(location)}</loc></url>" for location in locations)
+        xml = '<?xml version="1.0" encoding="UTF-8"?>' + '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + entries + "</urlset>"
+        return Response(xml, mimetype="application/xml")
 
     @app.get("/marketplace/listing/<int:listing_id>")
     def marketplace_listing_detail(listing_id):
