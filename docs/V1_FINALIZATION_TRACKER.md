@@ -489,3 +489,17 @@ The Hostinger VPS scaffold is still not deployed. The preflight checks configura
 - Added the same guard to notification listing and read-state endpoints, while preserving logout access.
 - Extended tests for delivery upload (403), notification listing (403), and mark-all-read (403) after membership revocation.
 - Commits: `4449c13` (application), `afc28c3` (tests). Runtime verification is still blocked by GitHub Actions runs that terminate without step/log data.
+
+### Financial lifecycle audit and Hostinger scheduled jobs — 29 November 2026
+
+- Reviewed payment, refund, commission, order lifecycle, spare-part reservation and expiry-worker source paths plus existing regression coverage.
+- Confirmed source-level safeguards: one active submitted/verified payment per order; invoice-amount checks; private buyer transfer proof for manual verification; canonical Midtrans status reconciliation; bounded/unique refund records; full-refund requirement before cancelling an order with verified funds; partial-refund execution freeze; inventory reservation release on cancellation and consumption on completion.
+- Confirmed the 24-hour stock expiry CLI deliberately skips orders with submitted or verified payments. Added explicit Hostinger cron instructions for this job (every five minutes) and transactional email outbox processing (every minute) to `deploy/HOSTINGER_VPS_DEPLOYMENT_ID.md` and `docs/DEPLOYMENT_RUNBOOK_ID.md`.
+- No automatic refund transfer, escrow, or supplier payout exists. Commission treatment after refunds remains an unresolved business-policy decision; no automatic waiver/proration was introduced.
+- Documentation commits: `83b1e8b` (Hostinger scheduled jobs), `1a6e8e5` (Indonesian runbook), `b3fcad3` (release readiness).
+
+### GitHub Actions retry observation — 29 November 2026
+
+- Re-ran failed jobs for workflow run `46264087943` on source HEAD `7ca3943be381f9349b10c686ecdb030014e0e042` (attempt 2).
+- Python 3.11 and Python 3.12 jobs again completed as failures with `steps: null` and `logs_url: null`. No migration, compile, SQLite, or PostgreSQL test step was executed or reported.
+- This is still a runner-allocation/evidence blocker, not a known failing test assertion. Do not mark tests as passed; keep production NO-GO pending real CI execution and staging acceptance.
