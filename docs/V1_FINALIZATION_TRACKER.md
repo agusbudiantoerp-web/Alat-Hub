@@ -604,3 +604,17 @@ The Hostinger VPS scaffold is still not deployed. The preflight checks configura
 - Password reset enforces the existing 12–256 character rule, records PASSWORD_RESET_COMPLETED, and increments User.auth_version. Flask-Login's user loader rejects older sessions; registration, login, and invitation acceptance stamp the current version. Strong session protection is enabled.
 - Added migration 0026_password_reset_tokens, updated PostgreSQL schema acceptance, and added tests for token hash/expiry/single-use, generic unknown-email response, and invalidation of an already authenticated second session.
 - Source is integrated, but tests and migration are not yet executed because Actions runner jobs still fail before exposing any steps. SMTP configuration and worker operation remain required for real recovery email delivery. Production remains NO-GO pending CI and staging acceptance.
+
+
+## Authentication recovery and outbox worker review (30 November 2026)
+
+Reviewed current `main` source at commit `6eb6ec7de932904bd76bdb2a64951bb3b171dca3`:
+
+- Password recovery uses a random URL-safe bearer token; only its SHA-256 digest is persisted. Tokens expire after 30 minutes, are single-use, and a new request invalidates earlier active tokens for that account.
+- Recovery requests return the same user-facing response for known and unknown email addresses and are rate-limited. Reset pages disable caching and set `Referrer-Policy: no-referrer`.
+- Completing a reset locks the user before the token, increments `auth_version`, consumes the token and invalidates other active reset tokens. The user loader checks the session version, invalidating older browser sessions after password change.
+- Password reset input is bounded to 256 characters and has regression coverage for over-limit requests. Migration `0026_password_reset_tokens` adds the token table and session version column; PostgreSQL schema acceptance expects revision 0026.
+- The outbox worker reloads each candidate under a row lock and rechecks its status/due time before sending. Concurrent workers therefore serialize on the same message row; the lock is held during SMTP I/O. SMTP's external side effect cannot be made atomic with the database commit, so delivery remains at-least-once and a crash after SMTP acceptance but before commit can cause a duplicate.
+- Production startup requires an HTTPS `PUBLIC_BASE_URL`, preventing reset links from being built from an untrusted request Host header in production.
+
+**Validation boundary:** these are source-level findings, not executed acceptance results. GitHub Actions run `46320446853` was manually retried (attempt 3); both Python matrix jobs again terminated with `runner_id=0` and no steps. The latest password-recovery tests, migration 0026, schema acceptance and all other test suites remain unexecuted by that run. Keep production release NO-GO until CI/staging evidence exists.
