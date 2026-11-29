@@ -176,3 +176,8 @@ The PostgreSQL schema acceptance script now requires Alembic revision `0025_comm
 - Hardened invitation acceptance as well as invitation creation: a pending Admin invitation created by a company Admin under older rules is now revoked at acceptance and cannot create a privileged account. Only an Owner-originated Admin invitation remains acceptable.
 - Added a regression test that seeds a legacy pending invitation from an Admin, attempts acceptance, and asserts HTTP 404, revoked status, no user creation, and an audit event.
 - Runtime execution remains pending because GitHub Actions runner jobs have been failing before any steps are initialized.
+
+
+### Password recovery implementation — 30 November 2026
+
+The application now includes email-based password recovery, one-time hashed tokens with 30-minute expiry, account-enumeration-safe responses, rate limits, token rotation, audit events, and auth_version-based revocation of older sessions. Migration 0026 and PostgreSQL schema assertions are included. This is not yet operationally accepted: SMTP/outbox delivery, migration, reset workflow tests, and session revocation must pass on an allocated CI runner and staging. Keep production NO-GO until then.
