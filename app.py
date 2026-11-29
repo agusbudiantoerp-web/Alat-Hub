@@ -4226,13 +4226,18 @@ def create_app(test_config=None):
                 db.session.rollback()
                 flash(str(exc))
         disputes = Dispute.query.filter_by(order_id=order.id).order_by(Dispute.created_at.desc()).all()
+        dispute_ids = [item.id for item in disputes]
+        dispute_messages = DisputeMessage.query.filter(DisputeMessage.dispute_id.in_(dispute_ids)).order_by(DisputeMessage.created_at.asc()).all() if dispute_ids else []
+        messages_by_dispute = {}
+        for item in dispute_messages:
+            messages_by_dispute.setdefault(item.dispute_id, []).append(item)
         return page("Kendala Order", """
         <div class="panel"><h1>Kendala order #{{ order.id }}</h1><p>Status order: {{ order.status }}</p>
         <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>Kategori</label><select name="category" required><option value="delivery">Pengiriman / mobilisasi</option><option value="quality">Kualitas / kondisi barang</option><option value="payment">Pembayaran</option><option value="scope">Ruang lingkup pekerjaan</option><option value="other">Lainnya</option></select>
         <label>Uraian kendala</label><textarea name="description" maxlength="5000" required></textarea><button>Ajukan ke AlatHub</button></form>
-        <h2>Riwayat kendala</h2>{% for d in disputes %}<article class="item"><b>{{ d.category }}</b> · {{ d.status }}<p>{{ d.description }}</p>{% if d.resolution_note %}<p>Catatan admin: {{ d.resolution_note }}</p>{% endif %}</article>{% else %}<p>Belum ada kendala.</p>{% endfor %}</div>
-        """, order=order, disputes=disputes)
+        <h2>Riwayat kendala</h2>{% for d in disputes %}<article class="item"><b>{{ d.category }}</b> · {{ d.status }}<p>{{ d.description }}</p>{% if d.resolution_note %}<p>Catatan admin: {{ d.resolution_note }}</p>{% endif %}<h3>Diskusi</h3>{% for message in messages_by_dispute.get(d.id, []) %}<p><b>{% if message.author_company_id %}Peserta perusahaan{% else %}Tim AlatHub{% endif %}</b> · {{ message.created_at }}<br>{{ message.body }}</p>{% endfor %}{% if d.status in ["open", "under_review"] %}<form method="post" action="/disputes/{{ d.id }}/messages"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Tanggapan</label><textarea name="body" maxlength="3000" required></textarea><button>Kirim tanggapan</button></form>{% endif %}</article>{% else %}<p>Belum ada kendala.</p>{% endfor %}</div>
+        """, order=order, disputes=disputes, messages_by_dispute=messages_by_dispute)
 
     @app.post("/disputes/<int:dispute_id>/messages")
     @login_required
