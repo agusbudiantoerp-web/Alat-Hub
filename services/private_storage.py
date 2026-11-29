@@ -63,6 +63,12 @@ def save_private_file(storage_name: str, content: bytes, config) -> None:
         return
 
     directory = _local_private_directory(config)
+    if os.name == "nt":  # Windows development fallback; production VPS is Linux.
+        destination = directory / storage_name
+        descriptor = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, "wb") as target:
+            target.write(content)
+        return
     # Anchor file operations to an opened directory descriptor. O_NOFOLLOW
     # closes the check/use gap for the final directory and object components.
     dir_fd = os.open(directory, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
@@ -90,6 +96,15 @@ def delete_private_file(storage_name: str, config) -> None:
         return
 
     directory = _local_private_directory(config, create=False)
+    if os.name == "nt":
+        path = directory / storage_name
+        if path.is_symlink():
+            raise RuntimeError("Objek penyimpanan privat tidak boleh berupa symbolic link.")
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            pass
+        return
     dir_fd = os.open(directory, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
     try:
         try:
@@ -119,6 +134,11 @@ def read_private_file(storage_name: str, config) -> bytes:
         return response["Body"].read()
 
     directory = _local_private_directory(config, create=False)
+    if os.name == "nt":
+        path = directory / storage_name
+        if path.is_symlink() or not path.is_file():
+            raise FileNotFoundError(storage_name)
+        return path.read_bytes()
     dir_fd = os.open(directory, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
     try:
         try:
@@ -129,7 +149,7 @@ def read_private_file(storage_name: str, config) -> bytes:
             raise
         try:
             info = os.fstat(descriptor)
-            if not __import__("stat").S_ISREG(info.st_mode):
+            if not stat.S_ISREG(info.st_mode):
                 raise FileNotFoundError(storage_name)
             with os.fdopen(descriptor, "rb") as source:
                 descriptor = None
