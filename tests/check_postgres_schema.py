@@ -119,11 +119,15 @@ with engine.connect() as connection:
     if not {"ck_delivery_evidence_type", "ck_delivery_evidence_size"}.issubset(evidence_checks):
         raise SystemExit("Missing delivery evidence constraints.")
 
+    rental_checks = {item["name"] for item in inspector.get_check_constraints("rental_booking")}
+    if "ck_rental_booking_pricing_period" not in rental_checks:
+        raise SystemExit("Missing rental pricing-period constraint.")
+
     revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    if revision != "0021_delivery_evidence":
+    if revision != "0022_rental_rate_periods":
         raise SystemExit(f"Unexpected Alembic revision: {revision!r}")
 
 print("PostgreSQL migration schema check: PASS")
 print(f"Alembic revision: {revision}")
 print(f"Verified tables: {', '.join(sorted(required_tables - {'alembic_version'}))}")
-print("Verified company-member, rental contract/handover, Midtrans payment/webhook, transactional email outbox, spare-part reservations, stock-adjustment ledger, dispute discussion and private delivery evidence schema, plus required indexes.")
+print("Verified company-member, rental contract/handover and pricing periods, Midtrans payment/webhook, transactional email outbox, spare-part reservations, stock-adjustment ledger, dispute discussion and private delivery evidence schema, plus required indexes.")
