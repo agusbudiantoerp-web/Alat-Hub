@@ -200,3 +200,15 @@ Acceptance staging sebelum cron diaktifkan:
 - Simulasikan SMTP menerima pesan lalu proses worker berhenti sebelum commit; dokumentasikan bahwa pengiriman ulang dapat terjadi dan pastikan template/email tetap aman bila diterima dua kali.
 - Uji retry/backoff sampai dead-letter dan admin manual retry; pastikan audit event tercatat.
 - Pastikan SMTP tidak dikonfigurasi tidak mengubah status atau attempt counter.
+
+
+## Pemulihan password dan pembatalan sesi lama
+
+Versi aplikasi setelah migration 0026_password_reset_tokens menyediakan pemulihan password melalui email. Permintaan menggunakan respons generik (tidak membocorkan apakah email terdaftar), dibatasi 3 permintaan per jam per alamat sumber, dan mengirim tautan melalui transactional outbox. Token acak hanya disimpan sebagai SHA-256 hash, berlaku 30 menit, hanya dapat digunakan sekali, dan permintaan baru mencabut token sebelumnya. Setelah password diganti, auth_version dinaikkan sehingga sesi browser lama ditolak saat request berikutnya.
+
+Sebelum mengaktifkan fitur di produksi:
+- Jalankan backup database, lalu migration 0026_password_reset_tokens melalui prosedur deployment yang direview.
+- Konfigurasikan SMTP TLS, sender resmi, dan cron process-mail-outbox; uji email diterima, tautan mengarah ke domain HTTPS resmi, dan token expired/reuse ditolak.
+- Uji respons request untuk email terdaftar dan tidak terdaftar tidak membocorkan status akun.
+- Uji reset password mencabut sesi browser lain, password lama tidak dapat digunakan, dan password baru dapat digunakan.
+- Pastikan email reset tidak menampilkan token di Admin Control Center; halaman antrean hanya menampilkan metadata email.
