@@ -6917,6 +6917,11 @@ def test_password_reset_uses_single_use_hashed_token_and_transactional_outbox(cl
     invalid = client.post(reset_url, data={"password": "short"})
     assert invalid.status_code == 200
     assert "Password minimal 12 karakter" in invalid.get_data(as_text=True)
+    invalid_long = client.post(reset_url, data={
+        "password": "x" * (app_module.MAX_PASSWORD_LENGTH + 1),
+    })
+    assert "Password maksimal" in invalid_long.get_data(as_text=True)
+    assert client.get(reset_url).status_code == 200
 
     changed = client.post(reset_url, data={
         "password": "a-new-secure-password-2026",
