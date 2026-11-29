@@ -24,6 +24,7 @@ required_tables = {
     "alembic_version",
 }
 required_user_columns = {"company_role", "company_member_active"}
+required_rental_columns = {"daily_rate", "mobilization_fee", "demobilization_fee", "operator_included", "fuel_included", "contract_terms", "handover_at", "handover_notes", "returned_at", "return_notes"}
 required_indexes = {
     "payment_refund": {"uq_payment_refund_transaction_reference_normalized"},
     "company_invitation": {
@@ -45,6 +46,11 @@ with engine.connect() as connection:
     if missing_columns:
         raise SystemExit(f"Missing migrated user columns: {missing_columns}")
 
+    rental_columns = {column["name"] for column in inspector.get_columns("rental_booking")}
+    missing_rental_columns = sorted(required_rental_columns - rental_columns)
+    if missing_rental_columns:
+        raise SystemExit(f"Missing rental contract/handover columns: {missing_rental_columns}")
+
     for table, expected in required_indexes.items():
         actual = {index["name"] for index in inspector.get_indexes(table)}
         actual.update(item["name"] for item in inspector.get_unique_constraints(table))
@@ -53,10 +59,10 @@ with engine.connect() as connection:
             raise SystemExit(f"Missing indexes on {table}: {missing}")
 
     revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    if revision != "0013_rental_bookings":
+    if revision != "0014_rental_contract_handover":
         raise SystemExit(f"Unexpected Alembic revision: {revision!r}")
 
 print("PostgreSQL migration schema check: PASS")
 print(f"Alembic revision: {revision}")
 print(f"Verified tables: {', '.join(sorted(required_tables - {'alembic_version'}))}")
-print("Verified company-member columns, payment/invitation indexes, and rental booking date index.")
+print("Verified company-member and rental contract/handover columns, payment/invitation indexes, and rental booking date index.")
