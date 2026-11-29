@@ -6132,3 +6132,57 @@ def test_manual_payment_cannot_be_verified_without_buyer_transfer_proof(client, 
         payment = db.session.get(PaymentRecord, payment_id)
         assert payment.status == "submitted"
         assert payment.reviewed_at is None
+
+
+def test_midtrans_checkout_timeout_retries_same_persisted_payment_attempt(client, app, monkeypatch):
+    register(client, "buyer", "midtrans-retry@company.test", "PT Midtrans Retry Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="midtrans-retry@company.test").one()
+        supplier = Company(name="PT Midtrans Retry Supplier", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Midtrans retry order",
+            category="Excavator", description="Retry provider timeout", quantity=1,
+            unit="unit", province="DKI Jakarta", city="Jakarta")
+        db.session.add_all([supplier, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.id,
+            unit_price=2500000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer.company_id, supplier_company_id=supplier.id)
+        db.session.add(order)
+        db.session.commit()
+        order_id = order.id
+
+    app.config["MIDTRANS_SERVER_KEY"] = "retry-test-secret"
+    calls = []
+    def flaky_checkout(**kwargs):
+        calls.append(kwargs["payment_id"])
+        if len(calls) == 1:
+            raise app_module.payment_gateway.PaymentGatewayError("Simulated provider timeout")
+        return {
+            "provider_order_id": f"AH-{order_id}-P{kwargs['payment_id']}",
+            "redirect_url": "https://app.sandbox.midtrans.com/snap/v2/vtweb/retry-token",
+            "mode": "sandbox", "token": "retry-token",
+        }
+    monkeypatch.setattr(app_module.payment_gateway, "create_snap_checkout", flaky_checkout)
+
+    first = client.post(f"/orders/{order_id}/payments/midtrans")
+    assert first.status_code == 503
+    with app.app_context():
+        payment = PaymentRecord.query.filter_by(order_id=order_id).one()
+        payment_id = payment.id
+        assert payment.status == "submitted"
+        assert payment.provider_order_id == f"AH-{order_id}-P{payment_id}"
+        assert payment.provider_redirect_url is None
+
+    second = client.post(f"/orders/{order_id}/payments/midtrans")
+    assert second.status_code == 303
+    assert second.headers["Location"].endswith("/retry-token")
+    assert calls == [payment_id, payment_id]
+    with app.app_context():
+        payments = PaymentRecord.query.filter_by(order_id=order_id).all()
+        assert len(payments) == 1
+        assert payments[0].id == payment_id
+        assert payments[0].provider_redirect_url.endswith("/retry-token")
