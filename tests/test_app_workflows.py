@@ -5478,3 +5478,15 @@ def test_supplier_inventory_adjustment_is_tenant_scoped(client, app):
     with app.app_context():
         assert db.session.get(Listing, listing_id).stock_qty == 4
         assert InventoryAdjustment.query.filter_by(listing_id=listing_id).count() == 0
+
+
+
+def test_rental_availability_rejects_invalid_date_range(client):
+    response = client.get('/marketplace/rental-availability', query_string={'start_date': 'not-a-date'})
+    assert response.status_code == 400
+    start = date.today() + timedelta(days=1)
+    response = client.get('/marketplace/rental-availability', query_string={
+        'start_date': start.isoformat(),
+        'end_date': (start + timedelta(days=90)).isoformat(),
+    })
+    assert response.status_code == 400
