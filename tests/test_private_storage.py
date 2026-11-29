@@ -37,3 +37,31 @@ def test_private_storage_rejects_path_traversal(tmp_path):
         save_private_file("../outside.pdf", b"nope", config)
     with pytest.raises(ValueError, match="tidak valid"):
         read_private_file("../../secret", config)
+
+
+def test_local_private_storage_rejects_symlinked_directory(tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    private = tmp_path / "private-link"
+    private.symlink_to(outside, target_is_directory=True)
+    config = {"PRIVATE_UPLOAD_DIR": str(private)}
+    with pytest.raises(RuntimeError, match="tidak aman"):
+        save_private_file("dddddddddddddddddddddddddddddddddddddddddddddddd.pdf", b"secret", config)
+    assert list(outside.iterdir()) == []
+
+
+def test_local_private_storage_refuses_symlink_object_on_read_and_delete(tmp_path):
+    from services.private_storage import delete_private_file
+
+    outside = tmp_path / "outside.pdf"
+    outside.write_bytes(b"not private")
+    private = tmp_path / "private"
+    private.mkdir()
+    key = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee.pdf"
+    (private / key).symlink_to(outside)
+    config = {"PRIVATE_UPLOAD_DIR": str(private)}
+    with pytest.raises(FileNotFoundError):
+        read_private_file(key, config)
+    with pytest.raises(RuntimeError, match="symbolic link"):
+        delete_private_file(key, config)
+    assert outside.read_bytes() == b"not private"
