@@ -2,7 +2,7 @@
 
 **Review date:** 29 November 2026  
 **Branch reviewed:** main  
-**Reviewed repository HEAD:** 40401454ebc2cd1f739cd65393174c2c2cbf3a7d  
+**Reviewed application source commit:** 40401454ebc2cd1f739cd65393174c2c2cbf3a7d (subsequent commits in this review cycle update documentation only)  
 **Review type:** source-level review of current repository and regression-test coverage. This is not a penetration test, a complete independent security audit, or evidence that CI passed.
 
 ## Scope reviewed
