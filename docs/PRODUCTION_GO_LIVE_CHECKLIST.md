@@ -103,3 +103,12 @@ Catatan lama di atas yang menyebut pembayaran hanya pencatatan manual sudah **di
 Namun, integrasi source **belum berarti gateway siap live**. Merchant approval, server key, konfigurasi URL webhook, sandbox acceptance, pengujian expiry/retry/refund, dan rekonsiliasi operasional masih wajib. Manual bank-transfer verification tetap tersedia sebagai jalur terpisah. AlatHub bukan escrow dan tidak melakukan payout supplier otomatis.
 
 Rental date-range booking, supplier confirmation/capacity locking, tarif harian/mingguan/bulanan, cancellation reason, serta bukti handover/return privat juga sudah ada pada source; seluruh alur tetap harus diuji pada PostgreSQL staging sebelum rilis.
+
+
+## Password recovery acceptance
+- [ ] Apply migration 0026_password_reset_tokens after a verified backup; schema check confirms password_reset_token indexes and user.auth_version.
+- [ ] Confirm known and unknown email requests return indistinguishable user-facing responses and are rate-limited.
+- [ ] Confirm SMTP delivers the reset link through the transactional outbox and the URL uses the official HTTPS domain.
+- [ ] Confirm reset tokens are stored only as hashes, expire after 30 minutes, are single-use, and a newer request invalidates earlier tokens.
+- [ ] Confirm password reset enforces 12–256 characters, writes an audit event, and invalidates other browser sessions.
+- [ ] Confirm reset pages return no-store and no-referrer headers.
