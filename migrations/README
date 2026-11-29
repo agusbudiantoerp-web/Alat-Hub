@@ -17,3 +17,6 @@ Revision `0006_rfq_invitations` adds a unique buyer-to-supplier invitation recor
 
 
 Revision `0007_rfq_invite_status_ts` adds `status_changed_at` to RFQ invitations and backfills existing rows from `created_at`. New lifecycle transitions update this timestamp so invitation history can be audited chronologically.
+
+
+Revision `0025_commission_receipt_reference_guard` prevents a bank transfer reference from being recorded as received on more than one paid commission ledger. It uses a case-insensitive expression index and ignores blank references and non-paid ledger states. Before creating the index on an existing database, the migration detects case/whitespace-equivalent paid references and stops with an actionable error. Reconcile historical financial records manually; never rewrite or delete payment evidence to bypass the guard.
