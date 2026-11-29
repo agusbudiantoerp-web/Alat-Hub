@@ -592,6 +592,15 @@ class CommissionLedger(db.Model):
     paid_by_user_id = db.Column(db.Integer, db.ForeignKey("user.id"))
     paid_at = db.Column(db.DateTime(timezone=True))
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+    __table_args__ = (
+        db.Index(
+            "uq_commission_paid_reference_normalized",
+            func.lower(func.trim(payment_reference)),
+            unique=True,
+            sqlite_where=text("status = 'paid' AND payment_reference IS NOT NULL AND trim(payment_reference) <> ''"),
+            postgresql_where=text("status = 'paid' AND payment_reference IS NOT NULL AND trim(payment_reference) <> ''"),
+        ),
+    )
 
 
 class Order(db.Model):
@@ -4154,8 +4163,14 @@ def create_app(test_config=None):
             reference = require_platform_safe_text(request.form.get("payment_reference", "").strip())
         except ValueError as exc:
             abort(400, description=str(exc))
+        reference = " ".join(reference.split())
         if not reference or len(reference) > 120:
             abort(400, description="Referensi pembayaran komisi wajib diisi.")
+        if CommissionLedger.query.filter(
+            CommissionLedger.status == "paid",
+            func.lower(func.trim(CommissionLedger.payment_reference)) == reference.casefold(),
+        ).first():
+            abort(409, description="Referensi penerimaan komisi sudah digunakan pada ledger lain.")
         ledger.status = "paid"
         ledger.payment_reference = reference
         ledger.paid_by_user_id = current_user.id
@@ -4163,6 +4178,11 @@ def create_app(test_config=None):
         db.session.add(AuditLog(actor_user_id=current_user.id, event="COMMISSION_MARKED_PAID",
             object_type="order", object_id=ledger.order_id,
             details=f"Komisi Rp {ledger.commission_amount} diterima; referensi {reference}"))
+        try:
+            db.session.flush()
+        except IntegrityError:
+            db.session.rollback()
+            abort(409, description="Referensi penerimaan komisi sudah digunakan pada ledger lain.")
         db.session.commit()
         flash("Penerimaan komisi dicatat. Pastikan transfer benar-benar sudah masuk.")
         return redirect(url_for("admin_commission"))
