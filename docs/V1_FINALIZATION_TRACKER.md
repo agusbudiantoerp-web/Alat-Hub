@@ -1,0 +1,68 @@
+# AlatHub V1 — Finalization Tracker (29 November 2026)
+
+This tracker is the release control document for the owner's requested GitHub-first finalization. It records source-level findings and release blockers; it is not a claim that the application has passed end-to-end testing.
+
+## Verified from the current main branch
+
+- Flask application, SQLAlchemy models, application factory, WSGI entry point, role checks, CSRF, rate limiting, production configuration guards.
+- Company registration/verification and admin moderation; the current self-service registration explicitly creates companies as `pending`. Admin bootstrap is a separate verified admin-organization flow.
+- Marketplace listings, private listing photo storage, supplier service areas, buyer RFQs, RFQ invitations, itemized supplier quotations, quote revisions and acceptance, order snapshots and proforma invoices.
+- In-platform RFQ/order messaging, notifications, order documents, delivery/receipt workflow, disputes, warranty claims, commission ledger and manual payment review/refund records.
+- Tests exist under `tests/`, including a large workflow suite, service tests, PostgreSQL schema check and smoke test. CI is configured for SQLite regression and PostgreSQL 16.
+- Existing deployment configuration and docs target Render; they are not yet a verified Hostinger release package.
+
+## Important current limitations (do not advertise as completed)
+
+1. **No online payment gateway or escrow integration is evidenced in the current source.** Payment is a manual bank-transfer submission and admin verification workflow. Refund entries and commission settlement are records of bank operations, not automatic transfers.
+2. **Email delivery is limited/configurable** (company invitations); complete transactional email templates and deliverability for every lifecycle event are not confirmed.
+3. **Hostinger production deployment is not yet prepared or tested.** The current app is Flask and requires a Linux VPS environment for Python; production also requires PostgreSQL, shared Redis, private S3-compatible storage, reachable ClamAV, HTTPS, backup/restore, monitoring and secrets.
+4. **End-to-end and PostgreSQL concurrency acceptance has not passed.** The latest GitHub Actions run at audit time completed as failure before allocating a runner (runner_id=0, no steps). This is infrastructure/runner evidence, not a pytest result. No test pass may be claimed until a runner actually executes the jobs.
+5. The repository's go-live checklist currently declares NO-GO until CI, schema/migrations, security, infrastructure and operational readiness are verified.
+
+## V1 completion workstream
+
+### A. Business workflow completeness
+- [ ] Trace every buyer, supplier, company-member and admin journey against the current routes and templates.
+- [ ] Verify rental-specific lifecycle (date/time availability, booking conflict prevention, pricing periods, mobilization/operator/BBM/overtime terms, handover/return and cancellation policy); implement any missing data and state transitions.
+- [ ] Verify sale/spare-parts order lifecycle, stock reservation/decrement rules and fulfillment exceptions.
+- [ ] Confirm RFQ/quote/order statuses, expiry, revisions, duplicate submissions, idempotency and audit history across all roles.
+- [ ] Confirm no account, company, listing, RFQ, order or private file is exposed cross-tenant.
+
+### B. Payments and money movement
+- [ ] Select a licensed/appropriate Indonesian payment provider and obtain merchant onboarding/API credentials outside Git.
+- [ ] Design provider adapter, signed webhook verification, idempotent event handling, payment state reconciliation, failure/retry handling and audit.
+- [ ] Confirm provider-supported refund and settlement model. Do not call the product escrow unless the legal/provider structure actually supports escrow.
+- [ ] Keep manual transfer mode clearly labelled as manual until gateway integration is configured and verified.
+
+### C. Product and UX
+- [ ] Inspect every route on desktop and mobile; check empty, loading, validation, success and failure states.
+- [ ] Finish transactional notification/email coverage and user-facing support/FAQ/policies.
+- [ ] Validate search/filter, company profile, photo gallery, pricing and availability are coherent for rental, truck, equipment sale and spare parts.
+- [ ] Add production domain, SEO metadata, sitemap/robots and accessible responsive layouts where missing.
+
+### D. Engineering, security and operations
+- [ ] Run compile, all pytest suites, PostgreSQL 16 tests and migration upgrade on clean staging.
+- [ ] Fix and rerun GitHub Actions only after runner allocation is available; inspect logs and preserve the true result.
+- [ ] Add/complete browser E2E acceptance covering buyer → supplier → admin → order → payment → fulfillment → dispute/refund/warranty.
+- [ ] Complete route-by-route authorization/CSRF/input/upload/tenant-isolation review and dependency scan.
+- [ ] Verify backups and restore drill, private object retention, Redis/ClamAV availability, monitoring, alerting, incident and rollback runbooks.
+- [ ] Preserve existing production/local user data; migrations must be reviewed and backed up before execution.
+
+### E. Hostinger deployment target
+- [ ] Target **Hostinger VPS**, not standard shared hosting, for this Flask/Python application.
+- [ ] Build and review Docker Compose or an equivalent reproducible VPS deployment for web, PostgreSQL, Redis and ClamAV; use private object storage or a durable secured volume with a documented backup strategy.
+- [ ] Configure domain/DNS, HTTPS reverse proxy, firewall, non-root application process, secrets, health checks and persistent database/file storage.
+- [ ] Deploy first to staging; run smoke and authenticated acceptance tests; capture commit SHA and migration revision.
+- [ ] Production deployment only after owner/operator approval and every go-live blocker is closed.
+
+## Release gates
+
+AlatHub V1 is **not declared production-ready** until:
+- [ ] all intended V1 features are implemented and source-reviewed;
+- [ ] test runner has executed the suite and all required checks are green;
+- [ ] PostgreSQL and browser E2E acceptance is green;
+- [ ] payment mode and commercial/legal terms are explicit;
+- [ ] Hostinger staging, backup/restore, security and smoke checks are verified;
+- [ ] release commit and rollback plan are recorded.
+
+This tracker should be updated in GitHub as work is completed. A checked box requires evidence (commit, test output, configuration validation or operator sign-off), not merely the presence of a route or documentation.
