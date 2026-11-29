@@ -3045,7 +3045,7 @@ def create_app(test_config=None):
         upload = request.files.get("evidence")
         if upload is None or not upload.filename:
             abort(400, description="Pilih file bukti terlebih dahulu.")
-        filename = upload.filename.rsplit("/", 1)[-1].rsplit("\\\\", 1)[-1].strip()
+        filename = upload.filename.replace("\\\\", "/").rsplit("/", 1)[-1].strip()
         extension = Path(filename).suffix.lower()
         raw = upload.stream.read(10 * 1024 * 1024 + 1)
         if not raw or len(raw) > 10 * 1024 * 1024:
