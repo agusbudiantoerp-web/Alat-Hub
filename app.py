@@ -1026,7 +1026,7 @@ def create_app(test_config=None):
         <p>Temukan alat berat, dump truck, rental, dan spare part melalui RFQ serta penawaran supplier terverifikasi.</p>
         <a class="btn" href="/marketplace">Jelajahi marketplace</a> <a class="btn" href="/register">Mulai sebagai perusahaan</a></section>
         <h2>Listing terverifikasi</h2><div class="grid">{% for x in listings %}
-        <article class="item"><span class="pill">{{ x.listing_type }}</span><h3>{{ x.title }}</h3>
+        <article class="item"><span class="pill">{{ x.listing_type }}</span><h3><a href="{{ url_for('marketplace_listing_detail', listing_id=x.id) }}">{{ x.title }}</a></h3>
         <p>{{ x.category }} · {{ x.city }}, {{ x.province }}</p><small>{{ x.company.name }}</small></article>
         {% else %}<p class="muted">Belum ada listing yang dipublikasikan.</p>{% endfor %}</div>"""
         return page("Beranda", body, listings=listings)
@@ -1116,6 +1116,31 @@ def create_app(test_config=None):
     def logout():
         logout_user()
         return redirect(url_for("home"))
+
+    @app.get("/marketplace/listing/<int:listing_id>")
+    def marketplace_listing_detail(listing_id):
+        listing = Listing.query.join(Company).filter(
+            Listing.id == listing_id,
+            Listing.status == "published",
+            Company.verification_status == "verified",
+        ).first_or_404()
+        return page(listing.title, """
+        <p><a href="{{ url_for('marketplace') }}">← Kembali ke marketplace</a></p>
+        <section class="panel"><span class="pill">{{ listing.listing_type }}</span><h1>{{ listing.title }}</h1>
+        {% if listing.photos %}<div class="grid">{% for photo in listing.photos %}<a href="{{ url_for('view_listing_photo', photo_id=photo.id) }}"><img src="{{ url_for('view_listing_photo', photo_id=photo.id) }}" alt="Foto {{ listing.title }} {{ loop.index }}" loading="lazy" style="width:100%;max-height:300px;object-fit:contain;border-radius:8px"></a>{% endfor %}</div>{% endif %}
+        <p>{{ listing.description }}</p><p><b>Kategori:</b> {{ listing.category }} · <b>Lokasi:</b> {{ listing.city }}, {{ listing.province }}</p>
+        {% if listing.brand %}<p><b>Merek:</b> {{ listing.brand }}{% if listing.model %} · <b>Model:</b> {{ listing.model }}{% endif %}</p>{% endif %}
+        {% if listing.condition %}<p><b>Kondisi:</b> {{ listing.condition }}</p>{% endif %}<p><b>Ketersediaan stok/unit:</b> {{ listing.stock_qty }}</p>
+        {% if listing.price_amount is not none %}<p><b>Harga indikatif:</b> Rp {{ listing.price_amount }}{% if listing.price_unit %} / {{ listing.price_unit }}{% endif %}</p>{% else %}<p><b>Harga:</b> melalui permintaan penawaran supplier</p>{% endif %}
+        <p><b>Supplier:</b> <a href="{{ url_for('supplier_company_profile', company_id=listing.company_id) }}">{{ listing.company.name }}</a></p>
+        {% if current_user.is_authenticated and current_user.role == 'buyer' and current_user.company_id != listing.company_id %}
+            {% if listing.listing_type == 'rental' %}
+            <form method="post" action="/marketplace/listing/{{ listing.id }}/rental-request"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><h3>Ajukan permintaan rental</h3>
+            <label>Tanggal mulai</label><input type="date" name="start_date" min="{{ today }}" required><label>Tanggal akhir</label><input type="date" name="end_date" min="{{ today }}" required>
+            <label>Jumlah unit</label><input type="number" name="quantity" min="1" max="{{ listing.stock_qty }}" value="1" required><label>Catatan kebutuhan proyek</label><textarea name="buyer_note" maxlength="1000"></textarea><button>Kirim permintaan rental</button></form>
+            {% else %}<p><a class="btn" href="{{ url_for('new_rfq', listing_id=listing.id) }}">Minta penawaran untuk listing ini</a></p>{% endif %}
+        {% elif not current_user.is_authenticated %}<p><a href="{{ url_for('login') }}">Masuk sebagai buyer</a> untuk mengajukan permintaan penawaran atau rental.</p>{% endif %}
+        </section>""", listing=listing, today=date.today().isoformat())
 
     @app.get("/marketplace")
     def marketplace():
