@@ -6003,3 +6003,25 @@ def test_unverified_company_dashboards_explain_verification_gate(client, app):
     assert b"Verifikasi perusahaan sedang diproses" in supplier_dashboard.data
     assert b'href="/supplier/listing/new"' not in supplier_dashboard.data
     assert client.get("/supplier/listing/new").status_code == 403
+
+
+def test_demo_seed_preserves_existing_company_status_and_blocks_production(monkeypatch, app):
+    from scripts.seed_demo import seed as seed_demo
+
+    with app.app_context():
+        demo_supplier = Company(
+            name="PT Demo Alat", province="Kalimantan Timur", city="Balikpapan",
+            verification_status="suspended",
+        )
+        db.session.add(demo_supplier)
+        db.session.commit()
+        company_id = demo_supplier.id
+
+    monkeypatch.setenv("FLASK_ENV", "development")
+    seed_demo(app)
+    with app.app_context():
+        assert db.session.get(Company, company_id).verification_status == "suspended"
+
+    monkeypatch.setenv("FLASK_ENV", "production")
+    with pytest.raises(RuntimeError, match="tidak boleh dijalankan pada environment production"):
+        seed_demo(app)
