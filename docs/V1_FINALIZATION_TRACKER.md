@@ -515,3 +515,11 @@ The Hostinger VPS scaffold is still not deployed. The preflight checks configura
 
 - Latest source HEAD at the time of inspection: `4b6104127b6351cb4a68916d78c26db97156532e`. Workflow run `46265529989` completed with both Python matrix jobs failing before step creation (`steps: null`, `logs_url: null`). Failed jobs were re-run once (attempt 2) to distinguish a transient allocation issue; no passing test evidence is available yet.
 - Production remains NO-GO. Continue application source review, but do not close the test gate until the runner actually executes migrations, compile checks, SQLite tests, and PostgreSQL tests.
+
+
+### Company administrator privilege boundary — 29 November 2026
+
+- Closed a privilege-escalation path in company invitations: company admins may invite operational roles (procurement, finance, staff), but only the company owner may grant another company-admin role.
+- The invitation form now hides the Admin option from company admins, and the POST route independently enforces the owner-only rule (UI restrictions are not treated as authorization).
+- Added regression coverage that creates an owner, invites/accepts a company admin, then verifies the admin receives HTTP 403 and cannot create a peer-admin invitation.
+- Source and regression test have been committed. Test execution remains unverified until GitHub Actions runs actual steps.
