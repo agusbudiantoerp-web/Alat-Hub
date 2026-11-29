@@ -242,6 +242,30 @@ class ListingPhoto(db.Model):
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
 
 
+class RentalBooking(db.Model):
+    """Date-bounded rental request; capacity is reserved only after supplier confirmation."""
+    id = db.Column(db.Integer, primary_key=True)
+    listing_id = db.Column(db.Integer, db.ForeignKey("listing.id"), nullable=False, index=True)
+    buyer_company_id = db.Column(db.Integer, db.ForeignKey("company.id"), nullable=False, index=True)
+    requested_by_user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    start_date = db.Column(db.Date, nullable=False)
+    end_date = db.Column(db.Date, nullable=False)
+    quantity = db.Column(db.Integer, nullable=False)
+    buyer_note = db.Column(db.String(1000), nullable=False, default="")
+    supplier_note = db.Column(db.String(1000), nullable=False, default="")
+    status = db.Column(db.String(24), nullable=False, default="requested")
+    reviewed_by_user_id = db.Column(db.Integer, db.ForeignKey("user.id"))
+    reviewed_at = db.Column(db.DateTime(timezone=True))
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+    listing = db.relationship("Listing")
+    __table_args__ = (
+        db.CheckConstraint("end_date >= start_date", name="ck_rental_booking_date_order"),
+        db.CheckConstraint("quantity > 0", name="ck_rental_booking_quantity_positive"),
+        db.CheckConstraint("status IN ('requested','confirmed','rejected','cancelled','completed')", name="ck_rental_booking_status"),
+        db.Index("ix_rental_booking_listing_dates_status", "listing_id", "start_date", "end_date", "status"),
+    )
+
+
 class RFQ(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     buyer_company_id = db.Column(db.Integer, db.ForeignKey("company.id"), nullable=False, index=True)
@@ -928,7 +952,150 @@ def create_app(test_config=None):
         <span class="pill">{{ x.listing_type }}</span><h3>{{ x.title }}</h3>
         <p>{{ x.description }}</p><p>{{ x.category }} · {{ x.city }}, {{ x.province }}</p>
         {% if x.price_amount is not none %}<p><b>Harga indikatif: Rp {{ x.price_amount }}{% if x.price_unit %} / {{ x.price_unit }}{% endif %}</b></p>{% else %}<p><b>Harga melalui permintaan penawaran (RFQ)</b></p>{% endif %}
-        <small><a href="/supplier/company/{{ x.company_id }}">{{ x.company.name }} · Profil supplier</a> · {{ x.condition or '—' }} · Stok/unit: {{ x.stock_qty }}</small></article>{% else %}<p>Belum ada listing tersedia.</p>{% endfor %}</div>""", listings=listings, kind=kind, category=category, province=province, search_text=search_text)
+        <small><a href="/supplier/company/{{ x.company_id }}">{{ x.company.name }} · Profil supplier</a> · {{ x.condition or '—' }} · Stok/unit: {{ x.stock_qty }}</small>
+        {% if x.listing_type == 'rental' and current_user.is_authenticated and current_user.role == 'buyer' and current_user.company_id != x.company_id %}
+        <form method="post" action="/marketplace/listing/{{ x.id }}/rental-request" class="item"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>Tanggal mulai</label><input type="date" name="start_date" min="{{ today }}" required><label>Tanggal akhir</label><input type="date" name="end_date" min="{{ today }}" required>
+        <label>Jumlah unit</label><input type="number" name="quantity" min="1" max="{{ x.stock_qty }}" value="1" required>
+        <label>Catatan kebutuhan (lokasi proyek, operator, BBM, jam kerja)</label><textarea name="buyer_note" maxlength="1000"></textarea><button>Kirim permintaan rental</button></form>{% endif %}</article>{% else %}<p>Belum ada listing tersedia.</p>{% endfor %}</div>""", listings=listings, kind=kind, category=category, province=province, search_text=search_text, today=date.today().isoformat())
+
+
+    @app.post("/marketplace/listing/<int:listing_id>/rental-request")
+    @role_required("buyer")
+    @company_role_required("owner", "admin", "procurement")
+    @limiter.limit("20 per hour")
+    def request_rental_booking(listing_id):
+        listing = Listing.query.filter_by(id=listing_id).first_or_404()
+        if listing.listing_type != "rental" or listing.status != "published":
+            abort(404)
+        buyer = Company.query.filter_by(id=current_user.company_id).with_for_update().populate_existing().first()
+        supplier = Company.query.filter_by(id=listing.company_id).first()
+        if buyer is None or buyer.verification_status != "verified" or supplier is None or supplier.verification_status != "verified" or buyer.id == supplier.id:
+            abort(403)
+        try:
+            start_date = date.fromisoformat(request.form.get("start_date", "").strip())
+            end_date = date.fromisoformat(request.form.get("end_date", "").strip())
+            quantity = int(request.form.get("quantity", "1"))
+            note = bounded_platform_text(request.form.get("buyer_note"), "Catatan rental", 1000)
+        except (ValueError, TypeError):
+            abort(400, description="Tanggal, jumlah unit, atau catatan rental tidak valid.")
+        if start_date < date.today() or end_date < start_date or (end_date - start_date).days > 365:
+            abort(400, description="Tanggal mulai harus hari ini atau setelahnya; durasi maksimal 366 hari.")
+        if quantity < 1 or quantity > min(listing.stock_qty, 1000):
+            abort(400, description="Jumlah unit rental melebihi kapasitas listing.")
+        booking = RentalBooking(listing_id=listing.id, buyer_company_id=buyer.id, requested_by_user_id=current_user.id,
+            start_date=start_date, end_date=end_date, quantity=quantity, buyer_note=note, status="requested")
+        db.session.add(booking)
+        db.session.flush()
+        db.session.add(AuditLog(actor_user_id=current_user.id, event="RENTAL_BOOKING_REQUESTED",
+            object_type="rental_booking", object_id=booking.id, details=f"Permintaan rental listing #{listing.id}: {start_date} s.d. {end_date}, {quantity} unit."))
+        notify_company(supplier.id, "Permintaan rental baru", f"Ada permintaan rental listing {listing.title} untuk {start_date} sampai {end_date}.", url_for("supplier_rentals"))
+        db.session.commit()
+        flash("Permintaan rental dikirim. Unit belum dipesan sampai supplier mengonfirmasi.")
+        return redirect(url_for("rental_bookings"))
+
+    @app.get("/rental-bookings")
+    @role_required("buyer")
+    def rental_bookings():
+        rows = RentalBooking.query.filter_by(buyer_company_id=current_user.company_id).order_by(RentalBooking.created_at.desc()).limit(200).all()
+        return page("Permintaan Rental", """
+        <section class="panel"><h1>Permintaan rental perusahaan</h1>
+        <p>Permintaan menunggu belum memblokir unit. Kapasitas baru dipesan setelah supplier mengonfirmasi.</p>
+        {% for row in rows %}<article class="item"><b>{{ row.listing.title }}</b>
+        <p>{{ row.start_date }} s.d. {{ row.end_date }} · {{ row.quantity }} unit · Status: <b>{{ row.status }}</b></p><p>{{ row.buyer_note }}</p>
+        {% if row.status in ['requested','confirmed'] and row.start_date > today %}
+        <form method="post" action="/rental-bookings/{{ row.id }}/cancel"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="secondary">Batalkan permintaan / booking</button></form>{% endif %}
+        {% if row.supplier_note %}<p>Catatan supplier: {{ row.supplier_note }}</p>{% endif %}</article>
+        {% else %}<p>Belum ada permintaan rental.</p>{% endfor %}</section>""", rows=rows, today=date.today())
+
+    @app.post("/rental-bookings/<int:booking_id>/cancel")
+    @role_required("buyer")
+    @company_role_required("owner", "admin", "procurement")
+    def cancel_rental_booking(booking_id):
+        ref = db.session.get(RentalBooking, booking_id)
+        if ref is None or ref.buyer_company_id != current_user.company_id:
+            abort(404)
+        listing = Listing.query.filter_by(id=ref.listing_id).with_for_update().populate_existing().first_or_404()
+        booking = RentalBooking.query.filter_by(id=booking_id).with_for_update().populate_existing().first_or_404()
+        if booking.buyer_company_id != current_user.company_id:
+            abort(404)
+        if booking.status not in ("requested", "confirmed") or booking.start_date <= date.today():
+            abort(409, description="Booking hanya dapat dibatalkan sebelum tanggal mulai.")
+        booking.status = "cancelled"
+        db.session.add(AuditLog(actor_user_id=current_user.id, event="RENTAL_BOOKING_CANCELLED", object_type="rental_booking", object_id=booking.id))
+        notify_company(listing.company_id, "Booking rental dibatalkan", f"Permintaan rental listing {listing.title} dibatalkan buyer.", url_for("supplier_rentals"))
+        db.session.commit()
+        flash("Permintaan / booking rental dibatalkan.")
+        return redirect(url_for("rental_bookings"))
+
+    @app.get("/supplier/rentals")
+    @role_required("supplier")
+    def supplier_rentals():
+        rows = RentalBooking.query.join(Listing).filter(Listing.company_id == current_user.company_id).order_by(RentalBooking.created_at.desc()).limit(300).all()
+        return page("Kelola Rental", """
+        <section class="panel"><h1>Permintaan dan booking rental</h1>
+        <p>Konfirmasi memeriksa kapasitas pada rentang tanggal dan mengunci baris listing untuk mencegah konfirmasi bersamaan.</p>
+        {% for row in rows %}<article class="item"><b>{{ row.listing.title }} · Booking #{{ row.id }}</b>
+        <p>Buyer perusahaan #{{ row.buyer_company_id }} · {{ row.start_date }} s.d. {{ row.end_date }} · {{ row.quantity }} unit</p>
+        <p>Status: <b>{{ row.status }}</b> · Catatan buyer: {{ row.buyer_note }}</p>
+        {% if row.status == 'requested' %}<form method="post" action="/supplier/rentals/{{ row.id }}/decision"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>Catatan supplier</label><textarea name="supplier_note" maxlength="1000"></textarea>
+        <button name="decision" value="confirm">Konfirmasi dan pesan unit</button><button class="secondary" name="decision" value="reject">Tolak permintaan</button></form>
+        {% elif row.status == 'confirmed' %}<form method="post" action="/supplier/rentals/{{ row.id }}/decision"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button name="decision" value="complete">Tandai rental selesai</button></form>{% endif %}
+        {% if row.supplier_note %}<p>Catatan supplier: {{ row.supplier_note }}</p>{% endif %}</article>
+        {% else %}<p>Belum ada permintaan rental.</p>{% endfor %}</section>""", rows=rows)
+
+    @app.post("/supplier/rentals/<int:booking_id>/decision")
+    @role_required("supplier")
+    @company_role_required("owner", "admin", "procurement")
+    def decide_rental_booking(booking_id):
+        ref = db.session.get(RentalBooking, booking_id)
+        if ref is None:
+            abort(404)
+        listing = Listing.query.filter_by(id=ref.listing_id, company_id=current_user.company_id).with_for_update().populate_existing().first()
+        if listing is None:
+            abort(404)
+        booking = RentalBooking.query.filter_by(id=booking_id, listing_id=listing.id).with_for_update().populate_existing().first_or_404()
+        decision = request.form.get("decision", "")
+        try:
+            note = bounded_platform_text(request.form.get("supplier_note"), "Catatan supplier", 1000)
+        except ValueError as exc:
+            abort(400, description=str(exc))
+        if decision == "confirm":
+            if booking.status != "requested" or listing.status != "published" or booking.start_date < date.today():
+                abort(409, description="Permintaan tidak lagi dapat dikonfirmasi.")
+            occupied = db.session.query(func.coalesce(func.sum(RentalBooking.quantity), 0)).filter(
+                RentalBooking.listing_id == listing.id, RentalBooking.status == "confirmed",
+                RentalBooking.start_date <= booking.end_date, RentalBooking.end_date >= booking.start_date,
+                RentalBooking.id != booking.id).scalar()
+            if int(occupied or 0) + booking.quantity > listing.stock_qty:
+                abort(409, description="Kapasitas unit tidak cukup pada rentang tanggal tersebut.")
+            booking.status = "confirmed"
+            event, title = "RENTAL_BOOKING_CONFIRMED", "Booking rental dikonfirmasi"
+            body = f"Supplier mengonfirmasi {booking.quantity} unit {listing.title}, {booking.start_date} sampai {booking.end_date}."
+        elif decision == "reject":
+            if booking.status != "requested":
+                abort(409, description="Hanya permintaan menunggu yang dapat ditolak.")
+            if not note:
+                abort(400, description="Alasan penolakan wajib diisi.")
+            booking.status = "rejected"
+            event, title = "RENTAL_BOOKING_REJECTED", "Permintaan rental ditolak"
+            body = f"Supplier menolak permintaan rental {listing.title}. Catatan: {note}"
+        elif decision == "complete":
+            if booking.status != "confirmed" or date.today() < booking.end_date:
+                abort(409, description="Rental hanya dapat diselesaikan pada atau setelah tanggal akhir.")
+            booking.status = "completed"
+            event, title = "RENTAL_BOOKING_COMPLETED", "Rental ditandai selesai"
+            body = f"Supplier menandai rental {listing.title} selesai."
+        else:
+            abort(400, description="Keputusan booking tidak dikenal.")
+        booking.supplier_note, booking.reviewed_by_user_id, booking.reviewed_at = note, current_user.id, utcnow()
+        db.session.add(AuditLog(actor_user_id=current_user.id, event=event, object_type="rental_booking", object_id=booking.id,
+            details=f"{event}: listing #{listing.id}; status {booking.status}."))
+        notify_company(booking.buyer_company_id, title, body, url_for("rental_bookings"))
+        db.session.commit()
+        flash("Status booking rental diperbarui.")
+        return redirect(url_for("supplier_rentals"))
 
     @app.get("/supplier/company/<int:company_id>")
     def supplier_company_profile(company_id):
