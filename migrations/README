@@ -20,3 +20,6 @@ Revision `0007_rfq_invite_status_ts` adds `status_changed_at` to RFQ invitations
 
 
 Revision `0025_commission_receipt_reference_guard` prevents a bank transfer reference from being recorded as received on more than one paid commission ledger. It uses a case-insensitive expression index and ignores blank references and non-paid ledger states. Before creating the index on an existing database, the migration detects case/whitespace-equivalent paid references and stops with an actionable error. Reconcile historical financial records manually; never rewrite or delete payment evidence to bypass the guard.
+
+
+Revision 0026_password_reset_tokens adds the one-time email password recovery token table and User.auth_version. The migration stores only token digests, indexes token lookup/expiry and active tokens per user, and initializes auth_version to 1 for existing accounts. A password reset increments the version so previously issued Flask-Login sessions are rejected on their next request. Confirm the transactional email outbox worker and SMTP configuration before advertising email recovery as operational.
