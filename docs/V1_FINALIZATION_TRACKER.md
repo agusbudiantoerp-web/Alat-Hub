@@ -570,3 +570,11 @@ The Hostinger VPS scaffold is still not deployed. The preflight checks configura
 
 - Requested GitHub's failed-job rerun for workflow run [46317850214](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46317850214) on reviewed commit `fc396e58dbb342271e18100b182c25d1c1599359`. The API accepted the rerun; both Python 3.11 and 3.12 matrix jobs are currently queued (attempt 2).
 - This is a queued retry, not a pass. Wait for jobs to acquire runners and execute the workflow's migration, PostgreSQL schema, compile, SQLite, and PostgreSQL test steps. Do not change CI to skip those checks or infer test results from queue status.
+
+
+### Dispute lifecycle and participant messaging audit — 30 November 2026
+
+- Reviewed dispute creation, participant message posting, admin queue, admin status resolution, order completion/cancellation interactions, and notification routing in `app.py`.
+- Dispute creation and admin resolution serialize through the parent Order before changing dispute state. Message writes lock the Order then the Dispute; company participants are restricted to the buyer/supplier companies and permitted active company roles. Admin messages are separately attributed, and notifications are sent to the opposing company/admin queue without including message bodies in notification text.
+- Closed disputes reject further message writes; resolution/rejection requires a non-empty admin note; status changes are audit-logged. Completion is blocked while an order has an open or under-review dispute. Admin queue is role-guarded and limits the active queue to 300 records; admin views can access dispute details as platform support.
+- No concrete tenant-boundary or lifecycle defect was established in this source review; no speculative code change was made. Automated dispute workflow and PostgreSQL locking tests remain unverified until CI jobs actually execute.
