@@ -7,7 +7,7 @@ import os
 import pytest
 import app as app_module
 
-from app import AuditLog, CommissionLedger, Company, CompanyInvitation, CompanyServiceArea, Dispute, GoodsReceipt, Listing, Notification, Order, OrderDelivery, OrderDeliveryEvent, OrderDocument, OrderInvoice, OrderItem, OrderMessage, OrderUpdate, EmailOutbox, InventoryAdjustment, OrderInventoryReservation, PaymentGatewayEvent, PaymentRecord, PaymentRefund, PlatformSetting, Quote, QuoteItem, RentalBooking, RFQ, RFQItem, RFQInvitation, User, WarrantyClaim, WarrantyClaimEvent, create_app, db
+from app import AuditLog, CommissionLedger, Company, CompanyInvitation, CompanyServiceArea, Dispute, DisputeMessage, GoodsReceipt, Listing, Notification, Order, OrderDelivery, OrderDeliveryEvent, OrderDocument, OrderInvoice, OrderItem, OrderMessage, OrderUpdate, EmailOutbox, InventoryAdjustment, OrderInventoryReservation, PaymentGatewayEvent, PaymentRecord, PaymentRefund, PlatformSetting, Quote, QuoteItem, RentalBooking, RFQ, RFQItem, RFQInvitation, User, WarrantyClaim, WarrantyClaimEvent, create_app, db
 
 
 @pytest.fixture()
@@ -553,6 +553,9 @@ def test_accepting_quote_creates_single_order(client, app):
             province="Kalimantan Timur", city="Balikpapan")
         db.session.add_all([supplier_company, rfq])
         db.session.flush()
+        supplier_user = User(email="dispute-supplier@company.test", role="supplier", company=supplier_company)
+        supplier_user.set_password("correct-horse-battery-staple")
+        db.session.add(supplier_user)
         quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
             unit_price=1000000, lead_time="3 hari", valid_until=date.today()+timedelta(days=7))
         db.session.add(quote)
@@ -1022,14 +1025,33 @@ def test_order_dispute_is_recorded_and_admin_can_resolve(client, app):
     assert opened.status_code == 200
     assert b"Kendala tercatat" in opened.data
 
+    with app.app_context():
+        dispute_id = Dispute.query.one().id
+    supplier_client = app.test_client()
+    supplier_client.post("/login", data={
+        "email": "dispute-supplier@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    supplier_reply = supplier_client.post(f"/disputes/{dispute_id}/messages", data={
+        "body": "Supplier sedang menyiapkan unit pengganti dan jadwal mobilisasi."
+    })
+    assert supplier_reply.status_code == 302
     admin = app.test_client()
     admin.post("/login", data={
         "email": "admin@alathub.test",
         "password": "admin-password-very-long",
     })
+    admin_reply = admin.post(f"/disputes/{dispute_id}/messages", data={
+        "body": "Tim AlatHub meminta kedua pihak melampirkan bukti jadwal dan kondisi unit."
+    })
+    assert admin_reply.status_code == 302
+    buyer_thread = client.get(f"/orders/{order_id}/dispute")
+    assert b"Supplier sedang menyiapkan unit pengganti" in buyer_thread.data
+    assert b"Tim AlatHub meminta kedua pihak" in buyer_thread.data
     with app.app_context():
-        from app import Dispute
-        dispute_id = Dispute.query.one().id
+        assert DisputeMessage.query.filter_by(dispute_id=dispute_id).count() == 2
+        assert AuditLog.query.filter_by(event="DISPUTE_MESSAGE_ADDED",
+            object_type="dispute", object_id=dispute_id).count() == 2
     resolved = admin.post(f"/admin/dispute/{dispute_id}/resolve", data={
         "status": "resolved",
         "resolution_note": "Tim operasional mengonfirmasi jadwal pengiriman pengganti.",
