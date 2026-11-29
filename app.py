@@ -233,6 +233,26 @@ class EmailOutbox(db.Model):
     )
 
 
+def _enqueue_email_once(idempotency_key, recipient_email, subject, body):
+    """Insert one outbox message without aborting its caller on a concurrent duplicate."""
+    if EmailOutbox.query.filter_by(idempotency_key=idempotency_key).first():
+        return False
+    try:
+        with db.session.begin_nested():
+            db.session.add(EmailOutbox(
+                idempotency_key=idempotency_key,
+                recipient_email=recipient_email,
+                subject=subject,
+                body=body,
+            ))
+            db.session.flush()
+    except IntegrityError:
+        # A concurrent transaction may insert the unique key after the check.
+        # Roll back only this savepoint, preserving the caller's business work.
+        return False
+    return True
+
+
 def enqueue_company_email(company_id, event_key, subject, message, target_path):
     """Enqueue one idempotent transactional email per active company member."""
     if not target_path.startswith("/") or target_path.startswith("//"):
@@ -248,9 +268,7 @@ def enqueue_company_email(company_id, event_key, subject, message, target_path):
     recipients = User.query.filter_by(company_id=company_id, is_active=True, company_member_active=True).all()
     for recipient in recipients:
         digest = hashlib.sha256(f"{event_key}:{recipient.id}".encode("utf-8")).hexdigest()
-        if not EmailOutbox.query.filter_by(idempotency_key=digest).first():
-            db.session.add(EmailOutbox(idempotency_key=digest, recipient_email=recipient.email,
-                subject=safe_subject[:200], body=body))
+        _enqueue_email_once(digest, recipient.email, safe_subject[:200], body)
 
 
 def enqueue_admin_email(event_key, subject, message, target_path):
@@ -268,9 +286,7 @@ def enqueue_admin_email(event_key, subject, message, target_path):
     recipients = User.query.filter_by(role="admin", is_active=True, company_member_active=True).all()
     for recipient in recipients:
         digest = hashlib.sha256(f"{event_key}:{recipient.id}".encode("utf-8")).hexdigest()
-        if not EmailOutbox.query.filter_by(idempotency_key=digest).first():
-            db.session.add(EmailOutbox(idempotency_key=digest, recipient_email=recipient.email,
-                subject=safe_subject[:200], body=body))
+        _enqueue_email_once(digest, recipient.email, safe_subject[:200], body)
 
 
 
