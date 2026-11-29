@@ -4230,7 +4230,8 @@ def create_app(test_config=None):
         <form method="get" class="item"><label>Filter status</label><select name="status">
         {% for status in ['all','pending','retry','sent','dead'] %}<option value="{{ status }}" {% if status_filter == status %}selected{% endif %}>{{ status }}</option>{% endfor %}
         </select><button>Filter</button> <a href="/admin/email-outbox">Reset</a></form>
-        <p><b>{{ total_messages }}</b> pesan pada filter ini · Halaman {{ page_number }} dari {{ total_pages }}.</p>\n        {% for row in messages %}<article class="item"><b>{{ row.subject }}</b>
+        <p><b>{{ total_messages }}</b> pesan pada filter ini · Halaman {{ page_number }} dari {{ total_pages }}.</p>
+        {% for row in messages %}<article class="item"><b>{{ row.subject }}</b>
         <p>{{ row.recipient_email }} · {{ row.status }} · Percobaan: {{ row.attempt_count }}</p>
         <small>Dibuat: {{ row.created_at }}{% if row.sent_at %} · Terkirim: {{ row.sent_at }}{% endif %}</small>
         {% if row.last_error %}<p class="muted">Catatan: {{ row.last_error }}</p>{% endif %}
