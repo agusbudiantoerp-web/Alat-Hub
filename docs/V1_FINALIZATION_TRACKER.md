@@ -220,3 +220,11 @@ The RFQ remains buyer-authored and supplier eligibility/category/province checks
 ## Latest GitHub Actions status (29 November 2026)
 
 Workflow run [46237855037](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46237855037), commit `e69a325a387f6a4ccc6933b5b53bcfefbdf2dd33`, was retried (attempt 2). Python 3.11 and Python 3.12 jobs again ended with `runner_id=0` and zero steps. No code compilation, migration, schema check, or pytest command was executed. This remains a GitHub-hosted runner allocation/service issue; it is not evidence that the new spare-part, email, or Midtrans tests passed or failed.
+
+
+## Spare-part reservation expiry (29 November 2026)
+
+- Migration `0018_spare_part_reservation_expiry` adds a nullable expiry timestamp, preserving all existing reservation rows.
+- New stock-linked awarded orders reserve inventory for 24 hours. If the order remains in `created` or `supplier_confirmed` and has no submitted/verified payment, the Hostinger worker automatically cancels it, restores the stock once, writes an audit event, and notifies both companies in-app and by email outbox.
+- A submitted manual/Midtrans payment or verified payment prevents automatic cancellation while payment review/reconciliation is active. If a submitted payment is rejected later, the next worker cycle can release the expired reservation.
+- Workflow tests cover automatic release and protection of orders with pending payment. PostgreSQL schema gate now expects migration 0018 and the expiry index.
