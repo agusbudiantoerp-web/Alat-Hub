@@ -205,3 +205,13 @@ Committed to `main`:
 - Workflow tests cover award reservation, cancellation release, insufficient-stock rejection, and consumption after a paid order is completed. PostgreSQL schema acceptance now expects migration 0017 and the inventory ledger/indexes.
 
 This inventory reservation is for stock-linked spare-part quote lines only. Equipment/rental capacity continues to use the separate rental booking workflow. CI still must execute all migration and test suites before release.
+
+
+## Marketplace-to-RFQ conversion (29 November 2026)
+
+- Buyer marketplace cards for equipment, dump trucks and spare parts now include a direct **Minta penawaran** action.
+- The buyer RFQ form validates the selected listing is still published and belongs to a verified supplier, then pre-fills title, category, item description and general specification. Buyer reviews/edits the quantity and final text before submitting.
+- Rental listings retain their separate date-based booking flow; this RFQ shortcut is not shown for rentals.
+- Added workflow coverage for spare-part marketplace CTA and prefilled RFQ content.
+
+The RFQ remains buyer-authored and supplier eligibility/category/province checks still apply. No direct checkout or automatic charge is triggered by this shortcut.
