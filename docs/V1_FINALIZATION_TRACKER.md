@@ -353,3 +353,12 @@ CI retry for dispute discussion revision
 - Penguatan keamanan bukti rental: tenant diverifikasi sebelum row lock untuk menghindari cross-tenant lock contention; unduhan dibatasi eksplisit ke role buyer/supplier perusahaan yang bertransaksi atau admin platform.
 - Regression test bukti rental kini juga mencakup unggahan bukti pengembalian setelah booking selesai.
 - Validasi test masih menunggu CI runner menjalankan job dan hasil PostgreSQL; tidak ada klaim test lulus.
+
+
+## SEO publik, robots, dan sitemap (29 November 2026)
+
+- Halaman publik kini menyertakan meta description, Open Graph dasar, canonical URL berbasis `PUBLIC_BASE_URL`, dan arahan robots. Halaman akun/transaksi nonpublik menggunakan `noindex,nofollow`.
+- `/robots.txt` membatasi crawling pada rute admin, dashboard, pesanan, pembayaran, rental privat, dan workspace perusahaan.
+- `/sitemap.xml` memuat beranda, marketplace, pencarian ketersediaan rental, serta maksimal 5.000 detail listing yang published dari perusahaan verified. Listing pending/unpublished tidak masuk sitemap.
+- Regression test memeriksa canonical host, robots rules, metadata, dan eksklusi listing perusahaan pending.
+- SEO metadata belum menggantikan kebutuhan domain produksi, Google Search Console, konten unik, performa web, dan audit aksesibilitas saat staging.
