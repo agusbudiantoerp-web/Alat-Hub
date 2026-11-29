@@ -287,3 +287,7 @@ Validation is pending execution on a real CI runner and PostgreSQL staging; no r
 - Existing disputes are retained with an empty discussion history; no backfill or destructive data migration is needed.
 
 Validation remains pending actual CI runner execution and PostgreSQL staging. The new workflow is not yet certified for production.
+CI retry for dispute discussion revision
+
+- Latest workflow run `46240995364` initially completed before job steps were recorded (both Python jobs had `steps: null`). Failed jobs were explicitly re-queued for retry at 2026-11-29 08:06 UTC.
+- Retry status at the time of this note: queued. Until both matrix jobs actually execute migration and workflow tests, test status remains unverified.
