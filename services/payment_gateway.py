@@ -65,7 +65,6 @@ def create_snap_checkout(*, order_id: str, payment_id: int, amount, item_name: s
         "transaction_details": {"order_id": f"AH-{order_id}-P{payment_id}", "gross_amount": total},
         "item_details": [{"id": str(order_id), "price": total, "quantity": 1, "name": item_name}],
         "customer_details": {"email": customer_email},
-        "callbacks": {"finish": "https://alathub.id/payment/return"},
     }
     endpoint = f"https://{host}/snap/v1/transactions"
     token = base64.b64encode((server_key + ":").encode()).decode("ascii")
@@ -104,3 +103,38 @@ def verify_midtrans_notification(notification: dict, *, server_key: str | None =
         (fields[0] + fields[1] + fields[2] + key).encode("utf-8")
     ).hexdigest()
     return hmac.compare_digest(expected, fields[3].lower())
+
+
+def fetch_midtrans_status(provider_order_id: str, *, config=None, timeout: float = 12) -> dict:
+    """Fetch canonical transaction status from Midtrans; webhook payload alone is not truth."""
+    server_key, mode, host = _settings(config)
+    if not isinstance(provider_order_id, str) or not re.fullmatch(r"AH-[A-Za-z0-9_-]{1,50}-P[1-9][0-9]{0,11}", provider_order_id):
+        raise ValueError("ID transaksi provider tidak valid.")
+    api_host = "api.sandbox.midtrans.com" if mode == "sandbox" else "api.midtrans.com"
+    token = base64.b64encode((server_key + ":").encode()).decode("ascii")
+    endpoint = f"https://{api_host}/v2/{provider_order_id}/status"
+    request = urllib.request.Request(endpoint, headers={
+        "Authorization": "Basic " + token, "Accept": "application/json",
+    }, method="GET")
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            result = json.loads(response.read(128 * 1024).decode("utf-8"))
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        raise PaymentGatewayError("Rekonsiliasi status transaksi provider gagal.") from exc
+    if result.get("order_id") != provider_order_id:
+        raise PaymentGatewayError("Provider status tidak cocok dengan ID transaksi.")
+    return result
+
+
+def notification_matches_provider(notification: dict, provider_status: dict) -> bool:
+    """Cross-check signed webhook fields against provider's status API response."""
+    if not isinstance(notification, dict) or not isinstance(provider_status, dict):
+        return False
+    if notification.get("order_id") != provider_status.get("order_id"):
+        return False
+    try:
+        webhook_amount = Decimal(str(notification.get("gross_amount")))
+        canonical_amount = Decimal(str(provider_status.get("gross_amount")))
+    except (InvalidOperation, ValueError, TypeError):
+        return False
+    return webhook_amount.is_finite() and canonical_amount.is_finite() and webhook_amount == canonical_amount
