@@ -138,3 +138,11 @@ The PostgreSQL schema acceptance script now requires Alembic revision `0025_comm
 
 - Corrected the private order/evidence access regression fixture to authenticate the buyer member while membership is still active, then revoke membership in a separate transaction before requesting protected resources. This specifically tests an already-issued session, rather than accidentally testing only the login-time rejection.
 - Test source correction is committed; execution remains pending a GitHub Actions runner with step logs.
+
+
+### Delivery-evidence and notification membership boundary — 29 November 2026
+
+- Delivery-evidence upload now checks active company membership after confirming the requester is a buyer/supplier participant and before processing the file. This closes a write-path gap where a previously authenticated but deactivated member could otherwise reach the upload workflow.
+- Notification list and mark-read endpoints now enforce active membership too, preventing stale sessions from continuing to read or mutate company-related notifications after access revocation. Logout remains available.
+- Regression tests cover blocked delivery evidence upload and notification list/bulk-read access after membership deactivation.
+- Changes are committed; test execution remains pending GitHub Actions runner logs.
