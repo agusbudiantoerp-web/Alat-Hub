@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import re
+import stat
 from pathlib import Path
 
 
@@ -61,10 +62,16 @@ def save_private_file(storage_name: str, content: bytes, config) -> None:
         return
 
     directory = _local_private_directory(config)
-    destination = directory / storage_name
-    descriptor = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(descriptor, "wb") as target:
-        target.write(content)
+    # Anchor file operations to an opened directory descriptor. O_NOFOLLOW
+    # closes the check/use gap for the final directory and object components.
+    dir_fd = os.open(directory, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
+    try:
+        descriptor = os.open(storage_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL |
+            getattr(os, "O_NOFOLLOW", 0), 0o600, dir_fd=dir_fd)
+        with os.fdopen(descriptor, "wb") as target:
+            target.write(content)
+    finally:
+        os.close(dir_fd)
 
 
 def delete_private_file(storage_name: str, config) -> None:
@@ -82,13 +89,17 @@ def delete_private_file(storage_name: str, config) -> None:
         return
 
     directory = _local_private_directory(config, create=False)
-    path = directory / storage_name
+    dir_fd = os.open(directory, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
     try:
-        if path.is_symlink():
-            raise RuntimeError("Objek penyimpanan privat tidak boleh berupa symbolic link.")
-        path.unlink()
-    except FileNotFoundError:
-        pass
+        try:
+            info = os.stat(storage_name, dir_fd=dir_fd, follow_symlinks=False)
+            if not stat.S_ISREG(info.st_mode):
+                raise RuntimeError("Objek penyimpanan privat bukan file reguler.")
+            os.unlink(storage_name, dir_fd=dir_fd)
+        except FileNotFoundError:
+            pass
+    finally:
+        os.close(dir_fd)
 
 
 def read_private_file(storage_name: str, config) -> bytes:
@@ -105,7 +116,18 @@ def read_private_file(storage_name: str, config) -> bytes:
         return response["Body"].read()
 
     directory = _local_private_directory(config, create=False)
-    path = directory / storage_name
-    if path.is_symlink() or not path.is_file():
-        raise FileNotFoundError(storage_name)
-    return path.read_bytes()
+    dir_fd = os.open(directory, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
+    try:
+        descriptor = os.open(storage_name, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0), dir_fd=dir_fd)
+        try:
+            info = os.fstat(descriptor)
+            if not __import__("stat").S_ISREG(info.st_mode):
+                raise FileNotFoundError(storage_name)
+            with os.fdopen(descriptor, "rb") as source:
+                descriptor = None
+                return source.read()
+        finally:
+            if descriptor is not None:
+                os.close(descriptor)
+    finally:
+        os.close(dir_fd)
