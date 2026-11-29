@@ -262,7 +262,7 @@ def enqueue_admin_email(event_key, subject, message, target_path):
     except ValueError:
         safe_subject = "Pembaruan operasional AlatHub"
         safe_message = "Ada pembaruan operasional. Silakan masuk ke AlatHub."
-    base_url = (current_app.config.get("PUBLIC_BASE_URL") or request.url_root).rstrip("/")
+    base_url = (current_app.config.get("PUBLIC_BASE_URL") or (request.url_root if has_request_context() else "")).rstrip("/")
     body = safe_message[:5000] + "\n\nBuka AlatHub: " + base_url + target_path
     recipients = User.query.filter_by(role="admin", is_active=True, company_member_active=True).all()
     for recipient in recipients:
