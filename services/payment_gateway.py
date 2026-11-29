@@ -79,12 +79,18 @@ def create_snap_checkout(*, order_id: str, payment_id: int, amount, item_name: s
             result = json.loads(response.read(128 * 1024).decode("utf-8"))
     except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
         raise PaymentGatewayError("Checkout provider gagal; status pembayaran belum berubah.") from exc
+    if not isinstance(result, dict):
+        raise PaymentGatewayError("Respons checkout provider tidak valid.")
     token_url = result.get("redirect_url")
     parsed = urlparse(token_url or "")
-    allowed = {host, "app.sandbox.midtrans.com", "app.midtrans.com"}
-    if parsed.scheme != "https" or parsed.hostname not in allowed or parsed.username or parsed.password:
+    try:
+        safe_port = parsed.port in (None, 443)
+    except ValueError:
+        safe_port = False
+    if (parsed.scheme != "https" or parsed.hostname != host or not safe_port
+            or parsed.username or parsed.password or parsed.fragment):
         raise PaymentGatewayError("Provider mengembalikan URL checkout yang tidak aman.")
-    if not result.get("token"):
+    if not isinstance(result.get("token"), str) or not result.get("token"):
         raise PaymentGatewayError("Provider tidak mengembalikan token checkout.")
     return {"token": str(result["token"]), "redirect_url": token_url,
             "provider_order_id": payload["transaction_details"]["order_id"], "mode": mode}
@@ -121,7 +127,7 @@ def fetch_midtrans_status(provider_order_id: str, *, config=None, timeout: float
             result = json.loads(response.read(128 * 1024).decode("utf-8"))
     except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
         raise PaymentGatewayError("Rekonsiliasi status transaksi provider gagal.") from exc
-    if result.get("order_id") != provider_order_id:
+    if not isinstance(result, dict) or result.get("order_id") != provider_order_id:
         raise PaymentGatewayError("Provider status tidak cocok dengan ID transaksi.")
     return result
 
