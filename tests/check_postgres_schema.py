@@ -23,6 +23,7 @@ required_tables = {
     "email_outbox",
     "order_inventory_reservation",
     "inventory_adjustment",
+    "dispute_message",
     "company_invitation",
     "rental_booking",
     "alembic_version",
@@ -41,6 +42,7 @@ required_indexes = {
     "quote_item": {"ix_quote_item_listing_id"},
     "order_inventory_reservation": {"ix_order_inventory_reservation_order_id", "ix_order_inventory_reservation_quote_item_id", "ix_order_inventory_reservation_listing_id", "ix_order_inventory_reservation_expires_at"},
     "inventory_adjustment": {"ix_inventory_adjustment_listing_id", "ix_inventory_adjustment_company_id"},
+    "dispute_message": {"ix_dispute_message_dispute_id", "ix_dispute_message_author_company_id"},
     "payment_gateway_event": {"ix_payment_gateway_event_event_key", "ix_payment_gateway_event_payment_id", "ix_payment_gateway_event_provider_order_id"},
     "company_invitation": {
         "uq_company_invitation_token_hash",
@@ -99,10 +101,10 @@ with engine.connect() as connection:
             raise SystemExit(f"Missing indexes on {table}: {missing}")
 
     revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    if revision != "0019_inventory_adjustment_ledger":
+    if revision != "0020_dispute_messages":
         raise SystemExit(f"Unexpected Alembic revision: {revision!r}")
 
 print("PostgreSQL migration schema check: PASS")
 print(f"Alembic revision: {revision}")
 print(f"Verified tables: {', '.join(sorted(required_tables - {'alembic_version'}))}")
-print("Verified company-member, rental contract/handover, Midtrans payment/webhook, transactional email outbox, spare-part reservations and stock-adjustment ledger schema, plus required indexes.")
+print("Verified company-member, rental contract/handover, Midtrans payment/webhook, transactional email outbox, spare-part reservations, stock-adjustment ledger and dispute discussion schema, plus required indexes.")
