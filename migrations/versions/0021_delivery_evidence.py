@@ -14,7 +14,10 @@ depends_on = None
 
 
 def upgrade():
-    op.create_table(
+    bind = op.get_bind()
+    inspector = sa.inspect(bind)
+    if not inspector.has_table("delivery_evidence"):
+        op.create_table(
         "delivery_evidence",
         sa.Column("id", sa.Integer(), primary_key=True),
         sa.Column("delivery_id", sa.Integer(), sa.ForeignKey("order_delivery.id"), nullable=False),
@@ -29,8 +32,12 @@ def upgrade():
         sa.CheckConstraint("evidence_type IN ('dispatch','arrival','receipt')", name="ck_delivery_evidence_type"),
         sa.CheckConstraint("size_bytes > 0 AND size_bytes <= 10485760", name="ck_delivery_evidence_size"),
     )
-    op.create_index("ix_delivery_evidence_delivery_id", "delivery_evidence", ["delivery_id"])
-    op.create_index("ix_delivery_evidence_order_id", "delivery_evidence", ["order_id"])
+    inspector = sa.inspect(bind)
+    existing = {item["name"] for item in inspector.get_indexes("delivery_evidence")}
+    if "ix_delivery_evidence_delivery_id" not in existing:
+        op.create_index("ix_delivery_evidence_delivery_id", "delivery_evidence", ["delivery_id"])
+    if "ix_delivery_evidence_order_id" not in existing:
+        op.create_index("ix_delivery_evidence_order_id", "delivery_evidence", ["order_id"])
 
 
 def downgrade():
