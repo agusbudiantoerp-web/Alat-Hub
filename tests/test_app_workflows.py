@@ -6239,17 +6239,23 @@ def test_email_outbox_duplicate_key_conflict_does_not_abort_business_transaction
         db.session.add_all([company, member])
         db.session.commit()
 
-        original_filter_by = EmailOutbox.query.filter_by
-        class NoExistingRowQuery:
+        original_query_class = EmailOutbox.query_class
+
+        class ConcurrentMissQuery(original_query_class):
             def first(self):
+                # Simulate two concurrent requests both missing the idempotency row.
                 return None
-        monkeypatch.setattr(EmailOutbox.query, "filter_by", lambda **kwargs: NoExistingRowQuery())
+
         key = "b" * 64
-        assert app_module._enqueue_email_once(key, member.email, "Subject", "Body") is True
-        assert app_module._enqueue_email_once(key, member.email, "Subject", "Body") is False
+        with monkeypatch.context() as patch:
+            patch.setattr(EmailOutbox, "query_class", ConcurrentMissQuery)
+            assert app_module._enqueue_email_once(key, member.email, "Subject", "Body") is True
+            # The pre-insert SELECT again reports no row; the unique constraint
+            # wins at flush and must roll back only the nested savepoint.
+            assert app_module._enqueue_email_once(key, member.email, "Subject", "Body") is False
+
         db.session.add(AuditLog(actor_user_id=member.id, event="OUTBOX_DUPLICATE_TEST",
             object_type="email_outbox", object_id=0))
         db.session.commit()
-        monkeypatch.setattr(EmailOutbox.query, "filter_by", original_filter_by)
         assert EmailOutbox.query.filter_by(idempotency_key=key).count() == 1
         assert AuditLog.query.filter_by(event="OUTBOX_DUPLICATE_TEST").count() == 1
