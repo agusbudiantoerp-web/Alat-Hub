@@ -24,14 +24,19 @@ This tracker is the release control document for the owner's requested GitHub-fi
 
 ### A. Business workflow completeness
 - [ ] Trace every buyer, supplier, company-member and admin journey against the current routes and templates.
-- [x] Implement initial rental date-range requests, supplier confirmation/rejection, capacity conflict checks, cancellation, completion state, notifications and audit trail (migration 0013; tests added; execution pending).\n- [x] Add supplier monthly rental calendar with confirmed-booking capacity by day (implementation committed; test execution pending).\n- [x] Add daily/weekly/monthly price periods (migration 0022) and buyer-facing rental availability search by date, province, and required unit quantity; regression coverage is committed, execution pending.\n- [x] Capture daily rate, mobilization/demobilization, overtime rate, operator/BBM inclusion and contract terms at supplier confirmation (migration 0014).\n- [x] Add supplier handover and return notes/timestamps and expose contract/handover details to the buyer (migration 0014; workflow test added; execution pending).
+- [x] Implement initial rental date-range requests, supplier confirmation/rejection, capacity conflict checks, cancellation, completion state, notifications and audit trail (migration 0013; tests added; execution pending).
+- [x] Add supplier monthly rental calendar with confirmed-booking capacity by day (implementation committed; test execution pending).
+- [x] Add daily/weekly/monthly price periods (migration 0022) and buyer-facing rental availability search by date, province, and required unit quantity; regression coverage is committed, execution pending.
+- [x] Capture daily rate, mobilization/demobilization, overtime rate, operator/BBM inclusion and contract terms at supplier confirmation (migration 0014).
+- [x] Add supplier handover and return notes/timestamps and expose contract/handover details to the buyer (migration 0014; workflow test added; execution pending).
 - [ ] Verify sale/spare-parts order lifecycle, stock reservation/decrement rules and fulfillment exceptions.
 - [ ] Confirm RFQ/quote/order statuses, expiry, revisions, duplicate submissions, idempotency and audit history across all roles.
 - [ ] Confirm no account, company, listing, RFQ, order or private file is exposed cross-tenant.
 
 ### B. Payments and money movement
 - [ ] Select a licensed/appropriate Indonesian payment provider and obtain merchant onboarding/API credentials outside Git.
-- [x] Implement Midtrans Snap checkout, signed webhook verification, canonical status reconciliation, idempotent event ledger and payment audit (migration 0015; tests pending).\n- [ ] Complete provider sandbox acceptance, expiry/retry and refund reconciliation tests; configure production credentials only after merchant approval.
+- [x] Implement Midtrans Snap checkout, signed webhook verification, canonical status reconciliation, idempotent event ledger and payment audit (migration 0015; tests pending).
+- [ ] Complete provider sandbox acceptance, expiry/retry and refund reconciliation tests; configure production credentials only after merchant approval.
 - [ ] Confirm provider-supported refund and settlement model. Do not call the product escrow unless the legal/provider structure actually supports escrow.
 - [ ] Keep manual transfer mode clearly labelled as manual until gateway integration is configured and verified.
 
@@ -420,3 +425,13 @@ The Hostinger VPS scaffold is still not deployed. The preflight checks configura
 - Manually re-ran failed jobs in workflow [46254228924](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46254228924), attempt 2, on tracker HEAD `a43325f553d728549aa7d5cf24d825f1d75ccfba`.
 - Both Python 3.11 and 3.12 jobs again ended as failures with `steps=null` and `logs_url=null`; GitHub supplied no runner step or test output.
 - This remains an infrastructure/runner evidence gap, not a reported pytest assertion failure. The test suite and PostgreSQL migration remain unverified until a runner produces logs.
+
+
+## Security follow-up — local private-file symlink defense (29 November 2026)
+
+- Local private storage now rejects a configured storage directory that is itself a symbolic link or is not a directory, and resets directory permissions to owner-only.
+- Read and delete operations reject symbolic-link objects; this prevents a private-file key from being used to read or unlink a target outside the private storage directory.
+- Regression tests cover a symlinked storage directory and a symlinked object during read/delete.
+- Commits: `bca1a7e` (implementation), `320dbfb` (regression tests).
+- Latest workflow run checked after the previous tracker update: `46254589150`, commit `39d574d`. Both Python 3.11 and 3.12 jobs report failure with `steps=null` and no runner logs. This still does not represent a test assertion or migration failure; runner execution remains unverified.
+- Test execution for this new regression remains pending until CI runner allocation or a local/staging run is available.
