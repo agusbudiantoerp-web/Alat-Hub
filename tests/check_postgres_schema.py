@@ -20,6 +20,7 @@ required_tables = {
     "rfq",
     "payment_refund",
     "payment_gateway_event",
+    "email_outbox",
     "company_invitation",
     "rental_booking",
     "alembic_version",
@@ -31,6 +32,7 @@ required_rental_columns = {"daily_rate", "mobilization_fee", "demobilization_fee
 required_indexes = {
     "payment_refund": {"uq_payment_refund_transaction_reference_normalized"},
     "payment_record": {"ix_payment_record_provider_order_id"},
+    "email_outbox": {"ix_email_outbox_idempotency_key", "ix_email_outbox_due"},
     "payment_gateway_event": {"ix_payment_gateway_event_event_key", "ix_payment_gateway_event_payment_id", "ix_payment_gateway_event_provider_order_id"},
     "company_invitation": {
         "uq_company_invitation_token_hash",
@@ -74,10 +76,10 @@ with engine.connect() as connection:
             raise SystemExit(f"Missing indexes on {table}: {missing}")
 
     revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    if revision != "0015_midtrans_payment_lifecycle":
+    if revision != "0016_transactional_email_outbox":
         raise SystemExit(f"Unexpected Alembic revision: {revision!r}")
 
 print("PostgreSQL migration schema check: PASS")
 print(f"Alembic revision: {revision}")
 print(f"Verified tables: {', '.join(sorted(required_tables - {'alembic_version'}))}")
-print("Verified company-member, rental contract/handover and Midtrans payment/webhook columns, plus payment/invitation and rental indexes.")
+print("Verified company-member, rental contract/handover, Midtrans payment/webhook and transactional email outbox schema, plus required indexes.")
