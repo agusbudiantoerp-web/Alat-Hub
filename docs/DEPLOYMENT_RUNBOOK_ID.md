@@ -178,3 +178,14 @@ POST pesan RFQ mengunci dan membaca ulang RFQ terlebih dahulu, lalu mengunci Com
 - Regression fixtures mencakup clean, malware FOUND, response invalid, terminator hilang, dan framing payload per-chunk 64 KiB dengan panjang network-byte-order.
 - Commit implementation: `4dab22698c238c995f7e2a0863824f2e632d3a07`, delimiter correction: `00f0f8b80b13ac9ba147d2577f1cd2c0b3932ab7`; wire regression test: `a7b04fc0585ebc749b5515a65a98a3a907da260c`, NUL fixture correction: `c05c693eaac1a9d86d7c3940926274cbcbc9b5cd`.
 - Kode dan tes telah terintegrasi; hasil eksekusi belum tersedia karena Actions job runner tidak dialokasikan.
+
+## Operasional terjadwal — reservasi stok dan email
+
+Setelah staging acceptance, konfigurasi cron Hostinger untuk dua CLI job berikut. Gunakan satu scheduler per job dan pantau exit status/output:
+
+```cron
+*/5 * * * * cd /opt/alathub && docker compose --env-file .env -f docker-compose.hostinger.yml exec -T web flask --app wsgi expire-part-stock-reservations --limit 100
+* * * * * cd /opt/alathub && docker compose --env-file .env -f docker-compose.hostinger.yml exec -T web flask --app wsgi process-mail-outbox --limit 50
+```
+
+Job pertama mengembalikan stok dan membatalkan order spare part yang belum dibayar setelah 24 jam; payment berstatus submitted/verified tidak dilepas. Job kedua mengirim transactional email dari outbox dengan retry. Sesuaikan path checkout dengan server aktual. Verifikasi kedua perintah secara manual pada staging sebelum mengaktifkan cron produksi.
