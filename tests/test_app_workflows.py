@@ -6886,6 +6886,12 @@ def test_password_reset_uses_single_use_hashed_token_and_transactional_outbox(cl
 
     register(client, "buyer", "reset-account@company.test", "PT Reset Account")
     client.post("/logout")
+    concurrent_session = app.test_client()
+    concurrent_login = concurrent_session.post("/login", data={
+        "email": "reset-account@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    assert concurrent_login.status_code == 302
     requested = client.post("/password-reset", data={
         "email": "reset-account@company.test",
     }, follow_redirects=True)
@@ -6918,6 +6924,10 @@ def test_password_reset_uses_single_use_hashed_token_and_transactional_outbox(cl
     assert changed.status_code == 200
     assert "Password berhasil diperbarui" in changed.get_data(as_text=True)
     assert client.get(reset_url).status_code == 404
+    # A reset invalidates other browser sessions for the same account.
+    stale_session_response = concurrent_session.get("/dashboard")
+    assert stale_session_response.status_code == 302
+    assert "/login" in stale_session_response.headers["Location"]
 
     login = client.post("/login", data={
         "email": "reset-account@company.test",
