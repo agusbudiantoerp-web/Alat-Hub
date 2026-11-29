@@ -141,3 +141,7 @@ Commits: `0c1325e` (model/routes/forms), `7a9a9cd` (migration), `b4309f2` (workf
 - Commits: `c1a01b3` (calendar route and navigation), `e889aec` (calendar capacity test).
 
 This is a supplier operational monthly view, not yet a buyer-facing availability search or a daily/weekly/monthly pricing engine. CI/browser execution remains pending.
+
+### CI retry after rental contract and calendar changes (29 November 2026)
+
+The latest relevant workflow (`46235673551`, attempt 2) again failed before runner allocation. Both Python jobs have `runner_id=0` and zero steps. Therefore the new migration 0014, contract/handover routes, calendar route and tests remain unexecuted by CI. No code-test failure or pass can be inferred from this infrastructure outcome. Keep release status NO-GO until the workflow can allocate runners and all test commands complete.
