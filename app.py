@@ -243,7 +243,7 @@ def enqueue_company_email(company_id, event_key, subject, message, target_path):
         safe_subject = "Pembaruan transaksi AlatHub"
         safe_message = "Ada pembaruan transaksi. Silakan masuk ke AlatHub untuk melihat detailnya."
     base_url = (current_app.config.get("PUBLIC_BASE_URL") or request.url_root).rstrip("/")
-    body = safe_message[:5000] + "\\n\\nBuka AlatHub: " + base_url + target_path
+    body = safe_message[:5000] + "\n\nBuka AlatHub: " + base_url + target_path
     recipients = User.query.filter_by(company_id=company_id, is_active=True, company_member_active=True).all()
     for recipient in recipients:
         digest = hashlib.sha256(f"{event_key}:{recipient.id}".encode("utf-8")).hexdigest()
@@ -263,7 +263,7 @@ def enqueue_admin_email(event_key, subject, message, target_path):
         safe_subject = "Pembaruan operasional AlatHub"
         safe_message = "Ada pembaruan operasional. Silakan masuk ke AlatHub."
     base_url = (current_app.config.get("PUBLIC_BASE_URL") or request.url_root).rstrip("/")
-    body = safe_message[:5000] + "\\n\\nBuka AlatHub: " + base_url + target_path
+    body = safe_message[:5000] + "\n\nBuka AlatHub: " + base_url + target_path
     recipients = User.query.filter_by(role="admin", is_active=True, company_member_active=True).all()
     for recipient in recipients:
         digest = hashlib.sha256(f"{event_key}:{recipient.id}".encode("utf-8")).hexdigest()
