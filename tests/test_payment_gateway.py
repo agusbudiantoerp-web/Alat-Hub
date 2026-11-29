@@ -181,7 +181,7 @@ def test_checkout_rejects_non_object_provider_response(monkeypatch):
         def __exit__(self, *args): return False
         def read(self, size): return b'["not-an-object"]'
     monkeypatch.setattr("urllib.request.urlopen", lambda *a, **k: Response())
-    with pytest.raises(PaymentGatewayError, match="respons checkout provider"):
+    with pytest.raises(PaymentGatewayError, match="Respons checkout provider"):
         create_snap_checkout(
             order_id="123", payment_id=1, amount=1000, item_name="test",
             customer_email="buyer@example.test",
