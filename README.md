@@ -144,7 +144,7 @@ pytest -q
 
 GitHub Actions is configured to run fresh PostgreSQL 16 migrations twice, validate the migrated schema and constraints, compile Python sources, then run the full pytest suite against both SQLite and PostgreSQL 16 on Python 3.11 and 3.12. PostgreSQL is the required production database; SQLite is only the fast regression baseline.
 
-**Verification status (29 November 2026):** latest inspected workflow run [`46250594956`](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46250594956), source commit `40401454ebc2cd1f739cd65393174c2c2cbf3a7d`, ended before runner allocation: both Python 3.11 and 3.12 jobs expose `steps: null` and `logs_url: null`. No migration, compile, or pytest command is evidenced as executed. This is a GitHub Actions runner/entitlement blocker, not an application test result. Review repository/account Actions permissions, included compute, billing/spending limits, and runner availability. Do not mark CI or PostgreSQL concurrency verification complete until a runner finishes the workflow.
+**Verification status (29 November 2026):** latest inspected workflow run [`46250594956`](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46250594956), source commit `40401454ebc2cd1f739cd65393174c2c2cbf3a7d`, was retried (attempt 2); both Python 3.11 and 3.12 jobs again ended without step evidence (`steps: null`, `logs_url: null`). No migration, compile, or pytest command is evidenced as executed. This is a GitHub Actions runner/entitlement blocker, not an application test result. Review repository/account Actions permissions, included compute, billing/spending limits, and runner availability. Do not mark CI or PostgreSQL concurrency verification complete until a runner finishes the workflow.
 
 ## Security
 
