@@ -413,3 +413,10 @@ The Hostinger VPS scaffold is still not deployed. The preflight checks configura
 - Regression tests added for both email paths using actual CR/LF characters.
 - Commits: `8a576b62cbd35a023e5008a24b0b6889fa75bd12`, `6c42bab7d9ffbca50249dcff71e6c18e7b3968c3`, `b3e7514310179602329df4576b8aed6cc8f4cb0b`.
 - Local test execution remains unavailable in this session; CI runner allocation must be resolved before results can be reported.
+
+
+### Re-run of latest CI attempt — 29 November 2026
+
+- Manually re-ran failed jobs in workflow [46254228924](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46254228924), attempt 2, on tracker HEAD `a43325f553d728549aa7d5cf24d825f1d75ccfba`.
+- Both Python 3.11 and 3.12 jobs again ended as failures with `steps=null` and `logs_url=null`; GitHub supplied no runner step or test output.
+- This remains an infrastructure/runner evidence gap, not a reported pytest assertion failure. The test suite and PostgreSQL migration remain unverified until a runner produces logs.
