@@ -132,3 +132,8 @@
 - Retry also repairs the temporary legacy sentinel value `pending` if an attempt was persisted by an earlier iteration.
 - Implementation commits: `728c5d804d8c6982703a096ffb6f35a44a85a81f`, `83bc43161e4e01b113908941eb82030a3c7c81ff`.
 - Regression suite includes retry reuse; concurrency and migration behavior still require PostgreSQL CI execution.
+
+
+### Mandatory webhook transaction state — 29 November 2026
+
+The signed Midtrans notification must include a non-empty `transaction_status` and it must match the canonical status API response. If the webhook supplies a currency field, it must be IDR; the canonical provider status must always be IDR. Missing or stale transaction state is rejected for provider retry/reconciliation rather than advancing payment state. Implementation: `169afce49df5e04c8bb5b72ffb86a7dcb502e91f`; regression: `c541c966b265f479185b2f97b108aed16eac1ab7`.
