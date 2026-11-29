@@ -303,3 +303,8 @@ Supplier dapat memperbarui ekspedisi, referensi surat jalan, dan estimasi tiba s
 ### Bukti pengiriman dan penerimaan
 
 Pada halaman Pengiriman & Penerimaan, supplier dapat mengunggah bukti surat jalan/dispatch dan barang tiba; buyer dapat mengunggah bukti pemeriksaan setelah goods receipt dicatat. Format JPG/JPEG, PNG, dan PDF dibatasi 10 MB, dipindai malware, disimpan privat, serta hanya dapat diunduh anggota perusahaan pada order tersebut atau admin. Production wajib menggunakan private object storage dan ClamAV.
+
+
+## Account recovery
+
+The login page links to email-based password recovery. Reset links are random, stored as hashes, expire after 30 minutes, and can be used once; new requests invalidate previous links. Password reset revokes older login sessions using an account session version. Recovery email requires SMTP configuration and the transactional outbox worker. This feature remains subject to CI and staging acceptance before production use.
