@@ -443,3 +443,11 @@ The Hostinger VPS scaffold is still not deployed. The preflight checks configura
 - Added a Windows development fallback because the local project is developed on Windows and Windows does not support the same `dir_fd` operations. The Windows fallback retains path and symlink checks; the stronger descriptor-based protection is for the Linux VPS target.
 - Commit sequence: `78a2e98`, `3ace8ec`, `2e4e664`.
 - CI remains unavailable for execution: latest observed runs for these commits completed as failure before runner steps/logs. No tests are represented as passed.
+
+
+### SMTP sender validation consistency — 29 November 2026
+
+- Re-audit found the transactional outbox sender path still read `SMTP_FROM` directly, despite invitation email using the shared sender validator. This could bypass the CR/LF and length checks or surface a generic header exception.
+- Transactional email now calls `_configured_sender()` as well; regression coverage uses CRLF injection for the outbox path.
+- Commits: `22e6f2ec209a626f496565ed0e967f415ccf29f8` (implementation), `65fcce07870c543dea5a3e9483060bfd49c4eec1` (test).
+- This is a source-level correction; CI runner/test execution remains unverified until GitHub provides runner steps and logs.
