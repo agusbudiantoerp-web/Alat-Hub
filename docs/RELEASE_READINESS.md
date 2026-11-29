@@ -80,3 +80,8 @@ Midtrans adapter now rejects non-object provider responses, non-string tokens/re
 ### Regression-test correction — 29 November 2026
 
 - The outbox duplicate-key regression now replaces the model query class within a scoped monkeypatch, forcing both pre-insert existence checks to miss. The second insert must therefore hit the database unique constraint inside the nested transaction; the test then verifies the surrounding audit write still commits. This exercises the intended race-recovery branch rather than merely testing the ordinary existing-row short circuit.
+
+
+### Company verification authorization regression — 29 November 2026
+
+- Added workflow coverage proving a supplier/owner cannot approve its own company, an administrator can approve a pending company, the approval is audit-logged, and repeated approval is rejected with a conflict response. This complements the paginated pending-only review queue.
