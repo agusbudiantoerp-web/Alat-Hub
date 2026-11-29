@@ -2884,6 +2884,9 @@ def create_app(test_config=None):
     @login_required
     @limiter.limit("30 per hour", methods=["POST"])
     def rfq_messages(rfq_id):
+        # RFQ conversations contain private commercial negotiations. Apply the
+        # active-membership gate to reads as well as writes.
+        require_active_company_membership()
         rfq = db.get_or_404(RFQ, rfq_id)
         is_buyer = current_user.company_id == rfq.buyer_company_id
         is_awarded_supplier = Order.query.filter_by(
@@ -4110,6 +4113,8 @@ def create_app(test_config=None):
             current_user.role == "supplier" and current_user.company_id == ledger.supplier_company_id
         ):
             abort(404)
+        if current_user.role != "admin":
+            require_active_company_membership()
         order = db.get_or_404(Order, ledger.order_id)
         # Treat the ledger's supplier as a tenant boundary, not merely a label.
         # Refuse to render commercial details if a legacy/corrupt row links it
