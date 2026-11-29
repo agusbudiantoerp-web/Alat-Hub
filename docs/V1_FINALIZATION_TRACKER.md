@@ -405,3 +405,11 @@ The Hostinger VPS scaffold is still not deployed. The preflight checks configura
 - Corrected a case-sensitive assertion in the malformed-provider-response test so it matches the actual user-facing exception text.
 - Source/test commit: `e0b1732c21c43dd4c3833e4503a01043c032a6ec`.
 - Workflow [46253359964](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46253359964) on this exact HEAD again failed before any step/log evidence for both Python versions. This does not show the test failed; it shows test execution remains unverified.
+
+### SMTP configuration header safety — 29 November 2026
+
+- Both invitation email and queued transactional email now validate the configured `SMTP_FROM` header before constructing or sending a message.
+- Rejects blank, oversized, CR, or LF sender values with a sanitized application error; protects against configuration-driven header injection in addition to user-supplied field validation.
+- Regression tests added for both email paths using actual CR/LF characters.
+- Commits: `8a576b62cbd35a023e5008a24b0b6889fa75bd12`, `6c42bab7d9ffbca50249dcff71e6c18e7b3968c3`, `b3e7514310179602329df4576b8aed6cc8f4cb0b`.
+- Local test execution remains unavailable in this session; CI runner allocation must be resolved before results can be reported.
