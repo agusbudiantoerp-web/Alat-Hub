@@ -24,7 +24,7 @@ This tracker is the release control document for the owner's requested GitHub-fi
 
 ### A. Business workflow completeness
 - [ ] Trace every buyer, supplier, company-member and admin journey against the current routes and templates.
-- [x] Implement initial rental date-range requests, supplier confirmation/rejection, capacity conflict checks, cancellation, completion state, notifications and audit trail (migration 0013; tests added; execution pending).\n- [ ] Add calendar visualization and rental-specific price periods.\n- [x] Capture daily rate, mobilization/demobilization, overtime rate, operator/BBM inclusion and contract terms at supplier confirmation (migration 0014).\n- [x] Add supplier handover and return notes/timestamps and expose contract/handover details to the buyer (migration 0014; workflow test added; execution pending).
+- [x] Implement initial rental date-range requests, supplier confirmation/rejection, capacity conflict checks, cancellation, completion state, notifications and audit trail (migration 0013; tests added; execution pending).\n- [x] Add supplier monthly rental calendar with confirmed-booking capacity by day (implementation committed; test execution pending).\n- [ ] Add daily/weekly/monthly price periods and customer-facing availability calendar.\n- [x] Capture daily rate, mobilization/demobilization, overtime rate, operator/BBM inclusion and contract terms at supplier confirmation (migration 0014).\n- [x] Add supplier handover and return notes/timestamps and expose contract/handover details to the buyer (migration 0014; workflow test added; execution pending).
 - [ ] Verify sale/spare-parts order lifecycle, stock reservation/decrement rules and fulfillment exceptions.
 - [ ] Confirm RFQ/quote/order statuses, expiry, revisions, duplicate submissions, idempotency and audit history across all roles.
 - [ ] Confirm no account, company, listing, RFQ, order or private file is exposed cross-tenant.
@@ -131,3 +131,13 @@ Committed to `main`:
 Commits: `0c1325e` (model/routes/forms), `7a9a9cd` (migration), `b4309f2` (workflow test), `e05de26` (PostgreSQL schema gate), `5084f21` (buyer contract view).
 
 **Limitations:** the displayed base charge excludes taxes, deposits, overtime hours actually consumed and any other negotiated charge; it is not a final invoice. The handover/return records are currently text-and-timestamp audit records, not signed documents or photo evidence. Calendar visualization and daily/weekly/monthly rate periods remain open. CI has not yet executed these changes.
+
+
+### Supplier rental calendar extension (29 November 2026)
+
+- Added `/supplier/rentals/calendar` with month navigation and per-listing daily booked/available unit counts.
+- The calendar uses only confirmed bookings; unconfirmed requests do not reduce available capacity. The page is supplier-role protected and scoped to the signed-in supplier company.
+- Added a workflow assertion for the calendar's displayed capacity.
+- Commits: `c1a01b3` (calendar route and navigation), `e889aec` (calendar capacity test).
+
+This is a supplier operational monthly view, not yet a buyer-facing availability search or a daily/weekly/monthly pricing engine. CI/browser execution remains pending.
