@@ -12,7 +12,7 @@ This scaffold is not proof that a VPS has been provisioned or production deploye
 1. Clone repository and checkout the reviewed release commit.
 2. Copy .env.hostinger.example to .env; replace all placeholders. Generate a long random SECRET_KEY and strong DB/Redis passwords. URL-encode the database password in DATABASE_URL; protect .env (e.g. chmod 600).
 3. Configure domain and ACME email. Ensure S3 bucket is private and endpoint uses HTTPS.
-4. Validate and start:
+4. Validate the Compose configuration. The web entrypoint runs the repository's Alembic upgrade before Gunicorn starts. Back up and review an existing database schema before first deployment; do not run migrations against the only copy of live data. Keep a single web instance during startup migrations. Validate and start:
    ```bash
    docker compose --env-file .env -f docker-compose.hostinger.yml config --quiet
    docker compose --env-file .env -f docker-compose.hostinger.yml up -d --build
