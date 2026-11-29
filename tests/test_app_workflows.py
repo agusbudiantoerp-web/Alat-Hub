@@ -6025,3 +6025,59 @@ def test_demo_seed_preserves_existing_company_status_and_blocks_production(monke
     monkeypatch.setenv("FLASK_ENV", "production")
     with pytest.raises(RuntimeError, match="tidak boleh dijalankan pada environment production"):
         seed_demo(app)
+
+
+def test_admin_order_cancellation_releases_inventory_and_notifies_both_companies(client, app):
+    register(client, "buyer", "admin-cancel-buyer@company.test", "PT Admin Cancel Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="admin-cancel-buyer@company.test").one()
+        supplier_company = Company(name="PT Admin Cancel Supplier", province="Jawa Barat",
+            city="Bekasi", verification_status="verified")
+        supplier = User(email="admin-cancel-supplier@company.test", role="supplier",
+            company=supplier_company)
+        supplier.set_password("correct-horse-battery-staple")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Spare part order",
+            category="Spare Part", description="Order spare part", quantity=2, unit="pcs",
+            province="Jawa Barat", city="Bekasi")
+        db.session.add_all([supplier_company, supplier, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=100000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        listing = Listing(company_id=supplier_company.id, listing_type="part",
+            title="Admin Cancel Filter", category="Spare Part", description="Filter",
+            province="Jawa Barat", city="Bekasi", stock_qty=2, status="published")
+        db.session.add(listing)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id, buyer_company_id=buyer.company_id,
+            supplier_company_id=supplier_company.id, status="created")
+        db.session.add(order)
+        db.session.flush()
+        reservation = OrderInventoryReservation(order_id=order.id, quote_item_id=None,
+            listing_id=listing.id, quantity=2, status="reserved",
+            expires_at=app_module.utcnow()+timedelta(hours=12))
+        db.session.add(reservation)
+        db.session.commit()
+        order_id, listing_id, reservation_id = order.id, listing.id, reservation.id
+        buyer_company_id, supplier_company_id = buyer.company_id, supplier_company.id
+
+    admin = app.test_client()
+    admin.post("/login", data={"email":"admin@alathub.test",
+        "password":"admin-password-very-long"})
+    response = admin.post(f"/orders/{order_id}/status", data={
+        "status":"cancelled", "reason":"Pembatalan administratif untuk pemeriksaan."
+    })
+    assert response.status_code == 302
+    with app.app_context():
+        assert db.session.get(Order, order_id).status == "cancelled"
+        assert db.session.get(Listing, listing_id).stock_qty == 4
+        assert db.session.get(OrderInventoryReservation, reservation_id).status == "released"
+        for company_id in (buyer_company_id, supplier_company_id):
+            assert Notification.query.filter_by(
+                recipient_user_id=User.query.filter_by(company_id=company_id).first().id,
+                title="Status order diperbarui",
+            ).count() == 1
+            assert EmailOutbox.query.filter_by(
+                idempotency_key=f"order-status:{order_id}:cancelled"
+            ).count() == 1
