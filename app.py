@@ -1621,11 +1621,29 @@ def create_app(test_config=None):
                     raise ValueError("Ketentuan kontrak rental wajib diisi.")
             except (ValueError, TypeError, InvalidOperation) as exc:
                 abort(400, description=str(exc))
-            occupied = db.session.query(func.coalesce(func.sum(RentalBooking.quantity), 0)).filter(
-                RentalBooking.listing_id == listing.id, RentalBooking.status == "confirmed",
-                RentalBooking.start_date <= booking.end_date, RentalBooking.end_date >= booking.start_date,
-                RentalBooking.id != booking.id).scalar()
-            if int(occupied or 0) + booking.quantity > listing.stock_qty:
+            overlapping_bookings = RentalBooking.query.filter(
+                RentalBooking.listing_id == listing.id,
+                RentalBooking.status == "confirmed",
+                RentalBooking.start_date <= booking.end_date,
+                RentalBooking.end_date >= booking.start_date,
+                RentalBooking.id != booking.id,
+            ).with_entities(RentalBooking.start_date, RentalBooking.end_date, RentalBooking.quantity).all()
+            # Rental date ranges are inclusive. Use a sweep line so bookings that
+            # overlap the requested window on different days are not incorrectly
+            # summed as if they occupied units simultaneously.
+            occupancy_events = {}
+            for existing_start, existing_end, existing_quantity in overlapping_bookings:
+                clipped_start = max(existing_start, booking.start_date)
+                clipped_end = min(existing_end, booking.end_date)
+                occupancy_events[clipped_start] = occupancy_events.get(clipped_start, 0) + int(existing_quantity)
+                release_day = clipped_end + timedelta(days=1)
+                occupancy_events[release_day] = occupancy_events.get(release_day, 0) - int(existing_quantity)
+            occupied = 0
+            peak_occupied = 0
+            for event_day in sorted(occupancy_events):
+                occupied += occupancy_events[event_day]
+                peak_occupied = max(peak_occupied, occupied)
+            if peak_occupied + booking.quantity > int(listing.stock_qty or 0):
                 abort(409, description="Kapasitas unit tidak cukup pada rentang tanggal tersebut.")
             booking.daily_rate, booking.pricing_period = daily_rate, pricing_period
             booking.mobilization_fee = mobilization
