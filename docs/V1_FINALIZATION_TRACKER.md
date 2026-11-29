@@ -299,3 +299,13 @@ CI retry for dispute discussion revision
 - Perubahan menggunakan penguncian parent order lalu delivery, menulis event append-only dan audit log, serta mengirim notifikasi buyer.
 - Halaman pengiriman menyediakan form revisi hanya pada status yang memenuhi syarat. Regression test menutup perubahan sah, penolakan referensi kontak, event/audit, dan alur penerimaan yang telah ada.
 - Migrasi tidak diperlukan karena menggunakan tabel event dan audit yang sudah tersedia. Validasi tetap menunggu runner CI yang benar-benar mengeksekusi suite dan PostgreSQL staging.
+
+
+## Bukti pengiriman dan penerimaan privat (29 November 2026)
+
+- Supplier dapat mengunggah bukti dispatch dan barang tiba; buyer dapat mengunggah bukti penerimaan setelah mencatat hasil goods receipt.
+- Mendukung JPG/JPEG, PNG, dan PDF dengan batas 10 MB, pemeriksaan signature file, serta ClamAV fail-closed pada production.
+- File disimpan melalui private storage S3-compatible atau direktori lokal development; tidak ada public object URL.
+- Unduhan hanya untuk anggota perusahaan buyer/supplier pada order terkait atau admin, memakai attachment disposition, nosniff, CSP sandbox, dan no-store.
+- Setiap unggahan tercatat sebagai event append-only, audit log, dan notifikasi ke perusahaan lawan transaksi.
+- Migration 0021 menambahkan metadata bukti dan constraints tanpa mengubah order atau file lama. Validasi otomatis menunggu CI runner yang menjalankan langkah test dan PostgreSQL schema.
