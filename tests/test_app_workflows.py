@@ -4936,3 +4936,72 @@ def test_midtrans_checkout_persists_attempt_before_redirect(client, app, monkeyp
         assert payment.status == "submitted"
         assert payment.provider_order_id == f"AH-{order_id}-P1"
         assert payment.provider_redirect_url.startswith("https://app.sandbox.midtrans.com/")
+
+
+
+def test_transactional_email_outbox_is_idempotent_and_delivered_by_cli(client, app, monkeypatch):
+    with app.app_context():
+        company = Company(name="PT Email Outbox", province="DKI Jakarta", city="Jakarta",
+            verification_status="verified")
+        member = User(email="outbox-member@company.test", role="buyer", company=company)
+        member.set_password("correct-horse-battery-staple")
+        db.session.add_all([company, member])
+        db.session.commit()
+        company_id = company.id
+        member_id = member.id
+
+    with app.test_request_context("/", base_url="https://marketplace.test"):
+        app_module.enqueue_company_email(
+            company_id, "test-order-created:123", "Order baru AlatHub",
+            "Order #123 telah dibuat.", "/orders/123",
+        )
+        app_module.enqueue_company_email(
+            company_id, "test-order-created:123", "Order baru AlatHub",
+            "Order #123 telah dibuat.", "/orders/123",
+        )
+        db.session.commit()
+
+    with app.app_context():
+        queued = EmailOutbox.query.filter_by(recipient_email="outbox-member@company.test").one()
+        assert queued.status == "pending"
+        assert queued.attempt_count == 0
+        assert "https://marketplace.test/orders/123" in queued.body
+        queued_id = queued.id
+
+    sent_messages = []
+    monkeypatch.setattr(app_module, "send_transactional_email",
+        lambda recipient, subject, body: sent_messages.append((recipient, subject, body)) or True)
+    result = app.test_cli_runner().invoke(args=["process-mail-outbox", "--limit", "10"])
+    assert result.exit_code == 0, result.output
+    assert "Email terkirim: 1" in result.output
+    assert len(sent_messages) == 1
+    with app.app_context():
+        queued = db.session.get(EmailOutbox, queued_id)
+        assert queued.status == "sent"
+        assert queued.sent_at is not None
+        assert queued.attempt_count == 1
+
+
+def test_transactional_email_outbox_keeps_queue_when_smtp_not_configured(client, app, monkeypatch):
+    with app.app_context():
+        company = Company(name="PT Email Pending", province="DKI Jakarta", city="Jakarta",
+            verification_status="verified")
+        member = User(email="outbox-pending@company.test", role="buyer", company=company)
+        member.set_password("correct-horse-battery-staple")
+        db.session.add_all([company, member])
+        db.session.commit()
+        company_id = company.id
+
+    with app.test_request_context("/", base_url="https://marketplace.test"):
+        app_module.enqueue_company_email(company_id, "smtp-disabled:1", "Pembaruan",
+            "Pesan transaksi.", "/dashboard")
+        db.session.commit()
+
+    monkeypatch.setattr(app_module, "send_transactional_email", lambda *args: False)
+    result = app.test_cli_runner().invoke(args=["process-mail-outbox"])
+    assert result.exit_code == 0
+    assert "SMTP belum dikonfigurasi" in result.output
+    with app.app_context():
+        queued = EmailOutbox.query.filter_by(recipient_email="outbox-pending@company.test").one()
+        assert queued.status == "pending"
+        assert queued.attempt_count == 0
