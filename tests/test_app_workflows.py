@@ -7,7 +7,7 @@ import os
 import pytest
 import app as app_module
 
-from app import AuditLog, CommissionLedger, Company, CompanyInvitation, CompanyServiceArea, Dispute, DisputeMessage, GoodsReceipt, Listing, Notification, Order, OrderDelivery, OrderDeliveryEvent, OrderDocument, OrderInvoice, OrderItem, OrderMessage, OrderUpdate, EmailOutbox, InventoryAdjustment, OrderInventoryReservation, PaymentGatewayEvent, PaymentRecord, PaymentRefund, PlatformSetting, Quote, QuoteItem, RentalBooking, RFQ, RFQItem, RFQInvitation, User, WarrantyClaim, WarrantyClaimEvent, create_app, db
+from app import AuditLog, CommissionLedger, Company, CompanyInvitation, CompanyServiceArea, Dispute, DisputeMessage, GoodsReceipt, Listing, Notification, Order, OrderDelivery, OrderDeliveryEvent, OrderDocument, OrderInvoice, OrderItem, OrderMessage, OrderUpdate, EmailOutbox, InventoryAdjustment, OrderInventoryReservation, PaymentGatewayEvent, PaymentRecord, PaymentRefund, PlatformSetting, Quote, QuoteItem, RentalBooking, RentalEvidence, RFQ, RFQItem, RFQInvitation, User, WarrantyClaim, WarrantyClaimEvent, create_app, db
 
 
 @pytest.fixture()
@@ -5694,6 +5694,66 @@ def test_supplier_can_cancel_confirmed_rental_before_start_with_reason(client, a
         "quantity": "2"})
     assert availability.status_code == 200
     assert b"2 unit tersedia sepanjang rentang" in availability.data
+
+
+
+def test_rental_handover_evidence_is_private_scanned_and_tenant_scoped(client, app, monkeypatch):
+    register(client, "supplier", "rental-evidence-supplier@company.test", "PT Rental Evidence Supplier")
+    register(client, "buyer", "rental-evidence-buyer@company.test", "PT Rental Evidence Buyer")
+    register(client, "buyer", "rental-evidence-outsider@company.test", "PT Rental Evidence Outsider")
+    with app.app_context():
+        supplier = User.query.filter_by(email="rental-evidence-supplier@company.test").one()
+        buyer = User.query.filter_by(email="rental-evidence-buyer@company.test").one()
+        supplier.company.verification_status = "verified"
+        buyer.company.verification_status = "verified"
+        listing = Listing(company_id=supplier.company_id, listing_type="rental",
+            title="Evidence Excavator", category="Excavator", description="Rental unit",
+            province="Jawa Barat", city="Bekasi", stock_qty=1, status="published")
+        db.session.add(listing)
+        db.session.flush()
+        booking = RentalBooking(listing_id=listing.id, buyer_company_id=buyer.company_id,
+            requested_by_user_id=buyer.id, start_date=date.today()+timedelta(days=1),
+            end_date=date.today()+timedelta(days=3), quantity=1, status="confirmed",
+            handover_at=app_module.utcnow())
+        db.session.add(booking)
+        db.session.commit()
+        booking_id, buyer_id = booking.id, buyer.id
+
+    monkeypatch.setattr(app_module, "scan_upload", lambda raw, config: None)
+    client.post("/login", data={"email":"rental-evidence-supplier@company.test",
+        "password":"correct-horse-battery-staple"})
+    page = client.get("/supplier/rentals")
+    assert page.status_code == 200
+    assert b"Bukti serah-terima" in page.data
+    invalid = client.post(f"/rental-bookings/{booking_id}/evidence", data={
+        "evidence_type":"handover", "evidence":(BytesIO(b"not a pdf"), "spoof.pdf")})
+    assert invalid.status_code == 400
+    uploaded = client.post(f"/rental-bookings/{booking_id}/evidence", data={
+        "evidence_type":"handover", "evidence":(BytesIO(b"%PDF-1.7 rental handover"), "handover.pdf")})
+    assert uploaded.status_code == 302
+    with app.app_context():
+        evidence = RentalEvidence.query.filter_by(rental_booking_id=booking_id).one()
+        evidence_id = evidence.id
+        assert evidence.evidence_type == "handover"
+        assert AuditLog.query.filter_by(event="RENTAL_EVIDENCE_UPLOADED",
+            object_type="rental_booking", object_id=booking_id).count() == 1
+        assert Notification.query.filter_by(recipient_user_id=buyer_id).count() >= 1
+    client.post("/logout")
+    client.post("/login", data={"email":"rental-evidence-buyer@company.test",
+        "password":"correct-horse-battery-staple"})
+    buyer_page = client.get("/rental-bookings")
+    assert buyer_page.status_code == 200
+    assert b"handover.pdf" in buyer_page.data
+    private_download = client.get(f"/rental-evidence/{evidence_id}")
+    assert private_download.status_code == 200
+    assert private_download.headers.get("Cache-Control") == "private, no-store"
+    assert private_download.headers.get("X-Content-Type-Options") == "nosniff"
+    client.post("/logout")
+    client.post("/login", data={"email":"rental-evidence-outsider@company.test",
+        "password":"correct-horse-battery-staple"})
+    assert client.get(f"/rental-evidence/{evidence_id}").status_code == 404
+    assert client.post(f"/rental-bookings/{booking_id}/evidence", data={
+        "evidence_type":"condition", "evidence":(BytesIO(b"%PDF-1.7 forged"), "x.pdf")}).status_code == 404
 
 
 def test_buyer_rental_cancellation_requires_reason_and_notifies_supplier(client, app):
