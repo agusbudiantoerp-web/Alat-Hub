@@ -1789,7 +1789,7 @@ def create_app(test_config=None):
             abort(409, description="Hanya supplier terverifikasi yang dapat mengubah stok listing spare part aktif atau jeda.")
         try:
             raw_delta = request.form.get("quantity_delta", "").strip()
-            if not re.fullmatch(r"[+-]?\\d{1,7}", raw_delta):
+            if not re.fullmatch(r"[+-]?\d{1,7}", raw_delta):
                 raise ValueError("Perubahan stok harus bilangan bulat.")
             delta = int(raw_delta)
             reason = bounded_platform_text(request.form.get("reason"), "Alasan penyesuaian stok", 300, required=True)
