@@ -161,3 +161,11 @@ The PostgreSQL schema acceptance script now requires Alembic revision `0025_comm
 - Access review found that an unpublished/paused listing photo remained readable by any authenticated account in the owning company, even after that supplier member had been deactivated. Public photos on published listings of verified companies remain intentionally public.
 - The private-photo owner path now requires supplier role, matching company, and active membership; administrator access remains separate. Added regressions for a stale authenticated session after membership revocation and for preserving anonymous access to genuinely public listing photos.
 - Source and tests are committed. Execution remains unverified until GitHub Actions provides runner steps and test logs.
+
+
+### Company administrator privilege boundary — 29 November 2026
+
+- Company admins can invite procurement, finance, and staff members, but cannot grant another company-admin role. Only the company owner may issue an Admin invitation. The POST handler enforces this independently of the form, and the form hides the privileged choice from admins.
+- Regression coverage was added for an accepted company admin attempting to invite a peer admin; expected result is HTTP 403 with no invitation row created.
+- Commits: `376b0f1` (application), `e32bab9` (regression test), `2db5b5b` (finalization tracker).
+- The commit-triggered Actions run `46265995055` still reports both Python matrix jobs failed with `steps: null` and `logs_url: null`. The application test has therefore not been executed or verified. Production remains NO-GO.
