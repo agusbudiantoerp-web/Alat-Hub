@@ -28,6 +28,8 @@ Isi melalui dashboard hosting atau secret manager, bukan melalui commit Git:
 - `OBJECT_STORAGE_ENDPOINT_URL`: isi jika provider S3-compatible memerlukannya.
 - `OBJECT_STORAGE_REGION`: region bucket; default aplikasi `us-east-1`.
 - `CLAMAV_HOST`: hostname internal/private ClamAV.
+- `PUBLIC_BASE_URL`: origin HTTPS resmi tanpa path, misalnya `https://marketplace.domain-anda.id`; wajib untuk production dan dipakai sebagai origin tautan email.
+- `MIDTRANS_SERVER_KEY` dan `MIDTRANS_MODE`: opsional sampai merchant disetujui. Mulai dari `sandbox`; daftarkan `https://domain-anda.id/payments/midtrans/notification` pada dashboard Midtrans dan uji notifikasi settlement, gagal, duplikat, nominal salah, dan signature salah. Jangan mengaktifkan production sebelum uji sandbox dan rekonsiliasi selesai.
 - `CLAMAV_PORT=3310` dan `CLAMAV_TIMEOUT=8` kecuali infrastruktur memerlukan nilai lain.
 - Pengiriman undangan dan email transaksi melalui SMTP bersifat opsional: set `SMTP_HOST`, `SMTP_FROM`, dan `SMTP_PORT` (default `587`, STARTTLS). Set `PUBLIC_BASE_URL` ke origin HTTPS resmi AlatHub; production menolak startup bila nilai ini tidak valid.
 - Jika provider memakai implicit TLS, set `SMTP_USE_SSL=true` dan port yang diberikan provider (umumnya `465`). Jika autentikasi diperlukan, set `SMTP_USERNAME` dan `SMTP_PASSWORD` sebagai secrets.
