@@ -945,6 +945,11 @@ def company_role_required(*roles):
         @wraps(fn)
         @login_required
         def wrapped(*args, **kwargs):
+            # Company-level permissions apply only to buyer/supplier tenants.
+            # Platform administrators have a separate authorization boundary
+            # and must not inherit the default "owner" company_role.
+            if current_user.role not in ("buyer", "supplier"):
+                abort(403)
             require_active_company_membership()
             if current_user.company_role not in roles:
                 abort(403)
