@@ -74,7 +74,7 @@ def send_transactional_email(recipient: str, subject: str, body: str) -> bool:
     if len(recipient) > 255 or len(subject) > 200 or len(body) > 5000:
         raise MailDeliveryError("Transactional email exceeds configured field limits.")
     host = os.environ["SMTP_HOST"].strip()
-    sender = os.environ["SMTP_FROM"].strip()
+    sender = _configured_sender()
     try:
         port = int(os.getenv("SMTP_PORT", "587"))
         if not 1 <= port <= 65535:
