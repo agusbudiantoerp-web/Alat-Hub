@@ -325,3 +325,13 @@ CI retry for dispute discussion revision
 - Alasan disimpan pada booking, dicatat dalam audit event, dikirim ke supplier melalui notifikasi, dan terlihat pada workspace kedua pihak. Permintaan pembatalan tanpa alasan ditolak.
 - Migration 0023 menambah kolom nullable secara backward-compatible melalui default string kosong; booking lama dan data existing tetap dipertahankan.
 - Regression test mencakup validasi alasan wajib, status cancelled, audit, notifikasi supplier, dan tampilan alasan pada workspace supplier. Validasi penuh tetap menunggu runner CI dan PostgreSQL staging yang benar-benar menjalankan suite.
+
+
+## Bukti serah-terima, kondisi, dan pengembalian rental (29 November 2026)
+
+- Supplier dapat melampirkan bukti privat setelah mencatat serah-terima dan bukti kondisi saat pengembalian; buyer dapat mengunggah bukti kondisi unit selama masa sewa.
+- Unggahan mendukung JPG/JPEG, PNG, dan PDF hingga 10 MB, pemeriksaan signature file, serta pemindaian malware fail-closed sesuai konfigurasi lingkungan.
+- File disimpan pada private storage tanpa URL publik. Hanya anggota perusahaan buyer/supplier pada booking terkait dan admin yang dapat mengunduhnya.
+- Setiap unggahan menulis audit log dan notifikasi ke perusahaan lawan transaksi. Bukti ditampilkan pada kedua workspace rental.
+- Migration 0024 menambahkan metadata bukti rental dan constraints tanpa mengubah booking atau data existing. Regression test mencakup file palsu, unggahan sah, unduhan privat, audit, notifikasi, dan penolakan outsider.
+- Acceptance penuh tetap menunggu CI runner yang menjalankan seluruh langkah dan PostgreSQL staging; belum ada klaim kelulusan produksi.
