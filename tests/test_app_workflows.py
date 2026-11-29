@@ -4766,10 +4766,17 @@ def test_rental_booking_request_confirmation_and_capacity_conflict(client, app):
 
     client.post("/logout")
     client.post("/login", data={"email":"rental-supplier@company.test","password":"correct-horse-battery-staple"})
-    accepted = client.post(f"/supplier/rentals/{booking_id}/decision", data={"decision":"confirm"})
+    accepted = client.post(f"/supplier/rentals/{booking_id}/decision", data={"decision":"confirm", "daily_rate":"2500000", "mobilization_fee":"1500000", "demobilization_fee":"1000000", "overtime_hourly_rate":"150000", "operator_included":"yes", "fuel_included":"yes", "contract_terms":"10 jam kerja per hari; solar termasuk; mobilisasi sesuai lokasi proyek."})
     assert accepted.status_code == 302
     with app.app_context():
-        assert db.session.get(RentalBooking, booking_id).status == "confirmed"
+        confirmed = db.session.get(RentalBooking, booking_id)
+        assert confirmed.status == "confirmed"
+        assert confirmed.daily_rate == Decimal("2500000")
+        assert confirmed.mobilization_fee == Decimal("1500000")
+        assert confirmed.demobilization_fee == Decimal("1000000")
+        assert confirmed.overtime_hourly_rate == Decimal("150000")
+        assert confirmed.operator_included is True and confirmed.fuel_included is True
+        assert "10 jam kerja" in confirmed.contract_terms
 
     client.post("/logout")
     client.post("/login", data={"email":"rental-buyer2@company.test","password":"correct-horse-battery-staple"})
@@ -4787,6 +4794,27 @@ def test_rental_booking_request_confirmation_and_capacity_conflict(client, app):
     assert conflict.status_code == 409
     with app.app_context():
         assert db.session.get(RentalBooking, second_id).status == "requested"
+        confirmed = db.session.get(RentalBooking, booking_id)
+        confirmed.start_date = date.today()
+        confirmed.end_date = date.today()
+        db.session.commit()
+
+    handover = client.post(f"/supplier/rentals/{booking_id}/decision", data={
+        "decision":"handover", "handover_notes":"Unit 20T, hour meter 4.210, kondisi siap operasi."})
+    assert handover.status_code == 302
+    with app.app_context():
+        handed = db.session.get(RentalBooking, booking_id)
+        assert handed.handover_at is not None
+        assert "hour meter" in handed.handover_notes
+
+    returned = client.post(f"/supplier/rentals/{booking_id}/decision", data={
+        "decision":"complete", "return_notes":"Unit kembali, kondisi normal, hour meter 4.235."})
+    assert returned.status_code == 302
+    with app.app_context():
+        completed = db.session.get(RentalBooking, booking_id)
+        assert completed.status == "completed"
+        assert completed.returned_at is not None
+        assert "kondisi normal" in completed.return_notes
 
 
 def test_rental_booking_rejects_invalid_dates_and_cross_tenant_access(client, app):
