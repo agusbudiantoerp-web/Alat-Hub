@@ -1082,7 +1082,7 @@ def create_app(test_config=None):
             query = query.filter(db.or_(Listing.title.ilike(pattern, escape="\\"), Listing.description.ilike(pattern, escape="\\"),
                 Listing.brand.ilike(pattern, escape="\\"), Listing.model.ilike(pattern, escape="\\")))
         listings = query.order_by(Listing.created_at.desc()).limit(100).all()
-        return page("Marketplace", """<h1>Marketplace</h1><p>Hanya listing aktif dari perusahaan terverifikasi yang ditampilkan.</p>
+        return page("Marketplace", """<h1>Marketplace</h1><p>Hanya listing aktif dari perusahaan terverifikasi yang ditampilkan.</p><p><a href="/marketplace/rental-availability">Cari ketersediaan rental berdasarkan tanggal</a></p>
         <form method="get" class="panel"><label>Kata kunci</label><input name="q" value="{{ search_text }}" placeholder="Excavator, hydraulic filter, dump truck">
         <label>Jenis listing</label><select name="type"><option value="">Semua jenis</option><option value="equipment" {% if kind == 'equipment' %}selected{% endif %}>Jual alat berat</option><option value="rental" {% if kind == 'rental' %}selected{% endif %}>Rental</option><option value="truck" {% if kind == 'truck' %}selected{% endif %}>Dump truck</option><option value="part" {% if kind == 'part' %}selected{% endif %}>Spare part</option></select>
         <label>Kategori</label><input name="category" value="{{ category }}"><label>Provinsi</label><input name="province" value="{{ province }}"><button>Cari listing</button> <a href="/marketplace">Reset</a></form>
