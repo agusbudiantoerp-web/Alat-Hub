@@ -24,7 +24,7 @@ required_tables = {
     "order_inventory_reservation",
     "inventory_adjustment",
     "dispute_message",
-    "delivery_evidence",
+    "delivery_evidence", "rental_evidence",
     "company_invitation",
     "rental_booking",
     "alembic_version",
@@ -46,6 +46,7 @@ required_indexes = {
     "inventory_adjustment": {"ix_inventory_adjustment_listing_id", "ix_inventory_adjustment_company_id"},
     "dispute_message": {"ix_dispute_message_dispute_id", "ix_dispute_message_author_company_id"},
     "delivery_evidence": {"ix_delivery_evidence_delivery_id", "ix_delivery_evidence_order_id"},
+    "rental_evidence": {"ix_rental_evidence_rental_booking_id"},
     "payment_gateway_event": {"ix_payment_gateway_event_event_key", "ix_payment_gateway_event_payment_id", "ix_payment_gateway_event_provider_order_id"},
     "company_invitation": {
         "uq_company_invitation_token_hash",
@@ -119,15 +120,23 @@ with engine.connect() as connection:
     if not {"ck_delivery_evidence_type", "ck_delivery_evidence_size"}.issubset(evidence_checks):
         raise SystemExit("Missing delivery evidence constraints.")
 
+    rental_evidence_columns = {column["name"] for column in inspector.get_columns("rental_evidence")}
+    required_rental_evidence_columns = {"rental_booking_id", "uploaded_by_user_id", "evidence_type", "storage_name", "original_name", "content_type", "size_bytes", "created_at"}
+    if not required_rental_evidence_columns.issubset(rental_evidence_columns):
+        raise SystemExit(f"Missing rental evidence columns: {sorted(required_rental_evidence_columns - rental_evidence_columns)}")
+    rental_evidence_checks = {item["name"] for item in inspector.get_check_constraints("rental_evidence")}
+    if not {"ck_rental_evidence_type", "ck_rental_evidence_size"}.issubset(rental_evidence_checks):
+        raise SystemExit("Missing rental evidence constraints.")
+
     rental_checks = {item["name"] for item in inspector.get_check_constraints("rental_booking")}
     if "ck_rental_booking_pricing_period" not in rental_checks:
         raise SystemExit("Missing rental pricing-period constraint.")
 
     revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    if revision != "0023_rental_cancellation_reason":
+    if revision != "0024_rental_evidence":
         raise SystemExit(f"Unexpected Alembic revision: {revision!r}")
 
 print("PostgreSQL migration schema check: PASS")
 print(f"Alembic revision: {revision}")
 print(f"Verified tables: {', '.join(sorted(required_tables - {'alembic_version'}))}")
-print("Verified company-member, rental contract/handover and pricing periods, Midtrans payment/webhook, transactional email outbox, spare-part reservations, stock-adjustment ledger, dispute discussion and private delivery evidence schema, plus required indexes.")
+print("Verified company-member, rental contract/handover and pricing periods, Midtrans payment/webhook, transactional email outbox, spare-part reservations, stock-adjustment ledger, dispute discussion and private delivery and rental evidence schema, plus required indexes.")
