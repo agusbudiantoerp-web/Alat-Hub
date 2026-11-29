@@ -158,3 +158,8 @@ Committed to `main`:
 - Migration `0015_midtrans_payment_lifecycle` preserves all existing payment rows and adds nullable provider metadata.
 
 Activation requirements: set `MIDTRANS_SERVER_KEY` and `MIDTRANS_MODE`, configure the exact webhook URL in the Midtrans dashboard, complete sandbox checkout/notification tests, then obtain merchant approval before switching to production. The current integration does not provide escrow, automatic refunds, or supplier payouts. No credentials are stored in Git.
+
+
+## CI runner allocation status (29 November 2026)
+
+The Midtrans integration commit `342b47a3939304d92dd7dc8287a765c10d6a1195` triggered workflow run `46236686951`. Both Python jobs terminated before runner allocation (`runner_id=0`, zero steps). A retry was requested, but until GitHub assigns a runner there is no executed pytest or migration result. Treat this as an infrastructure blocker, not a code test pass or a code test failure.
