@@ -75,3 +75,8 @@ Midtrans adapter now rejects non-object provider responses, non-string tokens/re
 - The dedicated company-verification queue is now paginated at 50 pending companies per page, ordered by registration time and ID. It displays the total pending count and provides previous/next navigation; page numbers are validated and clamped to the available range.
 - The queue filters strictly to `verification_status = pending`; already verified, rejected, or suspended companies are not shown as awaiting review. The verify action remains a separate admin-only POST and rejects any company that is no longer pending.
 - Added a regression test covering 51 pending companies, exclusion of an already verified company, page navigation, and out-of-range page clamping. Test execution remains unverified while GitHub Actions jobs fail before runner steps.
+
+
+### Regression-test correction — 29 November 2026
+
+- The outbox duplicate-key regression now replaces the model query class within a scoped monkeypatch, forcing both pre-insert existence checks to miss. The second insert must therefore hit the database unique constraint inside the nested transaction; the test then verifies the surrounding audit write still commits. This exercises the intended race-recovery branch rather than merely testing the ordinary existing-row short circuit.
