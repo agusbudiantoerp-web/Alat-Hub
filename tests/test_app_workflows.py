@@ -2248,6 +2248,112 @@ def test_commission_receipt_reference_cannot_be_reused_across_ledgers(client, ap
         assert rows[1].payment_reference in (None, "")
 
 
+def test_commission_receipt_reference_migration_is_safe_for_baseline_and_legacy_schema(app):
+    import importlib.util
+    from pathlib import Path
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    migration_path = (
+        Path(__file__).resolve().parents[1]
+        / "migrations"
+        / "versions"
+        / "0025_commission_receipt_reference_guard.py"
+    )
+    spec = importlib.util.spec_from_file_location(
+        "alathub_migration_0025_commission_receipt_reference_guard", migration_path
+    )
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+
+    with app.app_context():
+        with db.engine.begin() as connection:
+            migration.op = Operations(MigrationContext.configure(connection))
+            index_names = {
+                item["name"]
+                for item in __import__("sqlalchemy").inspect(connection).get_indexes(
+                    "commission_ledger"
+                )
+            }
+            assert migration.INDEX_NAME in index_names
+            migration.upgrade()
+
+            migration.op.drop_index(
+                migration.INDEX_NAME, table_name="commission_ledger"
+            )
+            migration.upgrade()
+            migration.upgrade()
+            index_names = {
+                item["name"]
+                for item in __import__("sqlalchemy").inspect(connection).get_indexes(
+                    "commission_ledger"
+                )
+            }
+            assert migration.INDEX_NAME in index_names
+
+
+def test_commission_receipt_migration_refuses_legacy_duplicate_paid_references(app):
+    import importlib.util
+    from pathlib import Path
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    migration_path = (
+        Path(__file__).resolve().parents[1]
+        / "migrations"
+        / "versions"
+        / "0025_commission_receipt_reference_guard.py"
+    )
+    spec = importlib.util.spec_from_file_location(
+        "alathub_migration_0025_duplicate_guard", migration_path
+    )
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+
+    with app.app_context():
+        with db.engine.begin() as connection:
+            migration.op = Operations(MigrationContext.configure(connection))
+            migration.op.drop_index(
+                migration.INDEX_NAME, table_name="commission_ledger"
+            )
+            connection.execute(__import__("sqlalchemy").text("""
+                INSERT INTO commission_ledger
+                    (order_id, supplier_company_id, rate_bps, basis_amount,
+                     commission_amount, status, payment_reference, created_at)
+                VALUES
+                    (1, 1, 250, 100000, 2500, 'paid', 'LEGACY-BANK-REF', CURRENT_TIMESTAMP),
+                    (2, 1, 250, 100000, 2500, 'paid', ' legacy-bank-ref ', CURRENT_TIMESTAMP)
+            """)) if False else None
+            # Use real foreign-key parents so this also works with SQLite FK enforcement.
+            buyer = Company(name="PT Legacy Commission Buyer", province="DKI Jakarta", city="Jakarta")
+            supplier = Company(name="PT Legacy Commission Supplier", province="DKI Jakarta", city="Jakarta")
+            buyer_user = User(email="legacy-commission-buyer@company.test", role="buyer", company=buyer)
+            rfqs = [
+                RFQ(buyer_company=buyer, title=f"Legacy commission {i}", category="Crane",
+                    description="Migration duplicate fixture", quantity=1, unit="unit",
+                    province="DKI Jakarta", city="Jakarta")
+                for i in range(2)
+            ]
+            db.session.add_all([buyer, supplier, buyer_user, *rfqs])
+            db.session.flush()
+            for rfq in rfqs:
+                quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.id,
+                    unit_price=100000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
+                db.session.add(quote)
+                db.session.flush()
+                order = Order(rfq_id=rfq.id, quote_id=quote.id, buyer_company_id=buyer.id,
+                    supplier_company_id=supplier.id, status="completed")
+                db.session.add(order)
+                db.session.flush()
+                db.session.add(CommissionLedger(order_id=order.id, supplier_company_id=supplier.id,
+                    rate_bps=250, basis_amount=100000, commission_amount=2500,
+                    status="paid", payment_reference="LEGACY-BANK-REF" if len(rfqs) == 2 and rfq.id == rfqs[0].id
+                    else " legacy-bank-ref "))
+            db.session.commit()
+            with pytest.raises(RuntimeError, match="case/whitespace-equivalent"):
+                migration.upgrade()
+
+
 def test_commission_paid_reference_is_unique_at_database_layer(app):
     with app.app_context():
         buyer_company = Company(name="PT Commission Index Buyer", province="DKI Jakarta", city="Jakarta")
