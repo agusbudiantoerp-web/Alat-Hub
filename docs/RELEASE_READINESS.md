@@ -85,3 +85,9 @@ Midtrans adapter now rejects non-object provider responses, non-string tokens/re
 ### Company verification authorization regression — 29 November 2026
 
 - Added workflow coverage proving a supplier/owner cannot approve its own company, an administrator can approve a pending company, the approval is audit-logged, and repeated approval is rejected with a conflict response. This complements the paginated pending-only review queue.
+
+
+### Email outbox administration update — 29 November 2026
+
+- The admin transactional-email queue now paginates at 50 rows per page. Status filters are retained while navigating; total count, page count, invalid page handling, and exclusion of records outside the selected status are covered by a regression test. Email content remains hidden in the admin list.
+- Source and regression test are committed. Test execution remains unverified until the GitHub Actions runner issue is resolved.
