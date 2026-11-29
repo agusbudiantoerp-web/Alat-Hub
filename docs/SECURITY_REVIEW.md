@@ -1,8 +1,8 @@
 # AlatHub — Security Review Register
 
-**Review date:** 28 November 2026  
+**Review date:** 29 November 2026  
 **Branch reviewed:** main  
-**Reviewed source HEAD:** cdd0e9d66bbe6645b94a78a5e22eb33a34f29452  
+**Reviewed repository HEAD:** d4db9ee8597c6b794a1676b959f0feb0ac7ca857 (documentation-only commits after source commit 5b2de4f915ed51f6b88facfd734ee2b5f1f05402)  
 **Review type:** source-level review of current repository and regression-test coverage. This is not a penetration test, a complete independent security audit, or evidence that CI passed.
 
 ## Scope reviewed
@@ -59,9 +59,11 @@
 ### 6. Payment, refund, commission, and lifecycle consistency
 
 - Payment submission is limited to the buyer company and pre-fulfillment order states; it is blocked after refunds are recorded.
-- Payment review and refund writes serialize through the parent Order before the PaymentRecord; cumulative refunds and reference uniqueness are checked.
-- Commission settlement and waiver serialize through Order then CommissionLedger and validate supplier consistency.
-- These controls rely on PostgreSQL row locks for concurrency guarantees. SQLite regression tests do not establish those guarantees.
+- Midtrans Snap checkout persists a payment attempt and provider order ID before requesting checkout, uses server-side credentials and an idempotency key, and validates the returned HTTPS provider redirect host. Browser redirects are not accepted as proof of payment.
+- Midtrans notifications are checked using the SHA-512 signature, then reconciled against the provider's canonical status API. The application accepts only IDR settlement or capture with fraud status explicitly accepted; webhook order ID and gross amount must match the provider response. Provider status is checked before the application marks the payment verified.
+- Manual bank-transfer verification remains available as a separate route. Admin refund entries are records of funds already transferred outside AlatHub; they do not initiate bank transfers. No escrow, automatic supplier payout, or automatic refund money movement is provided.
+- Payment review and refund writes serialize through the parent Order before the PaymentRecord; cumulative refunds and reference uniqueness are checked. Commission settlement and waiver serialize through Order then CommissionLedger and validate supplier consistency.
+- These controls rely on PostgreSQL row locks for concurrency guarantees. SQLite regression tests do not establish those guarantees. Gateway helper tests exist, but CI has not yet produced evidence that they or the PostgreSQL suite executed successfully.
 
 ## Current known release blockers
 
@@ -69,7 +71,7 @@
 2. **PostgreSQL race verification is outstanding.** Run the concurrency matrix on PostgreSQL 16 staging; SQLite does not implement equivalent row-level locking semantics.
 3. **Infrastructure is not provisioned by this repository.** Production requires PostgreSQL, shared Redis, private S3-compatible object storage, reachable ClamAV, secrets, HTTPS/domain, monitoring, backups, and a verified restore drill.
 4. **External operational services are not configured.** Email/SMS/push delivery, support ownership, incident response, and legal/privacy/retention terms need operational setup and approval.
-5. **Product limitations remain.** Payment, refund, and commission receipts are manually recorded; there is no payment gateway, escrow, or automatic money movement. Text contact filtering does not inspect embedded image/PDF OCR or QR content.
+5. **Product limitations remain.** Midtrans Snap is implemented in source but remains disabled until merchant credentials, webhook configuration, and sandbox acceptance are completed. Manual bank-transfer verification remains available. Refund records require an independently completed bank transfer; escrow and automatic supplier payout are not provided. Text contact filtering does not inspect embedded image/PDF OCR or QR content.
 
 ## Required next verification
 
