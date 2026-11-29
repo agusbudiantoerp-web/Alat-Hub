@@ -111,6 +111,8 @@ def test_deactivated_company_member_cannot_read_dashboard_or_team(client, app):
 
     assert client.get("/dashboard").status_code == 403
     assert client.get("/company/team").status_code == 403
+    assert client.get("/notifications").status_code == 403
+    assert client.post("/notifications/read-all").status_code == 403
 
 
 def test_admin_moderation_reason_rejects_external_contact_details(client, app):
@@ -5245,7 +5247,7 @@ def test_suspended_company_member_cannot_read_order_or_private_delivery_evidence
         )
         db.session.add_all([evidence, document])
         db.session.commit()
-        order_id, evidence_id, document_id = order.id, evidence.id, document.id
+        order_id, delivery_id, evidence_id, document_id = order.id, delivery.id, evidence.id, document.id
 
     client.post("/logout")
     login = client.post("/login", data={
@@ -5259,6 +5261,13 @@ def test_suspended_company_member_cannot_read_order_or_private_delivery_evidence
         member = User.query.filter_by(email="membership-suspended-buyer@company.test").one()
         member.company_member_active = False
         db.session.commit()
+    upload_response = client.post(
+        f"/orders/{order_id}/deliveries/{delivery_id}/evidence",
+        data={"evidence_type": "receipt"},
+        content_type="multipart/form-data",
+    )
+    assert upload_response.status_code == 403
+
     for path in (
         f"/orders/{order_id}",
         f"/orders/{order_id}/invoice",
