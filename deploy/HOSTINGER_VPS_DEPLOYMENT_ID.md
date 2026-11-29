@@ -33,3 +33,19 @@ This scaffold is not proof that a VPS has been provisioned or production deploye
 - Do not expose PostgreSQL, Redis or ClamAV ports. Restrict SSH and use firewall.
 - Midtrans Snap checkout/webhook are integrated in source but must remain disabled until merchant approval, credentials and sandbox acceptance are complete. Manual bank verification remains available. No escrow, automatic refund transfer or supplier payout is provided.
 - CI must execute and pass on an allocated runner before release. Compose does not replace staging acceptance.
+
+## Scheduled application jobs
+
+The application exposes two operational CLI jobs that must be scheduled on the VPS after staging acceptance:
+
+- `expire-part-stock-reservations --limit 100`: releases spare-part stock and cancels unpaid awarded orders after the 24-hour reservation window. Orders with a submitted or verified payment are deliberately skipped.
+- `process-mail-outbox --limit 50`: delivers due transactional email and applies retry/backoff behavior.
+
+Example Hostinger cron entries (adjust the absolute project directory and frequency to the operator's setup):
+
+```cron
+*/5 * * * * cd /opt/alathub && docker compose --env-file .env -f docker-compose.hostinger.yml exec -T web flask --app wsgi expire-part-stock-reservations --limit 100
+* * * * * cd /opt/alathub && docker compose --env-file .env -f docker-compose.hostinger.yml exec -T web flask --app wsgi process-mail-outbox --limit 50
+```
+
+Use a single scheduler/worker instance for each job unless PostgreSQL concurrency behavior has been explicitly load-tested. Monitor cron output and the admin email outbox; do not silently discard failures. These jobs are not proof of deployment and must be exercised in staging before production.
