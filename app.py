@@ -5,6 +5,7 @@ import math
 import secrets
 import hashlib
 import csv
+import calendar as calendar_module
 from pathlib import Path
 from io import BytesIO, StringIO
 from datetime import date, datetime, timezone, timedelta
@@ -1049,6 +1050,7 @@ def create_app(test_config=None):
         rows = RentalBooking.query.join(Listing).filter(Listing.company_id == current_user.company_id).order_by(RentalBooking.created_at.desc()).limit(300).all()
         return page("Kelola Rental", """
         <section class="panel"><h1>Permintaan dan booking rental</h1>
+        <p><a href="{{ url_for('supplier_rental_calendar') }}">Lihat kalender ketersediaan unit</a></p>
         <p>Konfirmasi memeriksa kapasitas pada rentang tanggal dan mengunci baris listing untuk mencegah konfirmasi bersamaan.</p>
         {% for row in rows %}<article class="item"><b>{{ row.listing.title }} · Booking #{{ row.id }}</b>
         <p>Buyer perusahaan #{{ row.buyer_company_id }} · {{ row.start_date }} s.d. {{ row.end_date }} · {{ row.quantity }} unit</p>
@@ -1068,6 +1070,56 @@ def create_app(test_config=None):
         {% else %}<p>Serah-terima: {{ row.handover_at }} · {{ row.handover_notes }}</p><form method="post" action="/supplier/rentals/{{ row.id }}/decision"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Catatan pengembalian dan kondisi unit</label><textarea name="return_notes" maxlength="1500" required></textarea><button name="decision" value="complete">Catat pengembalian & selesaikan</button></form>{% endif %}{% endif %}
         {% if row.supplier_note %}<p>Catatan supplier: {{ row.supplier_note }}</p>{% endif %}{% if row.returned_at %}<p>Dikembalikan: {{ row.returned_at }} · {{ row.return_notes }}</p>{% endif %}</article>
         {% else %}<p>Belum ada permintaan rental.</p>{% endfor %}</section>""", rows=rows)
+
+
+    @app.get("/supplier/rentals/calendar")
+    @role_required("supplier")
+    def supplier_rental_calendar():
+        raw_month = request.args.get("month", "").strip()
+        try:
+            if raw_month:
+                year, month = (int(part) for part in raw_month.split("-", 1))
+                first_day = date(year, month, 1)
+            else:
+                today = date.today()
+                first_day = date(today.year, today.month, 1)
+        except (ValueError, TypeError):
+            abort(400, description="Format bulan harus YYYY-MM.")
+        today = date.today()
+        if not (today.year - 2 <= first_day.year <= today.year + 2):
+            abort(400, description="Kalender hanya dapat dibuka dalam rentang dua tahun dari saat ini.")
+        last_day = date(first_day.year, first_day.month, calendar_module.monthrange(first_day.year, first_day.month)[1])
+        listings = Listing.query.filter_by(company_id=current_user.company_id, listing_type="rental").order_by(Listing.title.asc()).all()
+        listing_ids = [row.id for row in listings]
+        bookings = RentalBooking.query.join(Listing).filter(
+            Listing.company_id == current_user.company_id,
+            RentalBooking.status == "confirmed",
+            RentalBooking.start_date <= last_day,
+            RentalBooking.end_date >= first_day,
+        ).all() if listing_ids else []
+        days = []
+        for day_number in range(1, last_day.day + 1):
+            current_day = date(first_day.year, first_day.month, day_number)
+            daily = []
+            for listing in listings:
+                occupied = sum(row.quantity for row in bookings
+                    if row.listing_id == listing.id and row.start_date <= current_day <= row.end_date)
+                daily.append({"listing": listing, "occupied": occupied,
+                    "available": max(0, listing.stock_qty - occupied)})
+            days.append({"date": current_day, "units": daily})
+        previous_month = (first_day.replace(day=1) - timedelta(days=1)).replace(day=1)
+        next_month = (last_day + timedelta(days=1)).replace(day=1)
+        return page("Kalender Rental", """
+        <section class="panel"><h1>Kalender ketersediaan rental</h1>
+        <p>{{ month_label }} · Kapasitas dihitung dari booking terkonfirmasi; permintaan menunggu belum mengurangi unit tersedia.</p>
+        <p><a href="{{ url_for('supplier_rental_calendar', month=previous_month) }}">← Bulan sebelumnya</a> ·
+        <a href="{{ url_for('supplier_rental_calendar', month=next_month) }}">Bulan berikutnya →</a> ·
+        <a href="{{ url_for('supplier_rentals') }}">Daftar booking</a></p>
+        {% for day in days %}<article class="item"><b>{{ day.date.strftime('%A, %d %B %Y') }}</b>
+        {% for unit in day.units %}<p>{{ unit.listing.title }}: {{ unit.occupied }} terpesan · {{ unit.available }} tersedia dari {{ unit.listing.stock_qty }} unit</p>
+        {% else %}<p>Belum ada listing rental aktif.</p>{% endfor %}</article>{% endfor %}
+        </section>""", days=days, month_label=first_day.strftime("%B %Y"),
+        previous_month=previous_month.strftime("%Y-%m"), next_month=next_month.strftime("%Y-%m"))
 
     @app.post("/supplier/rentals/<int:booking_id>/decision")
     @role_required("supplier")
