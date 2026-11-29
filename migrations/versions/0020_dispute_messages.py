@@ -18,16 +18,16 @@ def upgrade():
     inspector = sa.inspect(bind)
     if not inspector.has_table("dispute_message"):
         op.create_table(
-        "dispute_message",
-        sa.Column("id", sa.Integer(), primary_key=True),
-        sa.Column("dispute_id", sa.Integer(), sa.ForeignKey("dispute.id"), nullable=False),
-        sa.Column("author_user_id", sa.Integer(), sa.ForeignKey("user.id"), nullable=False),
-        sa.Column("author_company_id", sa.Integer(), sa.ForeignKey("company.id"), nullable=True),
-        sa.Column("body", sa.String(length=3000), nullable=False),
-        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
-        sa.CheckConstraint("length(trim(body)) > 0", name="ck_dispute_message_body_nonempty"),
-    )
-    inspector = sa.inspect(bind)
+            "dispute_message",
+            sa.Column("id", sa.Integer(), primary_key=True),
+            sa.Column("dispute_id", sa.Integer(), sa.ForeignKey("dispute.id"), nullable=False),
+            sa.Column("author_user_id", sa.Integer(), sa.ForeignKey("user.id"), nullable=False),
+            sa.Column("author_company_id", sa.Integer(), sa.ForeignKey("company.id"), nullable=True),
+            sa.Column("body", sa.String(length=3000), nullable=False),
+            sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+            sa.CheckConstraint("length(trim(body)) > 0", name="ck_dispute_message_body_nonempty"),
+        )
+        inspector = sa.inspect(bind)
     existing = {item["name"] for item in inspector.get_indexes("dispute_message")}
     if "ix_dispute_message_dispute_id" not in existing:
         op.create_index("ix_dispute_message_dispute_id", "dispute_message", ["dispute_id"])
