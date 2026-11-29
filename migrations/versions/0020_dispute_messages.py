@@ -14,7 +14,10 @@ depends_on = None
 
 
 def upgrade():
-    op.create_table(
+    bind = op.get_bind()
+    inspector = sa.inspect(bind)
+    if not inspector.has_table("dispute_message"):
+        op.create_table(
         "dispute_message",
         sa.Column("id", sa.Integer(), primary_key=True),
         sa.Column("dispute_id", sa.Integer(), sa.ForeignKey("dispute.id"), nullable=False),
@@ -24,8 +27,12 @@ def upgrade():
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.CheckConstraint("length(trim(body)) > 0", name="ck_dispute_message_body_nonempty"),
     )
-    op.create_index("ix_dispute_message_dispute_id", "dispute_message", ["dispute_id"])
-    op.create_index("ix_dispute_message_author_company_id", "dispute_message", ["author_company_id"])
+    inspector = sa.inspect(bind)
+    existing = {item["name"] for item in inspector.get_indexes("dispute_message")}
+    if "ix_dispute_message_dispute_id" not in existing:
+        op.create_index("ix_dispute_message_dispute_id", "dispute_message", ["dispute_id"])
+    if "ix_dispute_message_author_company_id" not in existing:
+        op.create_index("ix_dispute_message_author_company_id", "dispute_message", ["author_company_id"])
 
 
 def downgrade():
