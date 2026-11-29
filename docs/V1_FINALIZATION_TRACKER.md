@@ -265,3 +265,14 @@ Validation remains pending until CI executes the full test suite on allocated ru
 ## CI status for buyer rental availability work (29 November 2026)
 
 Workflow run [46239542305](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46239542305) for this revision again ended before any job step executed: both Python matrix jobs have no recorded steps. The rental availability workflow tests and complete regression suite therefore remain unexecuted. Treat this as runner allocation/infrastructure failure, not a successful test result or a code-level test failure.
+
+
+## Supplier-initiated rental cancellation (29 November 2026)
+
+- Supplier Owner/Admin/Procurement can cancel a confirmed rental booking only before the start date and before unit handover.
+- A cancellation reason is mandatory, stored in the supplier note, included in the buyer notification, and captured in an audit event.
+- The action uses the same listing-first and booking-second row-lock order as the rental decision workflow; cancelled bookings no longer count against date availability.
+- The supplier rental workspace only displays the cancellation form while the booking is eligible. Existing buyer cancellation behavior is unchanged.
+- Added regression tests for successful cancellation, buyer notification/audit record, and rejection after handover.
+
+Validation is pending execution on a real CI runner and PostgreSQL staging; no release-readiness claim is made.
