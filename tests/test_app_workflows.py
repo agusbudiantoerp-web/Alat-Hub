@@ -7,7 +7,7 @@ import os
 import pytest
 import app as app_module
 
-from app import AuditLog, CommissionLedger, Company, CompanyInvitation, CompanyServiceArea, Dispute, DisputeMessage, GoodsReceipt, Listing, Notification, Order, OrderDelivery, OrderDeliveryEvent, OrderDocument, OrderInvoice, OrderItem, OrderMessage, OrderUpdate, EmailOutbox, InventoryAdjustment, OrderInventoryReservation, PaymentGatewayEvent, PaymentRecord, PaymentRefund, PlatformSetting, Quote, QuoteItem, RentalBooking, RentalEvidence, RFQ, RFQItem, RFQInvitation, User, WarrantyClaim, WarrantyClaimEvent, create_app, db
+from app import AuditLog, CommissionLedger, Company, CompanyInvitation, CompanyServiceArea, Dispute, DisputeMessage, GoodsReceipt, Listing, ListingPhoto, Notification, Order, OrderDelivery, OrderDeliveryEvent, OrderDocument, OrderInvoice, OrderItem, OrderMessage, OrderUpdate, EmailOutbox, InventoryAdjustment, OrderInventoryReservation, PaymentGatewayEvent, PaymentRecord, PaymentRefund, PlatformSetting, Quote, QuoteItem, RentalBooking, RentalEvidence, RFQ, RFQItem, RFQInvitation, User, WarrantyClaim, WarrantyClaimEvent, create_app, db
 
 
 @pytest.fixture()
@@ -6697,3 +6697,54 @@ def test_email_outbox_duplicate_key_conflict_does_not_abort_business_transaction
         db.session.commit()
         assert EmailOutbox.query.filter_by(idempotency_key=key).count() == 1
         assert AuditLog.query.filter_by(event="OUTBOX_DUPLICATE_TEST").count() == 1
+
+def test_deactivated_supplier_member_cannot_view_private_listing_photo_after_login(client, app, monkeypatch):
+    register(client, "supplier", "private-photo-supplier@company.test", "PT Private Photo")
+    with app.app_context():
+        supplier = User.query.filter_by(email="private-photo-supplier@company.test").one()
+        listing = Listing(company_id=supplier.company_id, listing_type="part",
+            title="Private draft listing", category="Spare Part", description="Draft",
+            province="Kalimantan Timur", city="Balikpapan", stock_qty=2, status="paused")
+        db.session.add(listing)
+        db.session.flush()
+        photo = ListingPhoto(listing_id=listing.id, storage_name="private-photo-object.jpg",
+            original_name="draft.jpg", content_type="image/jpeg", size_bytes=3)
+        db.session.add(photo)
+        db.session.commit()
+        listing_id, photo_id, supplier_id = listing.id, photo.id, supplier.id
+
+    monkeypatch.setattr(app_module, "read_private_file", lambda storage_name, config: b"jpg")
+    login = client.post("/login", data={
+        "email": "private-photo-supplier@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    assert login.status_code == 302
+    assert client.get(f"/listing-photos/{photo_id}").status_code == 200
+
+    # Revoke membership after the session is established to exercise stale-session access.
+    with app.app_context():
+        member = db.session.get(User, supplier_id)
+        member.company_member_active = False
+        db.session.commit()
+    assert client.get(f"/listing-photos/{photo_id}").status_code == 404
+
+
+def test_published_verified_listing_photo_remains_public(client, app, monkeypatch):
+    register(client, "supplier", "public-photo-supplier@company.test", "PT Public Photo")
+    with app.app_context():
+        supplier = User.query.filter_by(email="public-photo-supplier@company.test").one()
+        supplier.company.verification_status = "verified"
+        listing = Listing(company_id=supplier.company_id, listing_type="part",
+            title="Published listing", category="Spare Part", description="Published",
+            province="Kalimantan Timur", city="Balikpapan", stock_qty=2, status="published")
+        db.session.add(listing)
+        db.session.flush()
+        photo = ListingPhoto(listing_id=listing.id, storage_name="public-photo-object.jpg",
+            original_name="public.jpg", content_type="image/jpeg", size_bytes=3)
+        db.session.add(photo)
+        db.session.commit()
+        photo_id = photo.id
+    monkeypatch.setattr(app_module, "read_private_file", lambda storage_name, config: b"jpg")
+    response = client.get(f"/listing-photos/{photo_id}")
+    assert response.status_code == 200
+    assert response.data == b"jpg"
