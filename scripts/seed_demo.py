@@ -6,6 +6,7 @@ The command is idempotent and never deletes or edits existing user records.
 """
 from decimal import Decimal
 from pathlib import Path
+import os
 import sys
 
 # Ensure the repository root is importable when this file is run directly.
@@ -18,8 +19,14 @@ from sqlalchemy import inspect
 from app import create_app, db, Company, Listing, RFQ
 
 
-def seed():
-    app = create_app()
+def seed(application=None):
+    # Showcase records are never allowed in production, even if the database
+    # happens to contain a company with the same display name.
+    if os.getenv("FLASK_ENV", "").strip().lower() == "production":
+        raise RuntimeError("Seed data demo tidak boleh dijalankan pada environment production.")
+    app = application or create_app()
+    if app.config.get("FLASK_ENV") == "production":
+        raise RuntimeError("Seed data demo tidak boleh dijalankan pada environment production.")
     with app.app_context():
         # Do not create or migrate schema implicitly: require the normal setup path.
         inspector = inspect(db.engine)
@@ -43,9 +50,6 @@ def seed():
             )
             db.session.add(supplier)
             db.session.flush()
-
-        # Demo supplier is a showcase profile, not a real-world verification claim.
-        supplier.verification_status = "verified"
 
         buyer = Company.query.filter_by(name="PT Kontraktor Demo").first()
         if buyer is None:
