@@ -7,7 +7,7 @@ import os
 import pytest
 import app as app_module
 
-from app import AuditLog, CommissionLedger, Company, CompanyInvitation, CompanyServiceArea, Dispute, GoodsReceipt, Listing, Notification, Order, OrderDelivery, OrderDeliveryEvent, OrderDocument, OrderInvoice, OrderItem, OrderMessage, OrderUpdate, PaymentGatewayEvent, PaymentRecord, PaymentRefund, PlatformSetting, Quote, QuoteItem, RentalBooking, RFQ, RFQItem, RFQInvitation, User, WarrantyClaim, WarrantyClaimEvent, create_app, db
+from app import AuditLog, CommissionLedger, Company, CompanyInvitation, CompanyServiceArea, Dispute, GoodsReceipt, Listing, Notification, Order, OrderDelivery, OrderDeliveryEvent, OrderDocument, OrderInvoice, OrderItem, OrderMessage, OrderUpdate, EmailOutbox, PaymentGatewayEvent, PaymentRecord, PaymentRefund, PlatformSetting, Quote, QuoteItem, RentalBooking, RFQ, RFQItem, RFQInvitation, User, WarrantyClaim, WarrantyClaimEvent, create_app, db
 
 
 @pytest.fixture()
