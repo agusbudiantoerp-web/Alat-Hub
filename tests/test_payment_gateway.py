@@ -69,6 +69,20 @@ def test_notification_signature_is_constant_time_compatible_and_detects_tamperin
     assert not verify_midtrans_notification(notification, server_key="server-secret")
 
 
+def test_checkout_rejects_crlf_in_customer_email_before_network_call(monkeypatch):
+    def unexpected_network_call(*args, **kwargs):
+        pytest.fail("Provider must not be called for an invalid customer email")
+
+    monkeypatch.setattr("urllib.request.urlopen", unexpected_network_call)
+    for email in ("buyer@example.test\\rInjected: x", "buyer@example.test\\nInjected: x"):
+        with pytest.raises(ValueError, match="Email pelanggan tidak valid"):
+            create_snap_checkout(
+                order_id="123", payment_id=1, amount=1000,
+                item_name="test", customer_email=email,
+                config={"MIDTRANS_SERVER_KEY": "secret", "MIDTRANS_MODE": "sandbox"},
+            )
+
+
 def test_checkout_rejects_invalid_order_and_missing_provider_secret():
     with pytest.raises(ValueError):
         create_snap_checkout(order_id="../bad", payment_id=1, amount=1000,
