@@ -1062,7 +1062,10 @@ def test_order_dispute_is_recorded_and_admin_can_resolve(client, app):
         dispute = db.session.get(Dispute, dispute_id)
         assert dispute.status == "resolved"
         assert dispute.resolved_by_user_id is not None
-
+    closed_reply = client.post(f"/disputes/{dispute_id}/messages", data={
+        "body": "Pesan setelah penyelesaian tidak boleh masuk."
+    })
+    assert closed_reply.status_code == 409
 
 
 def test_notifications_are_created_and_scoped_to_recipient(client, app):
