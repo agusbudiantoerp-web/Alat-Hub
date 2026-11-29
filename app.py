@@ -825,7 +825,7 @@ small,.muted{color:#667586}.flash{background:#fff3cd;padding:10px;border-radius:
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
 label{font-weight:600}.pill{font-size:12px;background:#eaf2fa;padding:4px 8px;border-radius:20px}
 </style></head><body><header><a class="brand" href="/">AlatHub</a><a href="/marketplace">Marketplace</a>
-{% if current_user.is_authenticated %}<a href="/dashboard">Dashboard</a><a href="/company/team">Tim perusahaan</a>{% if current_user.role == "admin" %}<a href="/admin/verifications">Verifikasi perusahaan</a><a href="/admin/payments">Verifikasi pembayaran</a><a href="/admin/commission">Komisi AlatHub</a>{% endif %}{% if current_user.role == 'supplier' %}<a href="/supplier/service-areas">Cakupan layanan</a><a href="/supplier/rentals">Kelola rental</a>{% elif current_user.role == 'buyer' %}<a href="/rental-bookings">Rental saya</a>{% endif %}<a href="/notifications">Notifikasi{% if unread_notifications %} ({{ unread_notifications }}){% endif %}</a><form method="post" action="/logout" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Keluar</button></form>{% else %}<a href="/login">Masuk</a><a href="/register">Daftar</a>{% endif %}</header>
+{% if current_user.is_authenticated %}<a href="/dashboard">Dashboard</a><a href="/company/team">Tim perusahaan</a>{% if current_user.role == "admin" %}<a href="/admin/verifications">Verifikasi perusahaan</a><a href="/admin/payments">Verifikasi pembayaran</a><a href="/admin/email-outbox">Antrean email</a><a href="/admin/commission">Komisi AlatHub</a>{% endif %}{% if current_user.role == 'supplier' %}<a href="/supplier/service-areas">Cakupan layanan</a><a href="/supplier/rentals">Kelola rental</a>{% elif current_user.role == 'buyer' %}<a href="/rental-bookings">Rental saya</a>{% endif %}<a href="/notifications">Notifikasi{% if unread_notifications %} ({{ unread_notifications }}){% endif %}</a><form method="post" action="/logout" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Keluar</button></form>{% else %}<a href="/login">Masuk</a><a href="/register">Daftar</a>{% endif %}</header>
 <main>{% for message in get_flashed_messages() %}<div class="flash">{{ message }}</div>{% endfor %}{{ body|safe }}</main></body></html>
 """
 
@@ -3430,6 +3430,58 @@ def create_app(test_config=None):
         flash("Pembebasan komisi tercatat.")
         return redirect(url_for("admin_commission"))
 
+
+    @app.get("/admin/email-outbox")
+    @role_required("admin")
+    def admin_email_outbox():
+        status_filter = request.args.get("status", "all").strip()
+        if status_filter not in ("all", "pending", "retry", "sent", "dead"):
+            abort(400, description="Filter antrean email tidak valid.")
+        query = EmailOutbox.query
+        if status_filter != "all":
+            query = query.filter(EmailOutbox.status == status_filter)
+        messages = query.order_by(EmailOutbox.created_at.desc(), EmailOutbox.id.desc()).limit(300).all()
+        counts = {status: EmailOutbox.query.filter_by(status=status).count()
+            for status in ("pending", "retry", "sent", "dead")}
+        body = """
+        <section class="panel"><h1>Antrean email transaksional</h1>
+        <p>Email transaksi dikirim oleh worker terpisah. Isi pesan tidak ditampilkan di control center untuk membatasi paparan data.</p>
+        <div class="grid">
+        {% for status, count in counts.items() %}<article class="item"><b>{{ status|capitalize }}</b><p>{{ count }}</p></article>{% endfor %}
+        </div>
+        <form method="get" class="item"><label>Filter status</label><select name="status">
+        {% for status in ['all','pending','retry','sent','dead'] %}<option value="{{ status }}" {% if status_filter == status %}selected{% endif %}>{{ status }}</option>{% endfor %}
+        </select><button>Filter</button> <a href="/admin/email-outbox">Reset</a></form>
+        {% for row in messages %}<article class="item"><b>{{ row.subject }}</b>
+        <p>{{ row.recipient_email }} · {{ row.status }} · Percobaan: {{ row.attempt_count }}</p>
+        <small>Dibuat: {{ row.created_at }}{% if row.sent_at %} · Terkirim: {{ row.sent_at }}{% endif %}</small>
+        {% if row.last_error %}<p class="muted">Catatan: {{ row.last_error }}</p>{% endif %}
+        {% if row.status == 'dead' %}<form method="post" action="/admin/email-outbox/{{ row.id }}/retry">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Coba kirim ulang</button></form>{% endif %}
+        </article>{% else %}<p>Tidak ada email untuk filter ini.</p>{% endfor %}
+        <p class="muted">Maksimal 300 pesan terbaru ditampilkan. Pesan yang gagal delapan kali masuk status dead dan dapat dicoba ulang setelah konfigurasi SMTP diperbaiki.</p>
+        </section>"""
+        return page("Antrean Email", body, messages=messages, counts=counts, status_filter=status_filter)
+
+
+    @app.post("/admin/email-outbox/<int:email_id>/retry")
+    @role_required("admin")
+    def retry_email_outbox(email_id):
+        row = EmailOutbox.query.filter_by(id=email_id).with_for_update().populate_existing().first_or_404()
+        if row.status != "dead":
+            abort(409, description="Hanya email berstatus dead yang dapat dimasukkan ulang secara manual.")
+        row.status = "pending"
+        row.attempt_count = 0
+        row.next_attempt_at = utcnow()
+        row.last_error = ""
+        db.session.add(AuditLog(actor_user_id=current_user.id, event="EMAIL_OUTBOX_MANUAL_RETRY",
+            object_type="email_outbox", object_id=row.id,
+            details=f"Email antrean untuk {row.recipient_email} dimasukkan ulang oleh admin."))
+        db.session.commit()
+        flash("Email dimasukkan kembali ke antrean. Worker akan memprosesnya pada siklus berikutnya.")
+        return redirect(url_for("admin_email_outbox", status="pending"))
+
+
     @app.get("/admin/payments")
     @role_required("admin")
     def admin_payments():
@@ -4250,7 +4302,7 @@ def create_app(test_config=None):
         companies = company_query.order_by(Company.created_at.desc()).limit(100).all()
         listings = listing_query.order_by(Listing.created_at.desc()).limit(100).all()
         disputes = Dispute.query.filter(Dispute.status.in_(("open", "under_review"))).order_by(Dispute.created_at.asc()).limit(100).all()
-        return page("Admin", """<h1>Admin Control Center</h1><p><a class="btn" href="/admin/verifications">Antrean verifikasi perusahaan</a> · <a class="btn" href="/admin/audit">Lihat audit trail</a> · <a class="btn" href="/admin/audit/export.csv">Ekspor audit CSV</a> · <a class="btn" href="/admin/reports">Laporan operasional</a> · <a class="btn" href="/admin/disputes">Antrean sengketa</a> · <a class="btn" href="/admin/operations">Ringkasan operasional</a></p>
+        return page("Admin", """<h1>Admin Control Center</h1><p><a class="btn" href="/admin/verifications">Antrean verifikasi perusahaan</a> · <a class="btn" href="/admin/audit">Lihat audit trail</a> · <a class="btn" href="/admin/audit/export.csv">Ekspor audit CSV</a> · <a class="btn" href="/admin/reports">Laporan operasional</a> · <a class="btn" href="/admin/disputes">Antrean sengketa</a> · <a class="btn" href="/admin/email-outbox">Antrean email</a> · <a class="btn" href="/admin/operations">Ringkasan operasional</a></p>
         <form method="get" class="panel"><label>Pencarian perusahaan / listing / lokasi</label><input name="q" value="{{ search_text }}" maxlength="100" placeholder="Nama perusahaan, excavator, spare part, kota">
         <div class="grid"><div><label>Status perusahaan</label><select name="company_status"><option value="">Semua</option>{% for s in ['pending','verified','rejected','suspended'] %}<option value="{{ s }}" {% if company_status == s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></div>
         <div><label>Status listing</label><select name="listing_status"><option value="">Semua</option>{% for s in ['pending_review','published','paused','rejected'] %}<option value="{{ s }}" {% if listing_status == s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></div></div><button>Filter data</button> <a href="/admin">Reset</a>
