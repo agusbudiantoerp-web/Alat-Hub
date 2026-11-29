@@ -2058,6 +2058,19 @@ def create_app(test_config=None):
             or inviter.role not in ("buyer", "supplier")
         ):
             abort(404)
+        # Pending invitations created under older authorization rules must
+        # not preserve a privilege grant that the current rules prohibit.
+        if invitation.company_role == "admin" and inviter.company_role != "owner":
+            invitation.status = "revoked"
+            db.session.add(AuditLog(
+                actor_user_id=inviter.id,
+                event="COMPANY_INVITATION_REVOKED",
+                object_type="company_invitation",
+                object_id=invitation.id,
+                details="Undangan Admin lama dicabut karena pembuat bukan Owner.",
+            ))
+            db.session.commit()
+            abort(404)
         if request.method == "POST":
             password = request.form.get("password", "")
             if len(password) < 12:
