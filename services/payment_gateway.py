@@ -138,3 +138,14 @@ def notification_matches_provider(notification: dict, provider_status: dict) -> 
     except (InvalidOperation, ValueError, TypeError):
         return False
     return webhook_amount.is_finite() and canonical_amount.is_finite() and webhook_amount == canonical_amount
+
+
+def provider_status_is_paid(status: dict) -> bool:
+    """Accept only provider-confirmed final successful statuses for IDR."""
+    if not isinstance(status, dict) or status.get("currency") not in (None, "IDR"):
+        return False
+    transaction_status = str(status.get("transaction_status") or "").lower()
+    if transaction_status == "settlement":
+        return True
+    # Midtrans card capture is paid only when its fraud review is explicitly accepted.
+    return transaction_status == "capture" and str(status.get("fraud_status") or "").lower() == "accept"
