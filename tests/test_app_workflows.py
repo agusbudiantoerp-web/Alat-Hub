@@ -5082,6 +5082,47 @@ def test_transactional_email_outbox_is_idempotent_and_delivered_by_cli(client, a
         assert queued.attempt_count == 1
 
 
+
+def test_admin_email_outbox_is_paginated_and_preserves_status_filter(client, app):
+    with app.app_context():
+        for index in range(51):
+            db.session.add(EmailOutbox(
+                idempotency_key=f"{index + 1:064x}",
+                recipient_email=f"recipient-{index:02d}@company.test",
+                subject=f"Queue page {index:02d}", body="Private message",
+                status="dead", attempt_count=8,
+                next_attempt_at=app_module.utcnow(),
+            ))
+        db.session.add(EmailOutbox(
+            idempotency_key="f" * 64, recipient_email="pending@company.test",
+            subject="Pending item", body="Private message", status="pending",
+            next_attempt_at=app_module.utcnow(),
+        ))
+        db.session.commit()
+
+    client.post("/login", data={
+        "email": "admin@alathub.test",
+        "password": "admin-password-very-long",
+    })
+    first = client.get("/admin/email-outbox?status=dead")
+    assert first.status_code == 200
+    assert b"51" in first.data
+    assert b"Queue page 50" in first.data
+    assert b"Queue page 00" not in first.data
+    assert b"Pending item" not in first.data
+    assert b"status=dead&amp;page=2" in first.data
+
+    second = client.get("/admin/email-outbox?status=dead&page=2")
+    assert second.status_code == 200
+    assert b"Queue page 00" in second.data
+    assert b"Queue page 50" not in second.data
+    assert b"Halaman 2 dari 2" in second.data
+
+    invalid = client.get("/admin/email-outbox?status=dead&page=999")
+    assert invalid.status_code == 200
+    assert b"Halaman 2 dari 2" in invalid.data
+
+
 def test_transactional_email_outbox_keeps_queue_when_smtp_not_configured(client, app, monkeypatch):
     with app.app_context():
         company = Company(name="PT Email Pending", province="DKI Jakarta", city="Jakarta",
