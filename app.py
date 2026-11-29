@@ -2357,7 +2357,15 @@ def create_app(test_config=None):
         photo = db.get_or_404(ListingPhoto, photo_id)
         listing = db.get_or_404(Listing, photo.listing_id)
         public = listing.status == "published" and listing.company.verification_status == "verified"
-        owner = current_user.is_authenticated and current_user.company_id == listing.company_id
+        # Unpublished/paused listing photos are private company assets. A
+        # previously authenticated member must lose this access immediately
+        # when their supplier membership is deactivated.
+        owner = (
+            current_user.is_authenticated
+            and current_user.role == "supplier"
+            and current_user.company_id == listing.company_id
+            and current_user.company_member_active
+        )
         admin = current_user.is_authenticated and current_user.role == "admin"
         if not (public or owner or admin):
             abort(404)
