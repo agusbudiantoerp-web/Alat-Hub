@@ -5288,3 +5288,111 @@ def test_marketplace_spare_part_listing_prefills_buyer_rfq(client, app):
     assert b"Permintaan penawaran: Komatsu Hydraulic Return Filter" in prefilled.data
     assert b"Komatsu Hydraulic Return Filter" in prefilled.data
     assert b"Spare Part" in prefilled.data
+
+
+
+def test_expired_unpaid_part_reservation_is_cancelled_and_released_by_worker(client, app):
+    register(client, "buyer", "parts-expiry-buyer@company.test", "PT Parts Expiry Buyer")
+    register(client, "supplier", "parts-expiry-supplier@company.test", "PT Parts Expiry Supplier")
+    with app.app_context():
+        buyer = User.query.filter_by(email="parts-expiry-buyer@company.test").one()
+        supplier = User.query.filter_by(email="parts-expiry-supplier@company.test").one()
+        buyer.company.verification_status = "verified"
+        supplier.company.verification_status = "verified"
+        listing = Listing(company_id=supplier.company_id, listing_type="part",
+            title="Oil Filter Heavy Equipment", category="Spare Part",
+            description="Oil filter", province="Kalimantan Timur", city="Balikpapan",
+            stock_qty=6, status="published")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Oil Filter",
+            category="Spare Part", description="Oil filter", quantity=2,
+            unit="pcs", province="Kalimantan Timur", city="Balikpapan")
+        db.session.add_all([listing, rfq])
+        db.session.flush()
+        line = RFQItem(rfq_id=rfq.id, position=1, description="Oil Filter", quantity=2, unit="pcs")
+        db.session.add(line)
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.company_id,
+            unit_price=100000, lead_time="Tersedia", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        db.session.add(QuoteItem(quote_id=quote.id, rfq_item_id=line.id, position=1,
+            description="Oil Filter", quantity=2, unit="pcs", unit_price=100000,
+            line_total=200000, listing_id=listing.id))
+        db.session.commit()
+        quote_id, listing_id = quote.id, listing.id
+
+    client.post("/login", data={
+        "email": "parts-expiry-buyer@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    assert client.post(f"/buyer/quote/{quote_id}/accept").status_code == 302
+    with app.app_context():
+        order = Order.query.one()
+        order_id = order.id
+        reservation = OrderInventoryReservation.query.filter_by(order_id=order_id).one()
+        reservation.expires_at = app_module.utcnow() - timedelta(hours=1)
+        db.session.commit()
+
+    result = app.test_cli_runner().invoke(args=["expire-part-stock-reservations", "--limit", "10"])
+    assert result.exit_code == 0, result.output
+    assert "Order kedaluwarsa: 1" in result.output
+    with app.app_context():
+        assert db.session.get(Order, order_id).status == "cancelled"
+        assert db.session.get(Listing, listing_id).stock_qty == 6
+        reservation = OrderInventoryReservation.query.filter_by(order_id=order_id).one()
+        assert reservation.status == "released"
+        assert reservation.released_at is not None
+        assert AuditLog.query.filter_by(event="ORDER_PART_STOCK_RESERVATION_EXPIRED", object_id=order_id).count() == 1
+
+
+def test_expiry_worker_does_not_release_part_stock_while_payment_is_pending(client, app):
+    register(client, "buyer", "parts-pending-buyer@company.test", "PT Parts Pending Buyer")
+    register(client, "supplier", "parts-pending-supplier@company.test", "PT Parts Pending Supplier")
+    with app.app_context():
+        buyer = User.query.filter_by(email="parts-pending-buyer@company.test").one()
+        supplier = User.query.filter_by(email="parts-pending-supplier@company.test").one()
+        buyer.company.verification_status = "verified"
+        supplier.company.verification_status = "verified"
+        listing = Listing(company_id=supplier.company_id, listing_type="part",
+            title="Fuel Filter Heavy Equipment", category="Spare Part",
+            description="Fuel filter", province="Kalimantan Timur", city="Balikpapan",
+            stock_qty=4, status="published")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Fuel Filter",
+            category="Spare Part", description="Fuel filter", quantity=1,
+            unit="pcs", province="Kalimantan Timur", city="Balikpapan")
+        db.session.add_all([listing, rfq])
+        db.session.flush()
+        line = RFQItem(rfq_id=rfq.id, position=1, description="Fuel Filter", quantity=1, unit="pcs")
+        db.session.add(line)
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.company_id,
+            unit_price=90000, lead_time="Tersedia", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        db.session.add(QuoteItem(quote_id=quote.id, rfq_item_id=line.id, position=1,
+            description="Fuel Filter", quantity=1, unit="pcs", unit_price=90000,
+            line_total=90000, listing_id=listing.id))
+        db.session.commit()
+        quote_id, listing_id, buyer_id = quote.id, listing.id, buyer.id
+
+    client.post("/login", data={
+        "email": "parts-pending-buyer@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    assert client.post(f"/buyer/quote/{quote_id}/accept").status_code == 302
+    with app.app_context():
+        order = Order.query.one()
+        order_id = order.id
+        payment = PaymentRecord(order_id=order_id, submitted_by_user_id=buyer_id,
+            amount=90000, transaction_reference="PARTS-PENDING-TRANSFER", status="submitted")
+        db.session.add(payment)
+        reservation = OrderInventoryReservation.query.filter_by(order_id=order_id).one()
+        reservation.expires_at = app_module.utcnow() - timedelta(hours=1)
+        db.session.commit()
+
+    result = app.test_cli_runner().invoke(args=["expire-part-stock-reservations"])
+    assert result.exit_code == 0, result.output
+    with app.app_context():
+        assert db.session.get(Order, order_id).status == "created"
+        assert db.session.get(Listing, listing_id).stock_qty == 3
+        assert OrderInventoryReservation.query.filter_by(order_id=order_id, status="reserved").count() == 1
