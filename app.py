@@ -3066,10 +3066,10 @@ def create_app(test_config=None):
         except RuntimeError as exc:
             abort(503, description=str(exc))
         storage_name = secrets.token_hex(24) + extension
-        stored = False
+        storage_write_attempted = False
         try:
+            storage_write_attempted = True
             save_private_file(storage_name, raw, app.config)
-            stored = True
             evidence = DeliveryEvidence(delivery_id=delivery.id, order_id=order.id,
                 uploaded_by_user_id=current_user.id, evidence_type=evidence_type,
                 storage_name=storage_name, original_name=filename[:255] or ("bukti" + extension),
@@ -3089,7 +3089,7 @@ def create_app(test_config=None):
             db.session.commit()
         except Exception:
             db.session.rollback()
-            if stored:
+            if storage_write_attempted:
                 try:
                     delete_private_file(storage_name, app.config)
                 except Exception:
