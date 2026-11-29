@@ -564,3 +564,9 @@ The Hostinger VPS scaffold is still not deployed. The preflight checks configura
 - Rechecked production Docker configuration: production mode is explicit, ClamAV is an internal service, private upload volume is persistent, and web/database/cache/scanner networks are not exposed directly to the public edge. Caddy is the public HTTP(S) entry point. The deployment runbook still requires secrets outside Git, scanner EICAR acceptance, storage isolation, migration review, backup/restore, and staged smoke tests.
 - Source review found no concrete upload scanning or transaction-compensation defect requiring an unverified patch. Residual operational risk: a failed compensation can leave an orphaned private object; logs alert operators, but a scheduled reconciliation/garbage-collection job is not yet evidenced as implemented. Do not delete unreferenced objects automatically until a safe grace-period and storage inventory policy are defined.
 - CI remains a blocker: current rerun attempt failed with no job steps/runner execution, so these conclusions are static source review only. Production remains NO-GO until CI and staging gates are actually passed.
+
+
+### CI runner requeue — 30 November 2026
+
+- Requested GitHub's failed-job rerun for workflow run [46317850214](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46317850214) on reviewed commit `fc396e58dbb342271e18100b182c25d1c1599359`. The API accepted the rerun; both Python 3.11 and 3.12 matrix jobs are currently queued (attempt 2).
+- This is a queued retry, not a pass. Wait for jobs to acquire runners and execute the workflow's migration, PostgreSQL schema, compile, SQLite, and PostgreSQL test steps. Do not change CI to skip those checks or infer test results from queue status.
