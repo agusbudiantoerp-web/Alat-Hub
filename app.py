@@ -1186,7 +1186,7 @@ def create_app(test_config=None):
             if len(email_input) <= 254:
                 user = User.query.filter_by(
                     email=email_input, is_active=True, company_member_active=True
-                ).first()
+                ).with_for_update().populate_existing().first()
                 if user:
                     now = utcnow()
                     PasswordResetToken.query.filter_by(
