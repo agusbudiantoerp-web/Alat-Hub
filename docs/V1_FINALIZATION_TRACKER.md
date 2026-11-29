@@ -276,3 +276,14 @@ Workflow run [46239542305](https://github.com/agusbudiantoerp-web/Alat-Hub/actio
 - Added regression tests for successful cancellation, buyer notification/audit record, and rejection after handover.
 
 Validation is pending execution on a real CI runner and PostgreSQL staging; no release-readiness claim is made.
+
+## Dispute discussion workflow (29 November 2026)
+
+- Added the dispute_message table through migration 0020_dispute_messages, preserving all existing disputes and order data.
+- Buyer/supplier participants and AlatHub admins can post messages to an active dispute. Non-admin users must belong to the buyer or supplier company on the parent order and hold an allowed company role.
+- Message creation locks the parent order before the dispute row, rejects closed disputes, validates non-empty platform-safe text (maximum 3,000 characters), writes an audit event, and notifies the other company plus admins.
+- Buyer/supplier dispute view now renders the complete discussion thread; admin dispute queue renders messages and provides an admin reply action.
+- Added workflow coverage for buyer/supplier/admin discussion, audit entries, and rejection of messages after resolution. PostgreSQL schema acceptance now requires the new table and indexes.
+- Existing disputes are retained with an empty discussion history; no backfill or destructive data migration is needed.
+
+Validation remains pending actual CI runner execution and PostgreSQL staging. The new workflow is not yet certified for production.
