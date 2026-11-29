@@ -250,3 +250,13 @@ Validation remains pending: GitHub Actions must execute the new tests and migrat
 ## CI observation for inventory ledger revision (29 November 2026)
 
 Workflow run [46238997666](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46238997666) for the revision adding migration 0019 ended in failure with both matrix jobs reporting zero executed steps. The failed jobs were re-queued once; this is not a passing test result. The supplier inventory workflow tests and PostgreSQL migration gate remain unexecuted until GitHub allocates runners and reports actual steps.
+
+
+## Buyer rental availability search (29 November 2026)
+
+- Added `/marketplace/rental-availability` with keyword, province, date-range (maximum 90 days), and requested-unit filters.
+- Availability is the minimum units available throughout the requested period, calculated by finding the peak daily overlap of confirmed bookings. Pending requests are not counted as reservations, consistent with supplier booking workflow.
+- Results show available capacity and prevent a buyer from submitting a request from the search result when the requested quantity is not available. Supplier confirmation remains the authoritative capacity check and locks the listing row before confirming.
+- Added workflow tests for peak confirmed occupancy, pending-request exclusion, and invalid/excessive date ranges.
+
+Validation remains pending until CI executes the full test suite on allocated runners; no release or production readiness is implied by code commits alone.
