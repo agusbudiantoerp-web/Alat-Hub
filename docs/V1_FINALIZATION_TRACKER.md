@@ -228,3 +228,8 @@ Workflow run [46237855037](https://github.com/agusbudiantoerp-web/Alat-Hub/actio
 - New stock-linked awarded orders reserve inventory for 24 hours. If the order remains in `created` or `supplier_confirmed` and has no submitted/verified payment, the Hostinger worker automatically cancels it, restores the stock once, writes an audit event, and notifies both companies in-app and by email outbox.
 - A submitted manual/Midtrans payment or verified payment prevents automatic cancellation while payment review/reconciliation is active. If a submitted payment is rejected later, the next worker cycle can release the expired reservation.
 - Workflow tests cover automatic release and protection of orders with pending payment. PostgreSQL schema gate now expects migration 0018 and the expiry index.
+
+
+## CI after reservation-expiry implementation (29 November 2026)
+
+The workflow for the revision containing migration 0018 and the automatic stock-expiry worker was run as [46238049508](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46238049508). Its retry attempt 2 again ended before runner allocation for both Python versions (`runner_id=0`, zero steps). Therefore migration 0018, the stock expiry tests, and the full regression suite remain unexecuted by GitHub Actions. Keep release status NO-GO until an actual runner executes all jobs successfully.
