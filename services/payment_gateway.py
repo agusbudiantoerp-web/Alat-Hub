@@ -137,7 +137,22 @@ def notification_matches_provider(notification: dict, provider_status: dict) -> 
         canonical_amount = Decimal(str(provider_status.get("gross_amount")))
     except (InvalidOperation, ValueError, TypeError):
         return False
-    return webhook_amount.is_finite() and canonical_amount.is_finite() and webhook_amount == canonical_amount
+    if not webhook_amount.is_finite() or not canonical_amount.is_finite() or webhook_amount != canonical_amount:
+        return False
+    # Ensure the signed webhook and canonical lookup describe the same state.
+    webhook_status_code = notification.get("status_code")
+    canonical_status_code = provider_status.get("status_code")
+    if webhook_status_code is not None and str(webhook_status_code) != str(canonical_status_code):
+        return False
+    webhook_transaction_status = notification.get("transaction_status")
+    canonical_transaction_status = provider_status.get("transaction_status")
+    if webhook_transaction_status is not None and str(webhook_transaction_status).lower() != str(canonical_transaction_status or "").lower():
+        return False
+    webhook_fraud_status = notification.get("fraud_status")
+    canonical_fraud_status = provider_status.get("fraud_status")
+    if webhook_fraud_status is not None and str(webhook_fraud_status).lower() != str(canonical_fraud_status or "").lower():
+        return False
+    return provider_status.get("currency") == "IDR"
 
 
 def provider_status_is_paid(status: dict) -> bool:
