@@ -298,3 +298,8 @@ Tracking issue: [#3 — GitHub Actions runner allocation release blocker](https:
 ### Revisi informasi pengiriman
 
 Supplier dapat memperbarui ekspedisi, referensi surat jalan, dan estimasi tiba selama barang belum ditandai tiba. Setiap revisi wajib disertai alasan, tercatat pada riwayat dan audit, serta memberi notifikasi kepada buyer. Setelah barang tiba atau penerimaan dicatat, data pengiriman dikunci.
+
+
+### Bukti pengiriman dan penerimaan
+
+Pada halaman Pengiriman & Penerimaan, supplier dapat mengunggah bukti surat jalan/dispatch dan barang tiba; buyer dapat mengunggah bukti pemeriksaan setelah goods receipt dicatat. Format JPG/JPEG, PNG, dan PDF dibatasi 10 MB, dipindai malware, disimpan privat, serta hanya dapat diunduh anggota perusahaan pada order tersebut atau admin. Production wajib menggunakan private object storage dan ClamAV.
