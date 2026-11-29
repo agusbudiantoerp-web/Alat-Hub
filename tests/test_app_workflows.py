@@ -7,7 +7,7 @@ import os
 import pytest
 import app as app_module
 
-from app import AuditLog, CommissionLedger, Company, CompanyInvitation, CompanyServiceArea, Dispute, GoodsReceipt, Listing, Notification, Order, OrderDelivery, OrderDeliveryEvent, OrderDocument, OrderInvoice, OrderItem, OrderMessage, OrderUpdate, PaymentRecord, PaymentRefund, PlatformSetting, Quote, QuoteItem, RentalBooking, RFQ, RFQItem, RFQInvitation, User, WarrantyClaim, WarrantyClaimEvent, create_app, db
+from app import AuditLog, CommissionLedger, Company, CompanyInvitation, CompanyServiceArea, Dispute, GoodsReceipt, Listing, Notification, Order, OrderDelivery, OrderDeliveryEvent, OrderDocument, OrderInvoice, OrderItem, OrderMessage, OrderUpdate, PaymentGatewayEvent, PaymentRecord, PaymentRefund, PlatformSetting, Quote, QuoteItem, RentalBooking, RFQ, RFQItem, RFQInvitation, User, WarrantyClaim, WarrantyClaimEvent, create_app, db
 
 
 @pytest.fixture()
@@ -4844,3 +4844,95 @@ def test_rental_booking_rejects_invalid_dates_and_cross_tenant_access(client, ap
     assert client.get("/rental-bookings").status_code == 200
     with app.app_context():
         assert RentalBooking.query.count() == 0
+
+
+
+def test_midtrans_webhook_reconciles_settlement_and_is_idempotent(client, app, monkeypatch):
+    register(client, "buyer", "midtrans-webhook@company.test", "PT Midtrans Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="midtrans-webhook@company.test").one()
+        supplier = Company(name="PT Midtrans Supplier", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Midtrans test order",
+            category="Spare Part", description="Webhook settlement test", quantity=1,
+            unit="pcs", province="DKI Jakarta", city="Jakarta")
+        db.session.add_all([supplier, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.id,
+            unit_price=1000000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id, buyer_company_id=buyer.company_id,
+            supplier_company_id=supplier.id, status="created")
+        db.session.add(order)
+        db.session.flush()
+        payment = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=1000000, method="midtrans_snap", transaction_reference="MIDTRANS-WEBHOOK-TEST",
+            status="submitted", provider_order_id=f"AH-{order.id}-P1", provider_mode="sandbox")
+        db.session.add(payment)
+        db.session.commit()
+        payment_id, order_id = payment.id, order.id
+        provider_order_id = payment.provider_order_id
+
+    app.config["MIDTRANS_SERVER_KEY"] = "webhook-test-secret"
+    app.config["MIDTRANS_MODE"] = "sandbox"
+    canonical = {"order_id": provider_order_id, "gross_amount": "1000000.00",
+        "currency": "IDR", "transaction_status": "settlement"}
+    monkeypatch.setattr(app_module.payment_gateway, "fetch_midtrans_status", lambda *a, **k: canonical)
+    notification = {"order_id": provider_order_id, "status_code": "200", "gross_amount": "1000000.00"}
+    notification["signature_key"] = app_module.hashlib.sha512(
+        (provider_order_id + "200" + "1000000.00" + "webhook-test-secret").encode()
+    ).hexdigest()
+
+    first = client.post("/payments/midtrans/notification", json=notification)
+    assert first.status_code == 200
+    assert first.json["paid"] is True
+    with app.app_context():
+        paid = db.session.get(PaymentRecord, payment_id)
+        assert paid.status == "verified"
+        assert paid.paid_at is not None
+        assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 1
+
+    duplicate = client.post("/payments/midtrans/notification", json=notification)
+    assert duplicate.status_code == 200
+    assert duplicate.json["duplicate"] is True
+    with app.app_context():
+        assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 1
+
+
+def test_midtrans_checkout_persists_attempt_before_redirect(client, app, monkeypatch):
+    register(client, "buyer", "midtrans-checkout@company.test", "PT Midtrans Checkout Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="midtrans-checkout@company.test").one()
+        supplier = Company(name="PT Midtrans Checkout Supplier", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Excavator checkout",
+            category="Excavator", description="Checkout flow", quantity=1,
+            unit="unit", province="DKI Jakarta", city="Jakarta")
+        db.session.add_all([supplier, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.id,
+            unit_price=2500000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id, buyer_company_id=buyer.company_id,
+            supplier_company_id=supplier.id, status="created")
+        db.session.add(order)
+        db.session.commit()
+        order_id = order.id
+
+    app.config["MIDTRANS_SERVER_KEY"] = "checkout-test-secret"
+    monkeypatch.setattr(app_module.payment_gateway, "create_snap_checkout", lambda **kwargs: {
+        "provider_order_id": f"AH-{order_id}-P1",
+        "redirect_url": "https://app.sandbox.midtrans.com/snap/v2/vtweb/test-token",
+        "mode": "sandbox", "token": "test-token",
+    })
+    response = client.post(f"/orders/{order_id}/payments/midtrans")
+    assert response.status_code == 303
+    assert response.headers["Location"].startswith("https://app.sandbox.midtrans.com/")
+    with app.app_context():
+        payment = PaymentRecord.query.filter_by(order_id=order_id).one()
+        assert payment.method == "midtrans_snap"
+        assert payment.status == "submitted"
+        assert payment.provider_order_id == f"AH-{order_id}-P1"
+        assert payment.provider_redirect_url.startswith("https://app.sandbox.midtrans.com/")
