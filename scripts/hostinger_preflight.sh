@@ -3,7 +3,7 @@ set -eu
 COMPOSE="docker compose --env-file .env -f docker-compose.hostinger.yml"
 test -f .env || { echo "ERROR: .env missing; copy/configure .env.hostinger.example"; exit 1; }
 test -f deploy/Caddyfile || { echo "ERROR: deploy/Caddyfile missing"; exit 1; }
-for key in SECRET_KEY ALATHUB_DOMAIN PUBLIC_BASE_URL ACME_EMAIL POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD DATABASE_URL REDIS_PASSWORD OBJECT_STORAGE_BUCKET OBJECT_STORAGE_ACCESS_KEY OBJECT_STORAGE_SECRET_KEY OBJECT_STORAGE_ENDPOINT_URL OBJECT_STORAGE_REGION; do
+for key in SECRET_KEY ALATHUB_DOMAIN PUBLIC_BASE_URL ACME_EMAIL POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD DATABASE_URL REDIS_PASSWORD OBJECT_STORAGE_BUCKET OBJECT_STORAGE_ACCESS_KEY OBJECT_STORAGE_SECRET_KEY; do
   grep -Eq "^[[:space:]]*$key=.+" .env || { echo "ERROR: $key missing/empty"; exit 1; }
 done
 if grep -Eq 'REPLACE_WITH|example\.id|example\.com' .env; then
