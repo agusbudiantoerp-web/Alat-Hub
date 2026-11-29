@@ -1103,6 +1103,87 @@ def create_app(test_config=None):
         <label>Catatan kebutuhan (lokasi proyek, operator, BBM, jam kerja)</label><textarea name="buyer_note" maxlength="1000"></textarea><button>Kirim permintaan rental</button></form>{% endif %}</article>{% else %}<p>Belum ada listing tersedia.</p>{% endfor %}</div>""", listings=listings, kind=kind, category=category, province=province, search_text=search_text, today=date.today().isoformat())
 
 
+
+    @app.get("/marketplace/rental-availability")
+    def rental_availability():
+        raw_start = request.args.get("start_date", "").strip()
+        raw_end = request.args.get("end_date", "").strip()
+        province = request.args.get("province", "").strip()[:100]
+        search_text = request.args.get("q", "").strip()[:100]
+        try:
+            start_date = date.fromisoformat(raw_start) if raw_start else date.today()
+            end_date = date.fromisoformat(raw_end) if raw_end else start_date + timedelta(days=6)
+            quantity = int(request.args.get("quantity", "1").strip())
+        except (ValueError, TypeError):
+            abort(400, description="Tanggal dan jumlah unit tidak valid.")
+        if start_date < date.today() or end_date < start_date or (end_date - start_date).days > 89:
+            abort(400, description="Rentang pencarian harus mulai hari ini atau setelahnya dan maksimal 90 hari.")
+        if quantity < 1 or quantity > 1000:
+            abort(400, description="Jumlah unit harus antara 1 dan 1.000.")
+        query = Listing.query.join(Company).filter(
+            Listing.listing_type == "rental", Listing.status == "published",
+            Company.verification_status == "verified",
+        )
+        if province:
+            query = query.filter(func.lower(Listing.province) == province.lower())
+        if search_text:
+            pattern = "%" + search_text.replace("%", "\\%").replace("_", "\\_") + "%"
+            query = query.filter(db.or_(
+                Listing.title.ilike(pattern, escape="\\"),
+                Listing.description.ilike(pattern, escape="\\"),
+                Listing.brand.ilike(pattern, escape="\\"),
+                Listing.model.ilike(pattern, escape="\\"),
+            ))
+        listings = query.order_by(Listing.created_at.desc()).limit(100).all()
+        listing_ids = [item.id for item in listings]
+        confirmed = RentalBooking.query.filter(
+            RentalBooking.listing_id.in_(listing_ids) if listing_ids else db.false(),
+            RentalBooking.status == "confirmed",
+            RentalBooking.start_date <= end_date,
+            RentalBooking.end_date >= start_date,
+        ).all()
+        results = []
+        for item in listings:
+            max_occupied = 0
+            for day_offset in range((end_date - start_date).days + 1):
+                day = start_date + timedelta(days=day_offset)
+                occupied = sum(row.quantity for row in confirmed
+                    if row.listing_id == item.id and row.start_date <= day <= row.end_date)
+                max_occupied = max(max_occupied, occupied)
+            available = max(0, int(item.stock_qty or 0) - max_occupied)
+            results.append({"listing": item, "available": available,
+                "occupied": max_occupied, "can_request": available >= quantity})
+        return page("Ketersediaan Rental", """
+        <section class="panel"><h1>Cari ketersediaan rental alat berat</h1>
+        <p>Kapasitas dihitung berdasarkan booking terkonfirmasi pada setiap hari dalam rentang pencarian. Permintaan yang belum dikonfirmasi tidak mengurangi unit tersedia; konfirmasi supplier tetap memeriksa ulang kapasitas.</p>
+        <form method="get" class="panel">
+        <label>Kata kunci alat / model</label><input name="q" value="{{ search_text }}" placeholder="Excavator 20 ton, bulldozer">
+        <label>Provinsi</label><input name="province" value="{{ province }}" placeholder="Kalimantan Timur">
+        <label>Tanggal mulai</label><input type="date" name="start_date" min="{{ today }}" value="{{ start_date }}" required>
+        <label>Tanggal selesai</label><input type="date" name="end_date" min="{{ start_date }}" value="{{ end_date }}" required>
+        <label>Jumlah unit</label><input type="number" name="quantity" min="1" max="1000" value="{{ quantity }}" required>
+        <button>Cari ketersediaan</button></form>
+        {% for row in results %}<article class="item">
+        <b>{{ row.listing.title }}</b> · {{ row.listing.city }}, {{ row.listing.province }}
+        <p>{{ row.listing.description }}</p><p>Supplier: {{ row.listing.company.name }}</p>
+        <p>Kapasitas: {{ row.available }} unit tersedia sepanjang rentang · {{ row.occupied }} unit adalah puncak penggunaan · Total kapasitas {{ row.listing.stock_qty }} unit</p>
+        {% if row.listing.price_amount is not none %}<p>Harga indikatif: Rp {{ row.listing.price_amount }}{% if row.listing.price_unit %} / {{ row.listing.price_unit }}{% endif %}</p>{% endif %}
+        {% if row.can_request and current_user.is_authenticated and current_user.role == 'buyer' and current_user.company_id != row.listing.company_id %}
+        <form method="post" action="{{ url_for('request_rental_booking', listing_id=row.listing.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="start_date" value="{{ start_date }}"><input type="hidden" name="end_date" value="{{ end_date }}">
+        <input type="hidden" name="quantity" value="{{ quantity }}">
+        <label>Catatan kebutuhan</label><textarea name="buyer_note" maxlength="1000"></textarea>
+        <button>Ajukan permintaan rental</button></form>
+        {% elif not row.can_request %}<p><b>Unit tidak mencukupi untuk jumlah yang diminta pada seluruh rentang tanggal.</b></p>
+        {% elif not current_user.is_authenticated or current_user.role != 'buyer' %}<p><a href="{{ url_for('login') }}">Login sebagai buyer</a> untuk mengajukan permintaan rental.</p>
+        {% endif %}</article>
+        {% else %}<p>Tidak ada listing rental yang cocok dengan kriteria pencarian.</p>{% endfor %}
+        </section>""", results=results, search_text=search_text, province=province,
+        today=date.today().isoformat(), start_date=start_date.isoformat(),
+        end_date=end_date.isoformat(), quantity=quantity)
+
+
     @app.post("/marketplace/listing/<int:listing_id>/rental-request")
     @role_required("buyer")
     @company_role_required("owner", "admin", "procurement")
