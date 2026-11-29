@@ -5152,6 +5152,90 @@ def test_rental_booking_request_confirmation_and_capacity_conflict(client, app):
         assert "kondisi normal" in completed.return_notes
 
 
+def test_suspended_company_member_cannot_read_order_or_private_delivery_evidence(client, app):
+    register(client, "buyer", "membership-active-buyer@company.test", "PT Membership Buyer")
+    register(client, "supplier", "membership-active-supplier@company.test", "PT Membership Supplier")
+    with app.app_context():
+        buyer = User.query.filter_by(email="membership-active-buyer@company.test").one()
+        supplier = User.query.filter_by(email="membership-active-supplier@company.test").one()
+        supplier.company.verification_status = "verified"
+        suspended = User(
+            email="membership-suspended-buyer@company.test",
+            role="buyer",
+            company=buyer.company,
+            company_role="staff",
+            company_member_active=False,
+        )
+        suspended.set_password("correct-horse-battery-staple")
+        rfq = RFQ(
+            buyer_company_id=buyer.company_id,
+            title="Suspended member order",
+            category="Excavator",
+            description="Membership access regression",
+            quantity=1,
+            unit="unit",
+            province="DKI Jakarta",
+            city="Jakarta",
+        )
+        db.session.add_all([suspended, rfq])
+        db.session.flush()
+        quote = Quote(
+            rfq_id=rfq.id,
+            supplier_company_id=supplier.company_id,
+            unit_price=1000000,
+            lead_time="2 hari",
+            valid_until=date.today() + timedelta(days=7),
+        )
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(
+            rfq_id=rfq.id,
+            quote_id=quote.id,
+            buyer_company_id=buyer.company_id,
+            supplier_company_id=supplier.company_id,
+            status="in_progress",
+        )
+        db.session.add(order)
+        db.session.flush()
+        delivery = OrderDelivery(
+            order_id=order.id,
+            carrier="Armada uji",
+            tracking_reference="TEST-DELIVERY-001",
+            status="in_transit",
+            created_by_user_id=supplier.id,
+        )
+        db.session.add(delivery)
+        db.session.flush()
+        evidence = DeliveryEvidence(
+            delivery_id=delivery.id,
+            order_id=order.id,
+            uploaded_by_user_id=supplier.id,
+            evidence_type="dispatch",
+            storage_name="private-test-evidence.pdf",
+            original_name="surat-jalan.pdf",
+            content_type="application/pdf",
+            size_bytes=12,
+        )
+        db.session.add(evidence)
+        db.session.commit()
+        order_id, evidence_id = order.id, evidence.id
+
+    client.post("/logout")
+    client.post("/login", data={
+        "email": "membership-suspended-buyer@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    for path in (
+        f"/orders/{order_id}",
+        f"/orders/{order_id}/invoice",
+        f"/orders/{order_id}/deliveries",
+        f"/orders/{order_id}/dispute",
+        f"/delivery-evidence/{evidence_id}",
+    ):
+        response = client.get(path)
+        assert response.status_code == 403, (path, response.status_code)
+
+
 def test_rental_booking_rejects_invalid_dates_and_cross_tenant_access(client, app):
     register(client, "buyer", "rental-invalid-buyer@company.test", "PT Rental Invalid Buyer")
     register(client, "supplier", "rental-invalid-supplier@company.test", "PT Rental Invalid Supplier")
