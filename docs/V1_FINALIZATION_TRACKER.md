@@ -92,3 +92,7 @@ Relevant commits: `24e66e7`, `a15b770`, `e0ca5b3`, `7bb5b2e`, `89ee2b3`, `95706c
 - Added optional Midtrans sandbox environment placeholders to `.env.hostinger.example`; no credentials or secrets were committed.
 - **Important integration boundary:** the adapter is not yet connected to the order payment submission, durable webhook event ledger, provider-status reconciliation or automatic order transition. The production payment workflow remains manual review; do not enable online payment or mark checkout complete until those paths are implemented and tested. Provider credentials and merchant onboarding are external prerequisites.
 - GitHub Actions was triggered for adapter commits (runs `46231398197` and `46231396102`); observed failure/cancellation before useful test evidence. Treat the suite as unexecuted until logs show actual runner steps.
+
+### CI retry observation (29 November 2026)
+
+The failed workflow run `46232472868` was retried once (attempt 2). Both matrix jobs again terminated before runner allocation (`runner_id=0`, zero steps). This is a GitHub Actions runner/service allocation failure, not an executed Python, migration, or pytest failure. The repository therefore still has no passing CI evidence for this revision. Do not mark test gates complete; rerun after GitHub-hosted runner allocation is healthy or execute the same documented commands on a controlled CI runner.
