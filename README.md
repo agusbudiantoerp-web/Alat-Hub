@@ -74,6 +74,17 @@ Open http://127.0.0.1:5000.
 The create-admin command prompts interactively for the company details and a password.
 There are no built-in administrator credentials or production demo accounts.
 
+## Hostinger VPS deployment scaffold
+
+A Docker-based staging scaffold is available for Hostinger VPS (not ordinary shared hosting):
+- `Dockerfile` and `docker-compose.hostinger.yml` run the Flask/Gunicorn web service with private PostgreSQL, Redis, and ClamAV services.
+- `deploy/Caddyfile` provides the HTTPS reverse proxy configuration.
+- `.env.hostinger.example` is a template only; copy it to `.env` on the VPS and replace all placeholders. Never commit secrets.
+- `deploy/HOSTINGER_VPS_DEPLOYMENT_ID.md` contains the staging-first deployment and data-preservation procedure.
+- `scripts/hostinger_preflight.sh` checks local compose syntax and required environment keys; it does not validate live credentials or production readiness.
+
+The scaffold requires a private HTTPS S3-compatible bucket. The application currently supports manual bank-transfer verification only; this deployment does not add payment gateway, escrow, or automatic payout. Do not deploy against an existing database until its schema is backed up and migration compatibility reviewed.
+
 ## Render deployment
 
 The repository includes `render.yaml` for a Render web service and PostgreSQL
