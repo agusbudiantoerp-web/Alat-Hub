@@ -846,7 +846,15 @@ def create_app(test_config=None):
             elif User.query.filter_by(email=email).first():
                 flash("Email sudah terdaftar.")
             else:
-                company = Company(name=company_name, province=province, city=city)
+                # Every self-service company registration must enter compliance review.
+                # Keep this explicit instead of relying only on the ORM column default:
+                # admin bootstrap is a separate, intentional verified-company flow.
+                company = Company(
+                    name=company_name,
+                    province=province,
+                    city=city,
+                    verification_status="pending",
+                )
                 user = User(email=email, role=role, company=company, company_role="owner")
                 user.set_password(password)
                 db.session.add_all([company, user])
