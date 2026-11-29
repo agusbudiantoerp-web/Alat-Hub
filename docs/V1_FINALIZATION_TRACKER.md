@@ -618,3 +618,19 @@ Reviewed current `main` source at commit `6eb6ec7de932904bd76bdb2a64951bb3b171dc
 - Production startup requires an HTTPS `PUBLIC_BASE_URL`, preventing reset links from being built from an untrusted request Host header in production.
 
 **Validation boundary:** these are source-level findings, not executed acceptance results. GitHub Actions run `46320446853` was manually retried (attempt 3); both Python matrix jobs again terminated with `runner_id=0` and no steps. The latest password-recovery tests, migration 0026, schema acceptance and all other test suites remain unexecuted by that run. Keep production release NO-GO until CI/staging evidence exists.
+
+
+## Platform-admin / company-owner permission boundary — 30 November 2026
+
+A concrete authorization gap was found during tenant-boundary review. The company-role decorator previously checked only `company_role`. The interactive admin bootstrap creates the platform administrator with the model's default `company_role="owner"`; consequently, a platform administrator could pass company-owner-only routes such as company team invitation management even though the account is not a buyer/supplier tenant member. Invitation acceptance separately rejected an admin inviter, limiting downstream impact, but the route still allowed an invalid privilege path and created unusable invitations.
+
+**Fix integrated into main:**
+- `company_role_required` now requires the platform role to be `buyer` or `supplier` before checking the company-level role and active membership.
+- Added regression test `test_platform_admin_cannot_use_company_owner_membership_permissions`, which gives a test platform admin the default owner label and verifies invitation creation is rejected with HTTP 403 and no invitation row is written.
+- This preserves the separate `role_required("admin")` platform-administration boundary and prevents the default company-role value from becoming an authorization grant.
+
+Commits:
+- `ac551bf` — authorization fix.
+- `4d57e2f` — regression test.
+
+**Validation:** source and test are committed; regression test has not yet been executed because GitHub Actions runner allocation has repeatedly failed before steps. Continue PostgreSQL and cross-tenant E2E acceptance before production.
