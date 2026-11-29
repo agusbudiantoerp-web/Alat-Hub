@@ -106,3 +106,6 @@ Midtrans adapter now rejects non-object provider responses, non-string tokens/re
 - The admin commission ledger now displays 50 rows per page, with deterministic newest-first ordering, total-row/page counts, previous/next navigation, and clamping for invalid or out-of-range page numbers.
 - The aggregate amount of commission currently due remains calculated across the full ledger, not just the visible page.
 - Added regression coverage for a 51-row ledger and page clamping. Execution remains unverified until the Actions runner issue is resolved.
+
+
+The PostgreSQL schema acceptance script now requires Alembic revision `0025_commission_receipt_reference_guard` and verifies the commission-ledger reference index. This prevents a successful migration run from being mistaken for a complete schema rollout when the latest guard is absent.
