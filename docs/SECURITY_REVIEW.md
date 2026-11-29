@@ -2,7 +2,7 @@
 
 **Review date:** 29 November 2026  
 **Branch reviewed:** main  
-**Reviewed application source commit:** 40401454ebc2cd1f739cd65393174c2c2cbf3a7d (subsequent commits in this review cycle update documentation only)  
+**Reviewed application source commit:** 36dbe9fb7785b819dfeb4559aa744b06b7f5d729  
 **Review type:** source-level review of current repository and regression-test coverage. This is not a penetration test, a complete independent security audit, or evidence that CI passed.
 
 ## Scope reviewed
@@ -48,6 +48,13 @@
 - Local development objects use exclusive creation and restrictive POSIX permissions. Production startup requires PostgreSQL, shared Redis, configured private object storage, and ClamAV.
 - Regression coverage now rejects a spoofed `.pdf` filename containing non-PDF bytes before any object or SQL metadata is created.
 - The signature check is a basic type gate, not full structural parsing or content-disarm/reconstruction. PDF/image parser hardening and malware scanning remain necessary operational controls.
+
+### 5C. Rental capacity confirmation
+
+- A source review found that supplier booking confirmation summed every confirmed booking that intersected the requested date range. This could reject a valid booking when existing reservations overlapped the request on separate days but did not occupy units simultaneously.
+- Confirmation now uses an inclusive-date sweep-line calculation and compares the requested quantity against peak concurrent occupancy, matching the marketplace availability rule.
+- A regression test covers two separate confirmed date windows and a new booking spanning both; it asserts confirmation is allowed when peak occupancy plus requested quantity stays within listing stock.
+- The fix and regression test are committed; PostgreSQL row-lock concurrency and regression execution remain unverified until CI obtains a runner.
 
 ### 5B. Payment checkout input validation
 
