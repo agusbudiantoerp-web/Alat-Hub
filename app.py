@@ -16,7 +16,7 @@ from functools import wraps
 
 import click
 
-from flask import Flask, Response, abort, flash, redirect, render_template_string, request, url_for, send_file, current_app
+from flask import Flask, Response, abort, flash, redirect, render_template_string, request, url_for, send_file, current_app, has_request_context
 from flask_login import LoginManager, UserMixin, current_user, login_required, login_user, logout_user
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
@@ -242,7 +242,7 @@ def enqueue_company_email(company_id, event_key, subject, message, target_path):
     except ValueError:
         safe_subject = "Pembaruan transaksi AlatHub"
         safe_message = "Ada pembaruan transaksi. Silakan masuk ke AlatHub untuk melihat detailnya."
-    base_url = (current_app.config.get("PUBLIC_BASE_URL") or request.url_root).rstrip("/")
+    base_url = (current_app.config.get("PUBLIC_BASE_URL") or (request.url_root if has_request_context() else "")).rstrip("/")
     body = safe_message[:5000] + "\n\nBuka AlatHub: " + base_url + target_path
     recipients = User.query.filter_by(company_id=company_id, is_active=True, company_member_active=True).all()
     for recipient in recipients:
@@ -575,6 +575,7 @@ class OrderInventoryReservation(db.Model):
     status = db.Column(db.String(16), nullable=False, default="reserved")
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
     released_at = db.Column(db.DateTime(timezone=True))
+    expires_at = db.Column(db.DateTime(timezone=True), index=True)
     __table_args__ = (
         db.CheckConstraint("quantity > 0", name="ck_order_inventory_reservation_quantity"),
         db.CheckConstraint("status IN ('reserved','released','consumed')", name="ck_order_inventory_reservation_status"),
@@ -3061,7 +3062,8 @@ def create_app(test_config=None):
             listing.stock_qty -= quantity
             db.session.add(OrderInventoryReservation(order_id=order.id,
                 quote_item_id=quote_item.id, listing_id=listing.id,
-                quantity=quantity, status="reserved"))
+                quantity=quantity, status="reserved",
+                expires_at=utcnow() + timedelta(hours=24)))
         ensure_order_invoice(order, current_user.id)
         ensure_commission_snapshot(order, current_user.id)
         db.session.add(AuditLog(actor_user_id=current_user.id, event="QUOTE_ACCEPTED_ORDER_CREATED", object_type="order", object_id=order.id))
@@ -4670,6 +4672,72 @@ def create_app(test_config=None):
         db.session.commit()
         click.echo("Akun administrator berhasil dibuat.")
 
+
+
+    @app.cli.command("expire-part-stock-reservations")
+    @click.option("--limit", default=100, type=click.IntRange(1, 500), show_default=True)
+    def expire_part_stock_reservations_command(limit):
+        """Release stock for unpaid awarded orders after the 24-hour reservation window."""
+        due_ids = db.session.query(OrderInventoryReservation.order_id).join(
+            Order, Order.id == OrderInventoryReservation.order_id
+        ).filter(
+            OrderInventoryReservation.status == "reserved",
+            OrderInventoryReservation.expires_at.isnot(None),
+            OrderInventoryReservation.expires_at <= utcnow(),
+            Order.status.in_(("created", "supplier_confirmed")),
+        ).distinct().order_by(OrderInventoryReservation.order_id.asc()).limit(limit).all()
+        released_orders = 0
+        released_lines = 0
+        for (order_id,) in due_ids:
+            order = Order.query.filter_by(id=order_id).with_for_update().populate_existing().first()
+            if order is None or order.status not in ("created", "supplier_confirmed"):
+                db.session.rollback()
+                continue
+            active_payment = PaymentRecord.query.filter(
+                PaymentRecord.order_id == order.id,
+                PaymentRecord.status.in_(("submitted", "verified")),
+            ).first()
+            if active_payment:
+                db.session.rollback()
+                continue
+            reservations = OrderInventoryReservation.query.filter_by(
+                order_id=order.id, status="reserved"
+            ).filter(OrderInventoryReservation.expires_at <= utcnow()).all()
+            if not reservations:
+                db.session.rollback()
+                continue
+            listing_ids = sorted({row.listing_id for row in reservations})
+            locked_listings = {
+                row.id: row for row in Listing.query.filter(Listing.id.in_(listing_ids))
+                    .order_by(Listing.id.asc()).with_for_update().populate_existing().all()
+            }
+            if any(listing_id not in locked_listings for listing_id in listing_ids):
+                db.session.rollback()
+                continue
+            for reservation in reservations:
+                locked_listings[reservation.listing_id].stock_qty += reservation.quantity
+                reservation.status = "released"
+                reservation.released_at = utcnow()
+                released_lines += 1
+            previous_status = order.status
+            order.status = "cancelled"
+            db.session.add(AuditLog(actor_user_id=None, event="ORDER_PART_STOCK_RESERVATION_EXPIRED",
+                object_type="order", object_id=order.id,
+                details=f"Order {previous_status} dibatalkan otomatis setelah reservasi stok 24 jam berakhir; {len(reservations)} baris stok dikembalikan."))
+            for company_id, role_label in (
+                (order.buyer_company_id, "buyer"),
+                (order.supplier_company_id, "supplier"),
+            ):
+                notify_company(company_id, "Reservasi stok order berakhir",
+                    f"Order #{order.id} dibatalkan otomatis karena belum ada pengajuan pembayaran dalam 24 jam. Stok spare part telah tersedia kembali.",
+                    url_for("order_detail", order_id=order.id))
+                enqueue_company_email(company_id, f"inventory-reservation-expired:{order.id}:{role_label}",
+                    f"Order dibatalkan · Reservasi stok berakhir · #{order.id}",
+                    f"Order #{order.id} dibatalkan otomatis setelah 24 jam tanpa pengajuan pembayaran. Stok spare part telah dikembalikan.",
+                    url_for("order_detail", order_id=order.id))
+            db.session.commit()
+            released_orders += 1
+        click.echo(f"Order kedaluwarsa: {released_orders}; baris stok dikembalikan: {released_lines}; diperiksa: {len(due_ids)}.")
 
     @app.cli.command("process-mail-outbox")
     @click.option("--limit", default=50, type=click.IntRange(1, 200), show_default=True)
