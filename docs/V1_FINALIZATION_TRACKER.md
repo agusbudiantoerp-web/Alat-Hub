@@ -460,3 +460,11 @@ The Hostinger VPS scaffold is still not deployed. The preflight checks configura
 - Added a regression test simulating the existence-check race and asserting the caller can still commit its unrelated audit record.
 - Commits: `fc456b0` (implementation), `faa08c7` (regression test).
 - Runtime verification remains pending; GitHub Actions runner availability is being monitored.
+
+
+### Private commercial read access follow-up — 29 November 2026
+
+- Closed an authorization gap on RFQ conversation GET: active company membership is now checked before any private negotiation messages or eligible-supplier context is returned.
+- Supplier commission invoice access now rejects inactive company members while preserving administrator access and supplier-company scoping.
+- Added a regression assertion that revoking membership after login blocks RFQ message history.
+- Commits: `aabff3a` (application authorization), `1417289` (regression test). Tests have not yet executed; GitHub Actions runner evidence remains the release blocker.
