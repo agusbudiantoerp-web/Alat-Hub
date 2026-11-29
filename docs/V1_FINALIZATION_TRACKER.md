@@ -510,3 +510,8 @@ The Hostinger VPS scaffold is still not deployed. The preflight checks configura
 - Hardened `GET /listing-photos/<photo_id>`: private owner access now requires supplier role, matching company and active membership; admin access remains separate.
 - Added regression tests for membership revocation after login and preservation of anonymous access to public listing photos.
 - Commits: `d417ae2` (application), `d733cd3` (tests), `349b37c` (release readiness). Runtime execution remains pending CI runner allocation.
+
+### Latest CI retry after private-photo fix — 29 November 2026
+
+- Latest source HEAD at the time of inspection: `4b6104127b6351cb4a68916d78c26db97156532e`. Workflow run `46265529989` completed with both Python matrix jobs failing before step creation (`steps: null`, `logs_url: null`). Failed jobs were re-run once (attempt 2) to distinguish a transient allocation issue; no passing test evidence is available yet.
+- Production remains NO-GO. Continue application source review, but do not close the test gate until the runner actually executes migrations, compile checks, SQLite tests, and PostgreSQL tests.
