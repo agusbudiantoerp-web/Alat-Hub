@@ -2053,11 +2053,16 @@ def create_app(test_config=None):
     @login_required
     def dashboard():
         if current_user.role == "buyer":
+            company = current_user.company
             rfqs = RFQ.query.filter_by(buyer_company_id=current_user.company_id).order_by(RFQ.created_at.desc()).all()
-            return page("Dashboard Buyer", """<h1>Dashboard Buyer</h1><a class="btn" href="/buyer/rfq/new">Buat RFQ</a>
+            return page("Dashboard Buyer", """<h1>Dashboard Buyer</h1>
+            {% if company.verification_status == 'verified' %}<a class="btn" href="/buyer/rfq/new">Buat RFQ</a>
+            {% else %}<section class="panel"><h2>Verifikasi perusahaan sedang diproses</h2>
+            <p>Status perusahaan: <b>{{ company.verification_status }}</b>. Anda dapat meninjau dashboard, tetapi RFQ baru baru dapat dipublikasikan setelah administrator AlatHub menyelesaikan verifikasi perusahaan.</p>
+            </section>{% endif %}
             {% for r in rfqs %}<article class="item"><h3>{{ r.title }}</h3><p>{{ r.category }} · {{ r.quantity }} {{ r.unit }} · {{ r.city }}</p>
             <p>Status: {{ r.status }} · {{ r.quotes|length }} penawaran</p><a href="/buyer/rfq/{{ r.id }}">Lihat penawaran</a> · <a href="/rfq/{{ r.id }}/messages">Pesan di AlatHub</a>
-            {% if r.status == 'open' %}<form method="post" action="/buyer/rfq/{{ r.id }}/close"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button name="confirm" value="yes">Tutup RFQ</button></form>{% endif %}</article>{% else %}<p>Belum ada RFQ.</p>{% endfor %}""", rfqs=rfqs)
+            {% if r.status == 'open' %}<form method="post" action="/buyer/rfq/{{ r.id }}/close"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button name="confirm" value="yes">Tutup RFQ</button></form>{% endif %}</article>{% else %}<p>Belum ada RFQ.</p>{% endfor %}""", rfqs=rfqs, company=company)
         if current_user.role == "supplier":
             company = current_user.company
             rfqs = RFQ.query.join(Company, RFQ.buyer_company_id == Company.id).filter(
@@ -2068,7 +2073,11 @@ def create_app(test_config=None):
             )), company.verification_status == "verified").order_by(RFQ.created_at.desc()).all()
             listings = Listing.query.filter_by(company_id=company.id).all()
             return page("Dashboard Supplier", """<h1>Dashboard Supplier</h1><p>Status perusahaan: {{ company.verification_status }}</p>
-            <a class="btn" href="/supplier/listing/new">Tambah listing</a><p><a class="btn" href="/supplier/performance">Kinerja &amp; rekam jejak supplier</a></p><p><a class="btn" href="/supplier/inventory">Kelola stok spare part</a></p><h2>RFQ yang cocok</h2>
+            {% if company.verification_status == 'verified' %}<a class="btn" href="/supplier/listing/new">Tambah listing</a>
+            {% else %}<section class="panel"><h2>Verifikasi perusahaan sedang diproses</h2>
+            <p>Listing publik dan aktivitas penawaran baru akan tersedia setelah administrator AlatHub menyelesaikan verifikasi perusahaan.</p>
+            </section>{% endif %}
+            <p><a class="btn" href="/supplier/performance">Kinerja &amp; rekam jejak supplier</a></p><p><a class="btn" href="/supplier/inventory">Kelola stok spare part</a></p><h2>RFQ yang cocok</h2>
             {% for r in rfqs %}<article class="item"><h3>{{ r.title }}</h3><p>{{ r.category }} · {{ r.quantity }} {{ r.unit }} · {{ r.city }}</p><a href="/supplier/rfq/{{ r.id }}">Buat penawaran</a> · <a href="/rfq/{{ r.id }}/messages">Kanal komunikasi</a></article>{% else %}<p>Belum ada RFQ yang cocok dengan kategori dan provinsi perusahaan.</p>{% endfor %}
             <h2>Listing saya</h2>{% for x in listings %}<article class="item"><b>{{ x.title }}</b> — {{ x.status }}
             <p>Foto: {{ x.photos|length }}/5</p><a href="/supplier/listing/{{ x.id }}/photos">Kelola foto listing</a>
