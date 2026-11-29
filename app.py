@@ -17,7 +17,7 @@ from xml.sax.saxutils import escape as xml_escape
 
 import click
 
-from flask import Flask, Response, abort, flash, redirect, render_template_string, request, url_for, send_file, current_app, has_request_context
+from flask import Flask, Response, abort, flash, redirect, render_template_string, request, url_for, send_file, current_app, has_request_context, session
 from flask_login import LoginManager, UserMixin, current_user, login_required, login_user, logout_user
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
@@ -136,6 +136,7 @@ class User(UserMixin, db.Model):
     company_role = db.Column(db.String(20), nullable=False, default="owner")  # owner/admin/procurement/finance/staff
     company_member_active = db.Column(db.Boolean, default=True, nullable=False)
     is_active = db.Column(db.Boolean, default=True, nullable=False)
+    auth_version = db.Column(db.Integer, nullable=False, default=1)
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
 
     def set_password(self, password):
@@ -916,7 +917,14 @@ class AuditLog(db.Model):
 
 @login_manager.user_loader
 def load_user(user_id):
-    return db.session.get(User, int(user_id))
+    try:
+        user = db.session.get(User, int(user_id))
+    except (TypeError, ValueError):
+        return None
+    # A password reset increments auth_version and invalidates every older login session.
+    if user is None or session.get("auth_version") != user.auth_version:
+        return None
+    return user
 
 
 def role_required(*roles):
@@ -1067,6 +1075,7 @@ def create_app(test_config=None):
     migrate.init_app(app, db, compare_type=True)
     login_manager.init_app(app)
     login_manager.login_view = "login"
+    login_manager.session_protection = "strong"
     csrf.init_app(app)
     limiter.init_app(app)
 
@@ -1145,6 +1154,7 @@ def create_app(test_config=None):
                 db.session.add(AuditLog(actor_user_id=user.id, event="ACCOUNT_REGISTERED", object_type="company", object_id=company.id))
                 db.session.commit()
                 login_user(user)
+                session["auth_version"] = user.auth_version
                 flash("Akun dibuat. Perusahaan menunggu verifikasi sebelum listing tampil publik.")
                 return redirect(url_for("dashboard"))
         body = """<div class="panel"><h1>Daftar perusahaan</h1><form method="post">
@@ -1170,6 +1180,7 @@ def create_app(test_config=None):
                 ).first()
             if user and user.check_password(password):
                 login_user(user)
+                session["auth_version"] = user.auth_version
                 return redirect(url_for("dashboard"))
             flash("Email atau password tidak valid.")
         return page("Masuk", """<div class="panel"><h1>Masuk AlatHub</h1><form method="post">
@@ -1258,6 +1269,7 @@ def create_app(test_config=None):
                 flash(f"Password maksimal {MAX_PASSWORD_LENGTH} karakter.")
             else:
                 user.set_password(password)
+                user.auth_version += 1
                 reset.used_at = utcnow()
                 PasswordResetToken.query.filter(
                     PasswordResetToken.user_id == user.id,
@@ -2222,6 +2234,7 @@ def create_app(test_config=None):
                     db.session.rollback()
                     abort(409, description="Undangan telah digunakan atau email sudah terdaftar. Minta undangan baru jika diperlukan.")
                 login_user(user)
+                session["auth_version"] = user.auth_version
                 flash("Undangan diterima. Selamat bergabung dengan tim perusahaan.")
                 return redirect(url_for("company_team"))
         return page("Terima Undangan", """
