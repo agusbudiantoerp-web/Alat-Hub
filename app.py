@@ -253,6 +253,17 @@ class RentalBooking(db.Model):
     quantity = db.Column(db.Integer, nullable=False)
     buyer_note = db.Column(db.String(1000), nullable=False, default="")
     supplier_note = db.Column(db.String(1000), nullable=False, default="")
+    daily_rate = db.Column(db.Numeric(18, 2))
+    mobilization_fee = db.Column(db.Numeric(18, 2), nullable=False, default=0)
+    demobilization_fee = db.Column(db.Numeric(18, 2), nullable=False, default=0)
+    overtime_hourly_rate = db.Column(db.Numeric(18, 2))
+    operator_included = db.Column(db.Boolean, nullable=False, default=False)
+    fuel_included = db.Column(db.Boolean, nullable=False, default=False)
+    contract_terms = db.Column(db.String(2000), nullable=False, default="")
+    handover_notes = db.Column(db.String(1500), nullable=False, default="")
+    handover_at = db.Column(db.DateTime(timezone=True))
+    return_notes = db.Column(db.String(1500), nullable=False, default="")
+    returned_at = db.Column(db.DateTime(timezone=True))
     status = db.Column(db.String(24), nullable=False, default="requested")
     reviewed_by_user_id = db.Column(db.Integer, db.ForeignKey("user.id"))
     reviewed_at = db.Column(db.DateTime(timezone=True))
@@ -1039,10 +1050,19 @@ def create_app(test_config=None):
         <p>Buyer perusahaan #{{ row.buyer_company_id }} · {{ row.start_date }} s.d. {{ row.end_date }} · {{ row.quantity }} unit</p>
         <p>Status: <b>{{ row.status }}</b> · Catatan buyer: {{ row.buyer_note }}</p>
         {% if row.status == 'requested' %}<form method="post" action="/supplier/rentals/{{ row.id }}/decision"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <h4>Penawaran kontrak rental (IDR)</h4><label>Tarif per hari per unit</label><input name="daily_rate" type="number" min="1" step="0.01" required>
+        <label>Biaya mobilisasi</label><input name="mobilization_fee" type="number" min="0" step="0.01" value="0">
+        <label>Biaya demobilisasi</label><input name="demobilization_fee" type="number" min="0" step="0.01" value="0">
+        <label>Tarif lembur per jam (opsional)</label><input name="overtime_hourly_rate" type="number" min="0" step="0.01">
+        <label><input type="checkbox" name="operator_included" value="yes"> Operator termasuk</label><label><input type="checkbox" name="fuel_included" value="yes"> BBM termasuk</label>
+        <label>Ketentuan kontrak, jam kerja, lokasi, deposit, dan tanggung jawab (maks. 2.000 karakter)</label><textarea name="contract_terms" maxlength="2000" required></textarea>
         <label>Catatan supplier</label><textarea name="supplier_note" maxlength="1000"></textarea>
         <button name="decision" value="confirm">Konfirmasi dan pesan unit</button><button class="secondary" name="decision" value="reject">Tolak permintaan</button></form>
-        {% elif row.status == 'confirmed' %}<form method="post" action="/supplier/rentals/{{ row.id }}/decision"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button name="decision" value="complete">Tandai rental selesai</button></form>{% endif %}
-        {% if row.supplier_note %}<p>Catatan supplier: {{ row.supplier_note }}</p>{% endif %}</article>
+        {% elif row.status == 'confirmed' %}<p>Tarif: Rp {{ row.daily_rate }} / hari / unit · Mobilisasi: Rp {{ row.mobilization_fee }} · Demobilisasi: Rp {{ row.demobilization_fee }}</p>
+        <p>Operator: {{ 'Termasuk' if row.operator_included else 'Tidak termasuk' }} · BBM: {{ 'Termasuk' if row.fuel_included else 'Tidak termasuk' }}{% if row.overtime_hourly_rate %} · Lembur/jam: Rp {{ row.overtime_hourly_rate }}{% endif %}</p><p>Ketentuan: {{ row.contract_terms }}</p>
+        {% if not row.handover_at %}<form method="post" action="/supplier/rentals/{{ row.id }}/decision"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Catatan serah-terima unit</label><textarea name="handover_notes" maxlength="1500" required></textarea><button name="decision" value="handover">Catat serah-terima</button></form>
+        {% else %}<p>Serah-terima: {{ row.handover_at }} · {{ row.handover_notes }}</p><form method="post" action="/supplier/rentals/{{ row.id }}/decision"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Catatan pengembalian dan kondisi unit</label><textarea name="return_notes" maxlength="1500" required></textarea><button name="decision" value="complete">Catat pengembalian & selesaikan</button></form>{% endif %}{% endif %}
+        {% if row.supplier_note %}<p>Catatan supplier: {{ row.supplier_note }}</p>{% endif %}{% if row.returned_at %}<p>Dikembalikan: {{ row.returned_at }} · {{ row.return_notes }}</p>{% endif %}</article>
         {% else %}<p>Belum ada permintaan rental.</p>{% endfor %}</section>""", rows=rows)
 
     @app.post("/supplier/rentals/<int:booking_id>/decision")
@@ -1067,15 +1087,44 @@ def create_app(test_config=None):
         if decision == "confirm":
             if booking.status != "requested" or listing.status != "published" or booking.start_date < date.today():
                 abort(409, description="Permintaan tidak lagi dapat dikonfirmasi.")
+            try:
+                daily_rate = Decimal(request.form.get("daily_rate", "").strip())
+                mobilization = Decimal(request.form.get("mobilization_fee", "0").strip() or "0")
+                demobilization = Decimal(request.form.get("demobilization_fee", "0").strip() or "0")
+                overtime_raw = request.form.get("overtime_hourly_rate", "").strip()
+                overtime = Decimal(overtime_raw) if overtime_raw else None
+                if (not daily_rate.is_finite() or daily_rate <= 0 or daily_rate > Decimal("1000000000000")
+                    or not mobilization.is_finite() or mobilization < 0 or mobilization > Decimal("1000000000000")
+                    or not demobilization.is_finite() or demobilization < 0 or demobilization > Decimal("1000000000000")
+                    or (overtime is not None and (not overtime.is_finite() or overtime < 0 or overtime > Decimal("1000000000000")))):
+                    raise ValueError("Tarif rental dan biaya harus berupa nominal IDR yang valid dan tidak negatif.")
+                booking.contract_terms = bounded_platform_text(request.form.get("contract_terms"), "Ketentuan kontrak", 2000, required=True)
+                if not booking.contract_terms:
+                    raise ValueError("Ketentuan kontrak rental wajib diisi.")
+            except (ValueError, TypeError, InvalidOperation) as exc:
+                abort(400, description=str(exc))
             occupied = db.session.query(func.coalesce(func.sum(RentalBooking.quantity), 0)).filter(
                 RentalBooking.listing_id == listing.id, RentalBooking.status == "confirmed",
                 RentalBooking.start_date <= booking.end_date, RentalBooking.end_date >= booking.start_date,
                 RentalBooking.id != booking.id).scalar()
             if int(occupied or 0) + booking.quantity > listing.stock_qty:
                 abort(409, description="Kapasitas unit tidak cukup pada rentang tanggal tersebut.")
+            booking.daily_rate, booking.mobilization_fee = daily_rate, mobilization
+            booking.demobilization_fee, booking.overtime_hourly_rate = demobilization, overtime
+            booking.operator_included = request.form.get("operator_included") == "yes"
+            booking.fuel_included = request.form.get("fuel_included") == "yes"
             booking.status = "confirmed"
             event, title = "RENTAL_BOOKING_CONFIRMED", "Booking rental dikonfirmasi"
-            body = f"Supplier mengonfirmasi {booking.quantity} unit {listing.title}, {booking.start_date} sampai {booking.end_date}."
+            body = f"Supplier mengonfirmasi {booking.quantity} unit {listing.title}, {booking.start_date} sampai {booking.end_date}. Tarif Rp {daily_rate} per hari per unit."
+        elif decision == "handover":
+            if booking.status != "confirmed" or booking.handover_at is not None or date.today() < booking.start_date:
+                abort(409, description="Serah-terima hanya dapat dicatat pada atau setelah tanggal mulai untuk booking terkonfirmasi.")
+            booking.handover_notes = bounded_platform_text(request.form.get("handover_notes"), "Catatan serah-terima", 1500, required=True)
+            if not booking.handover_notes:
+                abort(400, description="Catatan serah-terima wajib diisi.")
+            booking.handover_at = utcnow()
+            event, title = "RENTAL_UNIT_HANDED_OVER", "Serah-terima unit dicatat"
+            body = f"Serah-terima unit rental {listing.title} telah dicatat supplier."
         elif decision == "reject":
             if booking.status != "requested":
                 abort(409, description="Hanya permintaan menunggu yang dapat ditolak.")
@@ -1085,11 +1134,15 @@ def create_app(test_config=None):
             event, title = "RENTAL_BOOKING_REJECTED", "Permintaan rental ditolak"
             body = f"Supplier menolak permintaan rental {listing.title}. Catatan: {note}"
         elif decision == "complete":
-            if booking.status != "confirmed" or date.today() < booking.end_date:
-                abort(409, description="Rental hanya dapat diselesaikan pada atau setelah tanggal akhir.")
+            if booking.status != "confirmed" or booking.handover_at is None or date.today() < booking.end_date:
+                abort(409, description="Rental harus sudah diserahterimakan dan mencapai tanggal akhir sebelum diselesaikan.")
+            booking.return_notes = bounded_platform_text(request.form.get("return_notes"), "Catatan pengembalian", 1500, required=True)
+            if not booking.return_notes:
+                abort(400, description="Catatan pengembalian wajib diisi.")
+            booking.returned_at = utcnow()
             booking.status = "completed"
-            event, title = "RENTAL_BOOKING_COMPLETED", "Rental ditandai selesai"
-            body = f"Supplier menandai rental {listing.title} selesai."
+            event, title = "RENTAL_BOOKING_COMPLETED", "Rental selesai dan unit dikembalikan"
+            body = f"Supplier mencatat pengembalian unit rental {listing.title}."
         else:
             abort(400, description="Keputusan booking tidak dikenal.")
         booking.supplier_note, booking.reviewed_by_user_id, booking.reviewed_at = note, current_user.id, utcnow()
