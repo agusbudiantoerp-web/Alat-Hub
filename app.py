@@ -341,6 +341,7 @@ class RentalBooking(db.Model):
     buyer_note = db.Column(db.String(1000), nullable=False, default="")
     supplier_note = db.Column(db.String(1000), nullable=False, default="")
     daily_rate = db.Column(db.Numeric(18, 2))
+    pricing_period = db.Column(db.String(12), nullable=False, default="daily")
     mobilization_fee = db.Column(db.Numeric(18, 2), nullable=False, default=0)
     demobilization_fee = db.Column(db.Numeric(18, 2), nullable=False, default=0)
     overtime_hourly_rate = db.Column(db.Numeric(18, 2))
@@ -1257,7 +1258,7 @@ def create_app(test_config=None):
         <p>Permintaan menunggu belum memblokir unit. Kapasitas baru dipesan setelah supplier mengonfirmasi.</p>
         {% for row in rows %}<article class="item"><b>{{ row.listing.title }}</b>
         <p>{{ row.start_date }} s.d. {{ row.end_date }} · {{ row.quantity }} unit · Status: <b>{{ row.status }}</b></p><p>{{ row.buyer_note }}</p>
-        {% if row.daily_rate is not none %}<p><b>Ringkasan kontrak</b>: Rp {{ row.daily_rate }} / hari / unit · Estimasi tarif dasar Rp {{ (row.daily_rate * row.quantity * ((row.end_date - row.start_date).days + 1))|round(2) }} · Mobilisasi Rp {{ row.mobilization_fee }} · Demobilisasi Rp {{ row.demobilization_fee }}</p>
+        {% if row.daily_rate is not none %}{% set rental_days = (row.end_date - row.start_date).days + 1 %}{% set period_days = 1 if row.pricing_period == 'daily' else (7 if row.pricing_period == 'weekly' else 30) %}{% set period_count = (rental_days + period_days - 1) // period_days %}<p><b>Ringkasan kontrak</b>: Rp {{ row.daily_rate }} / {{ 'hari' if row.pricing_period == 'daily' else ('7 hari' if row.pricing_period == 'weekly' else '30 hari') }} / unit · Durasi {{ rental_days }} hari · Ditagihkan {{ period_count }} periode · Estimasi tarif dasar Rp {{ (row.daily_rate * row.quantity * period_count)|round(2) }} · Mobilisasi Rp {{ row.mobilization_fee }} · Demobilisasi Rp {{ row.demobilization_fee }}</p>
         <p>Operator: {{ 'Termasuk' if row.operator_included else 'Tidak termasuk' }} · BBM: {{ 'Termasuk' if row.fuel_included else 'Tidak termasuk' }}{% if row.overtime_hourly_rate %} · Lembur/jam Rp {{ row.overtime_hourly_rate }}{% endif %}</p><p>Ketentuan: {{ row.contract_terms }}</p>{% endif %}
         {% if row.handover_at %}<p>Serah-terima: {{ row.handover_at }} · {{ row.handover_notes }}</p>{% endif %}
         {% if row.returned_at %}<p>Pengembalian: {{ row.returned_at }} · {{ row.return_notes }}</p>{% endif %}
@@ -1298,7 +1299,7 @@ def create_app(test_config=None):
         <p>Buyer perusahaan #{{ row.buyer_company_id }} · {{ row.start_date }} s.d. {{ row.end_date }} · {{ row.quantity }} unit</p>
         <p>Status: <b>{{ row.status }}</b> · Catatan buyer: {{ row.buyer_note }}</p>
         {% if row.status == 'requested' %}<form method="post" action="/supplier/rentals/{{ row.id }}/decision"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <h4>Penawaran kontrak rental (IDR)</h4><label>Tarif per hari per unit</label><input name="daily_rate" type="number" min="1" step="0.01" required>
+        <h4>Penawaran kontrak rental (IDR)</h4><label>Periode tarif</label><select name="pricing_period" required><option value="daily">Harian (1 hari)</option><option value="weekly">Mingguan (7 hari)</option><option value="monthly">Bulanan (30 hari)</option></select><label>Nominal tarif per unit per periode</label><input name="daily_rate" type="number" min="1" step="0.01" required><small>Periode parsial dibulatkan ke atas: mingguan 7 hari dan bulanan 30 hari.</small>
         <label>Biaya mobilisasi</label><input name="mobilization_fee" type="number" min="0" step="0.01" value="0">
         <label>Biaya demobilisasi</label><input name="demobilization_fee" type="number" min="0" step="0.01" value="0">
         <label>Tarif lembur per jam (opsional)</label><input name="overtime_hourly_rate" type="number" min="0" step="0.01">
@@ -1306,7 +1307,7 @@ def create_app(test_config=None):
         <label>Ketentuan kontrak, jam kerja, lokasi, deposit, dan tanggung jawab (maks. 2.000 karakter)</label><textarea name="contract_terms" maxlength="2000" required></textarea>
         <label>Catatan supplier</label><textarea name="supplier_note" maxlength="1000"></textarea>
         <button name="decision" value="confirm">Konfirmasi dan pesan unit</button><button class="secondary" name="decision" value="reject">Tolak permintaan</button></form>
-        {% elif row.status == 'confirmed' %}<p>Tarif: Rp {{ row.daily_rate }} / hari / unit · Mobilisasi: Rp {{ row.mobilization_fee }} · Demobilisasi: Rp {{ row.demobilization_fee }}</p>
+        {% elif row.status == 'confirmed' %}<p>Tarif: Rp {{ row.daily_rate }} / {{ "hari" if row.pricing_period == "daily" else ("7 hari" if row.pricing_period == "weekly" else "30 hari") }} / unit · Mobilisasi: Rp {{ row.mobilization_fee }} · Demobilisasi: Rp {{ row.demobilization_fee }}</p>
         <p>Operator: {{ 'Termasuk' if row.operator_included else 'Tidak termasuk' }} · BBM: {{ 'Termasuk' if row.fuel_included else 'Tidak termasuk' }}{% if row.overtime_hourly_rate %} · Lembur/jam: Rp {{ row.overtime_hourly_rate }}{% endif %}</p><p>Ketentuan: {{ row.contract_terms }}</p>
         {% if not row.handover_at %}<form method="post" action="/supplier/rentals/{{ row.id }}/decision"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Catatan serah-terima unit</label><textarea name="handover_notes" maxlength="1500" required></textarea><button name="decision" value="handover">Catat serah-terima</button></form>
         {% else %}<p>Serah-terima: {{ row.handover_at }} · {{ row.handover_notes }}</p><form method="post" action="/supplier/rentals/{{ row.id }}/decision"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Catatan pengembalian dan kondisi unit</label><textarea name="return_notes" maxlength="1500" required></textarea><button name="decision" value="complete">Catat pengembalian & selesaikan</button></form>{% endif %}{% if row.status == 'confirmed' and row.start_date > today and not row.handover_at %}<form method="post" action="/supplier/rentals/{{ row.id }}/decision"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Alasan pembatalan oleh supplier</label><textarea name="supplier_note" maxlength="1000" required></textarea><button class="secondary" name="decision" value="cancel">Batalkan booking sebelum mulai</button></form>{% endif %}{% endif %}
@@ -1387,6 +1388,9 @@ def create_app(test_config=None):
                 abort(409, description="Permintaan tidak lagi dapat dikonfirmasi.")
             try:
                 daily_rate = Decimal(request.form.get("daily_rate", "").strip())
+                pricing_period = request.form.get("pricing_period", "daily").strip().lower()
+                if pricing_period not in ("daily", "weekly", "monthly"):
+                    raise ValueError("Periode tarif harus harian, mingguan, atau bulanan.")
                 mobilization = Decimal(request.form.get("mobilization_fee", "0").strip() or "0")
                 demobilization = Decimal(request.form.get("demobilization_fee", "0").strip() or "0")
                 overtime_raw = request.form.get("overtime_hourly_rate", "").strip()
@@ -1407,13 +1411,15 @@ def create_app(test_config=None):
                 RentalBooking.id != booking.id).scalar()
             if int(occupied or 0) + booking.quantity > listing.stock_qty:
                 abort(409, description="Kapasitas unit tidak cukup pada rentang tanggal tersebut.")
-            booking.daily_rate, booking.mobilization_fee = daily_rate, mobilization
+            booking.daily_rate, booking.pricing_period = daily_rate, pricing_period
+            booking.mobilization_fee = mobilization
             booking.demobilization_fee, booking.overtime_hourly_rate = demobilization, overtime
             booking.operator_included = request.form.get("operator_included") == "yes"
             booking.fuel_included = request.form.get("fuel_included") == "yes"
             booking.status = "confirmed"
             event, title = "RENTAL_BOOKING_CONFIRMED", "Booking rental dikonfirmasi"
-            body = f"Supplier mengonfirmasi {booking.quantity} unit {listing.title}, {booking.start_date} sampai {booking.end_date}. Tarif Rp {daily_rate} per hari per unit."
+            period_label = {"daily": "hari", "weekly": "minggu (7 hari)", "monthly": "bulan (30 hari)"}[pricing_period]
+            body = f"Supplier mengonfirmasi {booking.quantity} unit {listing.title}, {booking.start_date} sampai {booking.end_date}. Tarif Rp {daily_rate} per unit per {period_label}."
         elif decision == "handover":
             if booking.status != "confirmed" or booking.handover_at is not None or date.today() < booking.start_date:
                 abort(409, description="Serah-terima hanya dapat dicatat pada atau setelah tanggal mulai untuk booking terkonfirmasi.")
