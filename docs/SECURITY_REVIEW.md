@@ -2,7 +2,7 @@
 
 **Review date:** 29 November 2026  
 **Branch reviewed:** main  
-**Reviewed application source commit:** 36dbe9fb7785b819dfeb4559aa744b06b7f5d729  
+**Reviewed application source commit:** a3f45f8738fa5fe45d20b4f524f6cd436e03d91f  
 **Review type:** source-level review of current repository and regression-test coverage. This is not a penetration test, a complete independent security audit, or evidence that CI passed.
 
 ## Scope reviewed
@@ -70,6 +70,13 @@
 - A clean ` OK` response is accepted, ` FOUND` is rejected as malware, and malformed, oversized, unterminated, or unavailable responses fail closed.
 - Regression fixtures cover clean, infected, invalid, and missing-NUL responses. These tests are committed but execution is not yet evidenced because the current Actions jobs never allocate a runner.
 
+### 6A. Payment evidence and retry safety — 29 November 2026
+
+- Manual bank-transfer verification now has a server-side evidence gate: an admin cannot mark a `bank_transfer_manual` payment verified unless a private document classified exactly as `Bukti transfer` was uploaded by the buyer company for that same order. The admin screen warning is therefore backed by route enforcement, not only UI guidance.
+- Midtrans payment attempts now commit the AlatHub payment row and deterministic provider order ID before external network I/O. If a provider request times out after the provider may have created the transaction, a buyer retry reuses the same payment ID and provider idempotency key instead of creating a second payment attempt.
+- Regression tests cover missing manual-transfer proof and a simulated Midtrans timeout followed by a successful retry using the same persisted payment attempt. These tests are committed but remain unexecuted until Actions obtains a runner.
+- Provider timeout leaves the payment attempt pending with no redirect URL so the same attempt can be retried; operations must still monitor provider status and webhook reconciliation before any payment is treated as received.
+
 ### 6. Payment, refund, commission, and lifecycle consistency
 
 - Payment submission is limited to the buyer company and pre-fulfillment order states; it is blocked after refunds are recorded.
@@ -81,7 +88,7 @@
 
 ## Current known release blockers
 
-1. **CI is unverified.** Recent GitHub Actions runs on `main` conclude failure before exposing any step summaries or readable logs (`steps: null`, `logs_url: null`). The result cannot be interpreted as a pytest failure or success, and no application test execution can be claimed. The workflow is configured to run the full application suite on SQLite and PostgreSQL 16, plus migration/schema checks; that path remains unverified until a runner completes it.
+1. **CI is unverified.** Latest GitHub Actions run [46252602457](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46252602457) on reviewed HEAD concludes failure before exposing any step summaries or readable logs (`steps: null`, `logs_url: null`). The result cannot be interpreted as a pytest failure or success, and no application test execution can be claimed. The workflow is configured to run the full application suite on SQLite and PostgreSQL 16, plus migration/schema checks; that path remains unverified until a runner completes it.
 2. **PostgreSQL race verification is outstanding.** Run the concurrency matrix on PostgreSQL 16 staging; SQLite does not implement equivalent row-level locking semantics.
 3. **Infrastructure is not provisioned by this repository.** Production requires PostgreSQL, shared Redis, private S3-compatible object storage, reachable ClamAV, secrets, HTTPS/domain, monitoring, backups, and a verified restore drill.
 4. **External operational services are not configured.** Email/SMS/push delivery, support ownership, incident response, and legal/privacy/retention terms need operational setup and approval.
