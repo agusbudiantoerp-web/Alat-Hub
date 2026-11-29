@@ -538,3 +538,12 @@ The Hostinger VPS scaffold is still not deployed. The preflight checks configura
 - Source review confirms confirmation serializes on the listing row with PostgreSQL `FOR UPDATE`, re-reads the booking under lock, and uses an inclusive-date sweep-line peak occupancy calculation before confirming. Availability reports peak concurrent occupancy over the requested date range; pending requests do not reserve stock by design.
 - Buyer cancellation takes the same listing lock before changing a confirmed booking to cancelled. Supplier cancellation is restricted to confirmed bookings before start and before handover. No capacity race or incorrect aggregate was established in this review, so no speculative code change was made.
 - Latest Actions run `46266681474` has both matrix jobs fail before runner initialization: `steps: []`, `runner_id: 0`, empty runner identity, and no logs URL. This is GitHub runner provisioning/startup evidence, not a test assertion result. Migration, compile, SQLite, and PostgreSQL tests remain unexecuted; production remains NO-GO until real CI/staging evidence exists.
+
+
+### Order-document and private-storage security review — 30 November 2026
+
+- Reviewed order/delivery/rental evidence downloads and private storage implementation against tenant authorization, object-name validation, cache controls, MIME handling, and filesystem race protections.
+- Order-document downloads are scoped to the authorized parent order and matching document ID; participant membership is checked before file retrieval. Existing regression tests assert outsider denial, authenticated private/no-store response headers, nosniff/frame denial, malformed upload rejection, and cleanup after failed metadata commit.
+- Delivery and rental evidence downloads likewise enforce participant/active-membership access and private response headers. The global authenticated-response policy adds no-store/private cache controls.
+- Private storage restricts generated object keys to a fixed 48-hex filename plus allowed extension; local Linux operations use directory descriptors and no-follow flags, reject symlinks/non-regular files, and create files with restrictive permissions. S3 objects are private API reads/writes and use server-side AES256 encryption.
+- No exploitable access or path traversal gap was established in this pass; no code change was made. The related automated tests are present but remain unexecuted because GitHub Actions jobs still terminate before runner initialization. Production remains NO-GO pending actual CI and staging evidence.
