@@ -475,3 +475,9 @@ The Hostinger VPS scaffold is still not deployed. The preflight checks configura
 - Applied the active-membership check centrally in `role_required`, covering role-scoped supplier/buyer workspaces such as rental and listing views. Dashboard and company-team routes now check membership explicitly as well.
 - Added a regression test for a logged-in buyer whose membership is deactivated before requesting dashboard and team pages.
 - Commits: `647ed6d` (authorization), `39c384e` (regression test). CI still has no runner step/log evidence; tests remain unverified.
+
+
+### Suspended-member test validity correction — 29 November 2026
+
+- The multi-endpoint private order/evidence regression now establishes a valid authenticated session first, asserts login success, then disables company membership and tests the protected reads. This avoids a false-positive/false-negative caused by the login endpoint already rejecting inactive accounts.
+- Commit: `f0caf17`. The test has not been executed yet because Actions still returns failures with no runner steps/logs.
