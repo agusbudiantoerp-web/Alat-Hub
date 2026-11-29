@@ -3804,38 +3804,61 @@ def create_app(test_config=None):
         invoice = ensure_order_invoice(order, current_user.id)
         if invoice is None:
             abort(409, description="Proforma invoice belum tersedia.")
-        existing = PaymentRecord.query.filter(
+        payment = PaymentRecord.query.filter(
             PaymentRecord.order_id == order.id,
             PaymentRecord.status.in_(("submitted", "verified"))
         ).with_for_update().first()
-        if existing:
-            if existing.method == "midtrans_snap" and existing.status == "submitted" and existing.provider_redirect_url:
-                return redirect(existing.provider_redirect_url)
-            abort(409, description="Order sudah memiliki pembayaran aktif. Selesaikan atau minta admin meninjau pembayaran tersebut.")
-        payment = PaymentRecord(order_id=order.id, submitted_by_user_id=current_user.id,
-            amount=invoice.total_amount, method="midtrans_snap",
-            transaction_reference=f"MIDTRANS-{order.id}-{secrets.token_hex(12)}",
-            status="submitted")
-        try:
+        if payment is not None:
+            if payment.method != "midtrans_snap" or payment.status != "submitted":
+                abort(409, description="Order sudah memiliki pembayaran aktif. Selesaikan atau minta admin meninjau pembayaran tersebut.")
+            if payment.provider_redirect_url:
+                return redirect(payment.provider_redirect_url)
+            # A previous provider request may have timed out after Midtrans created
+            # the transaction. Retry with the same persisted payment ID/idempotency key.
+            if not payment.provider_order_id:
+                payment.provider_order_id = f"AH-{order.id}-P{payment.id}"
+                db.session.commit()
+        else:
+            payment = PaymentRecord(order_id=order.id, submitted_by_user_id=current_user.id,
+                amount=invoice.total_amount, method="midtrans_snap",
+                transaction_reference=f"MIDTRANS-{order.id}-{secrets.token_hex(12)}",
+                provider_order_id="pending", status="submitted")
             db.session.add(payment)
             db.session.flush()
+            payment.provider_order_id = f"AH-{order.id}-P{payment.id}"
+            db.session.add(AuditLog(actor_user_id=current_user.id, event="MIDTRANS_CHECKOUT_ATTEMPT_CREATED",
+                object_type="order", object_id=order.id,
+                details=f"Payment attempt #{payment.id} persisted before contacting Midtrans."))
+            # Commit the attempt and deterministic provider order ID before network I/O.
+            # A timeout can then be retried with the same provider idempotency key.
+            db.session.commit()
+
+        try:
             checkout = payment_gateway.create_snap_checkout(
                 order_id=str(order.id), payment_id=payment.id, amount=invoice.total_amount,
                 item_name=invoice.description, customer_email=current_user.email,
                 config=app.config)
-            payment.provider_order_id = checkout["provider_order_id"]
+            if checkout.get("provider_order_id") != payment.provider_order_id:
+                raise payment_gateway.PaymentGatewayError("ID transaksi checkout tidak cocok dengan payment attempt AlatHub.")
             payment.provider_redirect_url = checkout["redirect_url"]
             payment.provider_mode = checkout["mode"]
             db.session.add(AuditLog(actor_user_id=current_user.id, event="MIDTRANS_CHECKOUT_CREATED",
                 object_type="order", object_id=order.id,
-                details=f"Checkout Midtrans dibuat untuk pembayaran #{payment.id} ({checkout['mode']})."))
+                details=f"Checkout Midtrans tersedia untuk pembayaran #{payment.id} ({checkout['mode']})."))
             db.session.commit()
         except payment_gateway.PaymentGatewayError as exc:
             db.session.rollback()
             abort(503, description=str(exc))
-        except (ValueError, IntegrityError):
-            db.session.rollback()
+        except ValueError:
+            # Invalid local checkout data must not leave a permanently active attempt.
+            payment.status = "rejected"
+            payment.reviewed_at = utcnow()
+            payment.admin_note = "Checkout tidak dibuat karena data nominal atau pelanggan tidak valid."
+            db.session.commit()
             abort(400, description="Nominal atau data checkout tidak valid. Periksa proforma invoice.")
+        except IntegrityError:
+            db.session.rollback()
+            abort(409, description="Payment attempt berubah bersamaan. Muat ulang order sebelum mencoba kembali.")
         return redirect(checkout["redirect_url"], code=303)
 
 
