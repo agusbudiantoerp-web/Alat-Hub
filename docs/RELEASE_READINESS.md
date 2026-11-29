@@ -155,3 +155,9 @@ The PostgreSQL schema acceptance script now requires Alembic revision `0025_comm
 - Operational requirement added to the Hostinger deployment guide and Indonesian runbook: schedule `expire-part-stock-reservations` every five minutes and `process-mail-outbox` every minute, then verify both on staging. These jobs do not run automatically merely because the web service is deployed.
 - No automatic refund transfer, escrow, or supplier payout is implemented. Refund-to-commission treatment remains a business-policy decision and must not be inferred by code. Manual commission receipts are bookkeeping records, not proof of automated payout.
 - This was a source/documentation audit, not runtime acceptance. CI and PostgreSQL concurrency tests remain unverified while GitHub Actions jobs fail before runner steps/logs; production remains NO-GO.
+
+### Private listing-photo membership revocation — 29 November 2026
+
+- Access review found that an unpublished/paused listing photo remained readable by any authenticated account in the owning company, even after that supplier member had been deactivated. Public photos on published listings of verified companies remain intentionally public.
+- The private-photo owner path now requires supplier role, matching company, and active membership; administrator access remains separate. Added regressions for a stale authenticated session after membership revocation and for preserving anonymous access to genuinely public listing photos.
+- Source and tests are committed. Execution remains unverified until GitHub Actions provides runner steps and test logs.
