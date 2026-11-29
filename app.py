@@ -1238,6 +1238,10 @@ def create_app(test_config=None):
         reset_ref = PasswordResetToken.query.filter_by(token_hash=token_hash).first()
         if reset_ref is None:
             abort(404)
+        # Keep the same User -> PasswordResetToken lock order as token issuance.
+        user = User.query.filter_by(id=reset_ref.user_id).with_for_update().populate_existing().first()
+        if user is None or not user.is_active or not user.company_member_active:
+            abort(404)
         reset = PasswordResetToken.query.filter_by(
             id=reset_ref.id, token_hash=token_hash
         ).with_for_update().populate_existing().first()
@@ -1245,9 +1249,6 @@ def create_app(test_config=None):
             reset is None or reset.used_at is not None
             or not is_future_utc(reset.expires_at)
         ):
-            abort(404)
-        user = User.query.filter_by(id=reset.user_id).with_for_update().populate_existing().first()
-        if user is None or not user.is_active or not user.company_member_active:
             abort(404)
         if request.method == "POST":
             password = request.form.get("password", "")
