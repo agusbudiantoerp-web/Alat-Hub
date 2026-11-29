@@ -117,3 +117,11 @@ The PostgreSQL schema acceptance script now requires Alembic revision `0025_comm
 - Added explicit active-membership checks to participant reads of order details, proforma invoices, delivery workspaces, private delivery evidence, private order documents, warranty claims, and order disputes. Admin access remains separate.
 - Added regression coverage that disables a buyer company member and verifies denial across the order workspace and private evidence/document endpoints.
 - This is application-level authorization hardening; execute the full regression suite and PostgreSQL-backed checks before production release.
+
+
+### Private RFQ and commission read authorization — 29 November 2026
+
+- RFQ conversation reads now enforce active company membership before revealing negotiation history. Previously authenticated members whose company access was deactivated are denied with HTTP 403, including GET requests.
+- Supplier commission-invoice reads now apply the same active-membership requirement; administrator access remains separate.
+- Added regression coverage for a buyer member whose access is revoked after a successful RFQ conversation.
+- Source and regression test are committed. Runtime execution remains unverified until GitHub Actions produces runner steps and test logs.
