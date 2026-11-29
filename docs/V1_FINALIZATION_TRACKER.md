@@ -260,3 +260,8 @@ Workflow run [46238997666](https://github.com/agusbudiantoerp-web/Alat-Hub/actio
 - Added workflow tests for peak confirmed occupancy, pending-request exclusion, and invalid/excessive date ranges.
 
 Validation remains pending until CI executes the full test suite on allocated runners; no release or production readiness is implied by code commits alone.
+
+
+## CI status for buyer rental availability work (29 November 2026)
+
+Workflow run [46239542305](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46239542305) for this revision again ended before any job step executed: both Python matrix jobs have no recorded steps. The rental availability workflow tests and complete regression suite therefore remain unexecuted. Treat this as runner allocation/infrastructure failure, not a successful test result or a code-level test failure.
