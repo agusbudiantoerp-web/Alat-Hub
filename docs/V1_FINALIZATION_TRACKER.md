@@ -451,3 +451,12 @@ The Hostinger VPS scaffold is still not deployed. The preflight checks configura
 - Transactional email now calls `_configured_sender()` as well; regression coverage uses CRLF injection for the outbox path.
 - Commits: `22e6f2ec209a626f496565ed0e967f415ccf29f8` (implementation), `65fcce07870c543dea5a3e9483060bfd49c4eec1` (test).
 - This is a source-level correction; CI runner/test execution remains unverified until GitHub provides runner steps and logs.
+
+
+### Email outbox concurrent idempotency — 29 November 2026
+
+- Both company and administrator email enqueue paths now share `_enqueue_email_once`.
+- The helper checks the idempotency key and inserts within a database savepoint. If a concurrent transaction wins the unique-key race, only the savepoint is rolled back; the surrounding order/notification transaction remains usable.
+- Added a regression test simulating the existence-check race and asserting the caller can still commit its unrelated audit record.
+- Commits: `fc456b0` (implementation), `faa08c7` (regression test).
+- Runtime verification remains pending; GitHub Actions runner availability is being monitored.
