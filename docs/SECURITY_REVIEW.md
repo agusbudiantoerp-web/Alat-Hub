@@ -105,3 +105,12 @@
 ## Decision
 
 **NO-GO for public production launch at this review point.** The source contains substantial authorization, tenant-scoping, audit, and state-transition controls, but CI execution, PostgreSQL concurrency validation, infrastructure provisioning, operational controls, and legal readiness are not yet verified.
+
+
+### Midtrans webhook state binding — 29 November 2026
+
+- Webhook reconciliation now checks the signed event's `status_code` against the provider status response, and when present also checks `transaction_status` and `fraud_status`. Canonical status must explicitly be IDR and gross amount must match exactly.
+- This prevents a signed but stale webhook state from being paired with a newer provider lookup and incorrectly advancing a payment.
+- Regression coverage added for mismatched provider status code, transaction status, and currency.
+- Implementation commit: `4f3b9db5b293503583689fd020aabc0e02984002`; regression commit: `02d71c6f0287d70dca8c3c20fca0d3dc9a7e8050`.
+- CI execution remains unverified because GitHub Actions jobs continue failing before runner allocation. Do not treat committed tests as passed.
