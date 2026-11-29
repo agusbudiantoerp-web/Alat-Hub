@@ -32,7 +32,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from services.contact_guard import require_platform_safe_text
 from services.private_storage import delete_private_file, read_private_file, save_private_file
 from services.malware_scan import scan_upload
-from services.mail_delivery import send_company_invitation_email, MailDeliveryError
+from services.mail_delivery import send_company_invitation_email, send_transactional_email, MailDeliveryError
 import services.payment_gateway as payment_gateway
 
 db = SQLAlchemy()
@@ -209,6 +209,71 @@ def notify_admins(title, body, target_url):
     for recipient in recipients:
         db.session.add(Notification(recipient_user_id=recipient.id, title=title,
             body=body, target_url=target_url))
+
+
+class EmailOutbox(db.Model):
+    """Durable transactional email queue; messages are sent only by an explicit worker."""
+    __tablename__ = "email_outbox"
+    id = db.Column(db.Integer, primary_key=True)
+    idempotency_key = db.Column(db.String(64), nullable=False, unique=True, index=True)
+    recipient_email = db.Column(db.String(255), nullable=False, index=True)
+    subject = db.Column(db.String(200), nullable=False)
+    body = db.Column(db.Text, nullable=False)
+    status = db.Column(db.String(16), nullable=False, default="pending", index=True)
+    attempt_count = db.Column(db.Integer, nullable=False, default=0)
+    next_attempt_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow, index=True)
+    sent_at = db.Column(db.DateTime(timezone=True))
+    last_error = db.Column(db.String(300), nullable=False, default="")
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+    __table_args__ = (
+        db.CheckConstraint("status IN ('pending','retry','sent','dead')", name="ck_email_outbox_status"),
+        db.CheckConstraint("attempt_count >= 0", name="ck_email_outbox_attempts"),
+        db.Index("ix_email_outbox_due", "status", "next_attempt_at", "id"),
+    )
+
+
+def enqueue_company_email(company_id, event_key, subject, message, target_path):
+    """Enqueue one idempotent transactional email per active company member."""
+    if not target_path.startswith("/") or target_path.startswith("//"):
+        raise ValueError("Transactional email target must be an internal path.")
+    try:
+        safe_subject = require_platform_safe_text(str(subject or "").strip())
+        safe_message = require_platform_safe_text(str(message or "").strip())
+    except ValueError:
+        safe_subject = "Pembaruan transaksi AlatHub"
+        safe_message = "Ada pembaruan transaksi. Silakan masuk ke AlatHub untuk melihat detailnya."
+    body = safe_message[:5000] + "
+
+Buka AlatHub: " + request.url_root.rstrip("/") + target_path
+    recipients = User.query.filter_by(company_id=company_id, is_active=True, company_member_active=True).all()
+    for recipient in recipients:
+        digest = hashlib.sha256(f"{event_key}:{recipient.id}".encode("utf-8")).hexdigest()
+        if not EmailOutbox.query.filter_by(idempotency_key=digest).first():
+            db.session.add(EmailOutbox(idempotency_key=digest, recipient_email=recipient.email,
+                subject=safe_subject[:200], body=body))
+
+
+def enqueue_admin_email(event_key, subject, message, target_path):
+    """Queue operational alerts to active platform administrators."""
+    if not target_path.startswith("/") or target_path.startswith("//"):
+        raise ValueError("Transactional email target must be an internal path.")
+    try:
+        safe_subject = require_platform_safe_text(str(subject or "").strip())
+        safe_message = require_platform_safe_text(str(message or "").strip())
+    except ValueError:
+        safe_subject = "Pembaruan operasional AlatHub"
+        safe_message = "Ada pembaruan operasional. Silakan masuk ke AlatHub."
+    body = safe_message[:5000] + "
+
+Buka AlatHub: " + request.url_root.rstrip("/") + target_path
+    recipients = User.query.filter_by(role="admin", is_active=True, company_member_active=True).all()
+    for recipient in recipients:
+        digest = hashlib.sha256(f"{event_key}:{recipient.id}".encode("utf-8")).hexdigest()
+        if not EmailOutbox.query.filter_by(idempotency_key=digest).first():
+            db.session.add(EmailOutbox(idempotency_key=digest, recipient_email=recipient.email,
+                subject=safe_subject[:200], body=body))
+
+
 
 
 class Listing(db.Model):
@@ -2913,6 +2978,14 @@ def create_app(test_config=None):
         notify_company(order.supplier_company_id, "Penawaran diterima",
             f"Buyer menerima penawaran untuk RFQ: {rfq.title}. Order #{order.id} telah dibuat.",
             url_for("order_detail", order_id=order.id))
+        enqueue_company_email(order.supplier_company_id, f"order-created:{order.id}",
+            f"Order baru AlatHub #{order.id}",
+            f"Penawaran Anda diterima buyer. Order #{order.id} telah dibuat untuk RFQ {rfq.title}.",
+            url_for("order_detail", order_id=order.id))
+        enqueue_company_email(order.buyer_company_id, f"order-created-buyer:{order.id}",
+            f"Order Anda dibuat · AlatHub #{order.id}",
+            f"Order #{order.id} berhasil dibuat setelah penawaran diterima. Periksa proforma invoice dan tahapan berikutnya.",
+            url_for("order_detail", order_id=order.id))
         db.session.commit()
         flash("Order dan proforma invoice tercatat. Pembayaran masih diverifikasi manual; payment gateway dan escrow belum aktif.")
         return redirect(url_for("dashboard"))
@@ -2947,6 +3020,10 @@ def create_app(test_config=None):
         notify_company(recipient_company_id, "Pesan order baru",
             f"Anda menerima pesan baru pada order #{order.id}.",
             url_for("order_detail", order_id=order.id), exclude_user_id=current_user.id)
+        enqueue_company_email(recipient_company_id, f"order-message:{message.id}",
+            f"Pesan baru · Order AlatHub #{order.id}",
+            f"Perusahaan Anda menerima pesan baru pada percakapan order #{order.id}. Masuk ke AlatHub untuk membaca pesan secara aman.",
+            url_for("order_detail", order_id=order.id))
         db.session.commit()
         flash("Pesan tersimpan pada percakapan order AlatHub.")
         return redirect(url_for("order_detail", order_id=order.id))
@@ -3094,6 +3171,14 @@ def create_app(test_config=None):
             notify_company(order.supplier_company_id, "Pembayaran order terkonfirmasi",
                 f"Pembayaran order #{order.id} telah dikonfirmasi oleh Midtrans.",
                 url_for("order_detail", order_id=order.id))
+            enqueue_company_email(order.buyer_company_id, f"midtrans-paid:{payment.id}:buyer",
+                f"Pembayaran berhasil · AlatHub #{order.id}",
+                f"Midtrans telah mengonfirmasi pembayaran order #{order.id}.",
+                url_for("order_detail", order_id=order.id))
+            enqueue_company_email(order.supplier_company_id, f"midtrans-paid:{payment.id}:supplier",
+                f"Pembayaran diterima · AlatHub #{order.id}",
+                f"Pembayaran order #{order.id} telah dikonfirmasi oleh Midtrans.",
+                url_for("order_detail", order_id=order.id))
         elif terminal_failure and payment.status == "submitted":
             payment.status = "rejected"
             payment.reviewed_at = utcnow()
@@ -3103,6 +3188,10 @@ def create_app(test_config=None):
                 details=f"Pembayaran Midtrans #{payment.id} tidak selesai: {provider_transaction_status}."))
             notify_company(order.buyer_company_id, "Pembayaran tidak selesai",
                 f"Checkout Midtrans order #{order.id} berakhir ({provider_transaction_status}). Anda dapat memulai checkout baru atau memakai transfer manual.",
+                url_for("order_detail", order_id=order.id))
+            enqueue_company_email(order.buyer_company_id, f"midtrans-failed:{payment.id}",
+                f"Checkout tidak selesai · AlatHub #{order.id}",
+                f"Checkout Midtrans order #{order.id} berakhir dengan status {provider_transaction_status}. Anda dapat mencoba checkout kembali atau menggunakan transfer manual.",
                 url_for("order_detail", order_id=order.id))
         elif payment.status != "submitted":
             event.processing_result = "ignored_terminal"
@@ -3159,6 +3248,13 @@ def create_app(test_config=None):
                 f"Buyer mengirim konfirmasi pembayaran order #{order.id}.", url_for("admin_payments"))
             notify_company(order.supplier_company_id, "Konfirmasi pembayaran dikirim",
                 f"Pembayaran order #{order.id} menunggu verifikasi admin.", url_for("order_detail", order_id=order.id))
+            enqueue_admin_email(f"manual-payment:{payment.id}", f"Konfirmasi pembayaran baru · Order #{order.id}",
+                f"Buyer mengirim konfirmasi transfer manual untuk order #{order.id}. Silakan periksa bukti dan verifikasi melalui control center.",
+                url_for("admin_payments"))
+            enqueue_company_email(order.supplier_company_id, f"manual-payment:{payment.id}:supplier",
+                f"Pembayaran diajukan · Order #{order.id}",
+                f"Buyer mengirim konfirmasi pembayaran untuk order #{order.id}. Pembayaran menunggu pemeriksaan admin.",
+                url_for("order_detail", order_id=order.id))
             db.session.commit()
         except IntegrityError:
             db.session.rollback()
@@ -3578,6 +3674,10 @@ def create_app(test_config=None):
                     url_for("order_detail", order_id=order.id))
         notify_company(other_company_id, "Status order diperbarui",
             f"Order #{order.id}: {previous} → {target}" + (f". Catatan: {reason}" if reason else ""),
+            url_for("order_detail", order_id=order.id))
+        enqueue_company_email(other_company_id, f"order-status:{order.id}:{target}",
+            f"Status order berubah · AlatHub #{order.id}",
+            f"Status order #{order.id} berubah dari {previous} menjadi {target}." + (f" Catatan: {reason}" if reason else ""),
             url_for("order_detail", order_id=order.id))
         db.session.commit()
         flash("Status order diperbarui.")
@@ -4404,6 +4504,46 @@ def create_app(test_config=None):
         db.session.add_all([organization, administrator])
         db.session.commit()
         click.echo("Akun administrator berhasil dibuat.")
+
+
+    @app.cli.command("process-mail-outbox")
+    @click.option("--limit", default=50, type=click.IntRange(1, 200), show_default=True)
+    def process_mail_outbox_command(limit):
+        """Deliver due transactional emails; retry transient SMTP errors safely."""
+        delivered = 0
+        failed = 0
+        pending = EmailOutbox.query.filter(
+            EmailOutbox.status.in_(("pending", "retry")),
+            EmailOutbox.next_attempt_at <= utcnow(),
+        ).order_by(EmailOutbox.id.asc()).limit(limit).all()
+        for queued in pending:
+            row = EmailOutbox.query.filter_by(id=queued.id).with_for_update().populate_existing().first()
+            if row is None or row.status not in ("pending", "retry") or row.next_attempt_at > utcnow():
+                db.session.rollback()
+                continue
+            try:
+                sent = send_transactional_email(row.recipient_email, row.subject, row.body)
+                if not sent:
+                    db.session.rollback()
+                    click.echo("SMTP belum dikonfigurasi; antrean email dipertahankan tanpa perubahan.")
+                    break
+                row.status = "sent"
+                row.sent_at = utcnow()
+                row.attempt_count += 1
+                row.last_error = ""
+                db.session.commit()
+                delivered += 1
+            except MailDeliveryError:
+                row.attempt_count += 1
+                row.last_error = "SMTP delivery failed."
+                if row.attempt_count >= 8:
+                    row.status = "dead"
+                else:
+                    row.status = "retry"
+                    row.next_attempt_at = utcnow() + timedelta(minutes=min(1440, 5 * (2 ** (row.attempt_count - 1))))
+                db.session.commit()
+                failed += 1
+        click.echo(f"Email terkirim: {delivered}; gagal/ditunda: {failed}; diperiksa: {len(pending)}.")
 
     @app.cli.command("init-db")
     def init_db_command():
