@@ -816,6 +816,9 @@ class DisputeMessage(db.Model):
     author_company_id = db.Column(db.Integer, db.ForeignKey("company.id"), index=True)
     body = db.Column(db.String(3000), nullable=False)
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+    __table_args__ = (db.CheckConstraint("length(trim(body)) > 0", name="ck_dispute_message_body_nonempty"),)
+
+
 class AuditLog(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     actor_user_id = db.Column(db.Integer, db.ForeignKey("user.id"))
