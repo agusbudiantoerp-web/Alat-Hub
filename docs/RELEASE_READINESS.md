@@ -125,3 +125,10 @@ The PostgreSQL schema acceptance script now requires Alembic revision `0025_comm
 - Supplier commission-invoice reads now apply the same active-membership requirement; administrator access remains separate.
 - Added regression coverage for a buyer member whose access is revoked after a successful RFQ conversation.
 - Source and regression test are committed. Runtime execution remains unverified until GitHub Actions produces runner steps and test logs.
+
+
+### Company-member read boundary extension — 29 November 2026
+
+- The shared role-based route decorator now rejects inactive buyer/supplier company members before rendering tenant pages. Dashboard and company-team reads also enforce the active-membership guard explicitly.
+- Added regression coverage proving a previously authenticated member cannot read the dashboard or company team after membership deactivation.
+- This closes a broader tenant-read gap beyond transactional documents and conversations. Full regression and PostgreSQL verification remain pending CI runner execution.
