@@ -31,6 +31,19 @@ def _s3_config(config):
     return None
 
 
+
+def _local_private_directory(config, *, create=True) -> Path:
+    """Resolve a local private directory without following a configured symlink."""
+    directory = Path(config["PRIVATE_UPLOAD_DIR"])
+    if create:
+        directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if directory.is_symlink() or not directory.is_dir():
+        raise RuntimeError("Direktori penyimpanan privat tidak aman.")
+    # Keep permissions restrictive even when the directory already existed.
+    os.chmod(directory, 0o700)
+    return directory
+
+
 def save_private_file(storage_name: str, content: bytes, config) -> None:
     storage_name = _validate_storage_name(storage_name)
     settings = _s3_config(config)
@@ -47,11 +60,7 @@ def save_private_file(storage_name: str, content: bytes, config) -> None:
         )
         return
 
-    directory = Path(config["PRIVATE_UPLOAD_DIR"])
-    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-    # Local storage is intended for development and must remain private even
-    # when the process umask is permissive or the directory already existed.
-    os.chmod(directory, 0o700)
+    directory = _local_private_directory(config)
     destination = directory / storage_name
     descriptor = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(descriptor, "wb") as target:
@@ -72,8 +81,11 @@ def delete_private_file(storage_name: str, config) -> None:
         client.delete_object(Bucket=settings["bucket"], Key=storage_name)
         return
 
-    path = Path(config["PRIVATE_UPLOAD_DIR"]) / storage_name
+    directory = _local_private_directory(config, create=False)
+    path = directory / storage_name
     try:
+        if path.is_symlink():
+            raise RuntimeError("Objek penyimpanan privat tidak boleh berupa symbolic link.")
         path.unlink()
     except FileNotFoundError:
         pass
@@ -92,7 +104,8 @@ def read_private_file(storage_name: str, config) -> bytes:
         response = client.get_object(Bucket=settings["bucket"], Key=storage_name)
         return response["Body"].read()
 
-    path = Path(config["PRIVATE_UPLOAD_DIR"]) / storage_name
-    if not path.is_file():
+    directory = _local_private_directory(config, create=False)
+    path = directory / storage_name
+    if path.is_symlink() or not path.is_file():
         raise FileNotFoundError(storage_name)
     return path.read_bytes()
