@@ -163,3 +163,15 @@ Activation requirements: set `MIDTRANS_SERVER_KEY` and `MIDTRANS_MODE`, configur
 ## CI runner allocation status (29 November 2026)
 
 The Midtrans integration commit `342b47a3939304d92dd7dc8287a765c10d6a1195` triggered workflow run `46236686951`. Both Python jobs terminated before runner allocation (`runner_id=0`, zero steps). A retry was requested, but until GitHub assigns a runner there is no executed pytest or migration result. Treat this as an infrastructure blocker, not a code test pass or a code test failure.
+
+
+## Transactional email outbox (29 November 2026)
+
+Committed to `main`:
+- Migration `0016_transactional_email_outbox` adds a durable queue with unique idempotency keys, attempt counters, due timestamps, sent/dead states and operational error notes. It does not alter existing accounts or company data.
+- Order creation, order messages, order status changes, manual payment submission, and Midtrans paid/failed events enqueue transactional notices to the relevant company members; manual payment alerts also go to platform administrators.
+- Delivery runs separately through `flask --app wsgi process-mail-outbox --limit 50`. The worker leaves queued records untouched when SMTP is not configured and retries SMTP failures with exponential backoff up to eight attempts.
+- SMTP delivery uses STARTTLS by default or explicit SMTP SSL, and no SMTP credentials are stored in Git.
+- Workflow tests cover idempotent enqueue, successful worker delivery and preservation of pending messages when SMTP is not configured.
+
+Production operations: configure SMTP credentials in the deployment secret store and schedule the worker (for example every minute) only after SMTP acceptance. The web request never waits on SMTP delivery. CI and real SMTP delivery remain unvalidated until runners and deployment credentials are available.
