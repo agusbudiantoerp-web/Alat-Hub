@@ -578,3 +578,11 @@ The Hostinger VPS scaffold is still not deployed. The preflight checks configura
 - Dispute creation and admin resolution serialize through the parent Order before changing dispute state. Message writes lock the Order then the Dispute; company participants are restricted to the buyer/supplier companies and permitted active company roles. Admin messages are separately attributed, and notifications are sent to the opposing company/admin queue without including message bodies in notification text.
 - Closed disputes reject further message writes; resolution/rejection requires a non-empty admin note; status changes are audit-logged. Completion is blocked while an order has an open or under-review dispute. Admin queue is role-guarded and limits the active queue to 300 records; admin views can access dispute details as platform support.
 - No concrete tenant-boundary or lifecycle defect was established in this source review; no speculative code change was made. Automated dispute workflow and PostgreSQL locking tests remain unverified until CI jobs actually execute.
+
+
+### Authentication input bounds — 30 November 2026
+
+- Source review found registration, login, and company-invitation acceptance accepted unbounded password field lengths (subject only to the global request-body cap). Oversized inputs can impose avoidable parsing and password-hash/check work.
+- Added a shared 256-character maximum. Registration and invitation acceptance reject longer values before password hashing or account creation; login rejects them before database lookup/password verification. Browser form fields also advertise the same maximum; the server remains authoritative.
+- Added three regression tests covering oversized registration, login, and invitation passwords, including assertions that no account is created and the invitation remains pending.
+- Changes integrated in commits `7f1befa` (tests) and `7fcaefa` (application). These tests are committed but not yet executed; CI runner availability remains a release blocker.
