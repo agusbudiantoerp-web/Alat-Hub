@@ -342,6 +342,7 @@ class RentalBooking(db.Model):
     supplier_note = db.Column(db.String(1000), nullable=False, default="")
     daily_rate = db.Column(db.Numeric(18, 2))
     pricing_period = db.Column(db.String(12), nullable=False, default="daily")
+    cancellation_reason = db.Column(db.String(1000), nullable=False, default="")
     mobilization_fee = db.Column(db.Numeric(18, 2), nullable=False, default=0)
     demobilization_fee = db.Column(db.Numeric(18, 2), nullable=False, default=0)
     overtime_hourly_rate = db.Column(db.Numeric(18, 2))
@@ -1264,7 +1265,8 @@ def create_app(test_config=None):
         {% if row.handover_at %}<p>Serah-terima: {{ row.handover_at }} · {{ row.handover_notes }}</p>{% endif %}
         {% if row.returned_at %}<p>Pengembalian: {{ row.returned_at }} · {{ row.return_notes }}</p>{% endif %}
         {% if row.status in ['requested','confirmed'] and row.start_date > today %}
-        <form method="post" action="/rental-bookings/{{ row.id }}/cancel"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="secondary">Batalkan permintaan / booking</button></form>{% endif %}
+        <form method="post" action="/rental-bookings/{{ row.id }}/cancel"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Alasan pembatalan (wajib)</label><textarea name="cancellation_reason" maxlength="1000" required></textarea><button class="secondary">Batalkan permintaan / booking</button></form>{% endif %}
+        {% if row.cancellation_reason %}<p>Alasan pembatalan: {{ row.cancellation_reason }}</p>{% endif %}
         {% if row.supplier_note %}<p>Catatan supplier: {{ row.supplier_note }}</p>{% endif %}</article>
         {% else %}<p>Belum ada permintaan rental.</p>{% endfor %}</section>""", rows=rows, today=date.today())
 
@@ -1281,9 +1283,17 @@ def create_app(test_config=None):
             abort(404)
         if booking.status not in ("requested", "confirmed") or booking.start_date <= date.today():
             abort(409, description="Booking hanya dapat dibatalkan sebelum tanggal mulai.")
+        try:
+            reason = bounded_platform_text(request.form.get("cancellation_reason"), "Alasan pembatalan", 1000, required=True)
+        except ValueError as exc:
+            abort(400, description=str(exc))
+        if not reason:
+            abort(400, description="Alasan pembatalan wajib diisi.")
+        booking.cancellation_reason = reason
         booking.status = "cancelled"
-        db.session.add(AuditLog(actor_user_id=current_user.id, event="RENTAL_BOOKING_CANCELLED", object_type="rental_booking", object_id=booking.id))
-        notify_company(listing.company_id, "Booking rental dibatalkan", f"Permintaan rental listing {listing.title} dibatalkan buyer.", url_for("supplier_rentals"))
+        db.session.add(AuditLog(actor_user_id=current_user.id, event="RENTAL_BOOKING_CANCELLED", object_type="rental_booking", object_id=booking.id,
+            details=f"Buyer membatalkan booking #{booking.id}: {reason}"))
+        notify_company(listing.company_id, "Booking rental dibatalkan buyer", f"Permintaan rental listing {listing.title} dibatalkan buyer. Alasan: {reason}", url_for("supplier_rentals"))
         db.session.commit()
         flash("Permintaan / booking rental dibatalkan.")
         return redirect(url_for("rental_bookings"))
@@ -1312,7 +1322,7 @@ def create_app(test_config=None):
         <p>Operator: {{ 'Termasuk' if row.operator_included else 'Tidak termasuk' }} · BBM: {{ 'Termasuk' if row.fuel_included else 'Tidak termasuk' }}{% if row.overtime_hourly_rate %} · Lembur/jam: Rp {{ row.overtime_hourly_rate }}{% endif %}</p><p>Ketentuan: {{ row.contract_terms }}</p>
         {% if not row.handover_at %}<form method="post" action="/supplier/rentals/{{ row.id }}/decision"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Catatan serah-terima unit</label><textarea name="handover_notes" maxlength="1500" required></textarea><button name="decision" value="handover">Catat serah-terima</button></form>
         {% else %}<p>Serah-terima: {{ row.handover_at }} · {{ row.handover_notes }}</p><form method="post" action="/supplier/rentals/{{ row.id }}/decision"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Catatan pengembalian dan kondisi unit</label><textarea name="return_notes" maxlength="1500" required></textarea><button name="decision" value="complete">Catat pengembalian & selesaikan</button></form>{% endif %}{% if row.status == 'confirmed' and row.start_date > today and not row.handover_at %}<form method="post" action="/supplier/rentals/{{ row.id }}/decision"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Alasan pembatalan oleh supplier</label><textarea name="supplier_note" maxlength="1000" required></textarea><button class="secondary" name="decision" value="cancel">Batalkan booking sebelum mulai</button></form>{% endif %}{% endif %}
-        {% if row.supplier_note %}<p>Catatan supplier: {{ row.supplier_note }}</p>{% endif %}{% if row.returned_at %}<p>Dikembalikan: {{ row.returned_at }} · {{ row.return_notes }}</p>{% endif %}</article>
+        {% if row.cancellation_reason %}<p>Alasan pembatalan buyer: {{ row.cancellation_reason }}</p>{% endif %}{% if row.supplier_note %}<p>Catatan supplier: {{ row.supplier_note }}</p>{% endif %}{% if row.returned_at %}<p>Dikembalikan: {{ row.returned_at }} · {{ row.return_notes }}</p>{% endif %}</article>
         {% else %}<p>Belum ada permintaan rental.</p>{% endfor %}</section>""", rows=rows)
 
 
