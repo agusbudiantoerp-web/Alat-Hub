@@ -481,3 +481,11 @@ The Hostinger VPS scaffold is still not deployed. The preflight checks configura
 
 - The multi-endpoint private order/evidence regression now establishes a valid authenticated session first, asserts login success, then disables company membership and tests the protected reads. This avoids a false-positive/false-negative caused by the login endpoint already rejecting inactive accounts.
 - Commit: `f0caf17`. The test has not been executed yet because Actions still returns failures with no runner steps/logs.
+
+
+### Delivery evidence and notification access follow-up — 29 November 2026
+
+- Added active-membership enforcement to delivery-evidence upload before file processing. A stale authenticated session cannot add delivery proof after its company membership is revoked.
+- Added the same guard to notification listing and read-state endpoints, while preserving logout access.
+- Extended tests for delivery upload (403), notification listing (403), and mark-all-read (403) after membership revocation.
+- Commits: `4449c13` (application), `afc28c3` (tests). Runtime verification is still blocked by GitHub Actions runs that terminate without step/log data.
