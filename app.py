@@ -3071,11 +3071,13 @@ def create_app(test_config=None):
             abort(409, description="Nominal provider tidak sama dengan proforma invoice AlatHub.")
         if PaymentGatewayEvent.query.filter_by(event_key=event_key).first():
             return {"ok": True, "duplicate": True}, 200
+        provider_transaction_status = str(canonical.get("transaction_status") or "unknown").lower()
         paid = payment_gateway.provider_status_is_paid(canonical)
-        result = "paid" if paid else "not_paid"
+        terminal_failure = provider_transaction_status in {"expire", "cancel", "deny", "failure"}
+        result = "paid" if paid else ("terminal_failure" if terminal_failure else "not_paid")
         event = PaymentGatewayEvent(event_key=event_key, payment_id=payment.id,
             provider_order_id=provider_order_id,
-            provider_status=str(canonical.get("transaction_status") or "unknown")[:40],
+            provider_status=provider_transaction_status[:40],
             processing_result=result)
         db.session.add(event)
         if paid and payment.status == "submitted":
@@ -3091,6 +3093,16 @@ def create_app(test_config=None):
                 url_for("order_detail", order_id=order.id))
             notify_company(order.supplier_company_id, "Pembayaran order terkonfirmasi",
                 f"Pembayaran order #{order.id} telah dikonfirmasi oleh Midtrans.",
+                url_for("order_detail", order_id=order.id))
+        elif terminal_failure and payment.status == "submitted":
+            payment.status = "rejected"
+            payment.reviewed_at = utcnow()
+            payment.admin_note = f"Transaksi Midtrans berakhir dengan status {provider_transaction_status}."
+            db.session.add(AuditLog(actor_user_id=None, event="MIDTRANS_PAYMENT_NOT_COMPLETED",
+                object_type="order", object_id=order.id,
+                details=f"Pembayaran Midtrans #{payment.id} tidak selesai: {provider_transaction_status}."))
+            notify_company(order.buyer_company_id, "Pembayaran tidak selesai",
+                f"Checkout Midtrans order #{order.id} berakhir ({provider_transaction_status}). Anda dapat memulai checkout baru atau memakai transfer manual.",
                 url_for("order_detail", order_id=order.id))
         elif payment.status != "submitted":
             event.processing_result = "ignored_terminal"
