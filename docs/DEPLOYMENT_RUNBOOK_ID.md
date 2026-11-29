@@ -189,3 +189,14 @@ Setelah staging acceptance, konfigurasi cron Hostinger untuk dua CLI job berikut
 ```
 
 Job pertama mengembalikan stok dan membatalkan order spare part yang belum dibayar setelah 24 jam; payment berstatus submitted/verified tidak dilepas. Job kedua mengirim transactional email dari outbox dengan retry. Sesuaikan path checkout dengan server aktual. Verifikasi kedua perintah secara manual pada staging sebelum mengaktifkan cron produksi.
+
+
+## Semantik pengiriman email transaksional
+
+Worker outbox memakai row-level lock PostgreSQL untuk mencegah dua worker normal mengirim baris antrean yang sama secara bersamaan. Tetap gunakan PostgreSQL untuk produksi; jangan menjalankan beberapa worker terhadap SQLite dengan asumsi locking setara. Pengiriman SMTP bersifat **at-least-once**, bukan exactly-once: jika SMTP telah menerima email tetapi proses mati sebelum status `sent` tersimpan ke database, siklus berikutnya dapat mengirim ulang email tersebut. Pantau email duplikat dan kegagalan worker; jangan menjanjikan exactly-once. Jika kebutuhan bisnis mensyaratkan deduplikasi lintas crash, gunakan provider email API yang mendukung idempotency key dan uji perilakunya.
+
+Acceptance staging sebelum cron diaktifkan:
+- Jalankan dua proses worker bersamaan terhadap satu baris due pada PostgreSQL; pastikan row lock membuat hanya satu worker normal yang mengirim.
+- Simulasikan SMTP menerima pesan lalu proses worker berhenti sebelum commit; dokumentasikan bahwa pengiriman ulang dapat terjadi dan pastikan template/email tetap aman bila diterima dua kali.
+- Uji retry/backoff sampai dead-letter dan admin manual retry; pastikan audit event tercatat.
+- Pastikan SMTP tidak dikonfigurasi tidak mengubah status atau attempt counter.
