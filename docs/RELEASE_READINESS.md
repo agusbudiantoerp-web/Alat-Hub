@@ -63,3 +63,8 @@ Perubahan source selanjutnya dapat terus diintegrasikan ke `main`, tetapi status
 ### Payment reconciliation update — 29 November 2026
 
 Midtrans webhook matching was tightened: signed event status code must match the canonical provider status response; supplied transaction/fraud status fields must also match; canonical currency must be IDR and gross amount must match exactly. Regression tests are committed. The latest code still requires active GitHub Actions runner allocation and sandbox merchant acceptance; production payment is not approved.
+
+
+### Latest payment hardening — 29 November 2026
+
+Midtrans adapter now rejects non-object provider responses, non-string tokens/redirect URLs, cross-environment Snap hosts, nonstandard ports, URL userinfo/fragments, and status responses with a mismatched transaction ID. Strict webhook-to-canonical status matching is also in place. Regression tests are committed but remain unverified until Actions executes on a runner.
