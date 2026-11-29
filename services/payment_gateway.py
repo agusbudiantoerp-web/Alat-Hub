@@ -142,7 +142,7 @@ def notification_matches_provider(notification: dict, provider_status: dict) -> 
 
 def provider_status_is_paid(status: dict) -> bool:
     """Accept only provider-confirmed final successful statuses for IDR."""
-    if not isinstance(status, dict) or status.get("currency") not in (None, "IDR"):
+    if not isinstance(status, dict) or status.get("currency") != "IDR":
         return False
     transaction_status = str(status.get("transaction_status") or "").lower()
     if transaction_status == "settlement":
