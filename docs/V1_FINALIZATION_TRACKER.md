@@ -317,3 +317,11 @@ CI retry for dispute discussion revision
 - Periode parsial dibulatkan ke atas; estimasi buyer menampilkan durasi aktual, jumlah periode tagih, tarif dasar, mobilisasi, dan demobilisasi. Booking lama tetap kompatibel dengan default harian.
 - Notifikasi konfirmasi dan halaman supplier/buyer menampilkan unit periode tarif yang sama. Migration 0022 menambahkan kolom dengan default daily dan check constraint; booking lama tetap memakai tarif harian.
 - Regression test mengubah skenario enam hari menjadi tarif mingguan dan memeriksa estimasi satu periode untuk dua unit. Validasi penuh tetap menunggu CI runner dan PostgreSQL staging yang benar-benar mengeksekusi test.
+
+
+## Alasan pembatalan rental oleh buyer (29 November 2026)
+
+- Buyer Owner/Admin/Procurement wajib mengisi alasan sebelum membatalkan permintaan atau booking rental yang belum dimulai.
+- Alasan disimpan pada booking, dicatat dalam audit event, dikirim ke supplier melalui notifikasi, dan terlihat pada workspace kedua pihak. Permintaan pembatalan tanpa alasan ditolak.
+- Migration 0023 menambah kolom nullable secara backward-compatible melalui default string kosong; booking lama dan data existing tetap dipertahankan.
+- Regression test mencakup validasi alasan wajib, status cancelled, audit, notifikasi supplier, dan tampilan alasan pada workspace supplier. Validasi penuh tetap menunggu runner CI dan PostgreSQL staging yang benar-benar menjalankan suite.
