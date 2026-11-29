@@ -5980,3 +5980,26 @@ def test_supplier_cannot_cancel_rental_after_handover_or_start(client, app):
     assert response.status_code == 409
     with app.app_context():
         assert db.session.get(RentalBooking, booking_id).status == "confirmed"
+
+
+def test_unverified_company_dashboards_explain_verification_gate(client, app):
+    register(client, "buyer", "pending-dashboard-buyer@company.test", "PT Pending Dashboard Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="pending-dashboard-buyer@company.test").one()
+        assert buyer.company.verification_status == "pending"
+    buyer_dashboard = client.get("/dashboard")
+    assert buyer_dashboard.status_code == 200
+    assert b"Verifikasi perusahaan sedang diproses" in buyer_dashboard.data
+    assert b'href="/buyer/rfq/new"' not in buyer_dashboard.data
+    assert client.get("/buyer/rfq/new").status_code == 403
+
+    client.post("/logout")
+    register(client, "supplier", "pending-dashboard-supplier@company.test", "PT Pending Dashboard Supplier")
+    with app.app_context():
+        supplier = User.query.filter_by(email="pending-dashboard-supplier@company.test").one()
+        assert supplier.company.verification_status == "pending"
+    supplier_dashboard = client.get("/dashboard")
+    assert supplier_dashboard.status_code == 200
+    assert b"Verifikasi perusahaan sedang diproses" in supplier_dashboard.data
+    assert b'href="/supplier/listing/new"' not in supplier_dashboard.data
+    assert client.get("/supplier/listing/new").status_code == 403
