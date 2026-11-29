@@ -28,9 +28,10 @@ required_tables = {
     "company_invitation",
     "rental_booking",
     "commission_ledger",
+    "password_reset_token",
     "alembic_version",
 }
-required_user_columns = {"company_role", "company_member_active"}
+required_user_columns = {"company_role", "company_member_active", "auth_version"}
 required_payment_columns = {"provider_order_id", "provider_redirect_url", "provider_mode", "paid_at"}
 required_inventory_reservation_columns = {"order_id", "quote_item_id", "listing_id", "quantity", "status", "created_at", "released_at", "expires_at"}
 required_quote_item_columns = {"listing_id"}
@@ -55,6 +56,7 @@ required_indexes = {
     },
     "rental_booking": {"ix_rental_booking_listing_dates_status"},
     "commission_ledger": {"uq_commission_paid_reference_normalized"},
+    "password_reset_token": {"ix_password_reset_token_user_id", "ix_password_reset_token_token_hash", "ix_password_reset_token_expires_at", "ix_password_reset_user_active"},
 }
 
 with engine.connect() as connection:
@@ -135,10 +137,10 @@ with engine.connect() as connection:
         raise SystemExit("Missing rental pricing-period constraint.")
 
     revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    if revision != "0025_commission_receipt_reference_guard":
+    if revision != "0026_password_reset_tokens":
         raise SystemExit(f"Unexpected Alembic revision: {revision!r}")
 
 print("PostgreSQL migration schema check: PASS")
 print(f"Alembic revision: {revision}")
 print(f"Verified tables: {', '.join(sorted(required_tables - {'alembic_version'}))}")
-print("Verified company-member, rental contract/handover and pricing periods, Midtrans payment/webhook, transactional email outbox, spare-part reservations, stock-adjustment ledger, dispute discussion, private delivery and rental evidence, and unique paid commission receipt references, plus required indexes.")
+print("Verified company-member, rental contract/handover and pricing periods, Midtrans payment/webhook, transactional email outbox, single-use password recovery tokens and session versioning, spare-part reservations, stock-adjustment ledger, dispute discussion, private delivery and rental evidence, and unique paid commission receipt references, plus required indexes.")
