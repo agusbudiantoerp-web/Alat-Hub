@@ -293,3 +293,8 @@ Tracking issue: [#3 — GitHub Actions runner allocation release blocker](https:
 - Supplier baru harus menunggu keputusan admin di **Admin Control Center → Antrean verifikasi perusahaan** (`/admin/verifications`). Listing supplier tidak dapat dipublikasikan sebelum perusahaan berstatus `verified`.
 - Perusahaan yang dibuat bersamaan dengan bootstrap akun administrator melalui perintah `create-admin` berstatus `verified` secara sengaja agar akun operasional admin dapat digunakan. Perusahaan admin tersebut bukan pengajuan supplier dan tidak perlu di-approve melalui antrean supplier.
 - Jangan mengubah status perusahaan lama secara massal. Jika perusahaan yang sudah ada perlu diperiksa ulang, admin harus melakukan review terpisah berdasarkan dokumen dan identitas perusahaan.
+
+
+### Revisi informasi pengiriman
+
+Supplier dapat memperbarui ekspedisi, referensi surat jalan, dan estimasi tiba selama barang belum ditandai tiba. Setiap revisi wajib disertai alasan, tercatat pada riwayat dan audit, serta memberi notifikasi kepada buyer. Setelah barang tiba atau penerimaan dicatat, data pengiriman dikunci.
