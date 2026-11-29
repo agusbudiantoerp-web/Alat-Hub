@@ -95,7 +95,7 @@ def test_checkout_rejects_invalid_order_and_missing_provider_secret():
 
 def test_notification_must_match_canonical_provider_status():
     from services.payment_gateway import notification_matches_provider
-    webhook = {"order_id":"AH-17-P4","gross_amount":"10000.00"}
+    webhook = {"order_id":"AH-17-P4","gross_amount":"10000.00","transaction_status":"settlement"}
     status = {"order_id":"AH-17-P4","gross_amount":"10000.00","transaction_status":"settlement","currency":"IDR"}
     assert notification_matches_provider(webhook, status)
     status["gross_amount"] = "9999.00"
@@ -113,7 +113,10 @@ def test_notification_status_must_match_canonical_provider_state():
         "status_code": "201", "transaction_status": "pending", "currency": "IDR",
     }
     assert not notification_matches_provider(webhook, canonical)
+    missing_state = dict(webhook)
+    missing_state.pop("transaction_status")
     canonical["status_code"] = "200"
+    assert not notification_matches_provider(missing_state, canonical)
     assert not notification_matches_provider(webhook, canonical)
     canonical["transaction_status"] = "settlement"
     assert notification_matches_provider(webhook, canonical)
