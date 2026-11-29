@@ -5005,3 +5005,36 @@ def test_transactional_email_outbox_keeps_queue_when_smtp_not_configured(client,
         queued = EmailOutbox.query.filter_by(recipient_email="outbox-pending@company.test").one()
         assert queued.status == "pending"
         assert queued.attempt_count == 0
+
+
+
+def test_admin_can_inspect_and_retry_dead_transactional_email(client, app):
+    with app.app_context():
+        row = EmailOutbox(
+            idempotency_key="a" * 64, recipient_email="failed-recipient@company.test",
+            subject="Pemberitahuan transaksi", body="Isi privat tidak ditampilkan.",
+            status="dead", attempt_count=8, last_error="SMTP delivery failed.",
+            next_attempt_at=app_module.utcnow(),
+        )
+        db.session.add(row)
+        db.session.commit()
+        row_id = row.id
+
+    login = client.post("/login", data={
+        "email": "admin@alathub.test",
+        "password": "admin-password-very-long",
+    })
+    assert login.status_code == 302
+    page = client.get("/admin/email-outbox?status=dead")
+    assert page.status_code == 200
+    assert b"failed-recipient@company.test" in page.data
+    assert b"Isi privat tidak ditampilkan" not in page.data
+
+    retried = client.post(f"/admin/email-outbox/{row_id}/retry")
+    assert retried.status_code == 302
+    with app.app_context():
+        row = db.session.get(EmailOutbox, row_id)
+        assert row.status == "pending"
+        assert row.attempt_count == 0
+        assert row.last_error == ""
+        assert AuditLog.query.filter_by(event="EMAIL_OUTBOX_MANUAL_RETRY", object_id=row_id).count() == 1
