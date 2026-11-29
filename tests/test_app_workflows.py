@@ -5589,6 +5589,11 @@ def test_supplier_can_cancel_confirmed_rental_before_start_with_reason(client, a
     client.post("/login", data={"email": "rental-cancel-buyer@company.test",
         "password": "correct-horse-battery-staple"})
     assert client.get("/rental-bookings").status_code == 200
+    availability = client.get("/marketplace/rental-availability", query_string={
+        "start_date": start.isoformat(), "end_date": (start + timedelta(days=2)).isoformat(),
+        "quantity": "2"})
+    assert availability.status_code == 200
+    assert b"2 unit tersedia sepanjang rentang" in availability.data
 
 
 def test_supplier_cannot_cancel_rental_after_handover_or_start(client, app):
