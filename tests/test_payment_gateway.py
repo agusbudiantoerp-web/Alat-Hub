@@ -102,6 +102,25 @@ def test_notification_must_match_canonical_provider_status():
     assert not notification_matches_provider(webhook, status)
 
 
+def test_notification_status_must_match_canonical_provider_state():
+    from services.payment_gateway import notification_matches_provider
+    webhook = {
+        "order_id": "AH-17-P4", "gross_amount": "10000.00",
+        "status_code": "200", "transaction_status": "settlement",
+    }
+    canonical = {
+        "order_id": "AH-17-P4", "gross_amount": "10000.00",
+        "status_code": "201", "transaction_status": "pending", "currency": "IDR",
+    }
+    assert not notification_matches_provider(webhook, canonical)
+    canonical["status_code"] = "200"
+    assert not notification_matches_provider(webhook, canonical)
+    canonical["transaction_status"] = "settlement"
+    assert notification_matches_provider(webhook, canonical)
+    canonical["currency"] = "USD"
+    assert not notification_matches_provider(webhook, canonical)
+
+
 def test_status_lookup_uses_api_host_and_auth_and_checks_order_id(monkeypatch):
     captured = {}
     class Response:
