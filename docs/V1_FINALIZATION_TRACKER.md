@@ -435,3 +435,11 @@ The Hostinger VPS scaffold is still not deployed. The preflight checks configura
 - Commits: `bca1a7e` (implementation), `320dbfb` (regression tests).
 - Latest workflow run checked after the previous tracker update: `46254589150`, commit `39d574d`. Both Python 3.11 and 3.12 jobs report failure with `steps=null` and no runner logs. This still does not represent a test assertion or migration failure; runner execution remains unverified.
 - Test execution for this new regression remains pending until CI runner allocation or a local/staging run is available.
+
+
+### Follow-up hardening of local storage I/O (29 November 2026)
+
+- Linux production path now anchors private file create/read/delete operations to an opened directory descriptor and uses `O_NOFOLLOW` / no-follow metadata checks for the final directory and object, reducing symbolic-link check/use races.
+- Added a Windows development fallback because the local project is developed on Windows and Windows does not support the same `dir_fd` operations. The Windows fallback retains path and symlink checks; the stronger descriptor-based protection is for the Linux VPS target.
+- Commit sequence: `78a2e98`, `3ace8ec`, `2e4e664`.
+- CI remains unavailable for execution: latest observed runs for these commits completed as failure before runner steps/logs. No tests are represented as passed.
