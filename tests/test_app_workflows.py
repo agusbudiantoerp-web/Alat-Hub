@@ -553,9 +553,6 @@ def test_accepting_quote_creates_single_order(client, app):
             province="Kalimantan Timur", city="Balikpapan")
         db.session.add_all([supplier_company, rfq])
         db.session.flush()
-        supplier_user = User(email="dispute-supplier@company.test", role="supplier", company=supplier_company)
-        supplier_user.set_password("correct-horse-battery-staple")
-        db.session.add(supplier_user)
         quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
             unit_price=1000000, lead_time="3 hari", valid_until=date.today()+timedelta(days=7))
         db.session.add(quote)
@@ -881,6 +878,9 @@ def test_rfq_messages_stay_in_platform_and_block_contact_exchange(client, app):
             province="Kalimantan Timur", city="Balikpapan")
         db.session.add_all([supplier_company, rfq])
         db.session.flush()
+        supplier_user = User(email="dispute-supplier@company.test", role="supplier", company=supplier_company)
+        supplier_user.set_password("correct-horse-battery-staple")
+        db.session.add(supplier_user)
         quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
             unit_price=1000000, lead_time="3 hari", valid_until=date.today()+timedelta(days=7))
         db.session.add(quote)
