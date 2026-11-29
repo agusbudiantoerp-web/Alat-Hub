@@ -14,7 +14,7 @@ This tracker is the release control document for the owner's requested GitHub-fi
 ## Important current limitations (do not advertise as completed)
 
 1. **No online payment gateway or escrow integration is evidenced in the current source.** Payment is a manual bank-transfer submission and admin verification workflow. Refund entries and commission settlement are records of bank operations, not automatic transfers.
-2. **Rental booking calendar and date-range conflict prevention are not yet implemented/evidenced.** Rental listing availability is currently represented as listings and RFQ/order workflows, not a live booking calendar with atomic date locks.
+2. **Rental booking is now implemented as a date-range request/confirmation workflow** (migration 0013): buyers request dates and unit counts, suppliers confirm/reject, overlapping confirmed bookings consume listing capacity, and buyers can cancel before the start date. A full visual calendar, rental-specific contract pricing (operator/BBM/overtime/mobilization), and signed handover/return documents remain outstanding.
 3. **Email delivery is limited/configurable** (company invitations); complete transactional email templates and deliverability for every lifecycle event are not confirmed.
 4. **Hostinger production deployment is not yet prepared or tested.** The current app is Flask and requires a Linux VPS environment for Python; production also requires PostgreSQL, shared Redis, private S3-compatible storage, reachable ClamAV, HTTPS, backup/restore, monitoring and secrets.
 5. **End-to-end and PostgreSQL concurrency acceptance has not passed.** The latest GitHub Actions run at audit time completed as failure before allocating a runner (runner_id=0, no steps). This is infrastructure/runner evidence, not a pytest result. No test pass may be claimed until a runner actually executes the jobs.
@@ -24,7 +24,7 @@ This tracker is the release control document for the owner's requested GitHub-fi
 
 ### A. Business workflow completeness
 - [ ] Trace every buyer, supplier, company-member and admin journey against the current routes and templates.
-- [ ] Verify rental-specific lifecycle (date/time availability, booking conflict prevention, pricing periods, mobilization/operator/BBM/overtime terms, handover/return and cancellation policy); implement any missing data and state transitions.
+- [x] Implement initial rental date-range requests, supplier confirmation/rejection, capacity conflict checks, cancellation, completion state, notifications and audit trail (migration 0013; tests added; execution pending).\n- [ ] Add calendar visualization, rental-specific price periods, mobilization/operator/BBM/overtime contract snapshots, and signed handover/return documents.
 - [ ] Verify sale/spare-parts order lifecycle, stock reservation/decrement rules and fulfillment exceptions.
 - [ ] Confirm RFQ/quote/order statuses, expiry, revisions, duplicate submissions, idempotency and audit history across all roles.
 - [ ] Confirm no account, company, listing, RFQ, order or private file is exposed cross-tenant.
@@ -96,3 +96,19 @@ Relevant commits: `24e66e7`, `a15b770`, `e0ca5b3`, `7bb5b2e`, `89ee2b3`, `95706c
 ### CI retry observation (29 November 2026)
 
 The failed workflow run `46232472868` was retried once (attempt 2). Both matrix jobs again terminated before runner allocation (`runner_id=0`, zero steps). This is a GitHub Actions runner/service allocation failure, not an executed Python, migration, or pytest failure. The repository therefore still has no passing CI evidence for this revision. Do not mark test gates complete; rerun after GitHub-hosted runner allocation is healthy or execute the same documented commands on a controlled CI runner.
+
+
+## Rental booking implementation update (29 November 2026)
+
+Committed to `main`:
+- `RentalBooking` model and Alembic migration `0013_rental_bookings`.
+- Buyer rental request form in the marketplace with start/end dates, unit quantity and project notes.
+- Buyer page to track/cancel requests and supplier page to confirm, reject or complete rentals.
+- Supplier confirmation serializes on the listing row and checks the sum of overlapping confirmed units against listing capacity before reserving units. Pending requests do not reserve capacity.
+- Role/tenant checks, bounded inputs, audit events and in-platform notifications.
+- Workflow tests for valid requests, overlap/capacity rejection, invalid dates and role boundaries.
+- PostgreSQL schema acceptance now requires migration 0013 and the rental booking date index.
+
+Commits: `75acbfe` (model/routes/forms), `52264ad` (migration), `0afbfd6` (workflow tests), `dbe1035` (navigation), `01e3d02` (PostgreSQL schema gate).
+
+**Validation boundary:** these changes are committed but have not yet passed CI or browser acceptance. PostgreSQL row-lock behavior must be verified in the CI/staging database before production use. The implementation is a booking-request and capacity-reservation foundation, not yet a complete rental contract/calendar system.
