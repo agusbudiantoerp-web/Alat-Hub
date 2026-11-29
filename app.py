@@ -360,6 +360,7 @@ class RentalBooking(db.Model):
     __table_args__ = (
         db.CheckConstraint("end_date >= start_date", name="ck_rental_booking_date_order"),
         db.CheckConstraint("quantity > 0", name="ck_rental_booking_quantity_positive"),
+        db.CheckConstraint("pricing_period IN ('daily','weekly','monthly')", name="ck_rental_booking_pricing_period"),
         db.CheckConstraint("status IN ('requested','confirmed','rejected','cancelled','completed')", name="ck_rental_booking_status"),
         db.Index("ix_rental_booking_listing_dates_status", "listing_id", "start_date", "end_date", "status"),
     )
