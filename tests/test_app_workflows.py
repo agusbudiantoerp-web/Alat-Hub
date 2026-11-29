@@ -6968,3 +6968,35 @@ def test_password_reset_expired_token_is_rejected(client, app):
         db.session.commit()
     assert client.get(f"/password-reset/{token}").status_code == 404
 
+
+
+def test_password_reset_pages_are_not_cached_or_used_as_referrers(client):
+    response = client.get("/password-reset")
+    assert response.status_code == 200
+    assert response.headers["Cache-Control"] == "no-store, private"
+    assert response.headers["Referrer-Policy"] == "no-referrer"
+
+
+def test_new_password_reset_request_revokes_previous_token(client, app):
+    import re
+
+    register(client, "buyer", "rotating-reset@company.test", "PT Rotating Reset")
+    client.post("/logout")
+    client.post("/password-reset", data={"email": "rotating-reset@company.test"})
+    with app.app_context():
+        first_email = EmailOutbox.query.filter_by(
+            recipient_email="rotating-reset@company.test",
+            subject="Atur ulang password AlatHub",
+        ).order_by(EmailOutbox.id.asc()).first()
+        first_token = re.search(r"/password-reset/([A-Za-z0-9_-]+)", first_email.body).group(1)
+
+    client.post("/password-reset", data={"email": "rotating-reset@company.test"})
+    assert client.get(f"/password-reset/{first_token}").status_code == 404
+    with app.app_context():
+        rows = PasswordResetToken.query.join(User).filter(
+            User.email == "rotating-reset@company.test"
+        ).all()
+        assert len(rows) == 2
+        assert all(row.used_at is not None for row in rows[:-1])
+        assert rows[-1].used_at is None
+
