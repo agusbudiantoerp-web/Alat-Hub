@@ -6995,7 +6995,7 @@ def test_new_password_reset_request_revokes_previous_token(client, app):
     with app.app_context():
         rows = PasswordResetToken.query.join(User).filter(
             User.email == "rotating-reset@company.test"
-        ).all()
+        ).order_by(PasswordResetToken.id.asc()).all()
         assert len(rows) == 2
         assert all(row.used_at is not None for row in rows[:-1])
         assert rows[-1].used_at is None
