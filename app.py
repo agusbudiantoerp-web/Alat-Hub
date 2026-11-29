@@ -3822,7 +3822,7 @@ def create_app(test_config=None):
             payment = PaymentRecord(order_id=order.id, submitted_by_user_id=current_user.id,
                 amount=invoice.total_amount, method="midtrans_snap",
                 transaction_reference=f"MIDTRANS-{order.id}-{secrets.token_hex(12)}",
-                provider_order_id="pending", status="submitted")
+                provider_order_id=None, status="submitted")
             db.session.add(payment)
             db.session.flush()
             payment.provider_order_id = f"AH-{order.id}-P{payment.id}"
