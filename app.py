@@ -3815,7 +3815,7 @@ def create_app(test_config=None):
                 return redirect(payment.provider_redirect_url)
             # A previous provider request may have timed out after Midtrans created
             # the transaction. Retry with the same persisted payment ID/idempotency key.
-            if not payment.provider_order_id:
+            if not payment.provider_order_id or payment.provider_order_id == "pending":
                 payment.provider_order_id = f"AH-{order.id}-P{payment.id}"
                 db.session.commit()
         else:
