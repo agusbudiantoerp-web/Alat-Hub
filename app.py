@@ -1055,6 +1055,9 @@ def create_app(test_config=None):
         listing = Listing.query.filter_by(id=ref.listing_id, company_id=current_user.company_id).with_for_update().populate_existing().first()
         if listing is None:
             abort(404)
+        supplier_company = Company.query.filter_by(id=current_user.company_id).with_for_update().populate_existing().first()
+        if supplier_company is None or supplier_company.verification_status != "verified":
+            abort(409, description="Perusahaan supplier harus berstatus terverifikasi untuk mengelola booking.")
         booking = RentalBooking.query.filter_by(id=booking_id, listing_id=listing.id).with_for_update().populate_existing().first_or_404()
         decision = request.form.get("decision", "")
         try:
