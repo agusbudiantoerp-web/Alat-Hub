@@ -1330,6 +1330,8 @@ def create_app(test_config=None):
         is_buyer = current_user.role == "buyer" and current_user.company_id == booking.buyer_company_id
         if not (is_supplier or is_buyer):
             abort(404)
+        if not current_user.company_member_active:
+            abort(403)
         if current_user.company_role not in ("owner", "admin", "procurement", "staff"):
             abort(403)
         evidence_type = request.form.get("evidence_type", "").strip()
@@ -1399,6 +1401,8 @@ def create_app(test_config=None):
         booking = db.get_or_404(RentalBooking, evidence.rental_booking_id)
         listing = db.get_or_404(Listing, booking.listing_id)
         if current_user.role != "admin" and current_user.company_id not in (booking.buyer_company_id, listing.company_id):
+            abort(404)
+        if current_user.role != "admin" and not current_user.company_member_active:
             abort(404)
         try:
             raw = read_private_file(evidence.storage_name, app.config)
