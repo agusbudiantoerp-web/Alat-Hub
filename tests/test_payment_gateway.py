@@ -146,3 +146,41 @@ def test_only_final_provider_settlement_or_accepted_capture_is_paid():
     assert not provider_status_is_paid({"transaction_status":"pending","currency":"IDR"})
     assert not provider_status_is_paid({"transaction_status":"capture","fraud_status":"challenge","currency":"IDR"})
     assert not provider_status_is_paid({"transaction_status":"settlement","currency":"USD"})
+
+
+
+@pytest.mark.parametrize("redirect_url", [
+    "https://app.midtrans.com/snap/v2/vtweb/live-token",
+    "https://app.sandbox.midtrans.com:444/snap/v2/vtweb/token",
+    "https://user@app.sandbox.midtrans.com/snap/v2/vtweb/token",
+    "https://app.sandbox.midtrans.com/snap/v2/vtweb/token#fragment",
+])
+def test_checkout_rejects_wrong_environment_or_nonstandard_provider_url(monkeypatch, redirect_url):
+    class Response:
+        status = 201
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def read(self, size):
+            return json.dumps({"token": "tok", "redirect_url": redirect_url}).encode()
+    monkeypatch.setattr("urllib.request.urlopen", lambda *a, **k: Response())
+    with pytest.raises(PaymentGatewayError, match="URL checkout"):
+        create_snap_checkout(
+            order_id="123", payment_id=1, amount=1000, item_name="test",
+            customer_email="buyer@example.test",
+            config={"MIDTRANS_SERVER_KEY": "secret", "MIDTRANS_MODE": "sandbox"},
+        )
+
+
+def test_checkout_rejects_non_object_provider_response(monkeypatch):
+    class Response:
+        status = 201
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def read(self, size): return b'["not-an-object"]'
+    monkeypatch.setattr("urllib.request.urlopen", lambda *a, **k: Response())
+    with pytest.raises(PaymentGatewayError, match="respons checkout provider"):
+        create_snap_checkout(
+            order_id="123", payment_id=1, amount=1000, item_name="test",
+            customer_email="buyer@example.test",
+            config={"MIDTRANS_SERVER_KEY": "secret", "MIDTRANS_MODE": "sandbox"},
+        )
