@@ -5696,6 +5696,55 @@ def test_supplier_can_cancel_confirmed_rental_before_start_with_reason(client, a
     assert b"2 unit tersedia sepanjang rentang" in availability.data
 
 
+def test_buyer_rental_cancellation_requires_reason_and_notifies_supplier(client, app):
+    register(client, "supplier", "rental-buyer-cancel-supplier@company.test", "PT Buyer Cancel Supplier")
+    register(client, "buyer", "rental-buyer-cancel@company.test", "PT Buyer Cancel Buyer")
+    with app.app_context():
+        supplier = User.query.filter_by(email="rental-buyer-cancel-supplier@company.test").one()
+        buyer = User.query.filter_by(email="rental-buyer-cancel@company.test").one()
+        supplier.company.verification_status = "verified"
+        buyer.company.verification_status = "verified"
+        listing = Listing(company_id=supplier.company_id, listing_type="rental",
+            title="Buyer Cancellation Excavator", category="Excavator", description="Rental unit",
+            province="Jawa Barat", city="Bekasi", stock_qty=1, status="published")
+        db.session.add(listing)
+        db.session.flush()
+        start = date.today() + timedelta(days=12)
+        booking = RentalBooking(listing_id=listing.id, buyer_company_id=buyer.company_id,
+            requested_by_user_id=buyer.id, start_date=start, end_date=start + timedelta(days=4),
+            quantity=1, status="confirmed", daily_rate=Decimal("1800000"))
+        db.session.add(booking)
+        db.session.commit()
+        booking_id, supplier_user_id = booking.id, supplier.id
+
+    client.post("/logout")
+    client.post("/login", data={"email":"rental-buyer-cancel@company.test",
+        "password":"correct-horse-battery-staple"})
+    page = client.get("/rental-bookings")
+    assert page.status_code == 200
+    assert b"Alasan pembatalan (wajib)" in page.data
+    missing_reason = client.post(f"/rental-bookings/{booking_id}/cancel", data={"cancellation_reason":""})
+    assert missing_reason.status_code == 400
+    cancelled = client.post(f"/rental-bookings/{booking_id}/cancel", data={
+        "cancellation_reason":"Jadwal proyek berubah dan unit tidak lagi diperlukan."
+    })
+    assert cancelled.status_code == 302
+    with app.app_context():
+        booking = db.session.get(RentalBooking, booking_id)
+        assert booking.status == "cancelled"
+        assert "Jadwal proyek berubah" in booking.cancellation_reason
+        assert AuditLog.query.filter_by(event="RENTAL_BOOKING_CANCELLED",
+            object_type="rental_booking", object_id=booking_id).count() == 1
+        notice = Notification.query.filter_by(recipient_user_id=supplier_user_id).first()
+        assert notice is not None and "Jadwal proyek berubah" in notice.body
+    client.post("/logout")
+    client.post("/login", data={"email":"rental-buyer-cancel-supplier@company.test",
+        "password":"correct-horse-battery-staple"})
+    supplier_page = client.get("/supplier/rentals")
+    assert supplier_page.status_code == 200
+    assert b"Jadwal proyek berubah" in supplier_page.data
+
+
 def test_supplier_cannot_cancel_rental_after_handover_or_start(client, app):
     register(client, "supplier", "rental-cancel-guard@company.test", "PT Rental Cancel Guard")
     register(client, "buyer", "rental-cancel-guard-buyer@company.test", "PT Rental Cancel Guard Buyer")
