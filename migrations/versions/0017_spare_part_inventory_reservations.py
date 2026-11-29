@@ -32,10 +32,9 @@ def upgrade():
         sa.Column("released_at", sa.DateTime(timezone=True), nullable=True),
         sa.CheckConstraint("quantity > 0", name="ck_order_inventory_reservation_quantity"),
         sa.CheckConstraint("status IN ('reserved','released','consumed')", name="ck_order_inventory_reservation_status"),
-        sa.UniqueConstraint("quote_item_id", name="uq_order_inventory_reservation_quote_item"),
     )
     op.create_index("ix_order_inventory_reservation_order_id", "order_inventory_reservation", ["order_id"])
-    op.create_index("ix_order_inventory_reservation_quote_item_id", "order_inventory_reservation", ["quote_item_id"])
+    op.create_index("ix_order_inventory_reservation_quote_item_id", "order_inventory_reservation", ["quote_item_id"], unique=True)
     op.create_index("ix_order_inventory_reservation_listing_id", "order_inventory_reservation", ["listing_id"])
 
 
