@@ -2,7 +2,7 @@
 
 **Review date:** 29 November 2026  
 **Branch reviewed:** main  
-**Reviewed repository HEAD:** d4db9ee8597c6b794a1676b959f0feb0ac7ca857 (documentation-only commits after source commit 5b2de4f915ed51f6b88facfd734ee2b5f1f05402)  
+**Reviewed repository HEAD:** 40401454ebc2cd1f739cd65393174c2c2cbf3a7d  
 **Review type:** source-level review of current repository and regression-test coverage. This is not a penetration test, a complete independent security audit, or evidence that CI passed.
 
 ## Scope reviewed
@@ -48,6 +48,13 @@
 - Local development objects use exclusive creation and restrictive POSIX permissions. Production startup requires PostgreSQL, shared Redis, configured private object storage, and ClamAV.
 - Regression coverage now rejects a spoofed `.pdf` filename containing non-PDF bytes before any object or SQL metadata is created.
 - The signature check is a basic type gate, not full structural parsing or content-disarm/reconstruction. PDF/image parser hardening and malware scanning remain necessary operational controls.
+
+### 5B. Payment checkout input validation
+
+- A source review found that the Midtrans checkout email guard was checking for literal backslash sequences instead of actual carriage-return and line-feed characters.
+- The guard now rejects CR and LF characters before any provider network request.
+- A regression test covers both CR and LF injection attempts and asserts that the provider client is not called.
+- The fix and regression test are committed; execution remains unverified until GitHub Actions allocates a runner.
 
 ### 5A. ClamAV INSTREAM protocol regression
 
