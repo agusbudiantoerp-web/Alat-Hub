@@ -5140,3 +5140,69 @@ def test_spare_part_quote_award_rejects_insufficient_live_stock(client, app):
         assert db.session.get(Listing, listing_id).stock_qty == 2
         assert Order.query.count() == 0
         assert OrderInventoryReservation.query.count() == 0
+
+
+
+def test_spare_part_stock_is_consumed_when_order_is_completed(client, app):
+    register(client, "buyer", "parts-complete-buyer@company.test", "PT Parts Complete Buyer")
+    register(client, "supplier", "parts-complete-supplier@company.test", "PT Parts Complete Supplier")
+    with app.app_context():
+        buyer = User.query.filter_by(email="parts-complete-buyer@company.test").one()
+        supplier = User.query.filter_by(email="parts-complete-supplier@company.test").one()
+        buyer.company.verification_status = "verified"
+        supplier.company.verification_status = "verified"
+        listing = Listing(company_id=supplier.company_id, listing_type="part",
+            title="Excavator Seal Kit", category="Spare Part", description="Seal kit",
+            province="Kalimantan Timur", city="Balikpapan", stock_qty=4, status="published")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Seal Kit",
+            category="Spare Part", description="Seal kit excavator", quantity=2,
+            unit="pcs", province="Kalimantan Timur", city="Balikpapan")
+        db.session.add_all([listing, rfq])
+        db.session.flush()
+        rfq_line = RFQItem(rfq_id=rfq.id, position=1, description="Seal Kit",
+            quantity=2, unit="pcs")
+        db.session.add(rfq_line)
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.company_id,
+            unit_price=300000, lead_time="Tersedia", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        db.session.add(QuoteItem(quote_id=quote.id, rfq_item_id=rfq_line.id, position=1,
+            description="Seal Kit", quantity=2, unit="pcs", unit_price=300000,
+            line_total=600000, listing_id=listing.id))
+        db.session.commit()
+        quote_id, listing_id, buyer_id, supplier_id = quote.id, listing.id, buyer.id, supplier.id
+
+    client.post("/login", data={
+        "email": "parts-complete-buyer@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    assert client.post(f"/buyer/quote/{quote_id}/accept").status_code == 302
+    with app.app_context():
+        order = Order.query.one()
+        order_id = order.id
+        db.session.add(PaymentRecord(order_id=order_id, submitted_by_user_id=buyer_id,
+            amount=600000, method="bank_transfer_manual",
+            transaction_reference="PARTS-COMPLETE-PAID", status="verified"))
+        db.session.commit()
+
+    client.post("/logout")
+    client.post("/login", data={
+        "email": "parts-complete-supplier@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    assert client.post(f"/orders/{order_id}/status", data={"status": "supplier_confirmed"}).status_code == 302
+    assert client.post(f"/orders/{order_id}/status", data={"status": "in_progress"}).status_code == 302
+
+    client.post("/logout")
+    client.post("/login", data={
+        "email": "parts-complete-buyer@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    completed = client.post(f"/orders/{order_id}/status", data={"status": "completed"})
+    assert completed.status_code == 302
+    with app.app_context():
+        reservation = OrderInventoryReservation.query.filter_by(order_id=order_id).one()
+        assert reservation.status == "consumed"
+        assert db.session.get(Listing, listing_id).stock_qty == 2
+        assert db.session.get(Order, order_id).status == "completed"
