@@ -903,6 +903,13 @@ def test_rfq_messages_stay_in_platform_and_block_contact_exchange(client, app):
     with app.app_context():
         from app import RFQMessage
         assert RFQMessage.query.filter_by(rfq_id=rfq_id).count() == 1
+        buyer = User.query.filter_by(email="buyer@company.test").one()
+        buyer.company_member_active = False
+        db.session.commit()
+
+    # A previously authenticated but deactivated member must not read the
+    # private RFQ conversation after access is revoked.
+    assert client.get(f"/rfq/{rfq_id}/messages").status_code == 403
 
 
 
