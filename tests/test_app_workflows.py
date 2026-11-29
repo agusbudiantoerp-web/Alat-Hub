@@ -5358,6 +5358,47 @@ def test_supplier_can_link_spare_part_listing_to_quote_line(client, app):
 
 
 
+
+def test_public_listing_detail_only_exposes_verified_published_inventory(client, app):
+    register(client, "buyer", "listing-detail-buyer@company.test", "PT Listing Detail Buyer")
+    register(client, "supplier", "listing-detail-supplier@company.test", "PT Listing Detail Supplier")
+    register(client, "supplier", "listing-detail-pending@company.test", "PT Listing Detail Pending")
+    with app.app_context():
+        buyer = User.query.filter_by(email="listing-detail-buyer@company.test").one()
+        supplier = User.query.filter_by(email="listing-detail-supplier@company.test").one()
+        pending = User.query.filter_by(email="listing-detail-pending@company.test").one()
+        buyer.company.verification_status = "verified"
+        supplier.company.verification_status = "verified"
+        pending.company.verification_status = "pending"
+        listing = Listing(company_id=supplier.company_id, listing_type="part",
+            title="Detail Page Hydraulic Pump", category="Spare Part",
+            description="Hydraulic pump for excavator, ready for quotation.",
+            brand="Komatsu", model="PC200", province="Jawa Barat", city="Bekasi",
+            price_amount=12500000, price_unit="per unit", stock_qty=3, status="published")
+        hidden = Listing(company_id=pending.company_id, listing_type="part",
+            title="Hidden Pending Supplier Listing", category="Spare Part",
+            description="Must never be public.", province="Jawa Barat", city="Bekasi",
+            stock_qty=1, status="published")
+        db.session.add_all([listing, hidden])
+        db.session.commit()
+        listing_id, hidden_id = listing.id, hidden.id
+
+    public_page = client.get(f"/marketplace/listing/{listing_id}")
+    assert public_page.status_code == 200
+    assert b"Detail Page Hydraulic Pump" in public_page.data
+    assert b"Hydraulic pump for excavator" in public_page.data
+    assert b"Komatsu" in public_page.data
+    assert b"Rp 12500000" in public_page.data
+    assert b"Masuk sebagai buyer" in public_page.data
+    assert client.get(f"/marketplace/listing/{hidden_id}").status_code == 404
+
+    client.post("/login", data={"email":"listing-detail-buyer@company.test",
+        "password":"correct-horse-battery-staple"})
+    buyer_page = client.get(f"/marketplace/listing/{listing_id}")
+    assert buyer_page.status_code == 200
+    assert b"Minta penawaran untuk listing ini" in buyer_page.data
+
+
 def test_marketplace_spare_part_listing_prefills_buyer_rfq(client, app):
     register(client, "buyer", "parts-prefill-buyer@company.test", "PT Parts Prefill Buyer")
     register(client, "supplier", "parts-prefill-supplier@company.test", "PT Parts Prefill Supplier")
