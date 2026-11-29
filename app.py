@@ -2293,6 +2293,8 @@ def create_app(test_config=None):
                             raise ValueError("Reservasi stok spare part hanya mendukung jumlah unit bulat.")
                         if linked_listing.stock_qty <= 0:
                             raise ValueError(f"Stok {linked_listing.title} sudah habis.")
+                        if linked_listing.stock_qty < int(requested_stock):
+                            raise ValueError(f"Stok {linked_listing.title} belum mencukupi jumlah yang diminta buyer.")
                     quote_lines.append((line, line_price, line_total, linked_listing))
                 subtotal = sum((row[2] for row in quote_lines), Decimal("0.00"))
                 # Keep the legacy unit_price field meaningful for one-line RFQs;
