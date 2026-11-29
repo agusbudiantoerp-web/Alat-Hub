@@ -175,3 +175,8 @@ Committed to `main`:
 - Workflow tests cover idempotent enqueue, successful worker delivery and preservation of pending messages when SMTP is not configured.
 
 Production operations: configure SMTP credentials in the deployment secret store and schedule the worker (for example every minute) only after SMTP acceptance. The web request never waits on SMTP delivery. CI and real SMTP delivery remain unvalidated until runners and deployment credentials are available.
+
+
+## CI runner allocation update after email outbox commit (29 November 2026)
+
+Migration 0016 and its acceptance checks are committed. The latest workflow must execute on a real GitHub-hosted runner before this release gate can be considered passed. The SMTP worker is intentionally opt-in: absent SMTP settings leave the queue pending and do not lose transactional messages.
