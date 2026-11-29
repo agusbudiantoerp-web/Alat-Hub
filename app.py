@@ -1014,6 +1014,10 @@ def create_app(test_config=None):
         <p>Permintaan menunggu belum memblokir unit. Kapasitas baru dipesan setelah supplier mengonfirmasi.</p>
         {% for row in rows %}<article class="item"><b>{{ row.listing.title }}</b>
         <p>{{ row.start_date }} s.d. {{ row.end_date }} · {{ row.quantity }} unit · Status: <b>{{ row.status }}</b></p><p>{{ row.buyer_note }}</p>
+        {% if row.daily_rate is not none %}<p><b>Ringkasan kontrak</b>: Rp {{ row.daily_rate }} / hari / unit · Estimasi tarif dasar Rp {{ (row.daily_rate * row.quantity * ((row.end_date - row.start_date).days + 1))|round(2) }} · Mobilisasi Rp {{ row.mobilization_fee }} · Demobilisasi Rp {{ row.demobilization_fee }}</p>
+        <p>Operator: {{ 'Termasuk' if row.operator_included else 'Tidak termasuk' }} · BBM: {{ 'Termasuk' if row.fuel_included else 'Tidak termasuk' }}{% if row.overtime_hourly_rate %} · Lembur/jam Rp {{ row.overtime_hourly_rate }}{% endif %}</p><p>Ketentuan: {{ row.contract_terms }}</p>{% endif %}
+        {% if row.handover_at %}<p>Serah-terima: {{ row.handover_at }} · {{ row.handover_notes }}</p>{% endif %}
+        {% if row.returned_at %}<p>Pengembalian: {{ row.returned_at }} · {{ row.return_notes }}</p>{% endif %}
         {% if row.status in ['requested','confirmed'] and row.start_date > today %}
         <form method="post" action="/rental-bookings/{{ row.id }}/cancel"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="secondary">Batalkan permintaan / booking</button></form>{% endif %}
         {% if row.supplier_note %}<p>Catatan supplier: {{ row.supplier_note }}</p>{% endif %}</article>
