@@ -93,6 +93,9 @@ class CompanyServiceArea(db.Model):
     __table_args__ = (db.UniqueConstraint("company_id", "province", name="uq_company_service_province"),)
 
 
+MAX_PASSWORD_LENGTH = 256
+
+
 INDONESIAN_PROVINCES = ["Aceh","Sumatera Utara","Sumatera Barat","Riau","Kepulauan Riau","Jambi","Sumatera Selatan","Kepulauan Bangka Belitung","Bengkulu","Lampung","DKI Jakarta","Jawa Barat","Banten","Jawa Tengah","DI Yogyakarta","Jawa Timur","Bali","Nusa Tenggara Barat","Nusa Tenggara Timur","Kalimantan Barat","Kalimantan Tengah","Kalimantan Selatan","Kalimantan Timur","Kalimantan Utara","Sulawesi Utara","Gorontalo","Sulawesi Tengah","Sulawesi Barat","Sulawesi Selatan","Sulawesi Tenggara","Maluku","Maluku Utara","Papua Barat","Papua Barat Daya","Papua","Papua Selatan","Papua Tengah","Papua Pegunungan"]
 PROVINCE_ALIASES = {
     "diy": "DI Yogyakarta", "yogyakarta": "DI Yogyakarta",
@@ -1107,6 +1110,8 @@ def create_app(test_config=None):
                 flash("Lengkapi data pendaftaran dengan benar.")
             elif len(password) < 12:
                 flash("Password minimal 12 karakter.")
+            elif len(password) > MAX_PASSWORD_LENGTH:
+                flash(f"Password maksimal {MAX_PASSWORD_LENGTH} karakter.")
             elif User.query.filter_by(email=email).first():
                 flash("Email sudah terdaftar.")
             else:
@@ -1132,7 +1137,7 @@ def create_app(test_config=None):
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>Nama perusahaan</label><input name="company_name" required>
         <label>Email kerja</label><input name="email" type="email" required>
-        <label>Password (minimal 12 karakter)</label><input name="password" type="password" minlength="12" required>
+        <label>Password (minimal 12 karakter)</label><input name="password" type="password" minlength="12" maxlength="256" required>
         <label>Peran</label><select name="role"><option value="buyer">Buyer</option><option value="supplier">Supplier</option></select>
         <label>Provinsi</label><input name="province" required><label>Kota/Kabupaten</label><input name="city" required>
         <button>Daftar</button></form></div>"""
@@ -1144,11 +1149,12 @@ def create_app(test_config=None):
         if request.method == "POST":
             login_email = request.form.get("email", "").strip().lower()
             user = None
-            if len(login_email) <= 254:
+            password = request.form.get("password", "")
+            if len(login_email) <= 254 and len(password) <= MAX_PASSWORD_LENGTH:
                 user = User.query.filter_by(
                     email=login_email, is_active=True, company_member_active=True
                 ).first()
-            if user and user.check_password(request.form.get("password", "")):
+            if user and user.check_password(password):
                 login_user(user)
                 return redirect(url_for("dashboard"))
             flash("Email atau password tidak valid.")
@@ -2075,6 +2081,8 @@ def create_app(test_config=None):
             password = request.form.get("password", "")
             if len(password) < 12:
                 flash("Password minimal 12 karakter.")
+            elif len(password) > MAX_PASSWORD_LENGTH:
+                flash(f"Password maksimal {MAX_PASSWORD_LENGTH} karakter.")
             elif User.query.filter(func.lower(User.email) == invitation.email.lower()).first():
                 flash("Email sudah memiliki akun. Hubungi pemilik perusahaan untuk proses penggabungan akun.")
             else:
@@ -2100,7 +2108,7 @@ def create_app(test_config=None):
         <section class="panel"><h1>Gabung ke {{ company.name }}</h1>
         <p>Undangan untuk {{ invitation.email }} · Jabatan {{ invitation.company_role }}</p>
         <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <label>Buat password (minimal 12 karakter)</label><input type="password" name="password" minlength="12" required>
+        <label>Buat password (minimal 12 karakter)</label><input type="password" name="password" minlength="12" maxlength="256" required>
         <button>Terima undangan</button></form></section>
         """, company=company, invitation=invitation)
 
