@@ -82,7 +82,9 @@ def create_snap_checkout(*, order_id: str, payment_id: int, amount, item_name: s
     if not isinstance(result, dict):
         raise PaymentGatewayError("Respons checkout provider tidak valid.")
     token_url = result.get("redirect_url")
-    parsed = urlparse(token_url or "")
+    if not isinstance(token_url, str) or not token_url:
+        raise PaymentGatewayError("Provider mengembalikan URL checkout yang tidak aman.")
+    parsed = urlparse(token_url)
     try:
         safe_port = parsed.port in (None, 443)
     except ValueError:
