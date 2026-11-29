@@ -6092,3 +6092,43 @@ def test_admin_order_cancellation_releases_inventory_and_notifies_both_companies
                 recipient_email=recipient.email,
                 subject=f"Status order berubah · AlatHub #{order_id}",
             ).count() == 1
+
+
+def test_manual_payment_cannot_be_verified_without_buyer_transfer_proof(client, app):
+    register(client, "buyer", "proof-required@company.test", "PT Proof Required Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="proof-required@company.test").one()
+        supplier = Company(name="PT Proof Required Supplier", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Proof required order",
+            category="Spare Part", description="Manual transfer proof", quantity=1,
+            unit="pcs", province="DKI Jakarta", city="Jakarta")
+        db.session.add_all([supplier, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.id,
+            unit_price=125000, lead_time="1 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer.company_id, supplier_company_id=supplier.id)
+        db.session.add(order)
+        db.session.flush()
+        payment = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=125000, method="bank_transfer_manual",
+            transaction_reference="PROOF-REQUIRED-001", status="submitted")
+        db.session.add(payment)
+        db.session.commit()
+        payment_id = payment.id
+
+    admin_client = app.test_client()
+    admin_client.post("/login", data={
+        "email": "admin@alathub.test", "password": "admin-password-very-long"
+    })
+    response = admin_client.post(f"/admin/payments/{payment_id}/review", data={
+        "decision": "verified", "admin_note": "Mutasi bank dicocokkan"
+    })
+    assert response.status_code == 409
+    with app.app_context():
+        payment = db.session.get(PaymentRecord, payment_id)
+        assert payment.status == "submitted"
+        assert payment.reviewed_at is None
