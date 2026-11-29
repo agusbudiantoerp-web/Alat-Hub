@@ -5182,7 +5182,7 @@ def test_suspended_company_member_cannot_read_order_or_private_delivery_evidence
             role="buyer",
             company=buyer.company,
             company_role="staff",
-            company_member_active=False,
+            company_member_active=True,
         )
         suspended.set_password("correct-horse-battery-staple")
         rfq = RFQ(
@@ -5248,10 +5248,17 @@ def test_suspended_company_member_cannot_read_order_or_private_delivery_evidence
         order_id, evidence_id, document_id = order.id, evidence.id, document.id
 
     client.post("/logout")
-    client.post("/login", data={
+    login = client.post("/login", data={
         "email": "membership-suspended-buyer@company.test",
         "password": "correct-horse-battery-staple",
     })
+    assert login.status_code == 302
+    # Revoke membership after authentication to exercise an already-issued
+    # session, not the login form's separate inactive-member rejection.
+    with app.app_context():
+        member = User.query.filter_by(email="membership-suspended-buyer@company.test").one()
+        member.company_member_active = False
+        db.session.commit()
     for path in (
         f"/orders/{order_id}",
         f"/orders/{order_id}/invoice",
