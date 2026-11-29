@@ -1882,7 +1882,7 @@ def create_app(test_config=None):
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>Email kerja anggota</label><input type="email" name="email" maxlength="254" required>
         <label>Jabatan</label><select name="company_role">
-        <option value="admin">Admin perusahaan</option><option value="procurement">Procurement</option>
+        {% if current_user.company_role == 'owner' %}<option value="admin">Admin perusahaan</option>{% endif %}<option value="procurement">Procurement</option>
         <option value="finance">Finance</option><option value="staff">Staff</option></select>
         <button>Kirim undangan</button></form>
         {% endif %}
@@ -1927,6 +1927,10 @@ def create_app(test_config=None):
             invited_role = request.form.get("company_role", "")
             if invited_role not in ("admin", "procurement", "finance", "staff"):
                 raise ValueError("Jabatan undangan tidak valid.")
+            # Company administrators can onboard operational members, but only
+            # the owner may grant peer administrator privileges.
+            if invited_role == "admin" and current_user.company_role != "owner":
+                abort(403, description="Hanya pemilik perusahaan yang dapat mengundang Admin perusahaan.")
             if User.query.filter(func.lower(User.email) == email).first():
                 raise ValueError("Email sudah terdaftar sebagai pengguna AlatHub.")
             pending = CompanyInvitation.query.filter_by(
