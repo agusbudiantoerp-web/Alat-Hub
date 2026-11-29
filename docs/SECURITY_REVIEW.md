@@ -137,3 +137,13 @@
 ### Mandatory webhook transaction state — 29 November 2026
 
 The signed Midtrans notification must include a non-empty `transaction_status` and it must match the canonical status API response. If the webhook supplies a currency field, it must be IDR; the canonical provider status must always be IDR. Missing or stale transaction state is rejected for provider retry/reconciliation rather than advancing payment state. Implementation: `169afce49df5e04c8bb5b72ffb86a7dcb502e91f`; regression: `c541c966b265f479185b2f97b108aed16eac1ab7`.
+
+
+### 7. Password recovery and session invalidation — 30 November 2026
+
+- Added a self-service password recovery request that returns the same user-facing response for known and unknown email addresses, reducing account enumeration.
+- Active account lookup is rate-limited and serialized on the User row. A new request invalidates older unused reset tokens before creating a new random token. Only the SHA-256 token hash is stored in the database; the raw token is delivered through the existing transactional email outbox.
+- Reset links expire after 30 minutes, are single-use, and are checked again under User -> PasswordResetToken row locks. The password must meet the same 12–256 character policy as registration and invitation acceptance. Completion writes an audit event and invalidates other existing login sessions by incrementing User.auth_version.
+- Flask-Login strong session protection is enabled. The user loader rejects sessions whose auth_version does not match the database; registration, normal login, and invitation acceptance stamp the current version into the session.
+- Added regression coverage for successful reset, one-time token use, hashed token storage, expiry, generic unknown-email response, and invalidation of a second browser session. PostgreSQL schema acceptance now requires migration 0026 and its token indexes.
+- These are source and test additions only. CI has not yet demonstrated execution; SMTP delivery, token-link handling, PostgreSQL locking, and old-session invalidation must pass staging acceptance before production. Password reset email is not delivered until SMTP is configured and the outbox worker is running.
