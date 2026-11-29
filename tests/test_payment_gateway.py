@@ -104,3 +104,12 @@ def test_status_lookup_uses_api_host_and_auth_and_checks_order_id(monkeypatch):
     assert captured["url"] == "https://api.sandbox.midtrans.com/v2/AH-17-P4/status"
     assert captured["auth"] == "Basic " + base64.b64encode(b"secret:").decode()
     assert status["transaction_status"] == "settlement"
+
+
+def test_only_final_provider_settlement_or_accepted_capture_is_paid():
+    from services.payment_gateway import provider_status_is_paid
+    assert provider_status_is_paid({"transaction_status":"settlement","currency":"IDR"})
+    assert provider_status_is_paid({"transaction_status":"capture","fraud_status":"accept","currency":"IDR"})
+    assert not provider_status_is_paid({"transaction_status":"pending","currency":"IDR"})
+    assert not provider_status_is_paid({"transaction_status":"capture","fraud_status":"challenge","currency":"IDR"})
+    assert not provider_status_is_paid({"transaction_status":"settlement","currency":"USD"})
