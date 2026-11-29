@@ -167,6 +167,20 @@ class CompanyInvitation(db.Model):
     )
 
 
+class PasswordResetToken(db.Model):
+    """Single-use, short-lived password reset capability; only its hash is stored."""
+    __tablename__ = "password_reset_token"
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
+    token_hash = db.Column(db.String(64), nullable=False, unique=True, index=True)
+    expires_at = db.Column(db.DateTime(timezone=True), nullable=False, index=True)
+    used_at = db.Column(db.DateTime(timezone=True))
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+    __table_args__ = (
+        db.Index("ix_password_reset_user_active", "user_id", "used_at", "expires_at"),
+    )
+
+
 class Notification(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     recipient_user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
@@ -1162,6 +1176,111 @@ def create_app(test_config=None):
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>Email</label><input name="email" type="email" required><label>Password</label><input name="password" type="password" required>
         <button>Masuk</button></form></div>""")
+
+    @app.route("/password-reset", methods=["GET", "POST"])
+    @limiter.limit("3 per hour", methods=["POST"])
+    def request_password_reset():
+        if request.method == "POST":
+            email_input = request.form.get("email", "").strip().lower()
+            # Always return the same response to avoid account enumeration.
+            if len(email_input) <= 254:
+                user = User.query.filter_by(
+                    email=email_input, is_active=True, company_member_active=True
+                ).first()
+                if user:
+                    now = utcnow()
+                    PasswordResetToken.query.filter_by(
+                        user_id=user.id, used_at=None
+                    ).update({"used_at": now}, synchronize_session=False)
+                    raw_token = secrets.token_urlsafe(32)
+                    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+                    reset = PasswordResetToken(
+                        user_id=user.id,
+                        token_hash=token_hash,
+                        expires_at=now + timedelta(minutes=30),
+                    )
+                    db.session.add(reset)
+                    db.session.flush()
+                    reset_url = url_for("reset_password", token=raw_token, _external=True)
+                    if current_app.config.get("PUBLIC_BASE_URL"):
+                        reset_url = current_app.config["PUBLIC_BASE_URL"].rstrip("/") + url_for(
+                            "reset_password", token=raw_token
+                        )
+                    body = (
+                        "Kami menerima permintaan untuk mengatur ulang password akun AlatHub.\n\n"
+                        f"Gunakan tautan berikut dalam 30 menit: {reset_url}\n\n"
+                        "Jika Anda tidak meminta perubahan password, abaikan email ini. "
+                        "Tautan ini hanya dapat digunakan satu kali."
+                    )
+                    key = hashlib.sha256(
+                        f"password-reset:{token_hash}".encode("utf-8")
+                    ).hexdigest()
+                    _enqueue_email_once(
+                        key, user.email, "Atur ulang password AlatHub", body
+                    )
+                    db.session.commit()
+            flash("Jika email terdaftar dan akun aktif, instruksi pemulihan akan dikirim.")
+            return redirect(url_for("login"))
+        return page("Pemulihan Password", """
+        <section class="panel"><h1>Lupa password?</h1>
+        <p>Masukkan email akun. Jika terdaftar dan aktif, kami akan mengirim tautan pemulihan.</p>
+        <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>Email akun</label><input name="email" type="email" maxlength="254" required>
+        <button>Kirim tautan pemulihan</button></form></section>
+        """)
+
+    @app.route("/password-reset/<token>", methods=["GET", "POST"])
+    @limiter.limit("10 per hour")
+    def reset_password(token):
+        if len(token) > 128:
+            abort(404)
+        token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        reset_ref = PasswordResetToken.query.filter_by(token_hash=token_hash).first()
+        if reset_ref is None:
+            abort(404)
+        reset = PasswordResetToken.query.filter_by(
+            id=reset_ref.id, token_hash=token_hash
+        ).with_for_update().populate_existing().first()
+        if (
+            reset is None or reset.used_at is not None
+            or not is_future_utc(reset.expires_at)
+        ):
+            abort(404)
+        user = User.query.filter_by(id=reset.user_id).with_for_update().populate_existing().first()
+        if user is None or not user.is_active or not user.company_member_active:
+            abort(404)
+        if request.method == "POST":
+            password = request.form.get("password", "")
+            if len(password) < 12:
+                flash("Password minimal 12 karakter.")
+            elif len(password) > MAX_PASSWORD_LENGTH:
+                flash(f"Password maksimal {MAX_PASSWORD_LENGTH} karakter.")
+            else:
+                user.set_password(password)
+                reset.used_at = utcnow()
+                PasswordResetToken.query.filter(
+                    PasswordResetToken.user_id == user.id,
+                    PasswordResetToken.id != reset.id,
+                    PasswordResetToken.used_at.is_(None),
+                ).update({"used_at": utcnow()}, synchronize_session=False)
+                db.session.add(AuditLog(
+                    actor_user_id=user.id,
+                    event="PASSWORD_RESET_COMPLETED",
+                    object_type="user",
+                    object_id=user.id,
+                    details="Password akun diatur ulang melalui token email sekali pakai.",
+                ))
+                db.session.commit()
+                flash("Password berhasil diperbarui. Silakan masuk dengan password baru.")
+                return redirect(url_for("login"))
+        return page("Atur Ulang Password", """
+        <section class="panel"><h1>Buat password baru</h1>
+        <p>Tautan berlaku 30 menit dan hanya dapat digunakan satu kali.</p>
+        <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>Password baru (minimal 12 karakter)</label>
+        <input type="password" name="password" minlength="12" maxlength="256" required>
+        <button>Simpan password baru</button></form></section>
+        """)
 
     @app.post("/logout")
     @login_required
