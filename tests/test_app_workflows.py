@@ -7005,3 +7005,27 @@ def test_new_password_reset_request_revokes_previous_token(client, app):
         assert all(row.used_at is not None for row in rows[:-1])
         assert rows[-1].used_at is None
 
+
+
+def test_platform_admin_cannot_use_company_owner_membership_permissions(client, app):
+    register(client, "buyer", "platform-admin-tenant-guard@company.test",
+        "PT Platform Admin Tenant Guard")
+    with app.app_context():
+        admin = User.query.filter_by(
+            email="platform-admin-tenant-guard@company.test"
+        ).one()
+        admin.role = "admin"
+        # Admin bootstrap defaults company_role to owner. That label must not
+        # grant tenant-owner capabilities to a platform administrator.
+        admin.company_role = "owner"
+        db.session.commit()
+
+    denied = client.post("/company/team/invite", data={
+        "email": "must-not-be-invited@company.test",
+        "company_role": "staff",
+    })
+    assert denied.status_code == 403
+    with app.app_context():
+        assert CompanyInvitation.query.filter_by(
+            email="must-not-be-invited@company.test"
+        ).count() == 0
