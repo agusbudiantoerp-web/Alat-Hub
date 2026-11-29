@@ -1032,6 +1032,8 @@ def test_order_dispute_is_recorded_and_admin_can_resolve(client, app):
         "email": "dispute-supplier@company.test",
         "password": "correct-horse-battery-staple",
     })
+    assert supplier_client.post(f"/disputes/{dispute_id}/messages", data={"body": "   "}).status_code == 400
+    assert supplier_client.post(f"/disputes/{dispute_id}/messages", data={"body": "x" * 3001}).status_code == 400
     supplier_reply = supplier_client.post(f"/disputes/{dispute_id}/messages", data={
         "body": "Supplier sedang menyiapkan unit pengganti dan jadwal mobilisasi."
     })
