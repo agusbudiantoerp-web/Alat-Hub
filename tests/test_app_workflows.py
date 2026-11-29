@@ -5206,3 +5206,52 @@ def test_spare_part_stock_is_consumed_when_order_is_completed(client, app):
         assert reservation.status == "consumed"
         assert db.session.get(Listing, listing_id).stock_qty == 2
         assert db.session.get(Order, order_id).status == "completed"
+
+
+
+def test_supplier_can_link_spare_part_listing_to_quote_line(client, app):
+    register(client, "buyer", "parts-link-buyer@company.test", "PT Parts Link Buyer")
+    register(client, "supplier", "parts-link-supplier@company.test", "PT Parts Link Supplier")
+    with app.app_context():
+        buyer = User.query.filter_by(email="parts-link-buyer@company.test").one()
+        supplier = User.query.filter_by(email="parts-link-supplier@company.test").one()
+        buyer.company.verification_status = "verified"
+        supplier.company.verification_status = "verified"
+        listing = Listing(company_id=supplier.company_id, listing_type="part",
+            title="Hydraulic Pump Seal", category="Spare Part",
+            description="Seal hydraulic pump", province="Kalimantan Timur",
+            city="Balikpapan", stock_qty=8, status="published")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Seal hydraulic pump",
+            category="Spare Part", description="Kebutuhan seal pump", quantity=3,
+            unit="pcs", province="Kalimantan Timur", city="Balikpapan")
+        db.session.add_all([listing, rfq])
+        db.session.flush()
+        rfq_line = RFQItem(rfq_id=rfq.id, position=1, description="Seal hydraulic pump",
+            quantity=3, unit="pcs")
+        db.session.add(rfq_line)
+        db.session.commit()
+        rfq_id, line_id, listing_id = rfq.id, rfq_line.id, listing.id
+
+    client.post("/login", data={
+        "email": "parts-link-supplier@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    page = client.get(f"/supplier/rfq/{rfq_id}")
+    assert page.status_code == 200
+    assert b"Hubungkan ke stok spare part" in page.data
+    submitted = client.post(f"/supplier/rfq/{rfq_id}", data={
+        f"item_price_{line_id}": "150000",
+        f"item_listing_id_{line_id}": str(listing_id),
+        "tax_amount": "0",
+        "delivery_charge": "0",
+        "lead_time": "Tersedia",
+        "valid_until": (date.today()+timedelta(days=7)).isoformat(),
+        "warranty_terms": "Tidak ada garansi",
+        "notes": "",
+    })
+    assert submitted.status_code == 302
+    with app.app_context():
+        quote = Quote.query.filter_by(rfq_id=rfq_id).one()
+        quote_line = QuoteItem.query.filter_by(quote_id=quote.id).one()
+        assert quote_line.listing_id == listing_id
+        assert db.session.get(Listing, listing_id).stock_qty == 8
