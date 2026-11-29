@@ -6051,7 +6051,7 @@ def test_admin_order_cancellation_releases_inventory_and_notifies_both_companies
         db.session.flush()
         listing = Listing(company_id=supplier_company.id, listing_type="part",
             title="Admin Cancel Filter", category="Spare Part", description="Filter",
-            province="Jawa Barat", city="Bekasi", stock_qty=2, status="published")
+            province="Jawa Barat", city="Bekasi", stock_qty=0, status="published")
         db.session.add(listing)
         db.session.flush()
         quote_item = QuoteItem(quote_id=quote.id, rfq_item_id=rfq_item.id, position=1,
@@ -6080,7 +6080,7 @@ def test_admin_order_cancellation_releases_inventory_and_notifies_both_companies
     assert response.status_code == 302
     with app.app_context():
         assert db.session.get(Order, order_id).status == "cancelled"
-        assert db.session.get(Listing, listing_id).stock_qty == 4
+        assert db.session.get(Listing, listing_id).stock_qty == 2
         assert db.session.get(OrderInventoryReservation, reservation_id).status == "released"
         for company_id in (buyer_company_id, supplier_company_id):
             assert Notification.query.filter_by(
