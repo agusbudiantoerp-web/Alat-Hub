@@ -2880,6 +2880,9 @@ def create_app(test_config=None):
         <p><a class="btn" href="/orders/{{ order.id }}/warranty">Kelola klaim garansi / purna jual</a></p>
         {% endif %}
         {% if payment %}<p>Status pembayaran terakhir: <b>{{ payment.status }}</b> · Referensi {{ payment.transaction_reference }}</p>{% endif %}
+        {% if inventory_reservations %}<h2>Reservasi stok spare part</h2>
+        {% for reservation in inventory_reservations %}<article class="item"><b>{{ reservation.listing.title if reservation.listing else 'Listing #' ~ reservation.listing_id }}</b> · {{ reservation.quantity }} unit · {{ reservation.status }}</article>{% endfor %}
+        <p class="muted">Stok dikurangi saat penawaran diterima menjadi order, dikembalikan jika order dibatalkan, dan difinalisasi saat order selesai.</p>{% endif %}
         {% if refunds %}<h2>Riwayat refund tercatat</h2>
         {% for refund in refunds %}<article class="item"><b>Rp {{ refund.amount }}</b> · Referensi transfer {{ refund.transaction_reference }} · {{ refund.created_at }}<p>{{ refund.admin_note }}</p></article>{% endfor %}
         {% endif %}
@@ -2935,7 +2938,7 @@ def create_app(test_config=None):
         {% if current_user.company_role in ['owner', 'admin', 'procurement'] and order.status in ['created','supplier_confirmed'] %}<button name="status" value="cancelled">Batalkan order</button>{% endif %}
         </form>{% endif %}</div>
         """
-        return page("Detail Order", body, order=order, quote=quote, timeline=timeline, updates=updates, documents=documents, messages=messages, commission=CommissionLedger.query.filter_by(order_id=order.id).first(), payment=PaymentRecord.query.filter_by(order_id=order.id).order_by(PaymentRecord.created_at.desc()).first(), payment_locked=PaymentRecord.query.filter(PaymentRecord.order_id == order.id, PaymentRecord.status.in_(("submitted", "verified"))).first(), midtrans_enabled=bool(app.config.get("MIDTRANS_SERVER_KEY")), refunds=refunds)
+        return page("Detail Order", body, order=order, quote=quote, timeline=timeline, updates=updates, documents=documents, messages=messages, commission=CommissionLedger.query.filter_by(order_id=order.id).first(), payment=PaymentRecord.query.filter_by(order_id=order.id).order_by(PaymentRecord.created_at.desc()).first(), payment_locked=PaymentRecord.query.filter(PaymentRecord.order_id == order.id, PaymentRecord.status.in_(("submitted", "verified"))).first(), midtrans_enabled=bool(app.config.get("MIDTRANS_SERVER_KEY")), refunds=refunds, inventory_reservations=OrderInventoryReservation.query.filter_by(order_id=order.id).order_by(OrderInventoryReservation.id.asc()).all())
 
     @app.post("/buyer/quote/<int:quote_id>/decision")
     @role_required("buyer")
