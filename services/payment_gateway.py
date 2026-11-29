@@ -58,7 +58,7 @@ def create_snap_checkout(*, order_id: str, payment_id: int, amount, item_name: s
         raise ValueError("ID pembayaran tidak valid.")
     item_name = str(item_name or "Order AlatHub").strip()[:50]
     customer_email = str(customer_email or "").strip()
-    if len(customer_email) > 254 or not customer_email or "\\r" in customer_email or "\\n" in customer_email:
+    if len(customer_email) > 254 or not customer_email or "\r" in customer_email or "\n" in customer_email:
         raise ValueError("Email pelanggan tidak valid.")
     total = rupiah_integer(amount)
     payload = {
