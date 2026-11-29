@@ -468,3 +468,10 @@ The Hostinger VPS scaffold is still not deployed. The preflight checks configura
 - Supplier commission invoice access now rejects inactive company members while preserving administrator access and supplier-company scoping.
 - Added a regression assertion that revoking membership after login blocks RFQ message history.
 - Commits: `aabff3a` (application authorization), `1417289` (regression test). Tests have not yet executed; GitHub Actions runner evidence remains the release blocker.
+
+
+### Tenant dashboard and team access follow-up — 29 November 2026
+
+- Applied the active-membership check centrally in `role_required`, covering role-scoped supplier/buyer workspaces such as rental and listing views. Dashboard and company-team routes now check membership explicitly as well.
+- Added a regression test for a logged-in buyer whose membership is deactivated before requesting dashboard and team pages.
+- Commits: `647ed6d` (authorization), `39c384e` (regression test). CI still has no runner step/log evidence; tests remain unverified.
