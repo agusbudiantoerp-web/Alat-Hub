@@ -4208,7 +4208,17 @@ def create_app(test_config=None):
         query = EmailOutbox.query
         if status_filter != "all":
             query = query.filter(EmailOutbox.status == status_filter)
-        messages = query.order_by(EmailOutbox.created_at.desc(), EmailOutbox.id.desc()).limit(300).all()
+        try:
+            page_number = max(1, int(request.args.get("page", "1")))
+        except (TypeError, ValueError):
+            page_number = 1
+        page_size = 50
+        total_messages = query.count()
+        total_pages = max(1, (total_messages + page_size - 1) // page_size)
+        page_number = min(page_number, total_pages)
+        messages = query.order_by(EmailOutbox.created_at.desc(), EmailOutbox.id.desc()).offset(
+            (page_number - 1) * page_size
+        ).limit(page_size).all()
         counts = {status: EmailOutbox.query.filter_by(status=status).count()
             for status in ("pending", "retry", "sent", "dead")}
         body = """
@@ -4220,16 +4230,20 @@ def create_app(test_config=None):
         <form method="get" class="item"><label>Filter status</label><select name="status">
         {% for status in ['all','pending','retry','sent','dead'] %}<option value="{{ status }}" {% if status_filter == status %}selected{% endif %}>{{ status }}</option>{% endfor %}
         </select><button>Filter</button> <a href="/admin/email-outbox">Reset</a></form>
-        {% for row in messages %}<article class="item"><b>{{ row.subject }}</b>
+        <p><b>{{ total_messages }}</b> pesan pada filter ini · Halaman {{ page_number }} dari {{ total_pages }}.</p>\n        {% for row in messages %}<article class="item"><b>{{ row.subject }}</b>
         <p>{{ row.recipient_email }} · {{ row.status }} · Percobaan: {{ row.attempt_count }}</p>
         <small>Dibuat: {{ row.created_at }}{% if row.sent_at %} · Terkirim: {{ row.sent_at }}{% endif %}</small>
         {% if row.last_error %}<p class="muted">Catatan: {{ row.last_error }}</p>{% endif %}
         {% if row.status == 'dead' %}<form method="post" action="/admin/email-outbox/{{ row.id }}/retry">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Coba kirim ulang</button></form>{% endif %}
         </article>{% else %}<p>Tidak ada email untuk filter ini.</p>{% endfor %}
-        <p class="muted">Maksimal 300 pesan terbaru ditampilkan. Pesan yang gagal delapan kali masuk status dead dan dapat dicoba ulang setelah konfigurasi SMTP diperbaiki.</p>
+        {% if total_pages > 1 %}<nav aria-label="Navigasi antrean email">
+        {% if page_number > 1 %}<a class="btn secondary" href="{{ url_for('admin_email_outbox', status=status_filter, page=page_number - 1) }}">Sebelumnya</a>{% endif %}
+        {% if page_number < total_pages %}<a class="btn" href="{{ url_for('admin_email_outbox', status=status_filter, page=page_number + 1) }}">Berikutnya</a>{% endif %}
+        </nav>{% endif %}
+        <p class="muted">Email yang gagal delapan kali masuk status dead dan dapat dicoba ulang setelah konfigurasi SMTP diperbaiki.</p>
         </section>"""
-        return page("Antrean Email", body, messages=messages, counts=counts, status_filter=status_filter)
+        return page("Antrean Email", body, messages=messages, counts=counts, status_filter=status_filter, total_messages=total_messages, page_number=page_number, total_pages=total_pages)
 
 
     @app.post("/admin/email-outbox/<int:email_id>/retry")
