@@ -124,3 +124,11 @@
 - Regression tests cover cross-environment URLs, nonstandard ports, userinfo, fragments, and non-object JSON responses.
 - Implementation commits: `5cb06a26bb9417b995aaa41db8175e30447d90c5`, `6d7f676a11eb11620ba7ea85619fdeef545eab65`; tests: `51ee45e8ca12020dda44f0eae70e73d4b8b6bd74`.
 - Tests remain unexecuted until GitHub Actions runner allocation is restored.
+
+
+### Midtrans provider ID uniqueness — 29 November 2026
+
+- New payment attempts now flush with a nullable provider ID, then assign the deterministic `AH-{order_id}-P{payment_id}` before commit. They no longer use a shared sentinel string that could collide with the unique provider-order index when buyers start checkouts for different orders concurrently.
+- Retry also repairs the temporary legacy sentinel value `pending` if an attempt was persisted by an earlier iteration.
+- Implementation commits: `728c5d804d8c6982703a096ffb6f35a44a85a81f`, `83bc43161e4e01b113908941eb82030a3c7c81ff`.
+- Regression suite includes retry reuse; concurrency and migration behavior still require PostgreSQL CI execution.
