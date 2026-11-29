@@ -192,3 +192,16 @@ Additional operational work committed:
 - Workflow coverage includes idempotent enqueue, worker delivery, SMTP-disabled queue preservation, and dead-letter inspection/retry.
 
 Current release status remains **NO-GO** until CI runners allocate successfully, all tests and migration checks execute, staging acceptance is completed, and production secrets/infrastructure are configured. No Hostinger VPS has been provisioned or deployed from these repository changes.
+
+
+## Spare-part inventory lifecycle (29 November 2026)
+
+Committed to `main`:
+- Migration `0017_spare_part_inventory_reservations` adds an optional listing reference to each supplier quote line and a reservation ledger. Existing quotes and listings remain intact.
+- Supplier quote form can associate each spare-part quote line with one of its own published spare-part listings. The association is optional for made-to-order or externally sourced goods.
+- Buyer award locks selected listing rows in stable ID order, aggregates quantities when multiple quote lines use the same listing, validates company/category/type/status and live stock, and decrements available stock in the same transaction as order creation.
+- Cancellation returns reserved stock exactly once and records a release event. Buyer-confirmed completion marks reservations consumed; stock is not restored.
+- Order workspace shows the linked listing, quantity and reservation state.
+- Workflow tests cover award reservation, cancellation release, insufficient-stock rejection, and consumption after a paid order is completed. PostgreSQL schema acceptance now expects migration 0017 and the inventory ledger/indexes.
+
+This inventory reservation is for stock-linked spare-part quote lines only. Equipment/rental capacity continues to use the separate rental booking workflow. CI still must execute all migration and test suites before release.
