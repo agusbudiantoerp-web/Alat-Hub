@@ -808,6 +808,14 @@ class Dispute(db.Model):
     resolved_at = db.Column(db.DateTime(timezone=True))
 
 
+class DisputeMessage(db.Model):
+    __tablename__ = "dispute_message"
+    id = db.Column(db.Integer, primary_key=True)
+    dispute_id = db.Column(db.Integer, db.ForeignKey("dispute.id"), nullable=False, index=True)
+    author_user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    author_company_id = db.Column(db.Integer, db.ForeignKey("company.id"), index=True)
+    body = db.Column(db.String(3000), nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
 class AuditLog(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     actor_user_id = db.Column(db.Integer, db.ForeignKey("user.id"))
@@ -4225,6 +4233,54 @@ def create_app(test_config=None):
         <label>Uraian kendala</label><textarea name="description" maxlength="5000" required></textarea><button>Ajukan ke AlatHub</button></form>
         <h2>Riwayat kendala</h2>{% for d in disputes %}<article class="item"><b>{{ d.category }}</b> · {{ d.status }}<p>{{ d.description }}</p>{% if d.resolution_note %}<p>Catatan admin: {{ d.resolution_note }}</p>{% endif %}</article>{% else %}<p>Belum ada kendala.</p>{% endfor %}</div>
         """, order=order, disputes=disputes)
+
+    @app.post("/disputes/<int:dispute_id>/messages")
+    @login_required
+    def add_dispute_message(dispute_id):
+        dispute_ref = db.get_or_404(Dispute, dispute_id)
+        order = Order.query.filter_by(id=dispute_ref.order_id).with_for_update().populate_existing().first()
+        if order is None:
+            abort(404)
+        dispute = Dispute.query.filter_by(id=dispute_id, order_id=order.id).with_for_update().populate_existing().first()
+        if dispute is None:
+            abort(404)
+        is_admin = current_user.role == "admin"
+        if not is_admin and current_user.company_id not in (order.buyer_company_id, order.supplier_company_id):
+            abort(404)
+        if not is_admin:
+            require_company_role("owner", "admin", "procurement", "finance", "staff")
+        if dispute.status not in ("open", "under_review"):
+            abort(409, description="Diskusi sengketa telah ditutup.")
+        try:
+            body = bounded_platform_text(request.form.get("body"), "Pesan", 3000, required=True)
+            if not body:
+                raise ValueError("Pesan tidak boleh kosong.")
+        except ValueError as exc:
+            abort(400, description=str(exc))
+        message = DisputeMessage(dispute_id=dispute.id, author_user_id=current_user.id,
+            author_company_id=None if is_admin else current_user.company_id, body=body)
+        db.session.add(message)
+        db.session.add(AuditLog(actor_user_id=current_user.id, event="DISPUTE_MESSAGE_ADDED",
+            object_type="dispute", object_id=dispute.id))
+        if is_admin:
+            notify_company(order.buyer_company_id, "Pesan baru pada sengketa",
+                f"Tim AlatHub menambahkan pesan pada sengketa order #{order.id}.",
+                url_for("order_dispute", order_id=order.id))
+            notify_company(order.supplier_company_id, "Pesan baru pada sengketa",
+                f"Tim AlatHub menambahkan pesan pada sengketa order #{order.id}.",
+                url_for("order_dispute", order_id=order.id))
+        else:
+            other_company_id = order.supplier_company_id if current_user.company_id == order.buyer_company_id else order.buyer_company_id
+            notify_company(other_company_id, "Pesan baru pada sengketa",
+                f"Ada pesan baru pada sengketa order #{order.id}.",
+                url_for("order_dispute", order_id=order.id))
+            notify_admins("Pesan baru pada sengketa", f"Order #{order.id} memiliki tanggapan baru.",
+                url_for("admin_dispute_queue"))
+        db.session.commit()
+        flash("Tanggapan sengketa berhasil dikirim.")
+        if is_admin:
+            return redirect(url_for("admin_dispute_queue"))
+        return redirect(url_for("order_dispute", order_id=order.id))
 
     @app.post("/admin/dispute/<int:dispute_id>/resolve")
     @role_required("admin")
