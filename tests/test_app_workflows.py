@@ -7,7 +7,7 @@ import os
 import pytest
 import app as app_module
 
-from app import AuditLog, CommissionLedger, Company, CompanyInvitation, CompanyServiceArea, Dispute, GoodsReceipt, Listing, Notification, Order, OrderDelivery, OrderDeliveryEvent, OrderDocument, OrderInvoice, OrderItem, OrderMessage, OrderUpdate, EmailOutbox, PaymentGatewayEvent, PaymentRecord, PaymentRefund, PlatformSetting, Quote, QuoteItem, RentalBooking, RFQ, RFQItem, RFQInvitation, User, WarrantyClaim, WarrantyClaimEvent, create_app, db
+from app import AuditLog, CommissionLedger, Company, CompanyInvitation, CompanyServiceArea, Dispute, GoodsReceipt, Listing, Notification, Order, OrderDelivery, OrderDeliveryEvent, OrderDocument, OrderInvoice, OrderItem, OrderMessage, OrderUpdate, EmailOutbox, OrderInventoryReservation, PaymentGatewayEvent, PaymentRecord, PaymentRefund, PlatformSetting, Quote, QuoteItem, RentalBooking, RFQ, RFQItem, RFQInvitation, User, WarrantyClaim, WarrantyClaimEvent, create_app, db
 
 
 @pytest.fixture()
@@ -5038,3 +5038,105 @@ def test_admin_can_inspect_and_retry_dead_transactional_email(client, app):
         assert row.attempt_count == 0
         assert row.last_error == ""
         assert AuditLog.query.filter_by(event="EMAIL_OUTBOX_MANUAL_RETRY", object_id=row_id).count() == 1
+
+
+
+def test_spare_part_stock_is_reserved_on_award_and_released_on_cancel(client, app):
+    register(client, "buyer", "parts-buyer@company.test", "PT Parts Buyer")
+    register(client, "supplier", "parts-supplier@company.test", "PT Parts Supplier")
+    with app.app_context():
+        buyer = User.query.filter_by(email="parts-buyer@company.test").one()
+        supplier = User.query.filter_by(email="parts-supplier@company.test").one()
+        buyer.company.verification_status = "verified"
+        supplier.company.verification_status = "verified"
+        listing = Listing(company_id=supplier.company_id, listing_type="part",
+            title="Hydraulic Filter Excavator", category="Spare Part",
+            description="Filter hydraulic original", province="Kalimantan Timur",
+            city="Balikpapan", stock_qty=5, status="published")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Hydraulic Filter",
+            category="Spare Part", description="Filter excavator", quantity=3,
+            unit="pcs", province="Kalimantan Timur", city="Balikpapan")
+        db.session.add_all([listing, rfq])
+        db.session.flush()
+        rfq_line = RFQItem(rfq_id=rfq.id, position=1, description="Hydraulic Filter",
+            quantity=3, unit="pcs")
+        db.session.add(rfq_line)
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.company_id,
+            unit_price=150000, lead_time="Tersedia", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        quote_line = QuoteItem(quote_id=quote.id, rfq_item_id=rfq_line.id, position=1,
+            description=rfq_line.description, quantity=3, unit="pcs",
+            unit_price=150000, line_total=450000, listing_id=listing.id)
+        db.session.add(quote_line)
+        db.session.commit()
+        quote_id, listing_id = quote.id, listing.id
+
+    client.post("/login", data={
+        "email": "parts-buyer@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    accepted = client.post(f"/buyer/quote/{quote_id}/accept")
+    assert accepted.status_code == 302
+    with app.app_context():
+        listing = db.session.get(Listing, listing_id)
+        order = Order.query.one()
+        reservation = OrderInventoryReservation.query.filter_by(order_id=order.id).one()
+        assert listing.stock_qty == 2
+        assert reservation.quantity == 3
+        assert reservation.status == "reserved"
+        order_id = order.id
+
+    cancelled = client.post(f"/orders/{order_id}/status", data={
+        "status": "cancelled", "reason": "Buyer membatalkan sebelum pelaksanaan",
+    })
+    assert cancelled.status_code == 302
+    with app.app_context():
+        listing = db.session.get(Listing, listing_id)
+        reservation = OrderInventoryReservation.query.filter_by(order_id=order_id).one()
+        assert listing.stock_qty == 5
+        assert reservation.status == "released"
+        assert reservation.released_at is not None
+
+
+def test_spare_part_quote_award_rejects_insufficient_live_stock(client, app):
+    register(client, "buyer", "parts-short-buyer@company.test", "PT Parts Short Buyer")
+    register(client, "supplier", "parts-short-supplier@company.test", "PT Parts Short Supplier")
+    with app.app_context():
+        buyer = User.query.filter_by(email="parts-short-buyer@company.test").one()
+        supplier = User.query.filter_by(email="parts-short-supplier@company.test").one()
+        buyer.company.verification_status = "verified"
+        supplier.company.verification_status = "verified"
+        listing = Listing(company_id=supplier.company_id, listing_type="part",
+            title="Bearing Excavator", category="Spare Part", description="Bearing",
+            province="Kalimantan Timur", city="Balikpapan", stock_qty=2, status="published")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Bearing Excavator",
+            category="Spare Part", description="Bearing", quantity=3, unit="pcs",
+            province="Kalimantan Timur", city="Balikpapan")
+        db.session.add_all([listing, rfq])
+        db.session.flush()
+        rfq_line = RFQItem(rfq_id=rfq.id, position=1, description="Bearing",
+            quantity=3, unit="pcs")
+        db.session.add(rfq_line)
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.company_id,
+            unit_price=200000, lead_time="Tersedia", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        db.session.add(QuoteItem(quote_id=quote.id, rfq_item_id=rfq_line.id, position=1,
+            description="Bearing", quantity=3, unit="pcs", unit_price=200000,
+            line_total=600000, listing_id=listing.id))
+        db.session.commit()
+        quote_id, listing_id = quote.id, listing.id
+
+    client.post("/login", data={
+        "email": "parts-short-buyer@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    rejected = client.post(f"/buyer/quote/{quote_id}/accept")
+    assert rejected.status_code == 409
+    with app.app_context():
+        assert db.session.get(Listing, listing_id).stock_qty == 2
+        assert Order.query.count() == 0
+        assert OrderInventoryReservation.query.count() == 0
