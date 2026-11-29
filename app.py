@@ -570,6 +570,7 @@ class OrderInventoryReservation(db.Model):
     order_id = db.Column(db.Integer, db.ForeignKey("order.id"), nullable=False, index=True)
     quote_item_id = db.Column(db.Integer, db.ForeignKey("quote_item.id"), nullable=False, unique=True, index=True)
     listing_id = db.Column(db.Integer, db.ForeignKey("listing.id"), nullable=False, index=True)
+    listing = db.relationship("Listing")
     quantity = db.Column(db.Integer, nullable=False)
     status = db.Column(db.String(16), nullable=False, default="reserved")
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
