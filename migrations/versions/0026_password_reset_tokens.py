@@ -15,6 +15,10 @@ depends_on = None
 
 
 def upgrade():
+    op.add_column(
+        "user",
+        sa.Column("auth_version", sa.Integer(), nullable=False, server_default="1"),
+    )
     op.create_table(
         "password_reset_token",
         sa.Column("id", sa.Integer(), primary_key=True),
@@ -40,3 +44,4 @@ def downgrade():
     op.drop_index("ix_password_reset_token_token_hash", table_name="password_reset_token")
     op.drop_index("ix_password_reset_token_user_id", table_name="password_reset_token")
     op.drop_table("password_reset_token")
+    op.drop_column("user", "auth_version")
