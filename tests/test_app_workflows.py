@@ -6748,3 +6748,40 @@ def test_published_verified_listing_photo_remains_public(client, app, monkeypatc
     response = client.get(f"/listing-photos/{photo_id}")
     assert response.status_code == 200
     assert response.data == b"jpg"
+
+
+def test_company_admin_cannot_invite_peer_admin(client, app):
+    import re
+
+    register(client, "buyer", "owner-invite-admin@company.test", "PT Owner Invite Admin")
+    owner_invite = client.post("/company/team/invite", data={
+        "email": "first-company-admin@company.test", "company_role": "admin",
+    }, follow_redirects=True)
+    match = re.search(
+        r"http://localhost/company/invitation/([A-Za-z0-9_-]+)",
+        owner_invite.get_data(as_text=True),
+    )
+    assert match
+
+    admin_client = app.test_client()
+    accepted = admin_client.post(
+        f"/company/invitation/{match.group(1)}",
+        data={"password": "company-admin-password-long"},
+    )
+    assert accepted.status_code == 302
+
+    admin_client.get("/logout")
+    login = admin_client.post("/login", data={
+        "email": "first-company-admin@company.test",
+        "password": "company-admin-password-long",
+    })
+    assert login.status_code == 302
+
+    denied = admin_client.post("/company/team/invite", data={
+        "email": "second-company-admin@company.test", "company_role": "admin",
+    })
+    assert denied.status_code == 403
+    with app.app_context():
+        assert CompanyInvitation.query.filter_by(
+            email="second-company-admin@company.test"
+        ).count() == 0
