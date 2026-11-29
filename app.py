@@ -919,6 +919,7 @@ def company_role_required(*roles):
         @wraps(fn)
         @login_required
         def wrapped(*args, **kwargs):
+            require_active_company_membership()
             if current_user.company_role not in roles:
                 abort(403)
             return fn(*args, **kwargs)
@@ -926,8 +927,15 @@ def company_role_required(*roles):
     return decorator
 
 
+def require_active_company_membership():
+    """Prevent suspended company members from reading or mutating tenant resources."""
+    if current_user.role in ("buyer", "supplier") and not current_user.company_member_active:
+        abort(403, description="Keanggotaan perusahaan akun ini sedang dinonaktifkan.")
+
+
 def require_company_role(*roles):
-    """Enforce a company-level permission inside participant-scoped workflows."""
+    """Enforce active membership and a company-level permission in participant workflows."""
+    require_active_company_membership()
     if current_user.company_role not in roles:
         abort(403, description="Jabatan akun tidak memiliki izin untuk tindakan ini.")
 
@@ -3157,6 +3165,8 @@ def create_app(test_config=None):
         is_supplier = current_user.company_id == order.supplier_company_id
         if not (is_buyer or is_supplier or current_user.role == "admin"):
             abort(404)
+        if current_user.role != "admin":
+            require_active_company_membership()
         deliveries = OrderDelivery.query.filter_by(order_id=order.id).order_by(
             OrderDelivery.created_at.desc()
         ).all()
@@ -3377,10 +3387,10 @@ def create_app(test_config=None):
     def view_delivery_evidence(evidence_id):
         evidence = db.get_or_404(DeliveryEvidence, evidence_id)
         order = db.get_or_404(Order, evidence.order_id)
-        if current_user.role != "admin" and current_user.company_id not in (
-            order.buyer_company_id, order.supplier_company_id
-        ):
-            abort(404)
+        if current_user.role != "admin":
+            if current_user.company_id not in (order.buyer_company_id, order.supplier_company_id):
+                abort(404)
+            require_active_company_membership()
         try:
             raw = read_private_file(evidence.storage_name, app.config)
         except FileNotFoundError:
@@ -3539,8 +3549,10 @@ def create_app(test_config=None):
     @login_required
     def order_detail(order_id):
         order = db.get_or_404(Order, order_id)
-        if current_user.company_id not in (order.buyer_company_id, order.supplier_company_id) and current_user.role != "admin":
-            abort(404)
+        if current_user.role != "admin":
+            if current_user.company_id not in (order.buyer_company_id, order.supplier_company_id):
+                abort(404)
+            require_active_company_membership()
         quote = db.session.get(Quote, order.quote_id)
         timeline = AuditLog.query.filter_by(object_type="order", object_id=order.id).order_by(
             AuditLog.created_at.asc()
@@ -3789,8 +3801,10 @@ def create_app(test_config=None):
         # Invoice creation snapshots commercial terms and order lines. Serialize
         # the first read/creation with quote acceptance and all order mutations.
         order = Order.query.filter_by(id=order_id).with_for_update().populate_existing().first_or_404()
-        if current_user.role != "admin" and current_user.company_id not in (order.buyer_company_id, order.supplier_company_id):
-            abort(404)
+        if current_user.role != "admin":
+            if current_user.company_id not in (order.buyer_company_id, order.supplier_company_id):
+                abort(404)
+            require_active_company_membership()
         invoice = ensure_order_invoice(order, current_user.id)
         if invoice is None:
             abort(404, description="Proforma invoice belum tersedia.")
@@ -4751,6 +4765,7 @@ def create_app(test_config=None):
         order = db.get_or_404(Order, order_id)
         if current_user.company_id not in (order.buyer_company_id, order.supplier_company_id):
             abort(404)
+        require_active_company_membership()
         if request.method == "POST":
             # Serialize dispute creation with order completion and other lifecycle
             # transitions; refresh after acquiring the shared parent-order lock.
