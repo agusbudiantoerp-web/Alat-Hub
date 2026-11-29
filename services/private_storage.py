@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import re
 import stat
+import errno
 from pathlib import Path
 
 
@@ -93,6 +94,8 @@ def delete_private_file(storage_name: str, config) -> None:
     try:
         try:
             info = os.stat(storage_name, dir_fd=dir_fd, follow_symlinks=False)
+            if stat.S_ISLNK(info.st_mode):
+                raise RuntimeError("Objek penyimpanan privat tidak boleh berupa symbolic link.")
             if not stat.S_ISREG(info.st_mode):
                 raise RuntimeError("Objek penyimpanan privat bukan file reguler.")
             os.unlink(storage_name, dir_fd=dir_fd)
@@ -118,7 +121,12 @@ def read_private_file(storage_name: str, config) -> bytes:
     directory = _local_private_directory(config, create=False)
     dir_fd = os.open(directory, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
     try:
-        descriptor = os.open(storage_name, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0), dir_fd=dir_fd)
+        try:
+            descriptor = os.open(storage_name, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0), dir_fd=dir_fd)
+        except OSError as exc:
+            if exc.errno == errno.ELOOP:
+                raise FileNotFoundError(storage_name) from exc
+            raise
         try:
             info = os.fstat(descriptor)
             if not __import__("stat").S_ISREG(info.st_mode):
