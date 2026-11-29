@@ -5565,7 +5565,7 @@ def test_supplier_can_cancel_confirmed_rental_before_start_with_reason(client, a
             contract_terms="2.000.000 per hari, operator tidak termasuk.")
         db.session.add(booking)
         db.session.commit()
-        booking_id, listing_id, buyer_company_id = booking.id, listing.id, buyer.company_id
+        booking_id, listing_id, buyer_company_id, buyer_user_id = booking.id, listing.id, buyer.company_id, buyer.id
 
     client.post("/logout")
     client.post("/login", data={"email": "rental-cancel-supplier@company.test",
@@ -5583,7 +5583,7 @@ def test_supplier_can_cancel_confirmed_rental_before_start_with_reason(client, a
         assert "kerusakan" in booking.supplier_note
         assert AuditLog.query.filter_by(event="RENTAL_BOOKING_CANCELLED_BY_SUPPLIER",
             object_type="rental_booking", object_id=booking_id).count() == 1
-        notice = Notification.query.filter_by(recipient_company_id=buyer_company_id).first()
+        notice = Notification.query.filter_by(recipient_user_id=buyer_user_id).first()
         assert notice is not None
     client.post("/logout")
     client.post("/login", data={"email": "rental-cancel-buyer@company.test",
