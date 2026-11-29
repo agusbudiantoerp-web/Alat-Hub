@@ -132,3 +132,9 @@ The PostgreSQL schema acceptance script now requires Alembic revision `0025_comm
 - The shared role-based route decorator now rejects inactive buyer/supplier company members before rendering tenant pages. Dashboard and company-team reads also enforce the active-membership guard explicitly.
 - Added regression coverage proving a previously authenticated member cannot read the dashboard or company team after membership deactivation.
 - This closes a broader tenant-read gap beyond transactional documents and conversations. Full regression and PostgreSQL verification remain pending CI runner execution.
+
+
+### Suspended-member regression fixture correction — 29 November 2026
+
+- Corrected the private order/evidence access regression fixture to authenticate the buyer member while membership is still active, then revoke membership in a separate transaction before requesting protected resources. This specifically tests an already-issued session, rather than accidentally testing only the login-time rejection.
+- Test source correction is committed; execution remains pending a GitHub Actions runner with step logs.
