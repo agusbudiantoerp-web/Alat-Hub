@@ -180,3 +180,15 @@ Production operations: configure SMTP credentials in the deployment secret store
 ## CI runner allocation update after email outbox commit (29 November 2026)
 
 Migration 0016 and its acceptance checks are committed. The latest workflow must execute on a real GitHub-hosted runner before this release gate can be considered passed. The SMTP worker is intentionally opt-in: absent SMTP settings leave the queue pending and do not lose transactional messages.
+
+
+## Transactional email operations completion update (29 November 2026)
+
+Additional operational work committed:
+- Hostinger Compose runs an isolated `mail-worker` every 60 seconds, with SMTP variables escaped for container-time evaluation and outbound network access. It stays quiet while SMTP is not configured.
+- Production startup and preflight require the canonical HTTPS `PUBLIC_BASE_URL`, preventing transaction links from being built from an untrusted request Host header.
+- Admin control center links to `/admin/email-outbox`, where administrators can inspect delivery status/recipient/attempt counts without exposing message bodies, and manually retry dead-letter records with an audit entry.
+- README and Indonesian deployment runbook distinguish implemented Midtrans/outbox code from services that still require merchant/SMTP credentials and acceptance.
+- Workflow coverage includes idempotent enqueue, worker delivery, SMTP-disabled queue preservation, and dead-letter inspection/retry.
+
+Current release status remains **NO-GO** until CI runners allocate successfully, all tests and migration checks execute, staging acceptance is completed, and production secrets/infrastructure are configured. No Hostinger VPS has been provisioned or deployed from these repository changes.
