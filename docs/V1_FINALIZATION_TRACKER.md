@@ -362,3 +362,10 @@ CI retry for dispute discussion revision
 - `/sitemap.xml` memuat beranda, marketplace, pencarian ketersediaan rental, serta maksimal 5.000 detail listing yang published dari perusahaan verified. Listing pending/unpublished tidak masuk sitemap.
 - Regression test memeriksa canonical host, robots rules, metadata, dan eksklusi listing perusahaan pending.
 - SEO metadata belum menggantikan kebutuhan domain produksi, Google Search Console, konten unik, performa web, dan audit aksesibilitas saat staging.
+
+
+## CI status setelah SEO dan halaman detail listing (29 November 2026)
+
+- HEAD release work: `f50e213e422d13989587358d395e8ffc281339de`.
+- Workflow run `46249072185` untuk HEAD tersebut gagal sebelum runner menjalankan job; kedua matrix job Python 3.11/3.12 memiliki `steps: null`.
+- Failed jobs telah diminta untuk dijalankan ulang. Hasil retry harus diperiksa kembali; status aplikasi dan migration test tetap **UNVERIFIED** hingga ada step log nyata.
