@@ -146,3 +146,12 @@ The PostgreSQL schema acceptance script now requires Alembic revision `0025_comm
 - Notification list and mark-read endpoints now enforce active membership too, preventing stale sessions from continuing to read or mutate company-related notifications after access revocation. Logout remains available.
 - Regression tests cover blocked delivery evidence upload and notification list/bulk-read access after membership deactivation.
 - Changes are committed; test execution remains pending GitHub Actions runner logs.
+
+### Financial lifecycle and stock reservation audit — 29 November 2026
+
+- Source review confirmed payment submissions are serialized on the parent order, constrained to one active submitted/verified payment per order, matched to the invoice amount, and require buyer-uploaded private transfer proof for manual verification. Midtrans attempts persist a deterministic provider order ID before network I/O; webhook processing reconciles canonical provider status, order, amount and IDR currency.
+- Refund entries are admin-recorded only against verified payments, use normalized unique bank references, and cannot exceed the verified payment amount. An order with verified funds cannot be cancelled until the full verified amount has been recorded as refunded. Partial refunds block further execution/completion.
+- Spare-part stock is reserved atomically when a quote is accepted; cancellation releases it and completion consumes it. The 24-hour expiry CLI skips orders with submitted or verified payments and releases only eligible unpaid reservations.
+- Operational requirement added to the Hostinger deployment guide and Indonesian runbook: schedule `expire-part-stock-reservations` every five minutes and `process-mail-outbox` every minute, then verify both on staging. These jobs do not run automatically merely because the web service is deployed.
+- No automatic refund transfer, escrow, or supplier payout is implemented. Refund-to-commission treatment remains a business-policy decision and must not be inferred by code. Manual commission receipts are bookkeeping records, not proof of automated payout.
+- This was a source/documentation audit, not runtime acceptance. CI and PostgreSQL concurrency tests remain unverified while GitHub Actions jobs fail before runner steps/logs; production remains NO-GO.
