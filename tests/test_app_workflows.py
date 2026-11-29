@@ -5982,6 +5982,47 @@ def test_supplier_cannot_cancel_rental_after_handover_or_start(client, app):
         assert db.session.get(RentalBooking, booking_id).status == "confirmed"
 
 
+
+def test_admin_company_verification_queue_is_paginated_and_only_shows_pending(client, app):
+    with app.app_context():
+        for index in range(51):
+            db.session.add(Company(
+                name=f"PT Pending Queue {index:02d}",
+                province="DKI Jakarta", city="Jakarta",
+                verification_status="pending",
+            ))
+        db.session.add(Company(
+            name="PT Already Verified Queue",
+            province="DKI Jakarta", city="Jakarta",
+            verification_status="verified",
+        ))
+        db.session.commit()
+
+    login = client.post("/login", data={
+        "email": "admin@alathub.test",
+        "password": "admin-password-very-long",
+    })
+    assert login.status_code == 302
+
+    first_page = client.get("/admin/verifications")
+    assert first_page.status_code == 200
+    assert b"51" in first_page.data
+    assert b"PT Pending Queue 00" in first_page.data
+    assert b"PT Pending Queue 49" in first_page.data
+    assert b"PT Pending Queue 50" not in first_page.data
+    assert b"PT Already Verified Queue" not in first_page.data
+    assert b'href="/admin/verifications?page=2"' in first_page.data
+
+    second_page = client.get("/admin/verifications?page=2")
+    assert second_page.status_code == 200
+    assert b"PT Pending Queue 50" in second_page.data
+    assert b"PT Pending Queue 49" not in second_page.data
+    assert b"Halaman 2 dari 2" in second_page.data
+
+    invalid_page = client.get("/admin/verifications?page=999")
+    assert invalid_page.status_code == 200
+    assert b"Halaman 2 dari 2" in invalid_page.data
+
 def test_unverified_company_dashboards_explain_verification_gate(client, app):
     register(client, "buyer", "pending-dashboard-buyer@company.test", "PT Pending Dashboard Buyer")
     with app.app_context():
