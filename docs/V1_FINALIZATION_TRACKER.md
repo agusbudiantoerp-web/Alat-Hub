@@ -397,3 +397,11 @@ Current source HEAD at this tracker update: `9ebca9d3f3c515d1687cd27682dbca33cf3
 - Workflow run [46253301754](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46253301754) on HEAD `1be7e84d3598f52ddcc2e65c3cb0542f019003c9` again failed before runner steps/logs. No shell, migration, or pytest validation was produced.
 
 The Hostinger VPS scaffold is still not deployed. The preflight checks configuration and Compose syntax only; it cannot verify S3 credentials, DNS/TLS, Midtrans merchant status, migrations, backup/restore, or staging acceptance.
+
+
+### Final payment adapter review — 29 November 2026
+
+- Re-read the committed adapter and regression suite after the provider hardening changes.
+- Corrected a case-sensitive assertion in the malformed-provider-response test so it matches the actual user-facing exception text.
+- Source/test commit: `e0b1732c21c43dd4c3833e4503a01043c032a6ec`.
+- Workflow [46253359964](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46253359964) on this exact HEAD again failed before any step/log evidence for both Python versions. This does not show the test failed; it shows test execution remains unverified.
