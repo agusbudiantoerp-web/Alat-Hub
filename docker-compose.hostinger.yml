@@ -39,7 +39,7 @@ services:
       web: {condition: service_healthy}
       postgres: {condition: service_healthy}
       redis: {condition: service_healthy}
-    networks: [backend]
+    networks: [backend, edge]
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
