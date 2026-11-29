@@ -5359,6 +5359,43 @@ def test_supplier_can_link_spare_part_listing_to_quote_line(client, app):
 
 
 
+
+def test_public_seo_metadata_robots_and_sitemap_include_only_public_listing(client, app):
+    with app.app_context():
+        app.config["PUBLIC_BASE_URL"] = "https://www.alathub.id"
+        supplier = Company(name="PT SEO Verified Supplier", province="Jawa Barat",
+            city="Bekasi", verification_status="verified")
+        pending = Company(name="PT SEO Pending Supplier", province="Jawa Barat",
+            city="Bekasi", verification_status="pending")
+        db.session.add_all([supplier, pending])
+        db.session.flush()
+        public_listing = Listing(company_id=supplier.id, listing_type="equipment",
+            title="SEO Public Excavator", category="Excavator", description="Public detail",
+            province="Jawa Barat", city="Bekasi", stock_qty=1, status="published")
+        hidden_listing = Listing(company_id=pending.id, listing_type="equipment",
+            title="SEO Hidden Listing", category="Excavator", description="Private pending",
+            province="Jawa Barat", city="Bekasi", stock_qty=1, status="published")
+        db.session.add_all([public_listing, hidden_listing])
+        db.session.commit()
+        public_id = public_listing.id
+
+    home = client.get("/")
+    assert home.status_code == 200
+    assert b'<meta name="robots" content="index,follow">' in home.data
+    assert b'https://www.alathub.id/' in home.data
+    marketplace = client.get("/marketplace")
+    assert b'rel="canonical"' in marketplace.data
+    robots = client.get("/robots.txt")
+    assert robots.status_code == 200
+    assert b"Disallow: /admin/" in robots.data
+    assert b"Sitemap: https://www.alathub.id/sitemap.xml" in robots.data
+    sitemap = client.get("/sitemap.xml")
+    assert sitemap.status_code == 200
+    assert sitemap.mimetype == "application/xml"
+    assert f"https://www.alathub.id/marketplace/listing/{public_id}".encode() in sitemap.data
+    assert b"SEO Hidden Listing" not in sitemap.data
+
+
 def test_public_listing_detail_only_exposes_verified_published_inventory(client, app):
     register(client, "buyer", "listing-detail-buyer@company.test", "PT Listing Detail Buyer")
     register(client, "supplier", "listing-detail-supplier@company.test", "PT Listing Detail Supplier")
