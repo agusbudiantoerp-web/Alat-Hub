@@ -27,6 +27,7 @@ required_tables = {
 }
 required_user_columns = {"company_role", "company_member_active"}
 required_payment_columns = {"provider_order_id", "provider_redirect_url", "provider_mode", "paid_at"}
+required_email_outbox_columns = {"idempotency_key", "recipient_email", "subject", "body", "status", "attempt_count", "next_attempt_at", "sent_at", "last_error", "created_at"}
 required_gateway_event_columns = {"event_key", "payment_id", "provider_order_id", "provider_status", "processing_result", "received_at", "processed_at"}
 required_rental_columns = {"daily_rate", "mobilization_fee", "demobilization_fee", "operator_included", "fuel_included", "contract_terms", "handover_at", "handover_notes", "returned_at", "return_notes"}
 required_indexes = {
@@ -57,6 +58,11 @@ with engine.connect() as connection:
     missing_payment_columns = sorted(required_payment_columns - payment_columns)
     if missing_payment_columns:
         raise SystemExit(f"Missing Midtrans payment columns: {missing_payment_columns}")
+
+    email_columns = {column["name"] for column in inspector.get_columns("email_outbox")}
+    missing_email_columns = sorted(required_email_outbox_columns - email_columns)
+    if missing_email_columns:
+        raise SystemExit(f"Missing transactional email outbox columns: {missing_email_columns}")
 
     gateway_event_columns = {column["name"] for column in inspector.get_columns("payment_gateway_event")}
     missing_gateway_event_columns = sorted(required_gateway_event_columns - gateway_event_columns)
