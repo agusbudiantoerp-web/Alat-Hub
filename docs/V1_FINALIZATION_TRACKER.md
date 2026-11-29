@@ -309,3 +309,11 @@ CI retry for dispute discussion revision
 - Unduhan hanya untuk anggota perusahaan buyer/supplier pada order terkait atau admin, memakai attachment disposition, nosniff, CSP sandbox, dan no-store.
 - Setiap unggahan tercatat sebagai event append-only, audit log, dan notifikasi ke perusahaan lawan transaksi.
 - Migration 0021 menambahkan metadata bukti dan constraints tanpa mengubah order atau file lama. Validasi otomatis menunggu CI runner yang menjalankan langkah test dan PostgreSQL schema.
+
+
+## Periode tarif rental harian, mingguan, dan bulanan (29 November 2026)
+
+- Supplier kini dapat menawarkan tarif harian, mingguan (7 hari), atau bulanan (30 hari) pada saat mengonfirmasi permintaan rental.
+- Periode parsial dibulatkan ke atas; estimasi buyer menampilkan durasi aktual, jumlah periode tagih, tarif dasar, mobilisasi, dan demobilisasi. Booking lama tetap kompatibel dengan default harian.
+- Notifikasi konfirmasi dan halaman supplier/buyer menampilkan unit periode tarif yang sama. Migration 0022 menambahkan kolom dengan default daily dan check constraint; booking lama tetap memakai tarif harian.
+- Regression test mengubah skenario enam hari menjadi tarif mingguan dan memeriksa estimasi satu periode untuk dua unit. Validasi penuh tetap menunggu CI runner dan PostgreSQL staging yang benar-benar mengeksekusi test.
