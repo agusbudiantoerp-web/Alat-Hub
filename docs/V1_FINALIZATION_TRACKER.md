@@ -215,3 +215,8 @@ This inventory reservation is for stock-linked spare-part quote lines only. Equi
 - Added workflow coverage for spare-part marketplace CTA and prefilled RFQ content.
 
 The RFQ remains buyer-authored and supplier eligibility/category/province checks still apply. No direct checkout or automatic charge is triggered by this shortcut.
+
+
+## Latest GitHub Actions status (29 November 2026)
+
+Workflow run [46237855037](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46237855037), commit `e69a325a387f6a4ccc6933b5b53bcfefbdf2dd33`, was retried (attempt 2). Python 3.11 and Python 3.12 jobs again ended with `runner_id=0` and zero steps. No code compilation, migration, schema check, or pytest command was executed. This remains a GitHub-hosted runner allocation/service issue; it is not evidence that the new spare-part, email, or Midtrans tests passed or failed.
