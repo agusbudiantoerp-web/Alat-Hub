@@ -3015,6 +3015,7 @@ def create_app(test_config=None):
         is_supplier = current_user.role == "supplier" and current_user.company_id == order.supplier_company_id
         if not (is_buyer or is_supplier):
             abort(404)
+        require_active_company_membership()
         quote = db.session.get(Quote, order.quote_id)
         accepted_receipt = GoodsReceipt.query.filter_by(order_id=order.id, receipt_status="accepted").first()
         can_open_claim = order.status == "completed" or accepted_receipt is not None
@@ -4699,10 +4700,10 @@ def create_app(test_config=None):
     @login_required
     def download_order_document(order_id, document_id):
         order = db.get_or_404(Order, order_id)
-        if current_user.role != "admin" and current_user.company_id not in (
-            order.buyer_company_id, order.supplier_company_id
-        ):
-            abort(404)
+        if current_user.role != "admin":
+            if current_user.company_id not in (order.buyer_company_id, order.supplier_company_id):
+                abort(404)
+            require_active_company_membership()
         # Scope the document lookup to the already-authorized parent order;
         # unrelated document IDs are indistinguishable from missing documents.
         doc = OrderDocument.query.filter_by(id=document_id, order_id=order.id).first_or_404()
