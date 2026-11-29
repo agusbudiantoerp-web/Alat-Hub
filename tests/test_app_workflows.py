@@ -5698,6 +5698,52 @@ def test_buyer_rental_availability_uses_peak_confirmed_capacity(client, app):
     assert b'Unit tidak mencukupi' in response.data
 
 
+def test_supplier_confirmation_uses_peak_not_sum_of_separate_rental_periods(client, app):
+    register(client, "supplier", "rental-peak-supplier@company.test", "PT Rental Peak Supplier")
+    register(client, "buyer", "rental-peak-buyer-a@company.test", "PT Rental Peak Buyer A")
+    register(client, "buyer", "rental-peak-buyer-b@company.test", "PT Rental Peak Buyer B")
+    with app.app_context():
+        supplier = User.query.filter_by(email="rental-peak-supplier@company.test").one()
+        buyer_a = User.query.filter_by(email="rental-peak-buyer-a@company.test").one()
+        buyer_b = User.query.filter_by(email="rental-peak-buyer-b@company.test").one()
+        supplier.company.verification_status = "verified"
+        buyer_a.company.verification_status = "verified"
+        buyer_b.company.verification_status = "verified"
+        listing = Listing(company_id=supplier.company_id, listing_type="rental",
+            title="Excavator Peak Capacity Test", category="Excavator",
+            description="Capacity overlap regression", province="Jawa Barat",
+            city="Bekasi", stock_qty=2, status="published")
+        db.session.add(listing)
+        db.session.flush()
+        start = date.today() + timedelta(days=30)
+        db.session.add_all([
+            RentalBooking(listing_id=listing.id, buyer_company_id=buyer_a.company_id,
+                requested_by_user_id=buyer_a.id, start_date=start,
+                end_date=start + timedelta(days=1), quantity=1, status="confirmed"),
+            RentalBooking(listing_id=listing.id, buyer_company_id=buyer_a.company_id,
+                requested_by_user_id=buyer_a.id, start_date=start + timedelta(days=3),
+                end_date=start + timedelta(days=4), quantity=1, status="confirmed"),
+            RentalBooking(listing_id=listing.id, buyer_company_id=buyer_b.company_id,
+                requested_by_user_id=buyer_b.id, start_date=start,
+                end_date=start + timedelta(days=4), quantity=1, status="requested"),
+        ])
+        db.session.commit()
+        pending = RentalBooking.query.filter_by(
+            buyer_company_id=buyer_b.company_id, status="requested").one()
+        pending_id = pending.id
+
+    client.post("/logout")
+    client.post("/login", data={"email": "rental-peak-supplier@company.test",
+        "password": "correct-horse-battery-staple"})
+    response = client.post(f"/supplier/rentals/{pending_id}/decision", data={
+        "decision": "confirm", "daily_rate": "2500000",
+        "pricing_period": "daily", "contract_terms": "Unit tersedia sesuai jadwal kontrak."})
+    assert response.status_code == 302
+    with app.app_context():
+        confirmed = db.session.get(RentalBooking, pending_id)
+        assert confirmed.status == "confirmed"
+
+
 def test_buyer_rental_availability_excludes_pending_bookings(client, app):
     register(client, 'supplier', 'rental-pending-supplier@company.test', 'PT Rental Pending')
     register(client, 'buyer', 'rental-pending-buyer@company.test', 'PT Rental Pending Buyer')
