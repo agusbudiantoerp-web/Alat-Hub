@@ -35,7 +35,7 @@ required_inventory_reservation_columns = {"order_id", "quote_item_id", "listing_
 required_quote_item_columns = {"listing_id"}
 required_email_outbox_columns = {"idempotency_key", "recipient_email", "subject", "body", "status", "attempt_count", "next_attempt_at", "sent_at", "last_error", "created_at"}
 required_gateway_event_columns = {"event_key", "payment_id", "provider_order_id", "provider_status", "processing_result", "received_at", "processed_at"}
-required_rental_columns = {"daily_rate", "mobilization_fee", "demobilization_fee", "operator_included", "fuel_included", "contract_terms", "handover_at", "handover_notes", "returned_at", "return_notes"}
+required_rental_columns = {"daily_rate", "pricing_period", "mobilization_fee", "demobilization_fee", "operator_included", "fuel_included", "contract_terms", "handover_at", "handover_notes", "returned_at", "return_notes"}
 required_dispute_message_columns = {"dispute_id", "author_user_id", "author_company_id", "body", "created_at"}
 required_indexes = {
     "payment_refund": {"uq_payment_refund_transaction_reference_normalized"},
