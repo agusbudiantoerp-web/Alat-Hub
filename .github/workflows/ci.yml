@@ -40,6 +40,10 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
+      - name: Validate Hostinger Docker Compose configuration
+        run: |
+          cp .env.hostinger.example .env
+          docker compose --env-file .env -f docker-compose.hostinger.yml config --quiet
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
