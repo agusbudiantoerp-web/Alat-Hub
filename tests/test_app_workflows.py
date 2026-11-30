@@ -7276,3 +7276,76 @@ def test_mismatched_tenant_role_cannot_access_other_side_order_or_rfq(client, ap
     assert supplier_client.post(f"/disputes/{dispute_id}/messages", data={
         "body": "Tidak boleh membalas sengketa sebagai buyer pada tenant supplier."
     }).status_code == 404
+
+
+
+@pytest.mark.parametrize("eligibility_change", ["listing_unpublished", "province_coverage_removed"])
+def test_quote_award_rechecks_current_supplier_marketplace_eligibility(client, app, eligibility_change):
+    register(client, "buyer", f"award-eligibility-buyer-{eligibility_change}@company.test",
+        "PT Award Eligibility Buyer")
+    register(client, "supplier", f"award-eligibility-supplier-{eligibility_change}@company.test",
+        "PT Award Eligibility Supplier")
+    with app.app_context():
+        buyer = User.query.filter_by(
+            email=f"award-eligibility-buyer-{eligibility_change}@company.test"
+        ).one()
+        supplier = User.query.filter_by(
+            email=f"award-eligibility-supplier-{eligibility_change}@company.test"
+        ).one()
+        buyer.company.province = "DKI Jakarta"
+        buyer.company.city = "Jakarta"
+        buyer.company.verification_status = "verified"
+        supplier.company.province = "Jawa Barat"
+        supplier.company.city = "Bekasi"
+        supplier.company.verification_status = "verified"
+        service_area = CompanyServiceArea(
+            company_id=supplier.company_id, province="DKI Jakarta"
+        )
+        listing = Listing(
+            company_id=supplier.company_id, listing_type="equipment",
+            title="Excavator 20 Ton", category="Excavator",
+            description="Unit untuk proyek buyer", province="Jawa Barat",
+            city="Bekasi", stock_qty=1, status="published",
+        )
+        rfq = RFQ(
+            buyer_company_id=buyer.company_id, title="Excavator Jakarta",
+            category="Excavator", description="Kebutuhan excavator",
+            quantity=1, unit="unit", province="DKI Jakarta", city="Jakarta",
+        )
+        db.session.add_all([service_area, listing, rfq])
+        db.session.flush()
+        rfq_item = RFQItem(
+            rfq_id=rfq.id, position=1, description="Excavator 20 Ton",
+            quantity=1, unit="unit",
+        )
+        db.session.add(rfq_item)
+        db.session.flush()
+        quote = Quote(
+            rfq_id=rfq.id, supplier_company_id=supplier.company_id,
+            unit_price=250000000, lead_time="7 hari",
+            valid_until=date.today() + timedelta(days=7),
+        )
+        db.session.add(quote)
+        db.session.flush()
+        db.session.add(QuoteItem(
+            quote_id=quote.id, rfq_item_id=rfq_item.id, position=1,
+            description=rfq_item.description, quantity=1, unit="unit",
+            unit_price=250000000, line_total=250000000,
+        ))
+        if eligibility_change == "listing_unpublished":
+            listing.status = "pending_review"
+        else:
+            db.session.delete(service_area)
+        db.session.commit()
+        quote_id, rfq_id = quote.id, rfq.id
+
+    client.post("/login", data={
+        "email": f"award-eligibility-buyer-{eligibility_change}@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    response = client.post(f"/buyer/quote/{quote_id}/accept")
+    assert response.status_code == 409
+    with app.app_context():
+        assert Order.query.filter_by(rfq_id=rfq_id).count() == 0
+        assert db.session.get(RFQ, rfq_id).status == "open"
+        assert db.session.get(Quote, quote_id).status == "submitted"
