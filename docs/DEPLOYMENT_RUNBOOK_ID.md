@@ -21,7 +21,7 @@ cp .env.hostinger.example .env
 chmod 600 .env
 ```
 
-Edit `.env` di server. Ganti seluruh placeholder, gunakan password database yang URL-encoded di `DATABASE_URL`, isi domain dan email ACME yang benar, bucket/credential privat, endpoint HTTPS provider, SMTP, dan Midtrans sandbox. Pastikan `PUBLIC_BASE_URL` sama dengan origin HTTPS domain publik. Jangan mengaktifkan Midtrans production sebelum sandbox acceptance.
+Edit `.env` di server. Ganti seluruh placeholder, gunakan password database yang URL-encoded di `DATABASE_URL`, dan buat `REDIS_PASSWORD` hanya dari karakter URL-safe (huruf, angka, garis bawah, tanda hubung), misalnya `openssl rand -hex 32`. Compose memasukkan password Redis langsung ke URL koneksi; karakter seperti `@`, `:`, `/`, atau `#` dapat merusak URL. Script preflight akan menolak password Redis di luar himpunan karakter tersebut. Isi domain dan email ACME yang benar, bucket/credential privat, endpoint HTTPS provider, SMTP, dan Midtrans sandbox. Pastikan `PUBLIC_BASE_URL` sama dengan origin HTTPS domain publik. Jangan mengaktifkan Midtrans production sebelum sandbox acceptance.
 
 Validasi interpolasi Compose tanpa menampilkan konfigurasi rahasia:
 
