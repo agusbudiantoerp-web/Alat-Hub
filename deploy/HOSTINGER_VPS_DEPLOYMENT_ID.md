@@ -36,7 +36,7 @@ This scaffold is not proof that a VPS has been provisioned or production deploye
 
 ## Scheduled application jobs
 
-The default Hostinger Compose stack includes a dedicated `mail-worker` service. It runs both application jobs every 60 seconds:
+The default Hostinger Compose stack includes a dedicated `mail-worker` service, started by `scripts/mail_worker.sh`. It runs both application jobs every 60 seconds. The worker writes a heartbeat only after a successful cycle; Docker marks it unhealthy if no successful heartbeat is seen for three minutes. A failed job is logged and deliberately leaves the heartbeat stale, while the loop continues so transient database or SMTP problems can recover:
 
 - `expire-part-stock-reservations --limit 100`: releases spare-part stock and cancels unpaid awarded orders after the 24-hour reservation window. Orders with a submitted or verified payment are deliberately skipped.
 - `process-mail-outbox --limit 50`: delivers due transactional email and applies retry/backoff behavior when SMTP is configured. If SMTP is not configured, queued messages remain pending.
@@ -45,6 +45,7 @@ The default Hostinger Compose stack includes a dedicated `mail-worker` service. 
 
 ```bash
 docker compose --env-file .env -f docker-compose.hostinger.yml ps mail-worker
+docker inspect --format '{{.State.Health.Status}}' "$(docker compose --env-file .env -f docker-compose.hostinger.yml ps -q mail-worker)"
 docker compose --env-file .env -f docker-compose.hostinger.yml logs --since=1h mail-worker
 ```
 
@@ -55,4 +56,4 @@ If the operator intentionally disables `mail-worker`, configure exactly one exte
 * * * * * cd /opt/alathub && docker compose --env-file .env -f docker-compose.hostinger.yml exec -T web flask --app wsgi process-mail-outbox --limit 50
 ```
 
-Use a single scheduler/worker instance for each job unless PostgreSQL concurrency behavior has been explicitly load-tested. Monitor cron output and the admin email outbox; do not silently discard failures. These jobs are not proof of deployment and must be exercised in staging before production.
+Use a single scheduler/worker instance for each job unless PostgreSQL concurrency behavior has been explicitly load-tested. Monitor cron output and the admin email outbox; do not silently discard failures. The Compose worker healthcheck applies only while the built-in worker is enabled; an external scheduler must provide its own alerting. These jobs are not proof of deployment and must be exercised in staging before production.
