@@ -7362,3 +7362,51 @@ def test_quote_award_rechecks_current_supplier_marketplace_eligibility(client, a
         assert Order.query.filter_by(rfq_id=rfq_id).count() == 0
         assert db.session.get(RFQ, rfq_id).status == "open"
         assert db.session.get(Quote, quote_id).status == "submitted"
+
+
+
+@pytest.mark.parametrize(
+    ("record_type", "amount"),
+    [(PaymentRecord, Decimal("0.00")), (PaymentRecord, Decimal("-1.00")),
+     (PaymentRefund, Decimal("0.00")), (PaymentRefund, Decimal("-1.00"))],
+)
+def test_payment_and_refund_amounts_must_be_positive_at_database_layer(app, record_type, amount):
+    with app.app_context():
+        buyer_company = Company(name="PT Positive Amount Buyer", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        supplier_company = Company(name="PT Positive Amount Supplier", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        buyer = User(email="positive-amount-buyer@company.test", role="buyer",
+            company=buyer_company)
+        buyer.set_password("correct-horse-battery-staple")
+        db.session.add_all([buyer_company, supplier_company, buyer])
+        db.session.flush()
+        rfq = RFQ(buyer_company_id=buyer_company.id, title="Positive amount guard",
+            category="Spare Part", description="Database constraint test",
+            quantity=1, unit="pcs", province="DKI Jakarta", city="Jakarta")
+        db.session.add(rfq)
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=1000, lead_time="1 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer_company.id, supplier_company_id=supplier_company.id)
+        db.session.add(order)
+        db.session.flush()
+        if record_type is PaymentRecord:
+            invalid_record = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+                amount=amount, transaction_reference=f"INVALID-PAYMENT-{amount}")
+        else:
+            payment = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+                amount=Decimal("1000.00"), transaction_reference="POSITIVE-REFUND-PAYMENT",
+                status="verified")
+            db.session.add(payment)
+            db.session.flush()
+            invalid_record = PaymentRefund(payment_id=payment.id, recorded_by_user_id=buyer.id,
+                amount=amount, transaction_reference=f"INVALID-REFUND-{amount}",
+                admin_note="Constraint test")
+        db.session.add(invalid_record)
+        with pytest.raises(IntegrityError):
+            db.session.flush()
+        db.session.rollback()
