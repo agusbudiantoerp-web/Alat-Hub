@@ -1026,3 +1026,12 @@ The push run [46368352743](https://github.com/agusbudiantoerp-web/Alat-Hub/actio
 - Regression coverage: an unpaid order cannot move a prepared delivery to `in_transit`; after a verified payment record is present, the normal dispatch and arrival workflow proceeds.
 - Commits: `19a526f2bd4790aaaadfc1fa8a9527baf129fd3f` (application guard), `497a5043f9b584c367f0360ddab0194dd1b79240` (regression test).
 - Verification status: code and test committed; hosted GitHub Actions runner provisioning has repeatedly failed before job allocation. The test suite is therefore still **UNVERIFIED** until a runner executes it.
+
+
+## 2026-11-30 — Delivery-aware admin cancellation
+
+- [x] Extend admin cancellation guard to every order with a delivery record, not only stock-reserved spare-part orders.
+- [x] Add regression test for an in-progress non-stock order with a prepared delivery.
+- [x] Record change and CI limitation in GitHub Issue #3.
+- [ ] Run full Python 3.11/3.12 migration and workflow test matrix after GitHub runner provisioning is healthy.
+- [ ] Complete PostgreSQL migration rehearsal and staging acceptance before Hostinger production deployment.
