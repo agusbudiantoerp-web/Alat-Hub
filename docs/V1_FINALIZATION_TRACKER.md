@@ -967,3 +967,12 @@ The push run [46368352743](https://github.com/agusbudiantoerp-web/Alat-Hub/actio
 - Test execution remains UNVERIFIED until GitHub Actions obtains a runner; production remains NO-GO.
 
 - Rental pricing integrity: database checks now reject negative mobilization/demobilization fees and negative overtime rates, and require any persisted daily rate to be strictly positive; migration `0028_rental_price_integrity` preflights legacy rows before applying constraints. Regression coverage added for invalid values. CI execution remains blocked by hosted-runner allocation.
+
+
+### Rental pricing state invariant — 30 November 2026
+
+- [x] Database CHECK: confirmed rental booking must have a non-null, positive agreed daily rate.
+- [x] Alembic 0029 preflight: abort migration and report legacy confirmed bookings with missing/invalid rates; never fabricate contract price history.
+- [x] Regression test at ORM/database layer; explicit prices added to confirmed rental fixtures.
+- [ ] Run migration and regression suite on an allocated CI runner; prior hosted-runner failures were pre-initialization, so results remain **UNVERIFIED**.
+- [ ] Reconcile any flagged legacy confirmed bookings during staging migration rehearsal; production remains **NO-GO** pending migration and acceptance.
