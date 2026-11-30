@@ -27,7 +27,7 @@ services:
   mail-worker:
     build: {context: ., dockerfile: Dockerfile}
     restart: unless-stopped
-    command: ["sh", "-c", "while true; do flask --app wsgi expire-part-stock-reservations --limit 100 || true; if [ -n \"$$SMTP_HOST\" ] && [ -n \"$$SMTP_FROM\" ]; then flask --app wsgi process-mail-outbox --limit 50 || true; fi; sleep 60; done"]
+    command: ["sh", "/srv/alathub/scripts/mail_worker.sh"]
     env_file: [.env]
     environment:
       FLASK_ENV: production
@@ -40,6 +40,12 @@ services:
       postgres: {condition: service_healthy}
       redis: {condition: service_healthy}
     networks: [backend, edge]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,time,sys; p=os.getenv('WORKER_HEARTBEAT_FILE','/tmp/alathub-worker-heartbeat'); sys.exit(0 if os.path.exists(p) and time.time()-os.path.getmtime(p)<180 else 1)"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 90s
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
