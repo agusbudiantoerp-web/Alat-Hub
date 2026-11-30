@@ -3758,7 +3758,7 @@ def create_app(test_config=None):
         body = """
         <div class="panel"><h1>Order #{{ order.id }}</h1>
         <p>Status: {{ order.status }}</p><p>RFQ: {{ quote.rfq.title }}</p>
-        {% if current_user.role == 'admin' or current_user.company_id == order.supplier_company_id %}
+        {% if current_user.role == 'admin' or (current_user.role == 'supplier' and current_user.company_id == order.supplier_company_id) %}
         {% if commission %}<p>Komisi AlatHub: Rp {{ commission.commission_amount }} · {{ commission.status }} (tarif snapshot {{ '%.2f'|format(commission.rate_bps / 100) }}%) · <a href="{{ url_for('supplier_commission_invoice', ledger_id=commission.id) }}">Lihat tagihan</a></p>{% endif %}
         {% endif %}
         <p><a class="btn" href="/orders/{{ order.id }}/invoice">Buka proforma invoice</a></p>
@@ -3792,7 +3792,7 @@ def create_app(test_config=None):
         <p>Pajak: Rp {{ quote.tax_amount }} · Mobilisasi/pengiriman: Rp {{ quote.delivery_charge }}</p>
         <p>Supplier: {{ quote.supplier_company.name }}</p><p>Buyer: {{ quote.rfq.buyer_company.name }}</p>
         <h2>Percakapan order di AlatHub</h2>
-        {% for message in messages %}<article class="item"><b>{{ message.sender_company_id == current_user.company_id and 'Anda' or 'Mitra transaksi' }}</b>
+        {% for message in messages %}<article class="item"><b>{{ current_user.role != 'admin' and message.sender_company_id == current_user.company_id and 'Anda' or 'Mitra transaksi' }}</b>
         <p>{{ message.body }}</p><small>{{ message.created_at }}</small></article>{% else %}<p>Belum ada percakapan order.</p>{% endfor %}
         {% if current_user.role != 'admin' and current_user.company_role in ['owner', 'admin', 'procurement', 'staff'] %}<form method="post" action="/orders/{{ order.id }}/messages" class="item">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -3808,10 +3808,10 @@ def create_app(test_config=None):
         <button>Unggah dokumen privat</button></form>{% endif %}
         <h2>Update pelaksanaan / serah terima</h2>
         {% for update in updates %}<article class="item"><b>{{ update.milestone }}</b><p>{{ update.description }}</p><small>{{ update.created_at }}</small></article>{% else %}<p>Belum ada update pelaksanaan.</p>{% endfor %}
-        {% if order.status not in ['cancelled'] and not refunds and current_user.company_role in ['owner', 'admin', 'procurement', 'staff'] %}<form method="post" action="/orders/{{ order.id }}/updates" class="item">
+        {% if order.status not in ['cancelled'] and not refunds and current_user.role in ['buyer', 'supplier'] and current_user.company_role in ['owner', 'admin', 'procurement', 'staff'] %}<form method="post" action="/orders/{{ order.id }}/updates" class="item">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>Tahapan</label><select name="milestone" required>
-        {% if current_user.company_id == order.supplier_company_id %}
+        {% if current_user.role == 'supplier' and current_user.company_id == order.supplier_company_id %}
         <option value="mobilization">Mobilisasi alat / armada</option><option value="dispatched">Barang / alat dikirim</option><option value="arrived">Tiba di lokasi proyek</option><option value="work_started">Pekerjaan dimulai</option><option value="handover">Pengajuan serah terima</option>
         {% else %}<option value="received">Buyer mengonfirmasi penerimaan</option><option value="acceptance">Buyer mengonfirmasi hasil / serah terima</option>{% endif %}
         </select><label>Catatan pelaksanaan (tanpa nomor kontak atau tautan)</label><textarea name="description" maxlength="2000" required></textarea><button>Catat update di AlatHub</button></form>{% endif %}
@@ -3819,9 +3819,9 @@ def create_app(test_config=None):
         {% if order.status in ['created','supplier_confirmed','in_progress'] %}
         <form method="post" action="/orders/{{ order.id }}/status"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>Catatan (opsional)</label><input name="reason">
-        {% if current_user.company_id == order.supplier_company_id and order.status == 'created' %}<button name="status" value="supplier_confirmed">Konfirmasi order</button>{% endif %}
-        {% if current_user.company_id == order.supplier_company_id and order.status == 'supplier_confirmed' %}<button name="status" value="in_progress">Mulai pekerjaan</button>{% endif %}
-        {% if current_user.company_id == order.buyer_company_id and current_user.company_role in ['owner', 'admin', 'procurement'] and order.status == 'in_progress' %}<button name="status" value="completed">Konfirmasi selesai</button>{% endif %}
+        {% if current_user.role == 'supplier' and current_user.company_id == order.supplier_company_id and order.status == 'created' %}<button name="status" value="supplier_confirmed">Konfirmasi order</button>{% endif %}
+        {% if current_user.role == 'supplier' and current_user.company_id == order.supplier_company_id and order.status == 'supplier_confirmed' %}<button name="status" value="in_progress">Mulai pekerjaan</button>{% endif %}
+        {% if current_user.role == 'buyer' and current_user.company_id == order.buyer_company_id and current_user.company_role in ['owner', 'admin', 'procurement'] and order.status == 'in_progress' %}<button name="status" value="completed">Konfirmasi selesai</button>{% endif %}
         {% if current_user.company_role in ['owner', 'admin', 'procurement'] and order.status in ['created','supplier_confirmed'] %}<button name="status" value="cancelled">Batalkan order</button>{% endif %}
         </form>{% endif %}</div>
         """
