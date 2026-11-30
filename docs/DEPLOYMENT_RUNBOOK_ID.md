@@ -291,7 +291,7 @@ Versi aplikasi setelah migration 0026_password_reset_tokens menyediakan pemuliha
 
 Sebelum mengaktifkan fitur di produksi:
 - Jalankan backup database, lalu migration 0026_password_reset_tokens melalui prosedur deployment yang direview.
-- Konfigurasikan SMTP TLS, sender resmi, dan cron process-mail-outbox; uji email diterima, tautan mengarah ke domain HTTPS resmi, dan token expired/reuse ditolak.
+- Konfigurasikan SMTP TLS dan sender resmi; pastikan `mail-worker` Compose aktif untuk memproses outbox. Jika deployment secara eksplisit menonaktifkan worker tersebut, gunakan satu cron `process-mail-outbox` sebagai alternatif (jangan aktifkan keduanya). Uji email diterima, tautan mengarah ke domain HTTPS resmi, dan token expired/reuse ditolak.
 - Uji respons request untuk email terdaftar dan tidak terdaftar tidak membocorkan status akun.
 - Uji reset password mencabut sesi browser lain, password lama tidak dapat digunakan, dan password baru dapat digunakan.
 - Pastikan email reset tidak menampilkan token di Admin Control Center; halaman antrean hanya menampilkan metadata email.
