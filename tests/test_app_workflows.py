@@ -6725,6 +6725,46 @@ def test_admin_order_cancellation_releases_inventory_and_notifies_both_companies
 
 
 
+
+def test_admin_cannot_cancel_order_with_delivery_record_without_stock_reservation(client, app):
+    register(client, "buyer", "admin-nonstock-delivery-buyer@company.test",
+        "PT Admin Nonstock Delivery Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="admin-nonstock-delivery-buyer@company.test").one()
+        supplier = Company(name="PT Admin Nonstock Delivery Supplier",
+            province="DKI Jakarta", city="Jakarta", verification_status="verified")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Rental fulfillment order",
+            category="Rental", description="Admin cancellation delivery guard",
+            quantity=1, unit="unit", province="DKI Jakarta", city="Jakarta")
+        db.session.add_all([supplier, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.id,
+            unit_price=2500000, lead_time="1 hari",
+            valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id, buyer_company_id=buyer.company_id,
+            supplier_company_id=supplier.id, status="in_progress")
+        db.session.add(order)
+        db.session.flush()
+        delivery = OrderDelivery(order_id=order.id, carrier="Armada proyek",
+            tracking_reference="RENTAL-DELIVERY-GUARD", status="prepared",
+            created_by_user_id=buyer.id)
+        db.session.add(delivery)
+        db.session.commit()
+        order_id = order.id
+
+    admin = app.test_client()
+    admin.post("/login", data={"email": "admin@alathub.test",
+        "password": "admin-password-very-long"})
+    response = admin.post(f"/orders/{order_id}/status", data={
+        "status": "cancelled", "reason": "Uji pembatalan order dengan pengiriman."
+    })
+    assert response.status_code == 409
+    with app.app_context():
+        assert db.session.get(Order, order_id).status == "in_progress"
+
+
 def test_admin_cannot_cancel_stock_reserved_order_after_delivery_record_exists(client, app):
     register(client, "buyer", "admin-delivery-cancel-buyer@company.test",
         "PT Admin Delivery Cancel Buyer")
