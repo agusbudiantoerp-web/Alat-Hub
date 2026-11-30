@@ -1050,3 +1050,13 @@ The push run [46368352743](https://github.com/agusbudiantoerp-web/Alat-Hub/actio
 - [x] Both Python 3.11 and 3.12 jobs terminated before runner allocation (`runner_id=0`, empty step lists); this is a hosted-runner provisioning failure, not a test pass or a demonstrated application failure.
 - [ ] Execute migration 0031 and the full test suite on a functioning runner; tests remain **UNVERIFIED**.
 - [ ] Preserve production **NO-GO** until actual CI logs, PostgreSQL migration rehearsal, staging acceptance, and production operations are verified.
+
+
+### Rental evidence lifecycle review — 30 November 2026
+
+- [x] Reviewed buyer/supplier evidence upload authorization and revalidation after listing/booking row locks; tenant participation and active company membership are checked again before storing evidence.
+- [x] Confirmed uploads enforce supported JPG/PNG/PDF signatures, 10 MB maximum, malware scanning, private storage, rollback cleanup, and audit trail creation.
+- [x] Confirmed evidence downloads re-check buyer/supplier tenant membership (or platform admin role) and send private/no-store plus nosniff/security headers.
+- [x] Confirmed condition evidence is limited to active handover-to-return period; handover evidence requires an actual handover timestamp; return evidence is allowed after the return timestamp so the supplier can attach post-return documentation.
+- [x] No additional code change was warranted in this pass; the database cancellation invariant added in migration 0031 closes the invalid cancelled-with-handover state.
+- [ ] Execute the evidence workflow regression/full suite on a functioning hosted runner; current GitHub runner allocation issue remains unresolved.
