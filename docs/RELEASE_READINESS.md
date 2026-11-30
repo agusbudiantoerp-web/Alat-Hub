@@ -186,3 +186,10 @@ The application now includes email-based password recovery, one-time hashed toke
 ### CI runner allocation update — 30 November 2026
 
 Latest inspected main-branch run: [46357345701](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46357345701), triggered by commit `426de368a32f90e1498506d38d955ac142725605`. Both matrix jobs (Python 3.11 and 3.12) completed as `failure` before any workflow step started; GitHub job metadata reports `runner_id=0` and `steps=[]`. No compile, migration, schema validation, or pytest command is evidenced as executed. This remains a hosted-runner allocation/entitlement blocker, not an application test failure. All runtime tests remain **UNVERIFIED** and production remains **NO-GO**. Do not change application code or weaken the test matrix to disguise this infrastructure failure.
+
+
+### Hostinger Redis URL validation — 30 November 2026
+
+The Hostinger Compose configuration inserts `REDIS_PASSWORD` directly into `RATELIMIT_STORAGE_URI`. A password containing URL delimiters (for example `@`, `:`, `/`, or `#`) can therefore produce an invalid Redis connection URL. The preflight now accepts only URL-safe letters, digits, underscore, and hyphen; the environment template and both deployment guides explain generating a value with `openssl rand -hex 32`. Regression tests were added for an accepted URL-safe password and rejection of URL delimiters. Commits: `287258e`, `1a3fcd6`, `7ad1529`, `aed6b6d`, `599929f`. The tests have not executed because GitHub Actions runner allocation remains blocked.
+
+The latest run for commit `599929f782ef877eddff6cefa9fd963ffb02d9ee` was re-run once. Both Python matrix jobs again ended before runner allocation (`runner_id=0`, `steps=[]`); no test command ran. Production remains **NO-GO**.
