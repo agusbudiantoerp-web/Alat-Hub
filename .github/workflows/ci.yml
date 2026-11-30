@@ -63,8 +63,10 @@ jobs:
         env:
           DATABASE_URL: postgresql+psycopg://alathub_ci:ci-only-password@localhost:5432/alathub_ci
         run: python tests/check_postgres_schema.py
-      - name: Compile Python source
-        run: python -m compileall -q app.py wsgi.py services tests
+      - name: Compile Python source and deployment scripts
+        run: |
+          python -m compileall -q app.py wsgi.py services tests scripts
+          sh -n scripts/hostinger_preflight.sh deploy/entrypoint.sh
       - name: Run application workflow tests on SQLite
         env:
           SECRET_KEY: ci-only-secret
