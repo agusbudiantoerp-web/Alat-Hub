@@ -2109,7 +2109,15 @@ def create_app(test_config=None):
                 object_type="company_invitation", object_id=invitation.id,
                 details=f"Undangan {invited_role} dikirim untuk {email}."))
             db.session.commit()
-            invite_url = url_for("accept_company_invitation", token=token, _external=True)
+            invitation_path = url_for("accept_company_invitation", token=token)
+            public_base_url = (current_app.config.get("PUBLIC_BASE_URL") or "").rstrip("/")
+            # Never build a credential-bearing invitation URL from the inbound
+            # Host header when the canonical public origin is configured.
+            invite_url = (
+                public_base_url + invitation_path
+                if public_base_url
+                else url_for("accept_company_invitation", token=token, _external=True)
+            )
             try:
                 email_sent = send_company_invitation_email(
                     email, invite_url, company.name, invited_role
