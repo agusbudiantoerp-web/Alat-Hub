@@ -976,3 +976,10 @@ The push run [46368352743](https://github.com/agusbudiantoerp-web/Alat-Hub/actio
 - [x] Regression test at ORM/database layer; explicit prices added to confirmed rental fixtures.
 - [ ] Run migration and regression suite on an allocated CI runner; prior hosted-runner failures were pre-initialization, so results remain **UNVERIFIED**.
 - [ ] Reconcile any flagged legacy confirmed bookings during staging migration rehearsal; production remains **NO-GO** pending migration and acceptance.
+
+
+### CI retry evidence — 30 November 2026
+
+- [x] Retry latest failed matrix jobs for rental price guard changes.
+- [ ] CI verification still blocked: run 46384876778 failed both Python jobs before runner initialization (`runner_id=0`, no steps/logs); migration/test suite did not execute.
+- [ ] Await an actual allocated runner and review migration preflight + full test logs before staging/production acceptance.
