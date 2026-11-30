@@ -929,3 +929,12 @@ Inspected main HEAD run [46357345701](https://github.com/agusbudiantoerp-web/Ala
 - [x] State explicitly that a dump retained only on the VPS is not an adequate backup.
 - [ ] Provision the actual backup host, age recipient/identity custody, retention, monitoring, and scheduled job.
 - [ ] Execute and document a real encrypted backup plus isolated restore drill on staging. No backup or restore has been executed by this change.
+
+
+## 30 November 2026 — Backup pipeline and object-storage cleanup
+
+- [x] Make backup/restore shell examples fail fast with `set -euo pipefail`; prevent partial backup files from being treated as final artifacts.
+- [x] Close S3 streaming response bodies after reads, including exceptional reads via `finally`.
+- [x] Add regression coverage for S3 streaming body closure.
+- [ ] Execute regression suite on an allocated CI runner; runner allocation blocker remains unresolved.
+- [ ] Provision off-site backup target, schedule encrypted backups, verify retention, and complete isolated PostgreSQL/object-storage restore drills in staging.
