@@ -7334,10 +7334,23 @@ def test_quote_award_rechecks_current_supplier_marketplace_eligibility(client, a
         ))
         if eligibility_change == "listing_unpublished":
             listing.status = "pending_review"
-        else:
-            db.session.delete(service_area)
         db.session.commit()
         quote_id, rfq_id = quote.id, rfq.id
+        supplier_id = supplier.id
+
+    if eligibility_change == "province_coverage_removed":
+        supplier_client = app.test_client()
+        supplier_client.post("/login", data={
+            "email": f"award-eligibility-supplier-{eligibility_change}@company.test",
+            "password": "correct-horse-battery-staple",
+        })
+        changed = supplier_client.post("/supplier/service-areas", data={"provinces": ""})
+        assert changed.status_code == 302
+        with app.app_context():
+            assert CompanyServiceArea.query.filter_by(
+                company_id=db.session.get(User, supplier_id).company_id,
+                province="DKI Jakarta",
+            ).count() == 0
 
     client.post("/login", data={
         "email": f"award-eligibility-buyer-{eligibility_change}@company.test",
