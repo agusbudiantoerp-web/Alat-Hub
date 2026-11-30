@@ -265,3 +265,11 @@ The latest workflow [46384876778](https://github.com/agusbudiantoerp-web/Alat-Hu
 - Added Alembic revision `0030_completed_rental_return`, chained after `0029_confirmed_rental_rate`. It preflights legacy completed rows and aborts with a reconciliation message instead of fabricating timestamps or notes.
 - Added a regression assertion that attempts to mark a handed-over booking completed without return data and expects a database integrity failure; the normal return workflow remains covered.
 - Hosted Actions run [46399696226](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46399696226) again failed before runner allocation (`runner_id=0`, no steps/logs). This change is committed but test execution remains **UNVERIFIED**. Production remains **NO-GO**.
+
+
+### Stock-backed spare-part fulfillment gate — 30 November 2026
+
+- Completion now requires at least one recorded delivery whenever an order has inventory reservations created from stock-backed spare-part quote lines. Every recorded delivery must be marked delivered and have a buyer goods receipt with status accepted.
+- This closes the omission path where a supplier could leave delivery records empty and a buyer could complete a stock-reserved parts order without recording physical fulfillment. Non-stock RFQ/service/rental workflows without inventory reservations retain their existing completion path.
+- Added workflow regression coverage for a paid, in-progress stock-reserved spare-part order attempting completion without a delivery; expected HTTP 409 and unchanged order status.
+- CI remains infrastructure-blocked; tests are committed but **UNVERIFIED** until a hosted runner executes the workflow.
