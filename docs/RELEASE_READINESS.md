@@ -252,3 +252,8 @@ The push run [46368352743](https://github.com/agusbudiantoerp-web/Alat-Hub/actio
 - Added Alembic revision `0029_confirmed_rental_rate`; migration preflights existing confirmed bookings and stops with a reconciliation message if historical rows have no valid rate. It does not invent or backfill contract prices.
 - Added database-layer regression coverage and updated existing confirmed-booking fixtures to carry explicit rates.
 - Source and regression test changes are committed to `main`. Hosted CI has previously failed before runner allocation; this new regression remains **UNVERIFIED** until an actual runner executes it. Production remains **NO-GO**.
+
+
+### CI runner allocation retry — rental price invariant — 30 November 2026
+
+The latest workflow [46384876778](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46384876778), for commit `6e8eb7c8b614ce1d4b28dbee00f9edbac73beea3`, was retried after the first attempt failed. Both Python 3.11 and 3.12 jobs again terminated before runner allocation: `runner_id=0`, empty steps, and no job logs. No tests or migrations ran in this attempt. This is an infrastructure failure, not a test result. Test status remains **UNVERIFIED**; production remains **NO-GO**.
