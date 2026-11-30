@@ -2558,7 +2558,7 @@ def create_app(test_config=None):
         response = send_file(BytesIO(raw), mimetype=photo.content_type,
             download_name=photo.original_name, as_attachment=False, max_age=300)
         response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["Cache-Control"] = "public, max-age=300" if public else "private, max-age=300"
+        response.headers["Cache-Control"] = "public, max-age=300" if public else "private, no-store"
         return response
 
     @app.post("/supplier/listing/<int:listing_id>/status")
