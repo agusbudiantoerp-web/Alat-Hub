@@ -786,3 +786,8 @@ Removed stale deployment wording that described all payments as manual-only. The
 Commits:
 - 00ffc8b — align payment runbook with Midtrans Snap implementation.
 - a665742 — correct payment capability note in go-live checklist.
+
+
+The Hostinger environment example also no longer asks operators for MIDTRANS_CLIENT_KEY, which is not consumed by the current server-side Snap redirect flow. Only the server key and mode are required by the adapter.
+
+Commit: da5f040 — remove unused Midtrans client key placeholder.
