@@ -719,3 +719,6 @@ Commits:
 - `d805364` — document scanner egress and no-public-port rule.
 
 **Validation:** Compose source was statically reviewed; `docker compose config`, container startup, ClamAV signature refresh, and EICAR acceptance have not been run on a Hostinger VPS. CI still has no allocated runner.
+
+
+**CI follow-up after Hostinger/ClamAV changes:** run `46329442185` for commit `3313094` completed with both Python 3.11/3.12 jobs failed before any steps or log URL were exposed. The Compose/runbook changes are therefore source-reviewed only; this workflow does not validate YAML parsing or container startup. Production remains NO-GO.
