@@ -2104,7 +2104,11 @@ def test_order_chat_keeps_negotiation_on_platform_and_blocks_contact_details(cli
     })
     assert blocked.status_code == 400
     with app.app_context():
-        assert OrderMessage.query.filter_by(order_id=order_id).count() == 1
+        sent_message = OrderMessage.query.filter_by(order_id=order_id).one()
+        assert sent_message.sender_company_id == User.query.filter_by(
+            email="chat-buyer@company.test").one().company_id
+        assert sent_message.recipient_company_id == User.query.filter_by(
+            email="chat-supplier@company.test").one().company_id
         assert AuditLog.query.filter_by(event="ORDER_MESSAGE_SENT",
             object_type="order_message").count() == 1
         assert Notification.query.filter_by(title="Pesan order baru").count() == 1
