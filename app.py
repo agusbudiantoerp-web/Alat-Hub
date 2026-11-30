@@ -3959,14 +3959,16 @@ def create_app(test_config=None):
             f"Order #{order.id} berhasil dibuat setelah penawaran diterima. Periksa proforma invoice dan tahapan berikutnya.",
             url_for("order_detail", order_id=order.id))
         db.session.commit()
-        flash("Order dan proforma invoice tercatat. Pembayaran masih diverifikasi manual; payment gateway dan escrow belum aktif.")
+        flash("Order dan proforma invoice tercatat. Lanjutkan melalui checkout Midtrans jika tersedia, atau ajukan konfirmasi transfer bank untuk diverifikasi admin. AlatHub bukan escrow dan tidak melakukan payout supplier otomatis.")
         return redirect(url_for("dashboard"))
 
     @app.post("/orders/<int:order_id>/messages")
     @login_required
     @limiter.limit("30 per hour")
     def send_order_message(order_id):
-        order = db.get_or_404(Order, order_id)
+        # Serialize order conversation writes with order lifecycle changes and
+        # re-evaluate participant identity from the locked parent record.
+        order = Order.query.filter_by(id=order_id).with_for_update().populate_existing().first_or_404()
         is_buyer = current_user.role == "buyer" and current_user.company_id == order.buyer_company_id
         is_supplier = current_user.role == "supplier" and current_user.company_id == order.supplier_company_id
         if not (is_buyer or is_supplier):
@@ -3978,10 +3980,7 @@ def create_app(test_config=None):
             abort(400, description=str(exc))
         if not body or len(body) > 2000:
             abort(400, description="Pesan wajib diisi (maksimal 2.000 karakter).")
-        recipient_company_id = (
-            order.supplier_company_id if current_user.company_id == order.buyer_company_id
-            else order.buyer_company_id
-        )
+        recipient_company_id = order.supplier_company_id if is_buyer else order.buyer_company_id
         message = OrderMessage(order_id=order.id, sender_user_id=current_user.id,
             sender_company_id=current_user.company_id, recipient_company_id=recipient_company_id,
             body=body)
