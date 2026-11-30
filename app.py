@@ -2010,6 +2010,10 @@ def create_app(test_config=None):
     @app.get("/company/team")
     @login_required
     def company_team():
+        # Company team data is tenant-private; platform administrators use
+        # dedicated admin screens and must not inherit tenant read access.
+        if current_user.role not in ("buyer", "supplier"):
+            abort(403)
         require_active_company_membership()
         members = User.query.filter_by(company_id=current_user.company_id).order_by(User.created_at.asc()).all()
         invitations = CompanyInvitation.query.filter_by(
