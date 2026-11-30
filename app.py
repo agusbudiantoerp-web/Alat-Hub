@@ -3215,8 +3215,14 @@ def create_app(test_config=None):
             # Warranty claims and responses share the order-first lock order
             # with lifecycle, payment, and fulfillment mutations.
             order = Order.query.filter_by(id=order_id).with_for_update().populate_existing().first_or_404()
-            if current_user.company_id not in (order.buyer_company_id, order.supplier_company_id):
+            # Revalidate the complete tenant identity after acquiring the parent
+            # order lock. A company_id match alone must never authorize the
+            # opposite participant role on this order.
+            is_buyer = current_user.role == "buyer" and current_user.company_id == order.buyer_company_id
+            is_supplier = current_user.role == "supplier" and current_user.company_id == order.supplier_company_id
+            if not (is_buyer or is_supplier):
                 abort(404)
+            require_active_company_membership()
             quote = db.session.get(Quote, order.quote_id)
             accepted_receipt = GoodsReceipt.query.filter_by(order_id=order.id, receipt_status="accepted").first()
             can_open_claim = order.status == "completed" or accepted_receipt is not None
