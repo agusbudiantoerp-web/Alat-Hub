@@ -273,3 +273,13 @@ The latest workflow [46384876778](https://github.com/agusbudiantoerp-web/Alat-Hu
 - This closes the omission path where a supplier could leave delivery records empty and a buyer could complete a stock-reserved parts order without recording physical fulfillment. Non-stock RFQ/service/rental workflows without inventory reservations retain their existing completion path.
 - Added workflow regression coverage for a paid, in-progress stock-reserved spare-part order attempting completion without a delivery; expected HTTP 409 and unchanged order status.
 - CI remains infrastructure-blocked; tests are committed but **UNVERIFIED** until a hosted runner executes the workflow.
+
+
+## 2026-11-30 — Admin cancellation guard for all delivered-order workflows
+
+- Admin cancellation now rejects any order that already has an `OrderDelivery` record, regardless of whether the order has stock reservations. This prevents a rental/service or other non-stock order from being administratively cancelled after fulfillment tracking has begun.
+- Stock reservation release remains available only when no delivery record exists; the existing stock-reservation guard and regression test remain in place.
+- Regression coverage: `test_admin_cannot_cancel_order_with_delivery_record_without_stock_reservation`.
+- Commits: `15aa80662ecf955f48b271469f8f9044fcca9b3b` (application), `a9ceb2dd83f1b62836b98ef48032b86bbbd169e9` (test).
+- CI run `46425940655` failed before any job steps were created (`steps=[]` on both Python jobs). This is not evidence of an application test failure or pass; tests remain unverified.
+- Release decision remains **NO-GO** until hosted CI executes, migrations are rehearsed against the target PostgreSQL version, and staging acceptance is completed.
