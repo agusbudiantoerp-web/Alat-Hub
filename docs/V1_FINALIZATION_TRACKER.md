@@ -832,3 +832,8 @@ Commits:
 - 0148dc7 — cache both production and development requirements.
 
 CI execution remains blocked before runner allocation; dependency resolution and application tests are not yet verified by the hosted workflow.
+
+
+The Docker build context now excludes requirements-dev.txt as well, so the test-only dependency manifest is not copied into the production image after the dependency split.
+
+Commit: 6cbabca — exclude development requirements from Docker build context.
