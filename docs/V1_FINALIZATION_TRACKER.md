@@ -818,3 +818,17 @@ This test remains unexecuted pending a functioning CI runner.
 Extended the quality gate so compileall includes the Python scripts under scripts/ (including post-deploy smoke checks and seed utility), and POSIX shell syntax is checked for scripts/hostinger_preflight.sh and deploy/entrypoint.sh. Together with the Hostinger Compose config validation, this gives the deployment scaffold syntax checks before database migrations and pytest run. These steps remain unexecuted while GitHub Actions jobs fail before runner allocation.
 
 Commit: f1dbe88 — compile deployment scripts in CI.
+
+
+## Production dependency minimization — 30 November 2026
+
+Removed pytest from the production requirements installed into the Docker image. Added requirements-dev.txt, which includes requirements.txt plus pytest; GitHub Actions now installs this development set and caches both dependency manifests. README local setup/test instructions use requirements-dev.txt, while the production Dockerfile continues to install only requirements.txt. This reduces the production image's unnecessary test-tool surface without changing application runtime dependencies.
+
+Commits:
+- 7be197e — remove test runner from production dependencies.
+- 691a7b2 — add development and CI test dependencies.
+- b639b1b — install dev dependencies in CI.
+- d03eed4 — document separate development and production dependencies.
+- 0148dc7 — cache both production and development requirements.
+
+CI execution remains blocked before runner allocation; dependency resolution and application tests are not yet verified by the hosted workflow.
