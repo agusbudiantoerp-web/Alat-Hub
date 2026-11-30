@@ -1,6 +1,76 @@
 # AlatHub — Runbook Deployment Staging dan Production
 
-Dokumen ini melengkapi `render.yaml` dan checklist go-live. Blueprint hanya mendeskripsikan konfigurasi; menjalankan langkah di bawah dan memverifikasi hasilnya tetap menjadi tanggung jawab operator deployment.
+Dokumen ini mencakup dua opsi deployment: **Hostinger VPS dengan Docker Compose** (jalur target proyek saat ini) dan Render Blueprint sebagai alternatif. File blueprint/Compose hanya mendeskripsikan konfigurasi; keberadaan file di GitHub bukan bukti deployment atau acceptance berhasil. Ikuti bagian Hostinger untuk VPS dan checklist go-live sebelum menerima transaksi publik.
+
+## Jalur target: Hostinger VPS (Docker Compose)
+
+### Prasyarat server
+- VPS Ubuntu LTS dengan Docker Engine dan Docker Compose plugin yang didukung.
+- DNS A record domain utama mengarah ke IPv4 VPS; jika AAAA tidak disiapkan, jangan publikasikan record IPv6 yang tidak berfungsi.
+- Firewall hanya membuka SSH yang dibatasi, TCP 80, dan TCP 443 (UDP 443 opsional untuk HTTP/3). Jangan membuka PostgreSQL 5432, Redis 6379, atau ClamAV 3310 ke internet.
+- Siapkan bucket S3-compatible privat, credential least-privilege, SMTP, dan kredensial Midtrans sandbox. Jangan menaruh secret di command history atau Git.
+
+### Persiapan dan deployment pertama
+Jalankan dari shell VPS menggunakan akun deployment non-root yang memiliki akses Docker:
+
+```bash
+git clone https://github.com/agusbudiantoerp-web/Alat-Hub.git
+cd Alat-Hub
+cp .env.hostinger.example .env
+chmod 600 .env
+```
+
+Edit `.env` di server. Ganti seluruh placeholder, gunakan password database yang URL-encoded di `DATABASE_URL`, isi domain dan email ACME yang benar, bucket/credential privat, endpoint HTTPS provider, SMTP, dan Midtrans sandbox. Pastikan `PUBLIC_BASE_URL` sama dengan origin HTTPS domain publik. Jangan mengaktifkan Midtrans production sebelum sandbox acceptance.
+
+Validasi interpolasi Compose tanpa menampilkan konfigurasi rahasia:
+
+```bash
+docker compose --env-file .env -f docker-compose.hostinger.yml config --quiet
+```
+
+Sebelum deployment pertama, pastikan DNS telah mengarah ke VPS dan port 80/443 dapat dijangkau dari internet. Lalu jalankan:
+
+```bash
+docker compose --env-file .env -f docker-compose.hostinger.yml up -d --build
+docker compose --env-file .env -f docker-compose.hostinger.yml ps
+docker compose --env-file .env -f docker-compose.hostinger.yml logs --tail=200 web caddy
+```
+
+Container web menjalankan `flask --app wsgi db upgrade` sebelum Gunicorn. Untuk database baru, setelah web sehat, buat admin pertama secara interaktif:
+
+```bash
+docker compose --env-file .env -f docker-compose.hostinger.yml exec web flask --app wsgi create-admin
+```
+
+Jangan membuat akun demo/default admin pada production. Pastikan email reset/invitation menggunakan `PUBLIC_BASE_URL` HTTPS resmi.
+
+### Smoke test, pembaruan, dan operasi
+Dari mesin operator, jalankan smoke test pada domain publik:
+
+```bash
+python scripts/smoke_test.py https://domain-anda.id
+```
+
+Untuk pembaruan, pilih dan catat commit SHA yang telah melewati CI dan staging. Pada VPS:
+
+```bash
+git fetch origin
+git checkout main
+git pull --ff-only origin main
+docker compose --env-file .env -f docker-compose.hostinger.yml up -d --build
+docker compose --env-file .env -f docker-compose.hostinger.yml ps
+```
+
+Jangan melakukan pull/deploy commit yang belum lolos quality gate. Pantau `docker compose ... logs` untuk web, Caddy, dan mail-worker; pastikan healthcheck web sehat dan URL publik menggunakan HTTPS. Worker mail dan reservasi stok berjalan di service `mail-worker`; SMTP yang belum dikonfigurasi berarti email tetap tidak terkirim dan harus dipantau sebagai antrean tertunda.
+
+Backup database harian (simpan output di lokasi backup terenkripsi di luar VPS):
+
+```bash
+mkdir -p backups
+docker compose --env-file .env -f docker-compose.hostinger.yml exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' > "backups/alathub-$(date +%F-%H%M%S).sql"
+```
+
+Atur backup/versioning dan kebijakan retensi bucket private object storage pada provider secara terpisah. Lakukan restore drill ke database dan bucket terisolasi; file SQL di VPS yang sama bukan backup memadai jika VPS hilang. Jangan menjalankan `docker compose down -v` pada production karena dapat menghapus volume database dan data lokal.
 
 ## 1. Lingkungan yang wajib disiapkan
 
