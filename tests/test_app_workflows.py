@@ -7410,3 +7410,51 @@ def test_payment_and_refund_amounts_must_be_positive_at_database_layer(app, reco
         with pytest.raises(IntegrityError):
             db.session.flush()
         db.session.rollback()
+
+
+@pytest.mark.parametrize(
+    ("price_field", "invalid_value"),
+    [
+        ("mobilization_fee", Decimal("-0.01")),
+        ("demobilization_fee", Decimal("-0.01")),
+        ("daily_rate", Decimal("0.00")),
+        ("daily_rate", Decimal("-1.00")),
+        ("overtime_hourly_rate", Decimal("-0.01")),
+    ],
+)
+def test_rental_booking_rejects_invalid_price_values_at_database_layer(
+    app, price_field, invalid_value
+):
+    with app.app_context():
+        buyer_company = Company(name="PT Rental Price Guard Buyer",
+            province="DKI Jakarta", city="Jakarta")
+        supplier_company = Company(name="PT Rental Price Guard Supplier",
+            province="DKI Jakarta", city="Jakarta")
+        buyer = User(email="rental-price-guard-buyer@company.test",
+            role="buyer", company=buyer_company)
+        buyer.set_password("correct-horse-battery-staple")
+        listing = Listing(company=supplier_company,
+            title="Rental price constraint unit", listing_type="rental",
+            category="Excavator", description="Constraint fixture",
+            province="DKI Jakarta", city="Jakarta", stock_qty=1,
+            status="published")
+        db.session.add_all([buyer_company, supplier_company, buyer, listing])
+        db.session.flush()
+        values = {
+            "listing_id": listing.id,
+            "buyer_company_id": buyer_company.id,
+            "requested_by_user_id": buyer.id,
+            "start_date": date.today() + timedelta(days=2),
+            "end_date": date.today() + timedelta(days=3),
+            "quantity": 1,
+            "status": "requested",
+            "mobilization_fee": Decimal("0.00"),
+            "demobilization_fee": Decimal("0.00"),
+            "daily_rate": None,
+            "overtime_hourly_rate": None,
+        }
+        values[price_field] = invalid_value
+        db.session.add(RentalBooking(**values))
+        with pytest.raises(IntegrityError):
+            db.session.flush()
+        db.session.rollback()
