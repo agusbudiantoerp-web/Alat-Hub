@@ -215,3 +215,10 @@ The latest run for commit `599929f782ef877eddff6cefa9fd963ffb02d9ee` was re-run 
 - Hardened the Indonesian operator backup/restore examples with Bash `set -euo pipefail`, a restrictive umask, SSH batch mode, required environment checks, and a temporary `.partial` backup file that is renamed only after the encrypted pipeline succeeds. Restore commands now stop immediately on decryption, SSH, or PostgreSQL errors.
 - Closed the boto3 S3 `StreamingBody` in a `finally` block after private-object reads to release the underlying HTTP connection even when reading raises. Added a regression test for stream closure.
 - The new regression test and operational command examples have not been executed in a live environment. Off-site target, SSH access, age keys, backup scheduling/retention, and restore drill remain operator/staging prerequisites. Production remains **NO-GO**.
+
+
+### Supplier eligibility revalidation at RFQ award — 30 November 2026
+
+- Quote acceptance now revalidates the supplier's current published listing in the RFQ category and current province service coverage while holding the RFQ and supplier-company locks. A quote cannot be awarded if the supplier lost its marketplace eligibility after submission.
+- Added parametrized regression coverage for a listing unpublished during buyer review and a province service area removed during buyer review. Expected outcome: HTTP 409, RFQ remains open, quote remains submitted, and no order is created.
+- Commits: `694b12a` (application) and `d0d1b73` (regression tests). Test execution remains **UNVERIFIED** until GitHub Actions allocates a runner and reports actual steps/logs. Production remains **NO-GO**.
