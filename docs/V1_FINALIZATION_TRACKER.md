@@ -698,3 +698,6 @@ Commits:
 
 
 **Additional dispute-channel closure:** the dispute reply endpoint also now requires the matching buyer/company or supplier/company pair for non-admin participants. Its regression case now posts a message from the deliberately mismatched supplier-tenant/buyer-role account and expects 404. Platform-admin dispute replies remain explicitly supported. Commits: `47e2410` (guard) and `9a6f32a` (test).
+
+
+**Order workspace UX alignment:** the order detail template now mirrors the server-side buyer/supplier role checks for supplier commission visibility, fulfillment update forms, milestone selection, and supplier/buyer status controls. Platform admins no longer see tenant-only update forms merely because their account has a default company-role label. This is a UI consistency hardening; server authorization remains authoritative. Commit: `6eab5a8`.
