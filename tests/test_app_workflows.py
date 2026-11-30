@@ -6990,7 +6990,7 @@ def test_password_reset_uses_canonical_public_origin_not_request_host(client, ap
             recipient_email="canonical-reset@company.test",
             subject="Atur ulang password AlatHub",
         ).one()
-        match = re.search(r"https://market\\.alathub\\.id/password-reset/[A-Za-z0-9_-]+", queued.body)
+        match = re.search(r"https://market\.alathub\.id/password-reset/[A-Za-z0-9_-]+", queued.body)
         assert match
         assert "attacker.example" not in queued.body
 
