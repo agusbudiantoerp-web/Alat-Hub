@@ -71,7 +71,20 @@ mkdir -p backups
 docker compose --env-file .env -f docker-compose.hostinger.yml exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' > "backups/alathub-$(date +%F-%H%M%S).sql"
 ```
 
-Atur backup/versioning dan kebijakan retensi bucket private object storage pada provider secara terpisah. Lakukan restore drill ke database dan bucket terisolasi; file SQL di VPS yang sama bukan backup memadai jika VPS hilang. Jangan menjalankan `docker compose down -v` pada production karena dapat menghapus volume database dan data lokal.
+**Restore drill PostgreSQL — hanya ke database uji terpisah, bukan database production:**
+
+```bash
+BACKUP_FILE="backups/alathub-YYYY-MM-DD-HHMMSS.sql"
+RESTORE_DB="alathub_restore_drill_$(date +%Y%m%d%H%M%S)"
+test -s "$BACKUP_FILE"
+docker compose --env-file .env -f docker-compose.hostinger.yml exec -T postgres sh -c 'createdb -U "$POSTGRES_USER" "$1"' sh "$RESTORE_DB"
+docker compose --env-file .env -f docker-compose.hostinger.yml exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$1"' sh "$RESTORE_DB" < "$BACKUP_FILE"
+docker compose --env-file .env -f docker-compose.hostinger.yml exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$1" -c "SELECT version_num FROM alembic_version;"' sh "$RESTORE_DB"
+```
+
+Ganti `BACKUP_FILE` dengan file backup yang benar. Pastikan database uji tersebut terisolasi dan tidak digunakan aplikasi; jangan mengubah `DATABASE_URL` production atau mengarahkan service web ke database hasil drill. Setelah pemeriksaan, hapus hanya database drill yang namanya diawali `alathub_restore_drill_` melalui prosedur operator yang disetujui. Untuk memulihkan production, hentikan aplikasi, ambil backup baru, dan ikuti prosedur recovery yang ditinjau operator; jangan menjalankan perintah restore di atas ke database aktif.
+
+Atur backup/versioning dan kebijakan retensi bucket private object storage pada provider secara terpisah, lalu uji pemulihan objek ke bucket terisolasi dan cocokkan metadata dokumen yang diperlukan. File SQL di VPS yang sama bukan backup memadai jika VPS hilang. Jangan menjalankan `docker compose down -v` pada production karena dapat menghapus volume database dan data lokal.
 
 ## 1. Lingkungan yang wajib disiapkan
 
