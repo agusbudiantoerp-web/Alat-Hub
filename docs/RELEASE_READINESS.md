@@ -201,3 +201,10 @@ The latest run for commit `599929f782ef877eddff6cefa9fd963ffb02d9ee` was re-run 
 - Added a Docker healthcheck that marks `mail-worker` unhealthy when no successful heartbeat has been written for three minutes. Updated the Hostinger deployment guide and Indonesian runbook with health/log monitoring steps.
 - Added shell syntax validation to CI and regression tests for successful heartbeat and failure behavior. These tests have not executed: the GitHub-hosted runner allocation issue remains unresolved. Docker Compose validation and runtime health behavior are likewise unverified until a runner/staging host is available.
 - This improves observability but does not automatically restart an unhealthy worker or send an external alert. Operators must monitor container health and logs; production remains **NO-GO**.
+
+
+### Encrypted off-site PostgreSQL backup procedure — 30 November 2026
+
+- Corrected the Indonesian runbook: the previous example wrote a SQL dump into a directory on the VPS itself, which is not an off-site backup. The revised example streams pg_dump over SSH from the VPS, encrypts it with age on the separate backup/operator host, and restores by streaming decrypted SQL to a separately named drill database over SSH.
+- The restore drill now enables shell pipefail so SSH/decryption/restore pipeline failures cannot be silently reported as success. The Hostinger deployment guide explicitly requires encrypted off-VPS database backups.
+- This is a documentation/runbook correction only. No backup job, age key, off-site target, or restore drill has been provisioned or executed. Operator configuration and staging restore evidence remain required; production remains **NO-GO**.
