@@ -7100,6 +7100,13 @@ def test_mismatched_tenant_role_cannot_access_other_side_order_or_rfq(client, ap
     assert supplier_client.get(f"/orders/{order_id}").status_code == 404
     assert supplier_client.get(f"/orders/{order_id}/invoice").status_code == 404
     assert supplier_client.get(f"/orders/{order_id}/dispute").status_code == 404
+    assert supplier_client.get(f"/orders/{order_id}/warranty").status_code == 404
+    assert supplier_client.post(f"/orders/{order_id}/warranty", data={
+        "action": "supplier_response",
+        "claim_id": "1",
+        "status": "under_review",
+        "resolution": "Akun dengan role buyer tidak boleh bertindak sebagai supplier.",
+    }).status_code == 404
     assert supplier_client.post(f"/orders/{order_id}/messages", data={
         "body": "Tidak boleh menulis sebagai buyer pada tenant supplier."
     }).status_code == 404
