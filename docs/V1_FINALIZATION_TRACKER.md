@@ -811,3 +811,10 @@ Commits:
 - 4c9cddc — fix rental evidence regression fixture unpacking.
 
 This test remains unexecuted pending a functioning CI runner.
+
+
+## Deployment script static checks in CI — 30 November 2026
+
+Extended the quality gate so compileall includes the Python scripts under scripts/ (including post-deploy smoke checks and seed utility), and POSIX shell syntax is checked for scripts/hostinger_preflight.sh and deploy/entrypoint.sh. Together with the Hostinger Compose config validation, this gives the deployment scaffold syntax checks before database migrations and pytest run. These steps remain unexecuted while GitHub Actions jobs fail before runner allocation.
+
+Commit: f1dbe88 — compile deployment scripts in CI.
