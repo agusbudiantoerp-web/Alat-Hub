@@ -4934,8 +4934,12 @@ def create_app(test_config=None):
             abort(404, description="File tidak tersedia pada penyimpanan saat ini.")
         mimetype = {"pdf": "application/pdf", "jpg": "image/jpeg",
             "jpeg": "image/jpeg", "png": "image/png"}.get(Path(doc.original_name).suffix.lower().lstrip("."), "application/octet-stream")
-        return send_file(BytesIO(raw), mimetype=mimetype, as_attachment=True,
+        response = send_file(BytesIO(raw), mimetype=mimetype, as_attachment=True,
             download_name=doc.original_name, max_age=0)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Cache-Control"] = "private, no-store"
+        response.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
+        return response
 
     @app.post("/orders/<int:order_id>/updates")
     @login_required
