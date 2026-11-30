@@ -6172,7 +6172,8 @@ def test_buyer_rental_availability_uses_peak_confirmed_capacity(client, app):
         start = date.today() + timedelta(days=10)
         db.session.add(RentalBooking(listing_id=listing.id, buyer_company_id=buyer.company_id,
             requested_by_user_id=buyer.id, start_date=start + timedelta(days=2),
-            end_date=start + timedelta(days=4), quantity=2, status='confirmed'))
+            end_date=start + timedelta(days=4), quantity=2, status='confirmed',
+            daily_rate=Decimal("1500000")))
         db.session.commit()
     response = client.get('/marketplace/rental-availability', query_string={
         'start_date': start.isoformat(), 'end_date': (start + timedelta(days=6)).isoformat(),
@@ -6204,10 +6205,12 @@ def test_supplier_confirmation_uses_peak_not_sum_of_separate_rental_periods(clie
         db.session.add_all([
             RentalBooking(listing_id=listing.id, buyer_company_id=buyer_a.company_id,
                 requested_by_user_id=buyer_a.id, start_date=start,
-                end_date=start + timedelta(days=1), quantity=1, status="confirmed"),
+                end_date=start + timedelta(days=1), quantity=1, status="confirmed",
+                daily_rate=Decimal("2000000")),
             RentalBooking(listing_id=listing.id, buyer_company_id=buyer_a.company_id,
                 requested_by_user_id=buyer_a.id, start_date=start + timedelta(days=3),
-                end_date=start + timedelta(days=4), quantity=1, status="confirmed"),
+                end_date=start + timedelta(days=4), quantity=1, status="confirmed",
+                daily_rate=Decimal("2000000")),
             RentalBooking(listing_id=listing.id, buyer_company_id=buyer_b.company_id,
                 requested_by_user_id=buyer_b.id, start_date=start,
                 end_date=start + timedelta(days=4), quantity=1, status="requested"),
@@ -6323,7 +6326,7 @@ def test_rental_handover_evidence_is_private_scanned_and_tenant_scoped(client, a
         booking = RentalBooking(listing_id=listing.id, buyer_company_id=buyer.company_id,
             requested_by_user_id=buyer.id, start_date=date.today()+timedelta(days=1),
             end_date=date.today()+timedelta(days=3), quantity=1, status="confirmed",
-            handover_at=app_module.utcnow())
+            daily_rate=Decimal("2000000"), handover_at=app_module.utcnow())
         db.session.add(booking)
         db.session.commit()
         booking_id, buyer_id = booking.id, buyer.id
@@ -7233,7 +7236,7 @@ def test_mismatched_tenant_role_cannot_access_other_side_order_or_rfq(client, ap
             buyer_company_id=buyer.company_id, requested_by_user_id=buyer.id,
             start_date=date.today() + timedelta(days=1),
             end_date=date.today() + timedelta(days=2), quantity=1,
-            status="confirmed", handover_at=app_module.utcnow())
+            status="confirmed", daily_rate=Decimal("2000000"), handover_at=app_module.utcnow())
         db.session.add(rental_booking)
         db.session.flush()
         rental_evidence = RentalEvidence(
