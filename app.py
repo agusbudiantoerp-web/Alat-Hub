@@ -5531,7 +5531,15 @@ def create_app(test_config=None):
                 Listing.city.ilike(pattern, escape="\\"),
                 Listing.province.ilike(pattern, escape="\\"),
             ))
-        companies = company_query.order_by(Company.created_at.desc()).limit(100).all()
+        company_page = request.args.get("company_page", 1, type=int)
+        company_page = max(1, company_page or 1)
+        company_page_size = 50
+        company_total = company_query.count()
+        company_pages = max(1, (company_total + company_page_size - 1) // company_page_size)
+        company_page = min(company_page, company_pages)
+        companies = (company_query.order_by(Company.created_at.desc(), Company.id.desc())
+            .offset((company_page - 1) * company_page_size)
+            .limit(company_page_size).all())
         listings = listing_query.order_by(Listing.created_at.desc()).limit(100).all()
         disputes = Dispute.query.filter(Dispute.status.in_(("open", "under_review"))).order_by(Dispute.created_at.asc()).limit(100).all()
         # Surface decision provenance in the company control center. A current
@@ -5562,7 +5570,11 @@ def create_app(test_config=None):
         <div class="grid"><div><label>Status perusahaan</label><select name="company_status"><option value="">Semua</option>{% for s in ['pending','verified','rejected','suspended'] %}<option value="{{ s }}" {% if company_status == s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></div>
         <div><label>Status listing</label><select name="listing_status"><option value="">Semua</option>{% for s in ['pending_review','published','paused','rejected'] %}<option value="{{ s }}" {% if listing_status == s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></div></div><button>Filter data</button> <a href="/admin">Reset</a>
         <p class="muted">Maksimal 100 perusahaan dan 100 listing per tampilan; gunakan filter untuk mempersempit hasil.</p></form>
-        <h2>Perusahaan ({{ companies|length }})</h2>{% for c in companies %}
+        <h2>Perusahaan ({{ company_total }})</h2><p class="muted">Halaman {{ company_page }} dari {{ company_pages }} · 50 perusahaan per halaman.</p>
+        {% if company_pages > 1 %}<nav aria-label="Navigasi halaman perusahaan">
+        {% if company_page > 1 %}<a class="btn secondary" href="{{ url_for('admin_dashboard', q=search_text, company_status=company_status, listing_status=listing_status, company_page=company_page - 1) }}">Sebelumnya</a>{% endif %}
+        {% if company_page < company_pages %}<a class="btn" href="{{ url_for('admin_dashboard', q=search_text, company_status=company_status, listing_status=listing_status, company_page=company_page + 1) }}">Berikutnya</a>{% endif %}
+        </nav>{% endif %}{% for c in companies %}
         <article class="item"><b>{{ c.name }}</b> — {{ c.verification_status }} · {{ c.city }}, {{ c.province }}
         {% set decision = verification_events.get(c.id) %}
         <p class="muted">Riwayat keputusan verifikasi:
@@ -5581,6 +5593,7 @@ def create_app(test_config=None):
         <select name="status"><option value="under_review">Dalam pemeriksaan</option><option value="resolved">Selesai</option><option value="rejected">Ditolak</option></select>
         <textarea name="resolution_note" placeholder="Catatan tindak lanjut / penyelesaian"></textarea><button>Perbarui kendala</button></form></article>{% else %}<p>Tidak ada kendala terbuka.</p>{% endfor %}""", companies=companies, listings=listings, disputes=disputes,
             search_text=search_text, company_status=company_status, listing_status=listing_status,
+            company_page=company_page, company_pages=company_pages, company_total=company_total,
             verification_events=verification_events, verification_actors=verification_actors)
 
     @app.post("/admin/company/<int:company_id>/verify")
