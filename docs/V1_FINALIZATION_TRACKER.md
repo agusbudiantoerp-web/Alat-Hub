@@ -965,3 +965,5 @@ The push run [46368352743](https://github.com/agusbudiantoerp-web/Alat-Hub/actio
 - Added Alembic revision 0027_positive_payment_amounts, which checks for legacy zero/negative rows before applying constraints and fails with a reconciliation message rather than silently altering financial history. It skips constraints already present from the metadata baseline and supports batch alteration for SQLite compatibility.
 - Added four parametrized database-layer regression cases (zero and negative values for both payments and refunds) and extended PostgreSQL schema acceptance checks to require both constraints and revision 0027.
 - Test execution remains UNVERIFIED until GitHub Actions obtains a runner; production remains NO-GO.
+
+- Rental pricing integrity: database checks now reject negative mobilization/demobilization fees and negative overtime rates, and require any persisted daily rate to be strictly positive; migration `0028_rental_price_integrity` preflights legacy rows before applying constraints. Regression coverage added for invalid values. CI execution remains blocked by hosted-runner allocation.
