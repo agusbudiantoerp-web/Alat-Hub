@@ -695,3 +695,6 @@ Commits:
 - `cb676b4` — add cross-role tenant boundary regression coverage.
 
 **Validation boundary:** source and regression coverage are committed, but tests have not executed. Latest workflow status must be checked after this commit; previous Actions jobs terminated before exposing any steps/logs. Static source review is not runtime acceptance.
+
+
+**Additional dispute-channel closure:** the dispute reply endpoint also now requires the matching buyer/company or supplier/company pair for non-admin participants. Its regression case now posts a message from the deliberately mismatched supplier-tenant/buyer-role account and expects 404. Platform-admin dispute replies remain explicitly supported. Commits: `47e2410` (guard) and `9a6f32a` (test).
