@@ -6709,6 +6709,67 @@ def test_admin_order_cancellation_releases_inventory_and_notifies_both_companies
             ).count() == 1
 
 
+
+def test_admin_cannot_cancel_stock_reserved_order_after_delivery_record_exists(client, app):
+    register(client, "buyer", "admin-delivery-cancel-buyer@company.test",
+        "PT Admin Delivery Cancel Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="admin-delivery-cancel-buyer@company.test").one()
+        supplier = Company(name="PT Admin Delivery Cancel Supplier",
+            province="DKI Jakarta", city="Jakarta", verification_status="verified")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Delivered spare part order",
+            category="Spare Part", description="Cancellation shipment guard",
+            quantity=1, unit="pcs", province="DKI Jakarta", city="Jakarta")
+        db.session.add_all([supplier, rfq])
+        db.session.flush()
+        rfq_item = RFQItem(rfq_id=rfq.id, position=1, description="Hydraulic Filter",
+            quantity=1, unit="pcs")
+        db.session.add(rfq_item)
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.id,
+            unit_price=250000, lead_time="1 hari",
+            valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        listing = Listing(company_id=supplier.id, listing_type="part",
+            title="Delivery Guard Filter", category="Spare Part",
+            description="Filter", province="DKI Jakarta", city="Jakarta",
+            stock_qty=0, status="published")
+        db.session.add(listing)
+        db.session.flush()
+        quote_item = QuoteItem(quote_id=quote.id, rfq_item_id=rfq_item.id,
+            position=1, description="Hydraulic Filter", quantity=1, unit="pcs",
+            unit_price=250000, line_total=250000, listing_id=listing.id)
+        db.session.add(quote_item)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id, buyer_company_id=buyer.company_id,
+            supplier_company_id=supplier.id, status="in_progress")
+        db.session.add(order)
+        db.session.flush()
+        reservation = OrderInventoryReservation(order_id=order.id,
+            quote_item_id=quote_item.id, listing_id=listing.id, quantity=1,
+            status="reserved")
+        delivery = OrderDelivery(order_id=order.id, carrier="Kurir proyek",
+            tracking_reference="TRACK-DELIVERY-GUARD", status="in_transit",
+            created_by_user_id=buyer.id)
+        db.session.add_all([reservation, delivery])
+        db.session.commit()
+        order_id, listing_id, reservation_id = order.id, listing.id, reservation.id
+
+    admin = app.test_client()
+    admin.post("/login", data={"email": "admin@alathub.test",
+        "password": "admin-password-very-long"})
+    response = admin.post(f"/orders/{order_id}/status", data={
+        "status": "cancelled", "reason": "Uji pembatalan administratif."
+    })
+    assert response.status_code == 409
+    with app.app_context():
+        assert db.session.get(Order, order_id).status == "in_progress"
+        assert db.session.get(Listing, listing_id).stock_qty == 0
+        assert db.session.get(OrderInventoryReservation, reservation_id).status == "reserved"
+
+
+
 def test_manual_payment_cannot_be_verified_without_buyer_transfer_proof(client, app):
     register(client, "buyer", "proof-required@company.test", "PT Proof Required Buyer")
     with app.app_context():
