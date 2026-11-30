@@ -13,6 +13,13 @@ if grep -Eq '^[[:space:]]*OBJECT_STORAGE_ENDPOINT_URL=.+$' .env; then
     *) echo "ERROR: custom OBJECT_STORAGE_ENDPOINT_URL must use HTTPS"; exit 1 ;;
   esac
 fi
+redis_password=$(sed -n 's/^[[:space:]]*REDIS_PASSWORD=//p' .env | tail -n 1)
+case "$redis_password" in
+  ""|*[!A-Za-z0-9_-]*)
+    echo "ERROR: REDIS_PASSWORD must contain only URL-safe letters, digits, underscore or hyphen; generate with: openssl rand -hex 32"
+    exit 1
+    ;;
+esac
 if grep -Eq 'REPLACE_WITH|example\.id|example\.com' .env; then
   echo "ERROR: placeholder values remain in .env"; exit 1
 fi
