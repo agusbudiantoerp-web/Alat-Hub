@@ -399,6 +399,10 @@ class RentalBooking(db.Model):
         db.CheckConstraint("quantity > 0", name="ck_rental_booking_quantity_positive"),
         db.CheckConstraint("pricing_period IN ('daily','weekly','monthly')", name="ck_rental_booking_pricing_period"),
         db.CheckConstraint("status IN ('requested','confirmed','rejected','cancelled','completed')", name="ck_rental_booking_status"),
+        db.CheckConstraint("mobilization_fee >= 0", name="ck_rental_booking_mobilization_fee_nonnegative"),
+        db.CheckConstraint("demobilization_fee >= 0", name="ck_rental_booking_demobilization_fee_nonnegative"),
+        db.CheckConstraint("daily_rate IS NULL OR daily_rate > 0", name="ck_rental_booking_rate_positive"),
+        db.CheckConstraint("overtime_hourly_rate IS NULL OR overtime_hourly_rate >= 0", name="ck_rental_booking_overtime_nonnegative"),
         db.Index("ix_rental_booking_listing_dates_status", "listing_id", "start_date", "end_date", "status"),
     )
 
