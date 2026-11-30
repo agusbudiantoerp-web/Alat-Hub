@@ -837,3 +837,16 @@ CI execution remains blocked before runner allocation; dependency resolution and
 The Docker build context now excludes requirements-dev.txt as well, so the test-only dependency manifest is not copied into the production image after the dependency split.
 
 Commit: 6cbabca — exclude development requirements from Docker build context.
+
+
+## Canonical origin for company invitation links — 30 November 2026
+
+The tenant/security audit found that company invitations were the remaining credential-bearing email link built directly from the inbound request host. Password-reset links already prefer `PUBLIC_BASE_URL`, and production requires that HTTPS origin. Company invitation delivery and fallback links now use the same configured canonical origin when present; the request host is retained only as a local-development fallback.
+
+Added regression coverage that sends an invitation request with an attacker-controlled Host header while `PUBLIC_BASE_URL` is configured and asserts that the emailed link uses only the canonical AlatHub origin.
+
+Commits:
+- 177b5b6 — use canonical public origin for company invitation links.
+- 4c946ee — test company invitation links ignore untrusted request host.
+
+**Validation boundary:** source and regression test are committed to main. The test has not executed because the hosted GitHub Actions runner has not been allocated. Production remains NO-GO pending successful CI and staging acceptance.
