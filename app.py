@@ -4777,6 +4777,12 @@ def create_app(test_config=None):
             abort(409, description="Order belum dapat diselesaikan selama masih ada sengketa terbuka atau dalam pemeriksaan. Selesaikan penanganan sengketa melalui admin terlebih dahulu.")
         if target == "completed":
             deliveries = OrderDelivery.query.filter_by(order_id=order.id).all()
+            inventory_reservations = OrderInventoryReservation.query.filter_by(order_id=order.id).all()
+            # Stock-backed spare-part orders must not bypass physical fulfillment
+            # by simply omitting delivery rows. Rental/service RFQs without a
+            # stock reservation retain their non-shipment completion workflow.
+            if inventory_reservations and not deliveries:
+                abort(409, description="Order spare part dengan reservasi stok wajib memiliki catatan pengiriman dan penerimaan buyer sebelum diselesaikan.")
             if deliveries:
                 for delivery in deliveries:
                     receipt = GoodsReceipt.query.filter_by(delivery_id=delivery.id).first()
