@@ -143,12 +143,14 @@ with engine.connect() as connection:
     rental_checks = {item["name"] for item in inspector.get_check_constraints("rental_booking")}
     if "ck_rental_booking_pricing_period" not in rental_checks:
         raise SystemExit("Missing rental pricing-period constraint.")
+    if "ck_rental_booking_confirmed_rate_required" not in rental_checks:
+        raise SystemExit("Missing confirmed-rental agreed-rate constraint.")
 
     revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    if revision != "0027_positive_payment_amounts":
+    if revision != "0029_confirmed_rental_rate":
         raise SystemExit(f"Unexpected Alembic revision: {revision!r}")
 
 print("PostgreSQL migration schema check: PASS")
 print(f"Alembic revision: {revision}")
 print(f"Verified tables: {', '.join(sorted(required_tables - {'alembic_version'}))}")
-print("Verified company-member, rental contract/handover and pricing periods, Midtrans payment/webhook, transactional email outbox, single-use password recovery tokens and session versioning, positive payment/refund amount constraints, spare-part reservations, stock-adjustment ledger, dispute discussion, private delivery and rental evidence, and unique paid commission receipt references, plus required indexes.")
+print("Verified company-member, rental contract/handover, pricing periods and confirmed-rate integrity, Midtrans payment/webhook, transactional email outbox, single-use password recovery tokens and session versioning, positive payment/refund amount constraints, spare-part reservations, stock-adjustment ledger, dispute discussion, private delivery and rental evidence, and unique paid commission receipt references, plus required indexes.")
