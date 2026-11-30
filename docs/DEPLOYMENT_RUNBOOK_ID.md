@@ -174,15 +174,16 @@ Gunakan dua perusahaan berbeda (buyer dan supplier), satu admin, dan data sintet
 - Pastikan buyer/supplier tetap mempunyai jalur dukungan dan sengketa di dalam platform.
 
 ### Pembayaran dan bukti
-- Buyer mengirim bukti transfer melalui upload privat dan mengajukan referensi pembayaran.
-- Status submitted tidak boleh dianggap lunas.
-- Admin memeriksa mutasi bank secara independen, kemudian verifikasi/menolak.
+- Buyer dapat menggunakan Midtrans Snap jika merchant dan konfigurasi checkout telah diaktifkan, atau memilih transfer bank manual.
+- Untuk transfer manual, buyer mengunggah bukti secara privat dan mengajukan referensi pembayaran; status submitted tidak boleh dianggap lunas.
+- Admin memeriksa mutasi bank secara independen sebelum memverifikasi transfer manual.
+- Untuk Midtrans, uji sandbox: signature salah, nominal/currency/order ID tidak cocok, status provider gagal/expired/settlement, webhook duplikat, timeout checkout dan retry idempotent. Redirect browser bukan bukti pembayaran.
 - Uji nominal kurang/lebih, pembayaran duplikat, bukti tidak valid, dan akses lintas perusahaan.
 - Pastikan dokumen tidak dapat diakses tanpa sesi peserta order; bucket tidak boleh menghasilkan URL publik.
 - Uji akses dokumen dengan ID dokumen dari order lain pada URL order yang sah; respons harus 404 dan tidak membaca object storage.
 - Kirim dua request invoice pertama secara bersamaan pada PostgreSQL; pastikan parent Order lock membuat invoice dan snapshot OrderItem hanya terbentuk sekali, tanpa IntegrityError atau duplikasi.
 - Uji file bersih, file EICAR dalam lingkungan terkendali, file signature palsu, ukuran di atas batas, dan scanner tidak tersedia.
-- Tegaskan bahwa alur ini adalah pencatatan pembayaran manual, bukan payment gateway, escrow, atau settlement otomatis.
+- Midtrans Snap bukan escrow. Refund dicatat setelah proses pengembalian dana dilakukan melalui prosedur provider/bank yang disetujui; AlatHub tidak memegang dana atau melakukan payout supplier otomatis.
 
 ### Operasional dan pemulihan
 - Uji dispatch, tracking internal, penerimaan barang parsial/ditolak, sengketa, klaim garansi, refund manual, dan ledger komisi.
@@ -193,7 +194,9 @@ Gunakan dua perusahaan berbeda (buyer dan supplier), satu admin, dan data sintet
 
 ## 5. Batasan produk yang harus dikomunikasikan
 
-- Pembayaran, refund, dan penerimaan komisi masih dicatat/verifikasi manual oleh admin. AlatHub tidak memegang atau memindahkan dana.
+- Source menyediakan Midtrans Snap checkout dan transfer bank manual. Keduanya belum boleh dipakai untuk transaksi live sebelum merchant onboarding, credential production, webhook, sandbox acceptance, dan rekonsiliasi operasional disetujui.
+- Verifikasi transfer bank manual dan pencatatan refund/komisi tetap memerlukan tindakan admin. Catatan refund bukan instruksi transfer uang; dana dikembalikan melalui bank/provider di luar AlatHub.
+- AlatHub bukan escrow, tidak menyimpan dana pelanggan, dan belum menyediakan automatic supplier payout.
 - Filter kontak berbasis teks bersifat heuristik. OCR, QR extraction, dan moderasi kontak di dalam gambar/dokumen belum tersedia.
 - Email undangan dan email transaksi telah mendukung SMTP opsional. Outbox email transaksional disimpan di database, diproses oleh worker terpisah, memakai idempotency key dan retry backoff; provider SMTP tetap harus dikonfigurasi dan diuji pada staging. SMS dan push belum tersedia; notifikasi dalam aplikasi berbasis database.
 - CI, PostgreSQL integration test, E2E, backup/restore, dan deployment harus dibuktikan pada environment nyata; keberadaan file workflow atau blueprint bukan bukti kelulusan.
@@ -222,7 +225,7 @@ Gunakan dua perusahaan berbeda (buyer dan supplier), satu admin, dan data sintet
 
 - Settlement komisi (mark-paid/waive) mengunci Order lebih dahulu, lalu CommissionLedger, sama seperti lifecycle order. Uji request bersamaan dengan completion/cancellation pada PostgreSQL.
 - Statement komisi hanya dapat dibaca supplier yang tercatat pada ledger dan hanya jika supplier pada ledger, order, serta quote konsisten. Data legacy/corrupt yang tidak konsisten harus menghasilkan 404/409 tanpa membuka nama buyer atau detail komersial.
-- Verifikasi referensi pembayaran komisi, alasan waive, dan audit event tercatat tepat satu kali; pembayaran komisi masih pencatatan manual, bukan transfer otomatis.
+- Verifikasi referensi pembayaran komisi, alasan waive, dan audit event tercatat tepat satu kali; settlement komisi tetap dicatat admin setelah pembayaran supplier dilakukan di luar AlatHub, bukan transfer otomatis.
 
 
 ## Diagnostik CI GitHub Actions — 28 November 2026
