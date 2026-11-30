@@ -701,3 +701,10 @@ Commits:
 
 
 **Order workspace UX alignment:** the order detail template now mirrors the server-side buyer/supplier role checks for supplier commission visibility, fulfillment update forms, milestone selection, and supplier/buyer status controls. Platform admins no longer see tenant-only update forms merely because their account has a default company-role label. This is a UI consistency hardening; server authorization remains authoritative. Commit: `6eab5a8`.
+
+
+## Hostinger VPS deployment runbook completion — 30 November 2026
+
+The deployment guide previously led with the Render Blueprint even though the selected target for this project is Hostinger VPS. Updated `docs/DEPLOYMENT_RUNBOOK_ID.md` to make Hostinger Docker Compose the primary path and Render an alternative. The new section documents prerequisites/firewall boundaries, safe `.env` setup and Compose interpolation validation, first deployment, migration/admin bootstrap sequence, smoke test, SHA-pinned update workflow, service monitoring, database backup, private bucket backup/restore expectations, and the prohibition on deleting production volumes. This is documentation completion only; no VPS, DNS, TLS certificate, secrets, bucket, or production database has been provisioned by this change.
+
+Commit: `f67b0b4`.
