@@ -957,3 +957,11 @@ Inspected main HEAD run [46357345701](https://github.com/agusbudiantoerp-web/Ala
 ### CI retry after RFQ eligibility changes — 30 November 2026
 
 The push run [46368352743](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46368352743) for `ec120ea4b971175c6d663a762c6d15a527eb9cf0` failed before runner initialization. Both Python matrix jobs report `logs_url: null` and `steps: null`. A retry was requested (attempt 2); it again completed as failure with no runner steps or logs. Therefore none of the new RFQ eligibility tests, migrations, or existing tests have executed in this run. This remains a GitHub Actions runner allocation blocker, not a test assertion result. Keep all tests **UNVERIFIED** and production **NO-GO**.
+
+
+### Database-level financial amount guards — 30 November 2026
+
+- Added named CHECK constraints requiring payment_record.amount > 0 and payment_refund.amount > 0, alongside existing route-level validation. This protects direct ORM/SQL write paths as well as the web forms.
+- Added Alembic revision 0027_positive_payment_amounts, which checks for legacy zero/negative rows before applying constraints and fails with a reconciliation message rather than silently altering financial history. It skips constraints already present from the metadata baseline and supports batch alteration for SQLite compatibility.
+- Added four parametrized database-layer regression cases (zero and negative values for both payments and refunds) and extended PostgreSQL schema acceptance checks to require both constraints and revision 0027.
+- Test execution remains UNVERIFIED until GitHub Actions obtains a runner; production remains NO-GO.
