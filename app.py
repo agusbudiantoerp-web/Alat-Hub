@@ -345,7 +345,6 @@ class InventoryAdjustment(db.Model):
     reason = db.Column(db.String(300), nullable=False)
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
     listing = db.relationship("Listing")
-    evidence = db.relationship("RentalEvidence", backref="booking", order_by="RentalEvidence.created_at.asc()")
     __table_args__ = (
         db.CheckConstraint("quantity_before >= 0 AND quantity_after >= 0", name="ck_inventory_adjustment_nonnegative"),
         db.CheckConstraint("quantity_delta <> 0", name="ck_inventory_adjustment_nonzero_delta"),
