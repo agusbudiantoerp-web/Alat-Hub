@@ -756,3 +756,16 @@ Commit:
 - 8e29abe — remove misplaced rental evidence relationship.
 
 The existing rental evidence workflow test renders the buyer booking page after upload, exercising the RentalBooking.evidence collection. That test has not executed in this environment; the correction remains source-reviewed pending CI.
+
+
+## Order conversation serialization and checkout guidance — 30 November 2026
+
+Order-message writes now lock and refresh the parent Order before checking the authenticated buyer/supplier role + company pair. Recipient routing derives from the validated participant side rather than comparing company IDs alone. The existing conversation workflow test now asserts the persisted sender and recipient company IDs, in addition to platform-only contact filtering and finance-role write denial.
+
+The post-award confirmation message was also corrected: it no longer incorrectly says Midtrans/payment gateway is inactive. It now directs the buyer to Midtrans checkout when enabled or bank-transfer confirmation for admin review, and explicitly states that AlatHub is not escrow and does not automate supplier payouts.
+
+Commits:
+- a770073 — serialize order messages and correct checkout guidance.
+- 2913599 — assert order chat recipient tenant mapping.
+
+**Validation boundary:** these changes are committed to main; pytest and payment acceptance tests remain unexecuted until GitHub Actions obtains a runner.
