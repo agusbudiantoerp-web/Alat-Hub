@@ -722,3 +722,16 @@ Commits:
 
 
 **CI follow-up after Hostinger/ClamAV changes:** run `46329442185` for commit `3313094` completed with both Python 3.11/3.12 jobs failed before any steps or log URL were exposed. The Compose/runbook changes are therefore source-reviewed only; this workflow does not validate YAML parsing or container startup. Production remains NO-GO.
+
+
+## Warranty workflow tenant revalidation — 30 November 2026
+
+A final pass over order-linked tenant workflows found that the warranty POST path rechecked participant company membership after acquiring the order lock, but did not recompute the buyer/supplier platform-role pairing at that point. It now recalculates both role + company_id identities after the lock, rejects non-participants, and rechecks active company membership before opening or changing a claim.
+
+Regression coverage was extended in test_mismatched_tenant_role_cannot_access_other_side_order_or_rfq to assert that a buyer-role account still associated with the supplier tenant receives HTTP 404 for both warranty GET and POST.
+
+Commits:
+- 44bec36 — revalidate warranty tenant role after order lock.
+- 7770a5b — cover cross-role warranty access denial.
+
+**Validation boundary:** committed source and test assertions are present on main; pytest has not executed. This is not a CI pass or production acceptance.
