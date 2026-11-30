@@ -1973,6 +1973,11 @@ def create_app(test_config=None):
     def supplier_service_areas():
         company = current_user.company
         if request.method == "POST":
+            # Serialize coverage changes with RFQ quote submission/award, which
+            # acquire this same company row before evaluating service eligibility.
+            company = Company.query.filter_by(
+                id=current_user.company_id
+            ).with_for_update().populate_existing().first_or_404()
             raw = request.form.get("provinces", "")
             if len(raw) > 4000:
                 flash("Daftar provinsi terlalu panjang.")
