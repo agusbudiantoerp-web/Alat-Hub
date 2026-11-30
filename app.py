@@ -5423,16 +5423,23 @@ def create_app(test_config=None):
         if status_filter != "all":
             query = query.filter(Dispute.status == status_filter)
         cutoff_hours = int(age_filter) if age_filter != "all" else None
-        disputes = query.order_by(Dispute.created_at.asc()).limit(300).all()
         now = utcnow()
+        if cutoff_hours is not None:
+            query = query.filter(Dispute.created_at <= now - timedelta(hours=cutoff_hours))
+        page_size = 50
+        total_disputes = query.count()
+        total_pages = max(1, (total_disputes + page_size - 1) // page_size)
+        page_number = max(1, request.args.get("page", 1, type=int) or 1)
+        page_number = min(page_number, total_pages)
+        disputes = query.order_by(Dispute.created_at.asc(), Dispute.id.asc()).offset(
+            (page_number - 1) * page_size
+        ).limit(page_size).all()
         rows = []
         for dispute in disputes:
             created = dispute.created_at
             if created.tzinfo is None:
                 created = created.replace(tzinfo=timezone.utc)
             age_hours = max(0, int((now - created).total_seconds() // 3600))
-            if cutoff_hours is not None and age_hours < cutoff_hours:
-                continue
             rows.append({"dispute": dispute, "age_hours": age_hours,
                 "priority": "Prioritas tinggi" if age_hours >= 72 else ("Perlu perhatian" if age_hours >= 24 else "Normal")})
         dispute_ids = [row["dispute"].id for row in rows]
@@ -5451,7 +5458,11 @@ def create_app(test_config=None):
         <option value="all" {% if age_filter == 'all' %}selected{% endif %}>Semua umur</option>
         <option value="24" {% if age_filter == '24' %}selected{% endif %}>24 jam</option>
         <option value="72" {% if age_filter == '72' %}selected{% endif %}>72 jam</option></select><button>Filter antrean</button></form>
-        <p>Ditampilkan maksimal 300 sengketa aktif.</p>
+        <p>{{ total_disputes }} sengketa aktif sesuai filter · Halaman {{ page_number }} dari {{ total_pages }} · 50 sengketa per halaman.</p>
+        {% if total_pages > 1 %}<nav aria-label="Navigasi antrean sengketa">
+        {% if page_number > 1 %}<a class="btn secondary" href="{{ url_for('admin_dispute_queue', status=status_filter, age=age_filter, page=page_number - 1) }}">Sebelumnya</a>{% endif %}
+        {% if page_number < total_pages %}<a class="btn" href="{{ url_for('admin_dispute_queue', status=status_filter, age=age_filter, page=page_number + 1) }}">Berikutnya</a>{% endif %}
+        </nav>{% endif %}
         {% for row in rows %}<article class="item"><b>Order #{{ row.dispute.order_id }} · {{ row.dispute.category }}</b>
         <p>Status: {{ row.dispute.status }} · Umur: <b>{{ row.age_hours }} jam</b> · {{ row.priority }}</p>
         <p>{{ row.dispute.description }}</p><h3>Diskusi peserta</h3>
@@ -5462,7 +5473,9 @@ def create_app(test_config=None):
         <textarea name="resolution_note" placeholder="Catatan tindak lanjut / penyelesaian"></textarea><button>Perbarui sengketa</button></form></article>
         {% else %}<p>Tidak ada sengketa yang cocok dengan filter.</p>{% endfor %}
         </section>"""
-        return page("Antrean Sengketa", body, rows=rows, messages_by_dispute=messages_by_dispute, status_filter=status_filter, age_filter=age_filter)
+        return page("Antrean Sengketa", body, rows=rows, messages_by_dispute=messages_by_dispute,
+            status_filter=status_filter, age_filter=age_filter, total_disputes=total_disputes,
+            page_number=page_number, total_pages=total_pages)
 
     @app.get("/admin/verifications")
     @role_required("admin")
