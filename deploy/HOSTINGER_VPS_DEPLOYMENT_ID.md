@@ -6,7 +6,7 @@ This scaffold is not proof that a VPS has been provisioned or production deploye
 - Linux VPS, Docker Engine/Compose, domain DNS pointing to VPS, inbound TCP 80/443.
 - Private S3-compatible bucket and least-privilege credentials. A custom endpoint is optional for providers with a standard SDK endpoint; if configured, it must use HTTPS.
 - Operator-managed .env; never commit populated secrets.
-- Backup plan for PostgreSQL and object storage, with tested restore.
+- Backup plan for PostgreSQL and object storage, with tested restore. PostgreSQL dumps must be encrypted and copied off the VPS (for example, streamed over SSH to an age-encrypted backup target); a dump stored only on the VPS is not an adequate backup.
 
 ## Staging
 1. Clone repository and checkout the reviewed release commit.
