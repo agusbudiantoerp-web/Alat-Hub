@@ -800,3 +800,14 @@ Updated architecture guidance so it no longer implies that the application must 
 Commits:
 - d055617 — clarify payment secret and fund custody architecture.
 - cc39296 — reconcile roadmap payment limits and review date.
+
+
+## Rental evidence download tenant regression — 30 November 2026
+
+Extended the cross-role tenant regression fixture with a private RentalEvidence metadata row and an assertion that an account retaining the supplier company ID but carrying the buyer platform role cannot download supplier-side rental evidence. The fixture's captured IDs were corrected to include the new evidence ID.
+
+Commits:
+- 4fdc0df — cover cross-role rental evidence download denial.
+- 4c9cddc — fix rental evidence regression fixture unpacking.
+
+This test remains unexecuted pending a functioning CI runner.
