@@ -910,3 +910,13 @@ Inspected main HEAD run [46357345701](https://github.com/agusbudiantoerp-web/Ala
 - `scripts/hostinger_preflight.sh` now rejects values outside URL-safe letters, digits, underscore, and hyphen. `.env.hostinger.example` and both deployment runbooks show `openssl rand -hex 32` as the safe generation pattern.
 - Added `tests/test_hostinger_preflight.py` for valid and invalid password cases. Source and tests are committed, not executed.
 - Re-ran failed jobs for Actions run [46361809316](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46361809316); both jobs again ended with `runner_id=0`, `steps=[]`. No compile, migration, or pytest step ran. Runtime validation remains **UNVERIFIED**; production remains **NO-GO**.
+
+
+## 30 November 2026 — Background worker health monitoring
+
+- [x] Replace silent `|| true` worker command handling with an explicit shell loop that logs job failures.
+- [x] Publish heartbeat only after a successful job cycle; expose stale heartbeat through Docker healthcheck.
+- [x] Add regression tests for healthy and failed worker cycles; add shell syntax check to CI.
+- [x] Update Hostinger and Indonesian deployment runbooks with health/log inspection instructions.
+- [ ] Execute the new tests and Compose validation on an allocated Linux runner; GitHub Actions currently fails before runner allocation, so these checks remain unverified.
+- [ ] Validate worker health transitions and operator alerting in Hostinger staging. The healthcheck marks the container unhealthy but does not itself restart it or notify an operator.
