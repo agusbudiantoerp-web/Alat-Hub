@@ -1090,3 +1090,9 @@ No production-readiness checkbox is closed by this review. Follow-up acceptance 
 - [x] Assert restoration returns the company to **rejected**, clears the suspension snapshot, retains the inactive member account, and records the restored compliance state.
 - [ ] Execute this test and the complete workflow suite on a functioning CI runner; hosted runner allocation remains unresolved.
 - [ ] Continue to keep production deployment blocked until CI, PostgreSQL migration rehearsal, and staging acceptance complete.
+
+## Admin member-access status clarity (1 December 2026)
+
+- [x] Company member rows now distinguish platform-level account deactivation from company-level membership deactivation; the previous combined label could mislead admins about who revoked access.
+- [x] Added a dashboard regression test covering both states and ensuring the ambiguous legacy label is absent.
+- [ ] Execute the focused test and full CI suite on a runner; recent hosted runs fail before test steps are allocated.
