@@ -673,3 +673,6 @@ Commits:
 - `a81d5d6` — add platform-admin participant workflow regression coverage.
 
 **Validation:** source and regression coverage are integrated. The new test has not executed. Latest Actions run for the previous change set `fd2769d` failed before exposing workflow steps; check the run for this commit separately. Continue reviewing every manual authorization path and do not treat static review as runtime acceptance.
+
+
+**CI observation for this change set:** GitHub Actions run `46326657553` for commit `1f4956a` completed as failed. Both Python 3.11 and 3.12 jobs report no workflow steps and no logs URL. The authorization changes and regression assertions are confirmed present on `main`, but none of the CI commands has run in this attempt. Do not interpret this status as a pytest or migration failure; equally, do not mark it as passed.
