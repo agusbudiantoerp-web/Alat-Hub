@@ -886,3 +886,14 @@ Commits:
 - 9604464 — cover delayed Midtrans settlement after expiry notice.
 
 **Validation boundary:** source and regression test are committed to main. Runtime execution remains pending because GitHub Actions runner allocation has not been confirmed; do not treat this change as CI-passed or production-accepted.
+
+
+## Private order-document response hardening — 30 November 2026
+
+The order-document route already enforced buyer/supplier tenant membership and scoped document IDs to the authorized order. The response now additionally sets `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`, and a restrictive `Content-Security-Policy: default-src 'none'; sandbox`, matching the handling used for private rental evidence. Regression coverage verifies the headers for an authorized participant while the existing cross-tenant denial checks remain in place.
+
+Commits:
+- dab6179 — harden private order document download headers.
+- 7d4d85c — assert secure headers on authorized order document downloads.
+
+**Validation boundary:** committed to main; execution awaits a functioning hosted runner and staging acceptance.
