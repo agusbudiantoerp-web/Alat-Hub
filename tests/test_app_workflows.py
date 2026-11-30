@@ -6448,6 +6448,47 @@ def test_buyer_rental_cancellation_requires_reason_and_notifies_supplier(client,
     assert b"Jadwal proyek berubah" in supplier_page.data
 
 
+
+def test_buyer_cannot_cancel_rental_after_handover_even_before_scheduled_start(client, app):
+    register(client, "supplier", "rental-buyer-handover-guard-supplier@company.test",
+        "PT Buyer Handover Guard Supplier")
+    register(client, "buyer", "rental-buyer-handover-guard@company.test",
+        "PT Buyer Handover Guard Buyer")
+    with app.app_context():
+        supplier = User.query.filter_by(
+            email="rental-buyer-handover-guard-supplier@company.test").one()
+        buyer = User.query.filter_by(email="rental-buyer-handover-guard@company.test").one()
+        supplier.company.verification_status = "verified"
+        buyer.company.verification_status = "verified"
+        listing = Listing(company_id=supplier.company_id, listing_type="rental",
+            title="Buyer Handover Guard Excavator", category="Excavator",
+            description="Rental unit", province="Jawa Barat", city="Bekasi",
+            stock_qty=1, status="published")
+        db.session.add(listing)
+        db.session.flush()
+        start = date.today() + timedelta(days=7)
+        booking = RentalBooking(listing_id=listing.id, buyer_company_id=buyer.company_id,
+            requested_by_user_id=buyer.id, start_date=start, end_date=start + timedelta(days=3),
+            quantity=1, status="confirmed", daily_rate=Decimal("1800000"),
+            handover_at=app_module.utcnow())
+        db.session.add(booking)
+        db.session.commit()
+        booking_id = booking.id
+
+    client.post("/logout")
+    client.post("/login", data={"email": "rental-buyer-handover-guard@company.test",
+        "password": "correct-horse-battery-staple"})
+    response = client.post(f"/rental-bookings/{booking_id}/cancel", data={
+        "cancellation_reason": "Proyek berubah."
+    })
+    assert response.status_code == 409
+    with app.app_context():
+        booking = db.session.get(RentalBooking, booking_id)
+        assert booking.status == "confirmed"
+        assert booking.cancellation_reason is None
+
+
+
 def test_supplier_cannot_cancel_rental_after_handover_or_start(client, app):
     register(client, "supplier", "rental-cancel-guard@company.test", "PT Rental Cancel Guard")
     register(client, "buyer", "rental-cancel-guard-buyer@company.test", "PT Rental Cancel Guard Buyer")
