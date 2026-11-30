@@ -7844,3 +7844,32 @@ def test_company_restore_does_not_reenable_company_managed_membership(client, ap
         # Platform restoration must not override the separate company-level
         # membership decision made by the company's own administrator.
         assert member.company_member_active is False
+
+
+
+def test_admin_company_control_center_paginates_without_dropping_search_filters(client, app):
+    register(client, "buyer", "admin-pagination@company.test", "PT Admin Pagination Seed")
+    with app.app_context():
+        db.session.add_all([
+            Company(name=f"PT Pagination {number:02d}", province="DKI Jakarta",
+                city="Jakarta", verification_status="pending")
+            for number in range(1, 52)
+        ])
+        db.session.commit()
+
+    admin = app.test_client()
+    admin.post("/login", data={
+        "email": "admin@alathub.test",
+        "password": "admin-password-very-long",
+    })
+    first_page = admin.get("/admin?company_status=pending&company_page=1")
+    second_page = admin.get("/admin?company_status=pending&company_page=2")
+
+    assert first_page.status_code == 200
+    assert second_page.status_code == 200
+    assert b"Halaman 1 dari 2" in first_page.data
+    assert b"Halaman 2 dari 2" in second_page.data
+    assert b"PT Pagination 51" in first_page.data
+    assert b"PT Pagination 01" in second_page.data
+    assert b"company_status=pending" in first_page.data
+    assert b"company_status=pending" in second_page.data
