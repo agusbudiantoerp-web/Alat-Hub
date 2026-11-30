@@ -983,3 +983,13 @@ The push run [46368352743](https://github.com/agusbudiantoerp-web/Alat-Hub/actio
 - [x] Retry latest failed matrix jobs for rental price guard changes.
 - [ ] CI verification still blocked: run 46384876778 failed both Python jobs before runner initialization (`runner_id=0`, no steps/logs); migration/test suite did not execute.
 - [ ] Await an actual allocated runner and review migration preflight + full test logs before staging/production acceptance.
+
+
+### Rental lifecycle database integrity — 30 November 2026
+
+- [x] Require positive agreed rate before confirmation (revision 0029).
+- [x] Require handover timestamp, return timestamp, and non-empty return notes before completion (revision 0030).
+- [x] Preflight legacy rows and stop migration rather than fabricating historical contract/return data.
+- [x] Add direct-database regression coverage for invalid completion.
+- [ ] Execute full Python 3.11/3.12, PostgreSQL migration, and workflow suites on hosted CI. Latest observed runner provisioning failure: run 46399696226 (runner_id=0, no steps/logs).
+- [ ] Complete staging acceptance and operational configuration before production deployment.
