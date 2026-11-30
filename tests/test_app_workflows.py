@@ -6774,7 +6774,9 @@ def test_deactivated_supplier_member_cannot_view_private_listing_photo_after_log
         "password": "correct-horse-battery-staple",
     })
     assert login.status_code == 302
-    assert client.get(f"/listing-photos/{photo_id}").status_code == 200
+    private_response = client.get(f"/listing-photos/{photo_id}")
+    assert private_response.status_code == 200
+    assert private_response.headers["Cache-Control"] == "private, no-store"
 
     # Revoke membership after the session is established to exercise stale-session access.
     with app.app_context():
@@ -6803,6 +6805,7 @@ def test_published_verified_listing_photo_remains_public(client, app, monkeypatc
     response = client.get(f"/listing-photos/{photo_id}")
     assert response.status_code == 200
     assert response.data == b"jpg"
+    assert response.headers["Cache-Control"] == "public, max-age=300"
 
 
 def test_company_admin_cannot_invite_peer_admin(client, app):
