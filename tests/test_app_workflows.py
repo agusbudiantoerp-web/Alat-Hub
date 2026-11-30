@@ -5656,6 +5656,18 @@ def test_spare_part_stock_is_reserved_on_award_and_released_on_cancel(client, ap
         assert reservation.status == "released"
         assert reservation.released_at is not None
 
+    # A repeated cancellation must not release the same reservation twice or
+    # inflate the supplier's available inventory.
+    repeated_cancel = client.post(f"/orders/{order_id}/status", data={
+        "status": "cancelled", "reason": "Duplicate cancellation request",
+    })
+    assert repeated_cancel.status_code == 409
+    with app.app_context():
+        assert db.session.get(Listing, listing_id).stock_qty == 5
+        reservation = OrderInventoryReservation.query.filter_by(order_id=order_id).one()
+        assert reservation.status == "released"
+        assert OrderInventoryReservation.query.filter_by(order_id=order_id, status="reserved").count() == 0
+
 
 def test_spare_part_quote_award_rejects_insufficient_live_stock(client, app):
     register(client, "buyer", "parts-short-buyer@company.test", "PT Parts Short Buyer")
