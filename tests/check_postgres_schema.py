@@ -71,6 +71,14 @@ with engine.connect() as connection:
     if missing_columns:
         raise SystemExit(f"Missing migrated user columns: {missing_columns}")
 
+    payment_record_checks = {item["name"] for item in inspector.get_check_constraints("payment_record")}
+    if "ck_payment_record_amount_positive" not in payment_record_checks:
+        raise SystemExit("Missing positive payment amount constraint.")
+
+    payment_refund_checks = {item["name"] for item in inspector.get_check_constraints("payment_refund")}
+    if "ck_payment_refund_amount_positive" not in payment_refund_checks:
+        raise SystemExit("Missing positive refund amount constraint.")
+
     payment_columns = {column["name"] for column in inspector.get_columns("payment_record")}
     missing_payment_columns = sorted(required_payment_columns - payment_columns)
     if missing_payment_columns:
@@ -137,10 +145,10 @@ with engine.connect() as connection:
         raise SystemExit("Missing rental pricing-period constraint.")
 
     revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    if revision != "0026_password_reset_tokens":
+    if revision != "0027_positive_payment_amounts":
         raise SystemExit(f"Unexpected Alembic revision: {revision!r}")
 
 print("PostgreSQL migration schema check: PASS")
 print(f"Alembic revision: {revision}")
 print(f"Verified tables: {', '.join(sorted(required_tables - {'alembic_version'}))}")
-print("Verified company-member, rental contract/handover and pricing periods, Midtrans payment/webhook, transactional email outbox, single-use password recovery tokens and session versioning, spare-part reservations, stock-adjustment ledger, dispute discussion, private delivery and rental evidence, and unique paid commission receipt references, plus required indexes.")
+print("Verified company-member, rental contract/handover and pricing periods, Midtrans payment/webhook, transactional email outbox, single-use password recovery tokens and session versioning, positive payment/refund amount constraints, spare-part reservations, stock-adjustment ledger, dispute discussion, private delivery and rental evidence, and unique paid commission receipt references, plus required indexes.")
