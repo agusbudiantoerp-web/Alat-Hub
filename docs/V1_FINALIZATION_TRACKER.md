@@ -1001,3 +1001,11 @@ The push run [46368352743](https://github.com/agusbudiantoerp-web/Alat-Hub/actio
 - [x] Require all recorded deliveries to be delivered and buyer receipts accepted.
 - [x] Add regression test for completion attempt without shipment.
 - [ ] Run workflow suite on hosted CI and verify PostgreSQL behavior; current runner provisioning issue remains open.
+
+
+### Buyer rental cancellation after handover guard — 30 November 2026
+
+- [x] Buyer cancellation now rejects bookings with a recorded handover or return timestamp, even if the scheduled rental start date is still in the future.
+- [x] Added regression coverage proving a handed-over booking remains confirmed and its cancellation reason is unchanged after a buyer cancellation attempt.
+- Commits: 041cfc8 (route guard) and 8c4d314 (regression test).
+- [ ] Execute the regression and full workflow suite on a functioning hosted runner. Latest run 46420316943 again failed before runner allocation (runner_id=0, no steps/logs); tests remain UNVERIFIED and production remains NO-GO.
