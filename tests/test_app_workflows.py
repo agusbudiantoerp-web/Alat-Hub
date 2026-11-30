@@ -7107,12 +7107,20 @@ def test_mismatched_tenant_role_cannot_access_other_side_order_or_rfq(client, ap
             status="confirmed", handover_at=app_module.utcnow())
         db.session.add(rental_booking)
         db.session.flush()
+        rental_evidence = RentalEvidence(
+            rental_booking_id=rental_booking.id, uploaded_by_user_id=supplier.id,
+            evidence_type="handover", storage_name=("a" * 48) + ".pdf",
+            original_name="private-handover.pdf", content_type="application/pdf",
+            size_bytes=128,
+        )
+        db.session.add(rental_evidence)
+        db.session.flush()
         # Simulate an inconsistent/legacy account role: the account still
         # belongs to the supplier tenant but now carries the buyer platform role.
         supplier.role = "buyer"
         db.session.commit()
         rfq_id, order_id, dispute_id, rental_booking_id = (
-            rfq.id, order.id, dispute.id, rental_booking.id
+            rfq.id, order.id, dispute.id, rental_booking.id, rental_evidence.id
         )
 
     assert supplier_client.get(f"/rfq/{rfq_id}/messages").status_code == 404
@@ -7123,6 +7131,7 @@ def test_mismatched_tenant_role_cannot_access_other_side_order_or_rfq(client, ap
     assert supplier_client.post(f"/rental-bookings/{rental_booking_id}/evidence", data={
         "evidence_type": "handover",
     }).status_code == 404
+    assert supplier_client.get(f"/rental-evidence/{rental_evidence_id}").status_code == 404
     assert supplier_client.post(f"/orders/{order_id}/warranty", data={
         "action": "supplier_response",
         "claim_id": "1",
