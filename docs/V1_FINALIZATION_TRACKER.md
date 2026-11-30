@@ -952,3 +952,8 @@ Inspected main HEAD run [46357345701](https://github.com/agusbudiantoerp-web/Ala
 - Supplier service-area updates now lock and refresh the supplier Company row before replacing province coverage. This uses the same company-row lock acquired by RFQ quote submission and award, serializing coverage changes against eligibility checks on PostgreSQL.
 - The award regression now removes the province through the authenticated `/supplier/service-areas` workflow, then confirms the buyer cannot award the stale quote. Listing-unpublish coverage remains a separate parameterized case.
 - Commits: `2790405` (application) and `ccdb881` (workflow regression). Tests remain **UNVERIFIED** pending an Actions runner with actual step logs; production remains **NO-GO**.
+
+
+### CI retry after RFQ eligibility changes — 30 November 2026
+
+The push run [46368352743](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46368352743) for `ec120ea4b971175c6d663a762c6d15a527eb9cf0` failed before runner initialization. Both Python matrix jobs report `logs_url: null` and `steps: null`. A retry was requested (attempt 2); it again completed as failure with no runner steps or logs. Therefore none of the new RFQ eligibility tests, migrations, or existing tests have executed in this run. This remains a GitHub Actions runner allocation blocker, not a test assertion result. Keep all tests **UNVERIFIED** and production **NO-GO**.
