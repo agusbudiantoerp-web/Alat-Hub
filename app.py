@@ -5534,6 +5534,29 @@ def create_app(test_config=None):
         companies = company_query.order_by(Company.created_at.desc()).limit(100).all()
         listings = listing_query.order_by(Listing.created_at.desc()).limit(100).all()
         disputes = Dispute.query.filter(Dispute.status.in_(("open", "under_review"))).order_by(Dispute.created_at.asc()).limit(100).all()
+        # Surface decision provenance in the company control center. A current
+        # verified status without a matching audit event is not silently treated
+        # as proof of a historical approval (e.g. legacy/demo seeded records).
+        company_ids = [company.id for company in companies]
+        verification_events = {}
+        if company_ids:
+            events = AuditLog.query.filter(
+                AuditLog.object_type == "company",
+                AuditLog.object_id.in_(company_ids),
+                AuditLog.event.in_(("COMPANY_VERIFIED", "COMPANY_RESTORED",
+                    "COMPANY_SUSPENDED", "COMPANY_REJECTED")),
+            ).order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).all()
+            for event in events:
+                verification_events.setdefault(event.object_id, event)
+        verification_actor_ids = {
+            event.actor_user_id for event in verification_events.values()
+            if event.actor_user_id is not None
+        }
+        verification_actors = {
+            user.id: user.email for user in User.query.filter(
+                User.id.in_(verification_actor_ids)
+            ).all()
+        } if verification_actor_ids else {}
         return page("Admin", """<h1>Admin Control Center</h1><p><a class="btn" href="/admin/verifications">Antrean verifikasi perusahaan</a> · <a class="btn" href="/admin/audit">Lihat audit trail</a> · <a class="btn" href="/admin/audit/export.csv">Ekspor audit CSV</a> · <a class="btn" href="/admin/reports">Laporan operasional</a> · <a class="btn" href="/admin/disputes">Antrean sengketa</a> · <a class="btn" href="/admin/email-outbox">Antrean email</a> · <a class="btn" href="/admin/operations">Ringkasan operasional</a></p>
         <form method="get" class="panel"><label>Pencarian perusahaan / listing / lokasi</label><input name="q" value="{{ search_text }}" maxlength="100" placeholder="Nama perusahaan, excavator, spare part, kota">
         <div class="grid"><div><label>Status perusahaan</label><select name="company_status"><option value="">Semua</option>{% for s in ['pending','verified','rejected','suspended'] %}<option value="{{ s }}" {% if company_status == s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></div>
@@ -5541,6 +5564,10 @@ def create_app(test_config=None):
         <p class="muted">Maksimal 100 perusahaan dan 100 listing per tampilan; gunakan filter untuk mempersempit hasil.</p></form>
         <h2>Perusahaan ({{ companies|length }})</h2>{% for c in companies %}
         <article class="item"><b>{{ c.name }}</b> — {{ c.verification_status }} · {{ c.city }}, {{ c.province }}
+        {% set decision = verification_events.get(c.id) %}
+        <p class="muted">Riwayat keputusan verifikasi:
+        {% if decision %}{{ decision.event }} · {{ decision.created_at }} · {% if decision.actor_user_id %}{{ verification_actors.get(decision.actor_user_id, 'akun admin tidak tersedia') }}{% else %}aktor sistem{% endif %}{% if decision.details %} · {{ decision.details }}{% endif %}
+        {% else %}belum tercatat pada audit trail yang tersedia{% endif %}</p>
         {% if c.verification_status == 'pending' %}<form method="post" action="/admin/company/{{ c.id }}/verify"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Verifikasi</button></form>
         <form method="post" action="/admin/company/{{ c.id }}/reject"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input name="reason" maxlength="400" placeholder="Alasan penolakan" required><button>Tolak perusahaan</button></form>{% endif %}
         {% if c.verification_status != 'suspended' %}<form method="post" action="/admin/company/{{ c.id }}/suspend"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input name="reason" maxlength="400" placeholder="Alasan penangguhan" required><button>Nonaktifkan perusahaan</button></form>{% else %}<form method="post" action="/admin/company/{{ c.id }}/restore"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Aktifkan kembali</button></form>{% endif %}
@@ -5553,7 +5580,8 @@ def create_app(test_config=None):
         <form method="post" action="/admin/dispute/{{ d.id }}/resolve"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <select name="status"><option value="under_review">Dalam pemeriksaan</option><option value="resolved">Selesai</option><option value="rejected">Ditolak</option></select>
         <textarea name="resolution_note" placeholder="Catatan tindak lanjut / penyelesaian"></textarea><button>Perbarui kendala</button></form></article>{% else %}<p>Tidak ada kendala terbuka.</p>{% endfor %}""", companies=companies, listings=listings, disputes=disputes,
-            search_text=search_text, company_status=company_status, listing_status=listing_status)
+            search_text=search_text, company_status=company_status, listing_status=listing_status,
+            verification_events=verification_events, verification_actors=verification_actors)
 
     @app.post("/admin/company/<int:company_id>/verify")
     @role_required("admin")
