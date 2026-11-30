@@ -193,3 +193,11 @@ Latest inspected main-branch run: [46357345701](https://github.com/agusbudiantoe
 The Hostinger Compose configuration inserts `REDIS_PASSWORD` directly into `RATELIMIT_STORAGE_URI`. A password containing URL delimiters (for example `@`, `:`, `/`, or `#`) can therefore produce an invalid Redis connection URL. The preflight now accepts only URL-safe letters, digits, underscore, and hyphen; the environment template and both deployment guides explain generating a value with `openssl rand -hex 32`. Regression tests were added for an accepted URL-safe password and rejection of URL delimiters. Commits: `287258e`, `1a3fcd6`, `7ad1529`, `aed6b6d`, `599929f`. The tests have not executed because GitHub Actions runner allocation remains blocked.
 
 The latest run for commit `599929f782ef877eddff6cefa9fd963ffb02d9ee` was re-run once. Both Python matrix jobs again ended before runner allocation (`runner_id=0`, `steps=[]`); no test command ran. Production remains **NO-GO**.
+
+
+### Background worker observability — 30 November 2026
+
+- Replaced the inline worker loop that suppressed command exit statuses with `scripts/mail_worker.sh`. The script logs each failed job and refreshes a heartbeat only after a successful cycle; SMTP processing remains conditional on SMTP configuration.
+- Added a Docker healthcheck that marks `mail-worker` unhealthy when no successful heartbeat has been written for three minutes. Updated the Hostinger deployment guide and Indonesian runbook with health/log monitoring steps.
+- Added shell syntax validation to CI and regression tests for successful heartbeat and failure behavior. These tests have not executed: the GitHub-hosted runner allocation issue remains unresolved. Docker Compose validation and runtime health behavior are likewise unverified until a runner/staging host is available.
+- This improves observability but does not automatically restart an unhealthy worker or send an external alert. Operators must monitor container health and logs; production remains **NO-GO**.
