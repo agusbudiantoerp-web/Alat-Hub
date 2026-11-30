@@ -1035,3 +1035,10 @@ The push run [46368352743](https://github.com/agusbudiantoerp-web/Alat-Hub/actio
 - [x] Record change and CI limitation in GitHub Issue #3.
 - [ ] Run full Python 3.11/3.12 migration and workflow test matrix after GitHub runner provisioning is healthy.
 - [ ] Complete PostgreSQL migration rehearsal and staging acceptance before Hostinger production deployment.
+
+## 2026-11-30 — Rental cancellation invariant
+
+- [x] Add ORM/database invariant preventing cancelled bookings from carrying handover or return timestamps.
+- [x] Add migration 0031 with legacy-data preflight and no automatic data fabrication.
+- [x] Add direct database regression test for invalid cancelled rental state.
+- [ ] Rehearse migration against PostgreSQL and run the full CI test matrix.
