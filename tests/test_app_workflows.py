@@ -7751,3 +7751,35 @@ def test_admin_dashboard_displays_company_verification_decision_provenance(clien
         assert AuditLog.query.filter_by(
             event="COMPANY_VERIFIED", object_id=company_id
         ).count() == 1
+
+
+def test_company_restore_preserves_rejected_compliance_state_and_member_lock(client, app):
+    register(client, "supplier", "rejected-restore@company.test", "PT Rejected Restore")
+    with app.app_context():
+        member = User.query.filter_by(email="rejected-restore@company.test").one()
+        company_id = member.company_id
+
+    admin = app.test_client()
+    admin.post("/login", data={
+        "email": "admin@alathub.test",
+        "password": "admin-password-very-long",
+    })
+    assert admin.post(f"/admin/company/{company_id}/reject", data={
+        "reason": "Dokumen legal belum memenuhi persyaratan",
+    }).status_code == 302
+    assert admin.post(f"/admin/company/{company_id}/suspend", data={
+        "reason": "Pemeriksaan lanjutan",
+    }).status_code == 302
+    assert admin.post(f"/admin/company/{company_id}/restore").status_code == 302
+
+    with app.app_context():
+        member = User.query.filter_by(email="rejected-restore@company.test").one()
+        assert member.company.verification_status == "rejected"
+        assert member.company.suspended_from_status is None
+        # Company restoration must not turn rejected registration into an
+        # approved marketplace tenant or reactivate its login.
+        assert member.is_active is False
+        restored = AuditLog.query.filter_by(
+            event="COMPANY_RESTORED", object_id=company_id,
+        ).one()
+        assert "rejected" in restored.details
