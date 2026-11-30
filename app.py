@@ -544,6 +544,7 @@ class PaymentRecord(db.Model):
     paid_at = db.Column(db.DateTime(timezone=True))
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
     __table_args__ = (
+        db.CheckConstraint("amount > 0", name="ck_payment_record_amount_positive"),
         db.Index(
             "uq_payment_record_transaction_reference_normalized",
             func.lower(func.trim(transaction_reference)),
@@ -581,6 +582,7 @@ class PaymentRefund(db.Model):
     admin_note = db.Column(db.String(500), nullable=False)
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
     __table_args__ = (
+        db.CheckConstraint("amount > 0", name="ck_payment_refund_amount_positive"),
         db.Index("uq_payment_refund_transaction_reference_normalized",
             func.lower(func.trim(transaction_reference)), unique=True),
     )
