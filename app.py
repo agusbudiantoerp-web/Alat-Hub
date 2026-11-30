@@ -403,6 +403,7 @@ class RentalBooking(db.Model):
         db.CheckConstraint("demobilization_fee >= 0", name="ck_rental_booking_demobilization_fee_nonnegative"),
         db.CheckConstraint("daily_rate IS NULL OR daily_rate > 0", name="ck_rental_booking_rate_positive"),
         db.CheckConstraint("overtime_hourly_rate IS NULL OR overtime_hourly_rate >= 0", name="ck_rental_booking_overtime_nonnegative"),
+        db.CheckConstraint("status != 'confirmed' OR (daily_rate IS NOT NULL AND daily_rate > 0)", name="ck_rental_booking_confirmed_rate_required"),
         db.Index("ix_rental_booking_listing_dates_status", "listing_id", "start_date", "end_date", "status"),
     )
 
