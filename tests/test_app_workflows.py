@@ -7020,6 +7020,9 @@ def test_platform_admin_cannot_use_company_owner_membership_permissions(client, 
         admin.company_role = "owner"
         db.session.commit()
 
+    # Platform admins must not read tenant membership or invitations either.
+    assert client.get("/company/team").status_code == 403
+
     denied = client.post("/company/team/invite", data={
         "email": "must-not-be-invited@company.test",
         "company_role": "staff",
