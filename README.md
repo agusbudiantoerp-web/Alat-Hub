@@ -43,6 +43,8 @@ verification, qualified RFQs, supplier quotations, and platform-recorded orders.
 
 Python 3.11+ is recommended.
 
+Development installs use `requirements-dev.txt` (which includes the production requirements plus pytest). The production Docker image installs only `requirements.txt`.
+
 ```bash
 python -m venv .venv
 # Windows:
@@ -50,7 +52,7 @@ python -m venv .venv
 # macOS/Linux:
 source .venv/bin/activate
 
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 ```
 
 Set environment variables before starting:
@@ -138,7 +140,7 @@ to communicate through the order workspace.
 Local regression suite:
 
 ```bash
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 pytest -q
 ```
 
