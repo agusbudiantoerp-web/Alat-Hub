@@ -4749,6 +4749,13 @@ def create_app(test_config=None):
             Dispute.status.in_(("open", "under_review")),
         ).first():
             abort(409, description="Order belum dapat diselesaikan selama masih ada sengketa terbuka atau dalam pemeriksaan. Selesaikan penanganan sengketa melalui admin terlebih dahulu.")
+        if target == "completed":
+            deliveries = OrderDelivery.query.filter_by(order_id=order.id).all()
+            if deliveries:
+                for delivery in deliveries:
+                    receipt = GoodsReceipt.query.filter_by(delivery_id=delivery.id).first()
+                    if delivery.status != "delivered" or receipt is None or receipt.receipt_status != "accepted":
+                        abort(409, description="Order dengan pengiriman fisik hanya dapat diselesaikan setelah seluruh pengiriman tiba dan hasil penerimaan buyer berstatus diterima.")
         if target in ("in_progress", "completed"):
             verified_payment = PaymentRecord.query.filter_by(order_id=order.id, status="verified").first()
             if verified_payment is None:
