@@ -7814,3 +7814,33 @@ def test_admin_dashboard_distinguishes_platform_account_and_company_membership_s
     assert b"Nonaktif oleh AlatHub (akun)" in response.data
     assert b"Nonaktif oleh pengelola perusahaan (keanggotaan)" in response.data
     assert b"Ditangguhkan AlatHub/perusahaan" not in response.data
+
+
+
+def test_company_restore_does_not_reenable_company_managed_membership(client, app):
+    register(client, "buyer", "company-managed-lock@company.test", "PT Membership Lock")
+    with app.app_context():
+        member = User.query.filter_by(email="company-managed-lock@company.test").one()
+        company = member.company
+        company.verification_status = "verified"
+        member.company_member_active = False
+        db.session.commit()
+        company_id = company.id
+
+    admin = app.test_client()
+    admin.post("/login", data={
+        "email": "admin@alathub.test",
+        "password": "admin-password-very-long",
+    })
+    assert admin.post(f"/admin/company/{company_id}/suspend", data={
+        "reason": "Audit akses anggota",
+    }).status_code == 302
+    assert admin.post(f"/admin/company/{company_id}/restore").status_code == 302
+
+    with app.app_context():
+        member = User.query.filter_by(email="company-managed-lock@company.test").one()
+        assert member.company.verification_status == "verified"
+        assert member.is_active is True
+        # Platform restoration must not override the separate company-level
+        # membership decision made by the company's own administrator.
+        assert member.company_member_active is False
