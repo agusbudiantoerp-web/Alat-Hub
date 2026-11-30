@@ -5368,27 +5368,44 @@ def test_midtrans_webhook_reconciles_settlement_and_is_idempotent(client, app, m
     app.config["MIDTRANS_SERVER_KEY"] = "webhook-test-secret"
     app.config["MIDTRANS_MODE"] = "sandbox"
     canonical = {"order_id": provider_order_id, "gross_amount": "1000000.00",
-        "currency": "IDR", "transaction_status": "settlement"}
+        "currency": "IDR", "status_code": "202", "transaction_status": "expire"}
     monkeypatch.setattr(app_module.payment_gateway, "fetch_midtrans_status", lambda *a, **k: canonical)
-    notification = {"order_id": provider_order_id, "status_code": "200", "gross_amount": "1000000.00"}
-    notification["signature_key"] = app_module.hashlib.sha512(
-        (provider_order_id + "200" + "1000000.00" + "webhook-test-secret").encode()
-    ).hexdigest()
 
-    first = client.post("/payments/midtrans/notification", json=notification)
+    def signed_notification(status_code, transaction_status):
+        payload = {"order_id": provider_order_id, "status_code": status_code,
+            "gross_amount": "1000000.00", "transaction_status": transaction_status}
+        payload["signature_key"] = app_module.hashlib.sha512(
+            (provider_order_id + status_code + "1000000.00" + "webhook-test-secret").encode()
+        ).hexdigest()
+        return payload
+
+    expired_notification = signed_notification("202", "expire")
+    first = client.post("/payments/midtrans/notification", json=expired_notification)
     assert first.status_code == 200
-    assert first.json["paid"] is True
+    assert first.json["paid"] is False
+    with app.app_context():
+        expired = db.session.get(PaymentRecord, payment_id)
+        assert expired.status == "rejected"
+        assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 1
+
+    # Provider's canonical status can later reconcile to settlement. A prior
+    # terminal notification must not permanently block confirmed funds.
+    canonical.update({"status_code": "200", "transaction_status": "settlement"})
+    settled_notification = signed_notification("200", "settlement")
+    settled = client.post("/payments/midtrans/notification", json=settled_notification)
+    assert settled.status_code == 200
+    assert settled.json["paid"] is True
     with app.app_context():
         paid = db.session.get(PaymentRecord, payment_id)
         assert paid.status == "verified"
         assert paid.paid_at is not None
-        assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 1
+        assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 2
 
-    duplicate = client.post("/payments/midtrans/notification", json=notification)
+    duplicate = client.post("/payments/midtrans/notification", json=settled_notification)
     assert duplicate.status_code == 200
     assert duplicate.json["duplicate"] is True
     with app.app_context():
-        assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 1
+        assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 2
 
 
 def test_midtrans_checkout_persists_attempt_before_redirect(client, app, monkeypatch):
