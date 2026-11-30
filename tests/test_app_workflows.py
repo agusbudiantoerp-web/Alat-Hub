@@ -7783,3 +7783,34 @@ def test_company_restore_preserves_rejected_compliance_state_and_member_lock(cli
             event="COMPANY_RESTORED", object_id=company_id,
         ).one()
         assert "rejected" in restored.details
+
+
+def test_admin_dashboard_distinguishes_platform_account_and_company_membership_status(client, app):
+    register(client, "buyer", "admin-account-disabled@company.test", "PT Admin Member Status")
+    with app.app_context():
+        disabled_by_platform = User.query.filter_by(
+            email="admin-account-disabled@company.test"
+        ).one()
+        company = disabled_by_platform.company
+        company.verification_status = "verified"
+        disabled_by_platform.is_active = False
+        membership_disabled = User(
+            email="admin-membership-disabled@company.test",
+            role="buyer",
+            company=company,
+            company_member_active=False,
+        )
+        membership_disabled.set_password("correct-horse-battery-staple")
+        db.session.add(membership_disabled)
+        db.session.commit()
+
+    admin = app.test_client()
+    admin.post("/login", data={
+        "email": "admin@alathub.test",
+        "password": "admin-password-very-long",
+    })
+    response = admin.get("/admin")
+    assert response.status_code == 200
+    assert b"Nonaktif oleh AlatHub (akun)" in response.data
+    assert b"Nonaktif oleh pengelola perusahaan (keanggotaan)" in response.data
+    assert b"Ditangguhkan AlatHub/perusahaan" not in response.data
