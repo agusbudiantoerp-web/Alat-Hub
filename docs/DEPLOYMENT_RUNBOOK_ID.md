@@ -82,6 +82,7 @@ Simpan file terenkripsi pada media/lokasi terpisah dengan retensi dan akses terb
 ```bash
 BACKUP_FILE="alathub-YYYY-MM-DD-HHMMSS.sql.age"
 RESTORE_DB="alathub_restore_drill_$(date +%Y%m%d%H%M%S)"
+set -o pipefail
 test -s "$BACKUP_FILE"
 # Perintah dijalankan dari mesin operator; plaintext SQL hanya mengalir melalui pipe ke VPS.
 ssh DEPLOY_USER@IP_VPS 'cd /opt/alathub && docker compose --env-file .env -f docker-compose.hostinger.yml exec -T postgres sh -c '\''createdb -U "$POSTGRES_USER" "$1"'\''' sh "$RESTORE_DB"
