@@ -68,7 +68,7 @@ jobs:
       - name: Compile Python source and deployment scripts
         run: |
           python -m compileall -q app.py wsgi.py services tests scripts
-          sh -n scripts/hostinger_preflight.sh deploy/entrypoint.sh
+          sh -n scripts/hostinger_preflight.sh scripts/mail_worker.sh deploy/entrypoint.sh
       - name: Run application workflow tests on SQLite
         env:
           SECRET_KEY: ci-only-secret
