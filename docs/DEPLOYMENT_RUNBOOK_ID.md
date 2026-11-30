@@ -8,6 +8,7 @@ Dokumen ini mencakup dua opsi deployment: **Hostinger VPS dengan Docker Compose*
 - VPS Ubuntu LTS dengan Docker Engine dan Docker Compose plugin yang didukung.
 - DNS A record domain utama mengarah ke IPv4 VPS; jika AAAA tidak disiapkan, jangan publikasikan record IPv6 yang tidak berfungsi.
 - Firewall hanya membuka SSH yang dibatasi, TCP 80, dan TCP 443 (UDP 443 opsional untuk HTTP/3). Jangan membuka PostgreSQL 5432, Redis 6379, atau ClamAV 3310 ke internet.
+- Compose menempatkan ClamAV pada jaringan backend privat dan jaringan egress khusus agar `freshclam` dapat memperbarui signature. Tidak ada port ClamAV yang dipublikasikan ke host; jangan menambahkan `ports:` untuk service tersebut.
 - Siapkan bucket S3-compatible privat, credential least-privilege, SMTP, dan kredensial Midtrans sandbox. Jangan menaruh secret di command history atau Git.
 
 ### Persiapan dan deployment pertama
