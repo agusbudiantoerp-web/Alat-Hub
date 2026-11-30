@@ -5199,6 +5199,15 @@ def test_rental_booking_request_confirmation_and_capacity_conflict(client, app):
         handed = db.session.get(RentalBooking, booking_id)
         assert handed.handover_at is not None
         assert "hour meter" in handed.handover_notes
+        # A direct ORM write must not mark a rental complete without the
+        # recorded return timestamp and non-empty return notes.
+        handed.status = "completed"
+        with pytest.raises(IntegrityError):
+            db.session.commit()
+        db.session.rollback()
+        handed = db.session.get(RentalBooking, booking_id)
+        assert handed.status == "confirmed"
+        assert handed.returned_at is None
 
     returned = client.post(f"/supplier/rentals/{booking_id}/decision", data={
         "decision":"complete", "return_notes":"Unit kembali, kondisi normal, hour meter 4.235."})
