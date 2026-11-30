@@ -1595,8 +1595,14 @@ def create_app(test_config=None):
             abort(403)
         listing = Listing.query.filter_by(id=listing_ref.id).with_for_update().populate_existing().first_or_404()
         booking = RentalBooking.query.filter_by(id=booking_id).with_for_update().populate_existing().first_or_404()
-        if (is_supplier and booking.listing_id != listing.id) or (is_buyer and booking.buyer_company_id != current_user.company_id):
+        # Listing ownership and booking participation are revalidated after
+        # locks; do not rely on a pre-lock role/company snapshot.
+        is_supplier = current_user.role == "supplier" and current_user.company_id == listing.company_id
+        is_buyer = current_user.role == "buyer" and current_user.company_id == booking.buyer_company_id
+        if not (is_supplier or is_buyer) or booking.listing_id != listing.id:
             abort(404)
+        require_active_company_membership()
+        require_company_role("owner", "admin", "procurement", "staff")
         evidence_type = request.form.get("evidence_type", "").strip()
         if is_supplier:
             allowed = ({"handover"} if booking.handover_at and not booking.returned_at
