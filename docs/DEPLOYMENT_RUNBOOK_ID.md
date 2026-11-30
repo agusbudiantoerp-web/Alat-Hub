@@ -64,25 +64,30 @@ docker compose --env-file .env -f docker-compose.hostinger.yml ps
 
 Jangan melakukan pull/deploy commit yang belum lolos quality gate. Pantau `docker compose ... logs` untuk web, Caddy, dan mail-worker; pastikan healthcheck web sehat dan URL publik menggunakan HTTPS. Worker mail dan reservasi stok berjalan di service `mail-worker`; SMTP yang belum dikonfigurasi berarti email tetap tidak terkirim dan harus dipantau sebagai antrean tertunda.
 
-Backup database harian (simpan output di lokasi backup terenkripsi di luar VPS):
+Backup database harian harus dienkripsi dan dikirim langsung ke mesin/lokasi backup **di luar VPS**. Jangan menganggap file yang hanya berada di folder VPS sebagai backup yang memadai. Contoh berikut dijalankan dari mesin backup/operator (bukan dari VPS); siapkan SSH key terbatas, instal `age`, dan verifikasi recipient public key terlebih dahulu:
 
 ```bash
-mkdir -p backups
-docker compose --env-file .env -f docker-compose.hostinger.yml exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' > "backups/alathub-$(date +%F-%H%M%S).sql"
+# Bash pada mesin backup; AGE_RECIPIENT adalah age public recipient yang telah diverifikasi.
+set -o pipefail
+ssh DEPLOY_USER@IP_VPS 'cd /opt/alathub && docker compose --env-file .env -f docker-compose.hostinger.yml exec -T postgres sh -c '\''pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"'\''' \
+  | age -r "$AGE_RECIPIENT" > "alathub-$(date +%F-%H%M%S).sql.age"
 ```
+
+Simpan file terenkripsi pada media/lokasi terpisah dengan retensi dan akses terbatas. Jangan menaruh private identity age di VPS. Pastikan job backup terjadwal, memeriksa exit code pipeline, memantau kegagalan, dan menguji dekripsi serta restore secara berkala.
 
 **Restore drill PostgreSQL — hanya ke database uji terpisah, bukan database production:**
 
 ```bash
-BACKUP_FILE="backups/alathub-YYYY-MM-DD-HHMMSS.sql"
+BACKUP_FILE="alathub-YYYY-MM-DD-HHMMSS.sql.age"
 RESTORE_DB="alathub_restore_drill_$(date +%Y%m%d%H%M%S)"
 test -s "$BACKUP_FILE"
+# Jalankan dari mesin operator yang memiliki age identity; data SQL dialirkan, tidak disimpan plaintext ke disk.
 docker compose --env-file .env -f docker-compose.hostinger.yml exec -T postgres sh -c 'createdb -U "$POSTGRES_USER" "$1"' sh "$RESTORE_DB"
-docker compose --env-file .env -f docker-compose.hostinger.yml exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$1"' sh "$RESTORE_DB" < "$BACKUP_FILE"
+age -d -i "$AGE_IDENTITY_FILE" "$BACKUP_FILE" | docker compose --env-file .env -f docker-compose.hostinger.yml exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$1"' sh "$RESTORE_DB"
 docker compose --env-file .env -f docker-compose.hostinger.yml exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$1" -c "SELECT version_num FROM alembic_version;"' sh "$RESTORE_DB"
 ```
 
-Ganti `BACKUP_FILE` dengan file backup yang benar. Pastikan database uji tersebut terisolasi dan tidak digunakan aplikasi; jangan mengubah `DATABASE_URL` production atau mengarahkan service web ke database hasil drill. Setelah pemeriksaan, hapus hanya database drill yang namanya diawali `alathub_restore_drill_` melalui prosedur operator yang disetujui. Untuk memulihkan production, hentikan aplikasi, ambil backup baru, dan ikuti prosedur recovery yang ditinjau operator; jangan menjalankan perintah restore di atas ke database aktif.
+Ganti `DEPLOY_USER`, `IP_VPS`, `AGE_RECIPIENT`, dan `AGE_IDENTITY_FILE` dengan nilai operasional yang benar; jangan menaruh private identity atau password di Git. Pastikan database uji tersebut terisolasi dan tidak digunakan aplikasi; jangan mengubah `DATABASE_URL` production atau mengarahkan service web ke database hasil drill. Setelah pemeriksaan, hapus hanya database drill yang namanya diawali `alathub_restore_drill_` melalui prosedur operator yang disetujui. Untuk memulihkan production, hentikan aplikasi, ambil backup baru, dan ikuti prosedur recovery yang ditinjau operator; jangan menjalankan perintah restore di atas ke database aktif.
 
 Atur backup/versioning dan kebijakan retensi bucket private object storage pada provider secara terpisah, lalu uji pemulihan objek ke bucket terisolasi dan cocokkan metadata dokumen yang diperlukan. File SQL di VPS yang sama bukan backup memadai jika VPS hilang. Jangan menjalankan `docker compose down -v` pada production karena dapat menghapus volume database dan data lokal.
 
