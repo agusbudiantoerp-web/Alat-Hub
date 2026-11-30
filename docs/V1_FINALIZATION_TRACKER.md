@@ -1042,3 +1042,11 @@ The push run [46368352743](https://github.com/agusbudiantoerp-web/Alat-Hub/actio
 - [x] Add migration 0031 with legacy-data preflight and no automatic data fabrication.
 - [x] Add direct database regression test for invalid cancelled rental state.
 - [ ] Rehearse migration against PostgreSQL and run the full CI test matrix.
+
+
+### Latest CI infrastructure observation — 30 November 2026
+
+- [x] Inspected workflow run [46427046582](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46427046582) for commit `6cfdd4ed4af6693e8e0b560469a68903179b02cc`.
+- [x] Both Python 3.11 and 3.12 jobs terminated before runner allocation (`runner_id=0`, empty step lists); this is a hosted-runner provisioning failure, not a test pass or a demonstrated application failure.
+- [ ] Execute migration 0031 and the full test suite on a functioning runner; tests remain **UNVERIFIED**.
+- [ ] Preserve production **NO-GO** until actual CI logs, PostgreSQL migration rehearsal, staging acceptance, and production operations are verified.
