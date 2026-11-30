@@ -4163,7 +4163,7 @@ def create_app(test_config=None):
             provider_status=provider_transaction_status[:40],
             processing_result=result)
         db.session.add(event)
-        if paid and payment.status == "submitted":
+        if paid and payment.status != "verified":
             payment.status = "verified"
             payment.paid_at = utcnow()
             payment.reviewed_at = payment.paid_at
