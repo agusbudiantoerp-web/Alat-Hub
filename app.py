@@ -3073,8 +3073,8 @@ def create_app(test_config=None):
             abort(403)
         require_active_company_membership()
         rfq = db.get_or_404(RFQ, rfq_id)
-        is_buyer = current_user.company_id == rfq.buyer_company_id
-        is_awarded_supplier = Order.query.filter_by(
+        is_buyer = current_user.role == "buyer" and current_user.company_id == rfq.buyer_company_id
+        is_awarded_supplier = current_user.role == "supplier" and Order.query.filter_by(
             rfq_id=rfq.id, supplier_company_id=current_user.company_id
         ).first() is not None
         eligible_listing = Listing.query.filter_by(
@@ -3099,8 +3099,8 @@ def create_app(test_config=None):
             ).with_for_update().populate_existing().first()
             if sender_company is None or sender_company.verification_status != "verified":
                 abort(409, description="Perusahaan harus berstatus verified untuk mengirim pesan RFQ.")
-            is_buyer = current_user.company_id == rfq.buyer_company_id
-            is_awarded_supplier = Order.query.filter_by(
+            is_buyer = current_user.role == "buyer" and current_user.company_id == rfq.buyer_company_id
+            is_awarded_supplier = current_user.role == "supplier" and Order.query.filter_by(
                 rfq_id=rfq.id, supplier_company_id=current_user.company_id
             ).first() is not None
             eligible_listing = Listing.query.filter_by(
@@ -3350,8 +3350,8 @@ def create_app(test_config=None):
     @login_required
     def order_deliveries(order_id):
         order = db.get_or_404(Order, order_id)
-        is_buyer = current_user.company_id == order.buyer_company_id
-        is_supplier = current_user.company_id == order.supplier_company_id
+        is_buyer = current_user.role == "buyer" and current_user.company_id == order.buyer_company_id
+        is_supplier = current_user.role == "supplier" and current_user.company_id == order.supplier_company_id
         if not (is_buyer or is_supplier or current_user.role == "admin"):
             abort(404)
         if current_user.role != "admin":
@@ -3740,7 +3740,9 @@ def create_app(test_config=None):
     def order_detail(order_id):
         order = db.get_or_404(Order, order_id)
         if current_user.role != "admin":
-            if current_user.company_id not in (order.buyer_company_id, order.supplier_company_id):
+            is_buyer_member = current_user.role == "buyer" and current_user.company_id == order.buyer_company_id
+            is_supplier_member = current_user.role == "supplier" and current_user.company_id == order.supplier_company_id
+            if not (is_buyer_member or is_supplier_member):
                 abort(404)
             require_active_company_membership()
         quote = db.session.get(Quote, order.quote_id)
@@ -3952,9 +3954,9 @@ def create_app(test_config=None):
     @limiter.limit("30 per hour")
     def send_order_message(order_id):
         order = db.get_or_404(Order, order_id)
-        if current_user.role not in ("buyer", "supplier") or current_user.company_id not in (
-            order.buyer_company_id, order.supplier_company_id
-        ):
+        is_buyer = current_user.role == "buyer" and current_user.company_id == order.buyer_company_id
+        is_supplier = current_user.role == "supplier" and current_user.company_id == order.supplier_company_id
+        if not (is_buyer or is_supplier):
             abort(404)
         require_company_role("owner", "admin", "procurement", "staff")
         try:
@@ -3992,7 +3994,9 @@ def create_app(test_config=None):
         # the first read/creation with quote acceptance and all order mutations.
         order = Order.query.filter_by(id=order_id).with_for_update().populate_existing().first_or_404()
         if current_user.role != "admin":
-            if current_user.company_id not in (order.buyer_company_id, order.supplier_company_id):
+            is_buyer_member = current_user.role == "buyer" and current_user.company_id == order.buyer_company_id
+            is_supplier_member = current_user.role == "supplier" and current_user.company_id == order.supplier_company_id
+            if not (is_buyer_member or is_supplier_member):
                 abort(404)
             require_active_company_membership()
         invoice = ensure_order_invoice(order, current_user.id)
@@ -4808,9 +4812,9 @@ def create_app(test_config=None):
     def upload_order_document(order_id):
         # Keep document uploads consistent with cancellation and payment review.
         order = Order.query.filter_by(id=order_id).with_for_update().populate_existing().first_or_404()
-        if current_user.role not in ("buyer", "supplier") or current_user.company_id not in (
-            order.buyer_company_id, order.supplier_company_id
-        ):
+        is_buyer = current_user.role == "buyer" and current_user.company_id == order.buyer_company_id
+        is_supplier = current_user.role == "supplier" and current_user.company_id == order.supplier_company_id
+        if not (is_buyer or is_supplier):
             abort(404)
         require_company_role("owner", "admin", "procurement", "finance", "staff")
         if order.status == "cancelled":
@@ -4896,7 +4900,9 @@ def create_app(test_config=None):
     def download_order_document(order_id, document_id):
         order = db.get_or_404(Order, order_id)
         if current_user.role != "admin":
-            if current_user.company_id not in (order.buyer_company_id, order.supplier_company_id):
+            is_buyer_member = current_user.role == "buyer" and current_user.company_id == order.buyer_company_id
+            is_supplier_member = current_user.role == "supplier" and current_user.company_id == order.supplier_company_id
+            if not (is_buyer_member or is_supplier_member):
                 abort(404)
             require_active_company_membership()
         # Scope the document lookup to the already-authorized parent order;
@@ -4917,9 +4923,9 @@ def create_app(test_config=None):
     def create_order_update(order_id):
         # Serialize fulfillment updates against refund initiation and order closure.
         order = Order.query.filter_by(id=order_id).with_for_update().populate_existing().first_or_404()
-        is_buyer = current_user.company_id == order.buyer_company_id
-        is_supplier = current_user.company_id == order.supplier_company_id
-        if not (is_buyer or is_supplier) or current_user.role not in ("buyer", "supplier"):
+        is_buyer = current_user.role == "buyer" and current_user.company_id == order.buyer_company_id
+        is_supplier = current_user.role == "supplier" and current_user.company_id == order.supplier_company_id
+        if not (is_buyer or is_supplier):
             abort(404)
         require_company_role("owner", "admin", "procurement", "staff")
         if order.status == "cancelled":
