@@ -64,7 +64,7 @@ $env:DATABASE_URL = "sqlite:///alathub.db"
 $env:FLASK_ENV = "development"
 ```
 
-Initialize the local database schema (this creates missing tables and preserves existing tables), then create the first administrator:
+Initialize a **new local development database** and create the first administrator:
 
 ```bash
 flask --app wsgi init-db
@@ -72,7 +72,13 @@ flask --app wsgi create-admin
 flask --app wsgi run
 ```
 
-For an existing local database, rerun `flask --app wsgi init-db` after upgrading the application to create newly added tables without deleting existing records. Use Alembic migrations only when the repository's migration configuration is present.
+For an **existing database**, take and verify a restorable backup first, then apply the version-controlled Alembic migrations:
+
+```bash
+flask --app wsgi db upgrade
+```
+
+Do not use `init-db` as an upgrade mechanism: it creates missing tables but does not apply column changes, data migrations, indexes, or constraints. Do not run `db downgrade` or destructive schema commands against production without a reviewed recovery plan. The Hostinger deployment entrypoint applies migrations before starting Gunicorn; confirm the migration job and database backup before any production rollout.
 
 Open http://127.0.0.1:5000.
 
