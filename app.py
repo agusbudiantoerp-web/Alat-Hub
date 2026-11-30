@@ -5031,7 +5031,9 @@ def create_app(test_config=None):
         if dispute is None:
             abort(404)
         is_admin = current_user.role == "admin"
-        if not is_admin and current_user.company_id not in (order.buyer_company_id, order.supplier_company_id):
+        is_buyer = current_user.role == "buyer" and current_user.company_id == order.buyer_company_id
+        is_supplier = current_user.role == "supplier" and current_user.company_id == order.supplier_company_id
+        if not is_admin and not (is_buyer or is_supplier):
             abort(404)
         if not is_admin:
             require_company_role("owner", "admin", "procurement", "finance", "staff")
