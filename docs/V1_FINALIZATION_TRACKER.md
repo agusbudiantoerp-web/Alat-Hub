@@ -993,3 +993,11 @@ The push run [46368352743](https://github.com/agusbudiantoerp-web/Alat-Hub/actio
 - [x] Add direct-database regression coverage for invalid completion.
 - [ ] Execute full Python 3.11/3.12, PostgreSQL migration, and workflow suites on hosted CI. Latest observed runner provisioning failure: run 46399696226 (runner_id=0, no steps/logs).
 - [ ] Complete staging acceptance and operational configuration before production deployment.
+
+
+### Spare-part fulfillment acceptance — 30 November 2026
+
+- [x] Require delivery records for stock-reserved spare-part orders before completion.
+- [x] Require all recorded deliveries to be delivered and buyer receipts accepted.
+- [x] Add regression test for completion attempt without shipment.
+- [ ] Run workflow suite on hosted CI and verify PostgreSQL behavior; current runner provisioning issue remains open.
