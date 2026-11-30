@@ -257,3 +257,11 @@ The push run [46368352743](https://github.com/agusbudiantoerp-web/Alat-Hub/actio
 ### CI runner allocation retry — rental price invariant — 30 November 2026
 
 The latest workflow [46384876778](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46384876778), for commit `6e8eb7c8b614ce1d4b28dbee00f9edbac73beea3`, was retried after the first attempt failed. Both Python 3.11 and 3.12 jobs again terminated before runner allocation: `runner_id=0`, empty steps, and no job logs. No tests or migrations ran in this attempt. This is an infrastructure failure, not a test result. Test status remains **UNVERIFIED**; production remains **NO-GO**.
+
+
+### Completed rental handover/return integrity — 30 November 2026
+
+- Database CHECK constraint now requires every completed rental booking to have a handover timestamp, return timestamp, and non-empty trimmed return notes. This prevents direct ORM/SQL writes from bypassing the supplier workflow's completion requirements.
+- Added Alembic revision `0030_completed_rental_return`, chained after `0029_confirmed_rental_rate`. It preflights legacy completed rows and aborts with a reconciliation message instead of fabricating timestamps or notes.
+- Added a regression assertion that attempts to mark a handed-over booking completed without return data and expects a database integrity failure; the normal return workflow remains covered.
+- Hosted Actions run [46399696226](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46399696226) again failed before runner allocation (`runner_id=0`, no steps/logs). This change is committed but test execution remains **UNVERIFIED**. Production remains **NO-GO**.
