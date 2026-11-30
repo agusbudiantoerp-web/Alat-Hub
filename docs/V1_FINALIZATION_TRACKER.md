@@ -791,3 +791,12 @@ Commits:
 The Hostinger environment example also no longer asks operators for MIDTRANS_CLIENT_KEY, which is not consumed by the current server-side Snap redirect flow. Only the server key and mode are required by the adapter.
 
 Commit: da5f040 — remove unused Midtrans client key placeholder.
+
+
+## Architecture and roadmap payment wording — 30 November 2026
+
+Updated architecture guidance so it no longer implies that the application must not use payment credentials at all: the Midtrans server key is permitted only through deployment secrets and must never be stored in application tables, source control, or logs. The roadmap now describes the actual boundary: Midtrans Snap and manual bank transfer are not escrow; manual transfers require independent admin bank-statement verification, and refund/commission records follow funds handled outside the platform. The roadmap review date is refreshed to 30 November 2026.
+
+Commits:
+- d055617 — clarify payment secret and fund custody architecture.
+- cc39296 — reconcile roadmap payment limits and review date.
