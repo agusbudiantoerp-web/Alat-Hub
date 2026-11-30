@@ -7458,3 +7458,31 @@ def test_rental_booking_rejects_invalid_price_values_at_database_layer(
         with pytest.raises(IntegrityError):
             db.session.flush()
         db.session.rollback()
+
+
+
+def test_confirmed_rental_booking_requires_agreed_positive_rate_at_database_layer(app):
+    with app.app_context():
+        buyer_company = Company(name="PT Confirmed Rate Guard Buyer",
+            province="DKI Jakarta", city="Jakarta")
+        supplier_company = Company(name="PT Confirmed Rate Guard Supplier",
+            province="DKI Jakarta", city="Jakarta")
+        buyer = User(email="confirmed-rate-guard-buyer@company.test",
+            role="buyer", company=buyer_company)
+        buyer.set_password("correct-horse-battery-staple")
+        listing = Listing(company=supplier_company,
+            title="Confirmed rate guard unit", listing_type="rental",
+            category="Excavator", description="Constraint fixture",
+            province="DKI Jakarta", city="Jakarta", stock_qty=1,
+            status="published")
+        db.session.add_all([buyer_company, supplier_company, buyer, listing])
+        db.session.flush()
+        booking = RentalBooking(listing_id=listing.id,
+            buyer_company_id=buyer_company.id, requested_by_user_id=buyer.id,
+            start_date=date.today() + timedelta(days=2),
+            end_date=date.today() + timedelta(days=3), quantity=1,
+            status="confirmed", daily_rate=None)
+        db.session.add(booking)
+        with pytest.raises(IntegrityError):
+            db.session.flush()
+        db.session.rollback()
