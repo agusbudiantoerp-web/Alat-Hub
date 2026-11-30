@@ -735,3 +735,14 @@ Commits:
 - 7770a5b — cover cross-role warranty access denial.
 
 **Validation boundary:** committed source and test assertions are present on main; pytest has not executed. This is not a CI pass or production acceptance.
+
+
+## Rental evidence tenant revalidation — 30 November 2026
+
+The rental evidence upload flow now recalculates supplier ownership or buyer participation after acquiring the listing and booking locks. It rejects requests unless the authenticated platform role and company ID match the corresponding side, then rechecks active membership and permitted company roles before accepting evidence. The existing cross-role regression fixture now includes a rental booking and asserts that a supplier-tenant account carrying the buyer platform role receives HTTP 404 when attempting to upload supplier-side rental evidence.
+
+Commits:
+- 1462ed4 — revalidate rental evidence tenant after locks.
+- efe5742 — cover mismatched role denial for rental evidence.
+
+**Validation boundary:** source and regression assertions are committed; the workflow tests have not executed. Production remains NO-GO pending successful CI and staging acceptance.
