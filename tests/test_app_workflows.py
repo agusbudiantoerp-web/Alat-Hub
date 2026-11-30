@@ -7018,10 +7018,36 @@ def test_platform_admin_cannot_use_company_owner_membership_permissions(client, 
         # Admin bootstrap defaults company_role to owner. That label must not
         # grant tenant-owner capabilities to a platform administrator.
         admin.company_role = "owner"
+        admin.company.verification_status = "verified"
+        supplier_company = Company(name="PT Tenant Guard Supplier",
+            province="DKI Jakarta", city="Jakarta", verification_status="verified")
+        rfq = RFQ(buyer_company_id=admin.company_id, title="Tenant guard RFQ",
+            category="Excavator", description="Private RFQ thread", quantity=1,
+            unit="unit", province="DKI Jakarta", city="Jakarta")
+        db.session.add_all([supplier_company, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=1000000, lead_time="2 hari",
+            valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=admin.company_id, supplier_company_id=supplier_company.id)
+        db.session.add(order)
         db.session.commit()
+        rfq_id, order_id = rfq.id, order.id
 
-    # Platform admins must not read tenant membership or invitations either.
+    # Platform admins must not read or mutate tenant membership, RFQ or dispute
+    # workflows even if a company_id and owner label are present on the account.
     assert client.get("/company/team").status_code == 403
+    assert client.get(f"/rfq/{rfq_id}/messages").status_code == 403
+    assert client.post(f"/rfq/{rfq_id}/messages", data={
+        "body": "Pesan tenant yang tidak boleh dikirim."
+    }).status_code == 403
+    assert client.get(f"/orders/{order_id}/dispute").status_code == 404
+    assert client.post(f"/orders/{order_id}/dispute", data={
+        "category": "other", "description": "Aksi tenant yang tidak boleh dilakukan."
+    }).status_code == 404
 
     denied = client.post("/company/team/invite", data={
         "email": "must-not-be-invited@company.test",
