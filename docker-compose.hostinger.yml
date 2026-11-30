@@ -70,7 +70,10 @@ services:
   clamav:
     image: clamav/clamav:stable
     restart: unless-stopped
-    networks: [backend]
+    # Keep scanner private on the backend while allowing freshclam to fetch
+    # current virus definitions through a non-internal egress-only network.
+    # No host port is published for clamd.
+    networks: [backend, egress]
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
@@ -85,6 +88,7 @@ services:
 networks:
   backend: {internal: true}
   edge: {}
+  egress: {}
 volumes:
   postgres_data: {}
   redis_data: {}
