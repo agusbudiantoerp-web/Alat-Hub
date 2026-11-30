@@ -5768,6 +5768,22 @@ def test_spare_part_stock_is_consumed_when_order_is_completed(client, app):
         "email": "parts-complete-buyer@company.test",
         "password": "correct-horse-battery-staple",
     })
+    # Physical deliveries require a buyer's accepted goods receipt before
+    # final completion, even when the payment is already verified.
+    with app.app_context():
+        delivery = OrderDelivery(order_id=order_id, carrier="Armada PT Supplier",
+            tracking_reference="PARTS-DELIVERY-ACCEPTANCE", status="delivered",
+            created_by_user_id=buyer_id)
+        db.session.add(delivery)
+        db.session.commit()
+        delivery_id = delivery.id
+    blocked_completion = client.post(f"/orders/{order_id}/status", data={"status": "completed"})
+    assert blocked_completion.status_code == 409
+    with app.app_context():
+        assert db.session.get(Order, order_id).status == "in_progress"
+    accepted_receipt = client.post(f"/orders/{order_id}/deliveries/{delivery_id}/receipt",
+        data={"receipt_status": "accepted", "notes": "Barang diterima lengkap dan sesuai."})
+    assert accepted_receipt.status_code == 302
     completed = client.post(f"/orders/{order_id}/status", data={"status": "completed"})
     assert completed.status_code == 302
     with app.app_context():
