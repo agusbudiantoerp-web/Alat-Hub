@@ -7,7 +7,7 @@
 - Treat the database as the source of truth for RFQ, quotation, verification, and order states.
 - Enforce authorization on the server for every operation; hiding a button is not access control.
 - Use SQLite for local development and PostgreSQL for production, with the same migration history.
-- Do not store payment credentials or hold buyer funds in the initial marketplace release.
+- Never store payment-provider credentials in application tables, source control, or logs; load the server key only from the deployment secret environment. Midtrans Snap may process checkout through the provider, but AlatHub must not hold buyer funds or represent itself as escrow.
 
 ## 2. Suggested application layers
 
