@@ -676,3 +676,22 @@ Commits:
 
 
 **CI observation for this change set:** GitHub Actions run `46326657553` for commit `1f4956a` completed as failed. Both Python 3.11 and 3.12 jobs report no workflow steps and no logs URL. The authorization changes and regression assertions are confirmed present on `main`, but none of the CI commands has run in this attempt. Do not interpret this status as a pytest or migration failure; equally, do not mark it as passed.
+
+
+## Buyer/supplier role-to-tenant alignment — 30 November 2026
+
+A defense-in-depth audit found that several order/RFQ access paths accepted either participant company ID without consistently requiring the matching platform role. A buyer-role account associated with a supplier company (or the reverse, e.g. an inconsistent legacy account) could be mistaken for the other side of a transaction on some read/write paths.
+
+**Fixes integrated into main:**
+- RFQ conversation access now treats a buyer as the RFQ buyer only when both `role == buyer` and the buyer company ID match; awarded-supplier eligibility also requires `role == supplier`.
+- Order delivery views derive buyer/supplier capabilities from both role and the corresponding order company ID.
+- Order detail, invoice, delivery-evidence download, and order-document download now require the correct participant role/company pair (platform-admin support access remains explicit where already intended).
+- Order messages, order updates, document uploads, and dispute reads/creation now require the correct buyer or supplier role for the corresponding side of the order.
+- Added `test_mismatched_tenant_role_cannot_access_other_side_order_or_rfq`, simulating an account whose tenant company remains supplier but whose platform role has become buyer; it asserts denial on RFQ conversation, order detail, invoice, dispute, and message write paths.
+
+Commits:
+- `0432416` — align participant roles and tenant checks across core routes.
+- `8fc4e8b` — close remaining cross-role order access paths.
+- `cb676b4` — add cross-role tenant boundary regression coverage.
+
+**Validation boundary:** source and regression coverage are committed, but tests have not executed. Latest workflow status must be checked after this commit; previous Actions jobs terminated before exposing any steps/logs. Static source review is not runtime acceptance.
