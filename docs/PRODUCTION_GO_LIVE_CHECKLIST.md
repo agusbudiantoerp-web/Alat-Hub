@@ -25,6 +25,7 @@ Gunakan checklist ini bersama pemilik deployment dan operator. Jangan menandai i
 - [ ] Access key disimpan di secret manager/hosting env, tidak di repository atau log.
 - [ ] ClamAV daemon reachable dari web service; adapter INSTREAM diuji untuk respons clean, malware FOUND, respons invalid, dan scanner unavailable; scan EICAR dilakukan dalam lingkungan terkendali.
 - [ ] `SECRET_KEY` kuat dan unik; HTTPS, secure cookies, domain, email/support ownership ditetapkan.
+- [ ] `PUBLIC_BASE_URL` menunjuk origin HTTPS resmi; email undangan anggota dan reset password diuji dengan Host header tidak tepercaya dan tetap menghasilkan tautan ke origin kanonis, bukan host dari request.
 - [ ] Monitoring, error alert, resource limits, uptime check, dan log retention dikonfigurasi.
 
 ## C. Data, recovery, and operations
