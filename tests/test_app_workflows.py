@@ -7119,7 +7119,7 @@ def test_mismatched_tenant_role_cannot_access_other_side_order_or_rfq(client, ap
         # belongs to the supplier tenant but now carries the buyer platform role.
         supplier.role = "buyer"
         db.session.commit()
-        rfq_id, order_id, dispute_id, rental_booking_id = (
+        rfq_id, order_id, dispute_id, rental_booking_id, rental_evidence_id = (
             rfq.id, order.id, dispute.id, rental_booking.id, rental_evidence.id
         )
 
