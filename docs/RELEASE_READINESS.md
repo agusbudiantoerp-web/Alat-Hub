@@ -283,3 +283,11 @@ The latest workflow [46384876778](https://github.com/agusbudiantoerp-web/Alat-Hu
 - Commits: `15aa80662ecf955f48b271469f8f9044fcca9b3b` (application), `a9ceb2dd83f1b62836b98ef48032b86bbbd169e9` (test).
 - CI run `46425940655` failed before any job steps were created (`steps=[]` on both Python jobs). This is not evidence of an application test failure or pass; tests remain unverified.
 - Release decision remains **NO-GO** until hosted CI executes, migrations are rehearsed against the target PostgreSQL version, and staging acceptance is completed.
+
+## 2026-11-30 — Rental cancellation database invariant
+
+- Added database CHECK `ck_rental_booking_cancelled_before_handover`: a cancelled rental booking cannot contain `handover_at` or `returned_at`.
+- Added migration `0031_rental_cancel_before_handover`, chained after `0030_completed_rental_return`. It preflights legacy cancelled bookings and aborts with a reconciliation message rather than erasing or fabricating fulfillment history.
+- ORM metadata and regression test `test_cancelled_rental_cannot_have_handover_or_return_timestamp_at_database_level` are aligned with the migration.
+- Commits: `e3c15342de0dd4a109c451546014cd083aea9519` (model), `85dc7a4322c03e227b5dc8d5d755847b74809c18` (migration), `1d99a011bc8f85825f3e2faef94c73aecbbf385c` (test).
+- Migration rehearsal and CI execution are still required; production remains **NO-GO** until those gates and staging acceptance pass.
