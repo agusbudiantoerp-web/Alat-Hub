@@ -5540,7 +5540,15 @@ def create_app(test_config=None):
         companies = (company_query.order_by(Company.created_at.desc(), Company.id.desc())
             .offset((company_page - 1) * company_page_size)
             .limit(company_page_size).all())
-        listings = listing_query.order_by(Listing.created_at.desc()).limit(100).all()
+        listing_page = request.args.get("listing_page", 1, type=int)
+        listing_page = max(1, listing_page or 1)
+        listing_page_size = 50
+        listing_total = listing_query.count()
+        listing_pages = max(1, (listing_total + listing_page_size - 1) // listing_page_size)
+        listing_page = min(listing_page, listing_pages)
+        listings = (listing_query.order_by(Listing.created_at.desc(), Listing.id.desc())
+            .offset((listing_page - 1) * listing_page_size)
+            .limit(listing_page_size).all())
         disputes = Dispute.query.filter(Dispute.status.in_(("open", "under_review"))).order_by(Dispute.created_at.asc()).limit(100).all()
         # Surface decision provenance in the company control center. A current
         # verified status without a matching audit event is not silently treated
@@ -5569,7 +5577,7 @@ def create_app(test_config=None):
         <form method="get" class="panel"><label>Pencarian perusahaan / listing / lokasi</label><input name="q" value="{{ search_text }}" maxlength="100" placeholder="Nama perusahaan, excavator, spare part, kota">
         <div class="grid"><div><label>Status perusahaan</label><select name="company_status"><option value="">Semua</option>{% for s in ['pending','verified','rejected','suspended'] %}<option value="{{ s }}" {% if company_status == s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></div>
         <div><label>Status listing</label><select name="listing_status"><option value="">Semua</option>{% for s in ['pending_review','published','paused','rejected'] %}<option value="{{ s }}" {% if listing_status == s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></div></div><button>Filter data</button> <a href="/admin">Reset</a>
-        <p class="muted">Maksimal 100 perusahaan dan 100 listing per tampilan; gunakan filter untuk mempersempit hasil.</p></form>
+        <p class="muted">Perusahaan dan listing ditampilkan bertahap, masing-masing 50 data per halaman; gunakan filter untuk mempersempit hasil.</p></form>
         <h2>Perusahaan ({{ company_total }})</h2><p class="muted">Halaman {{ company_page }} dari {{ company_pages }} · 50 perusahaan per halaman.</p>
         {% if company_pages > 1 %}<nav aria-label="Navigasi halaman perusahaan">
         {% if company_page > 1 %}<a class="btn secondary" href="{{ url_for('admin_dashboard', q=search_text, company_status=company_status, listing_status=listing_status, company_page=company_page - 1) }}">Sebelumnya</a>{% endif %}
@@ -5585,7 +5593,11 @@ def create_app(test_config=None):
         {% if c.verification_status != 'suspended' %}<form method="post" action="/admin/company/{{ c.id }}/suspend"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input name="reason" maxlength="400" placeholder="Alasan penangguhan" required><button>Nonaktifkan perusahaan</button></form>{% else %}<form method="post" action="/admin/company/{{ c.id }}/restore"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Aktifkan kembali</button></form>{% endif %}
         <details><summary>Kelola akun anggota ({{ c.users|length }})</summary>{% for member in c.users %}<div class="item"><b>{{ member.email }}</b> · {{ member.role }} · {% if member.is_active and member.company_member_active %}Aktif{% elif not member.is_active %}Nonaktif oleh AlatHub (akun){% else %}Nonaktif oleh pengelola perusahaan (keanggotaan){% endif %}
         {% if member.role != 'admin' and c.verification_status == 'verified' %}{% if member.is_active and member.company_member_active %}<form method="post" action="/admin/user/{{ member.id }}/status"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="suspend"><input name="reason" maxlength="400" placeholder="Alasan penonaktifan akun" required><button>Nonaktifkan akun oleh AlatHub</button></form>{% elif not member.is_active %}<form method="post" action="/admin/user/{{ member.id }}/status"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="restore"><button>Aktifkan akun oleh AlatHub</button></form>{% else %}<small>Akses perusahaan dinonaktifkan oleh pengelola perusahaan.</small>{% endif %}{% endif %}</div>{% endfor %}</details></article>{% else %}<p>Tidak ada perusahaan yang cocok dengan filter.</p>{% endfor %}
-        <h2>Listing ({{ listings|length }})</h2>{% for x in listings %}<article class="item">{{ x.title }} — {{ x.status }} · {{ x.city }}, {{ x.province }}
+        <h2>Listing ({{ listing_total }})</h2><p class="muted">Halaman {{ listing_page }} dari {{ listing_pages }} · 50 listing per halaman.</p>
+        {% if listing_pages > 1 %}<nav aria-label="Navigasi halaman listing">
+        {% if listing_page > 1 %}<a class="btn secondary" href="{{ url_for('admin_dashboard', q=search_text, company_status=company_status, listing_status=listing_status, company_page=company_page, listing_page=listing_page - 1) }}">Sebelumnya</a>{% endif %}
+        {% if listing_page < listing_pages %}<a class="btn" href="{{ url_for('admin_dashboard', q=search_text, company_status=company_status, listing_status=listing_status, company_page=company_page, listing_page=listing_page + 1) }}">Berikutnya</a>{% endif %}
+        </nav>{% endif %}{% for x in listings %}<article class="item">{{ x.title }} — {{ x.status }} · {{ x.city }}, {{ x.province }}
         {% if x.status == 'pending_review' %}<form method="post" action="/admin/listing/{{ x.id }}/publish"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Setujui</button></form>
         <form method="post" action="/admin/listing/{{ x.id }}/reject"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input name="reason" maxlength="400" placeholder="Alasan penolakan" required><button>Tolak listing</button></form>{% endif %}</article>{% else %}<p>Tidak ada listing yang cocok dengan filter.</p>{% endfor %}
         <h2>Kendala / Sengketa (maksimal 100 terbaru)</h2>{% for d in disputes %}<article class="item"><b>Order #{{ d.order_id }}</b> · {{ d.category }} · {{ d.status }}<p>{{ d.description }}</p>
@@ -5594,6 +5606,7 @@ def create_app(test_config=None):
         <textarea name="resolution_note" placeholder="Catatan tindak lanjut / penyelesaian"></textarea><button>Perbarui kendala</button></form></article>{% else %}<p>Tidak ada kendala terbuka.</p>{% endfor %}""", companies=companies, listings=listings, disputes=disputes,
             search_text=search_text, company_status=company_status, listing_status=listing_status,
             company_page=company_page, company_pages=company_pages, company_total=company_total,
+            listing_page=listing_page, listing_pages=listing_pages, listing_total=listing_total,
             verification_events=verification_events, verification_actors=verification_actors)
 
     @app.post("/admin/company/<int:company_id>/verify")
