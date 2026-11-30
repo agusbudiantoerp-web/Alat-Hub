@@ -3912,6 +3912,19 @@ def create_app(test_config=None):
         if (supplier_company is None or supplier_company.id == rfq.buyer_company_id
             or supplier_company.verification_status != "verified"):
             abort(409, description="Supplier tidak lagi memenuhi status verifikasi AlatHub; penawaran tidak dapat dimenangkan.")
+        # Eligibility can change after quote submission: a supplier may lose
+        # province coverage or have its category listing unpublished while the
+        # buyer is reviewing the offer. Revalidate the same marketplace gates
+        # used by supplier_rfq before creating an order.
+        supplier_listing = Listing.query.filter_by(
+            company_id=supplier_company.id,
+            category=rfq.category,
+            status="published",
+        ).populate_existing().first()
+        if (supplier_listing is None or not supplier_covers_province(
+            supplier_company.id, supplier_company.province, rfq.province
+        )):
+            abort(409, description="Supplier tidak lagi memiliki listing aktif atau cakupan layanan untuk lokasi RFQ ini.")
         if Order.query.filter_by(rfq_id=rfq.id).first():
             abort(409)
         quote_items = QuoteItem.query.filter_by(quote_id=quote.id).order_by(QuoteItem.id.asc()).all()
