@@ -6455,7 +6455,7 @@ def test_supplier_cannot_cancel_rental_after_handover_or_start(client, app):
         booking = RentalBooking(listing_id=listing.id, buyer_company_id=buyer.company_id,
             requested_by_user_id=buyer.id, start_date=date.today() + timedelta(days=1),
             end_date=date.today() + timedelta(days=3), quantity=1, status="confirmed",
-            handover_at=app_module.utcnow())
+            daily_rate=Decimal("2000000"), handover_at=app_module.utcnow())
         db.session.add(booking)
         db.session.commit()
         booking_id = booking.id
