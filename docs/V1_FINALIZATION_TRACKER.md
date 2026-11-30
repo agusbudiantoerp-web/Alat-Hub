@@ -1009,3 +1009,11 @@ The push run [46368352743](https://github.com/agusbudiantoerp-web/Alat-Hub/actio
 - [x] Added regression coverage proving a handed-over booking remains confirmed and its cancellation reason is unchanged after a buyer cancellation attempt.
 - Commits: 041cfc8 (route guard) and 8c4d314 (regression test).
 - [ ] Execute the regression and full workflow suite on a functioning hosted runner. Latest run 46420316943 again failed before runner allocation (runner_id=0, no steps/logs); tests remain UNVERIFIED and production remains NO-GO.
+
+
+### Spare-part cancellation after shipment record guard — 30 November 2026
+
+- [x] Admin/participant cancellation now refuses to release reserved spare-part inventory when any delivery record exists for the order. This avoids returning stock to sellable inventory while shipment is prepared, in transit, or delivered.
+- [x] Added regression test for an in-progress order with a reserved item and an in-transit delivery; cancellation must return HTTP 409 and preserve order, stock, and reservation state.
+- Commits: 523affaf (application guard) and a63b171 (regression test).
+- [ ] Execute regression and full workflow suite on an allocated CI runner; hosted runner allocation failures persist. Tests remain UNVERIFIED; production remains NO-GO.
