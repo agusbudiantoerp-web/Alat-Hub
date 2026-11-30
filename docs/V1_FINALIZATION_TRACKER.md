@@ -1073,3 +1073,13 @@ Source-level review of the current payment/order/commission routes and persisten
 - These are source-review findings only. The regression suite and PostgreSQL lock/constraint behavior have not been executed because the GitHub Actions runner allocation blocker remains open. This review does not certify accounting reconciliation, provider-side refund execution, escrow, or supplier payout automation.
 
 No production-readiness checkbox is closed by this review. Follow-up acceptance should include concurrent duplicate commission references, partial/multiple refund boundaries, webhook/refund races, and full order-to-ledger reconciliation against PostgreSQL.
+
+
+## Admin company-verification provenance (1 December 2026)
+
+- The Admin Control Center now shows the latest company verification/compliance decision event (verified, restored, suspended or rejected), event timestamp, actor account where available, and decision details.
+- If a company is currently marked verified but no corresponding decision event exists in the available audit trail, the UI explicitly displays that the historical decision is not recorded. It does not invent an approver or change the company's status.
+- Added a workflow regression test that approves a pending company through the admin route and asserts that the decision and admin actor appear in the dashboard.
+- Commits: `64e8640` (admin view), `c47622d` (workflow test).
+
+**Validation boundary:** test is committed but has not executed in CI. Existing legacy/demo companies may still have verified status without a historical approval event; review those records manually and preserve their data rather than automatically demoting them.
