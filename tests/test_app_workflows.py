@@ -7873,3 +7873,34 @@ def test_admin_company_control_center_paginates_without_dropping_search_filters(
     assert b"PT Pagination 01" in second_page.data
     assert b"company_status=pending" in first_page.data
     assert b"company_status=pending" in second_page.data
+
+
+def test_admin_listing_review_queue_paginates_and_preserves_filters(client, app):
+    register(client, "supplier", "admin-listing-pagination@company.test", "PT Listing Pagination")
+    with app.app_context():
+        supplier = User.query.filter_by(email="admin-listing-pagination@company.test").one()
+        db.session.add_all([
+            Listing(company_id=supplier.company_id, listing_type="part",
+                title=f"Spare Part Pagination {number:02d}", category="Spare Part",
+                description="Seed listing untuk uji pagination admin.",
+                province="DKI Jakarta", city="Jakarta", status="pending_review")
+            for number in range(1, 52)
+        ])
+        db.session.commit()
+
+    admin = app.test_client()
+    admin.post("/login", data={
+        "email": "admin@alathub.test",
+        "password": "admin-password-very-long",
+    })
+    first_page = admin.get("/admin?listing_status=pending_review&listing_page=1")
+    second_page = admin.get("/admin?listing_status=pending_review&listing_page=2")
+
+    assert first_page.status_code == 200
+    assert second_page.status_code == 200
+    assert b"Halaman 1 dari 2" in first_page.data
+    assert b"Halaman 2 dari 2" in second_page.data
+    assert b"Spare Part Pagination 51" in first_page.data
+    assert b"Spare Part Pagination 01" in second_page.data
+    assert b"listing_status=pending_review" in first_page.data
+    assert b"listing_status=pending_review" in second_page.data
