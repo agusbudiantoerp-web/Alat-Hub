@@ -2737,7 +2737,13 @@ def test_admin_dispute_queue_filters_by_age_and_status_and_is_private(client, ap
             description="Older dispute fixture", status="open", created_at=datetime.now(timezone.utc)-timedelta(days=4))
         recent_dispute = Dispute(order_id=order.id, opened_by_user_id=buyer.id, category="quality",
             description="Recent dispute fixture", status="under_review", created_at=datetime.now(timezone.utc)-timedelta(hours=4))
-        db.session.add_all([old_dispute, recent_dispute])
+        paged_disputes = [
+            Dispute(order_id=order.id, opened_by_user_id=buyer.id, category="delivery",
+                description=f"Paged dispute {number:02d}", status="open",
+                created_at=datetime.now(timezone.utc)-timedelta(days=5, minutes=number))
+            for number in range(1, 52)
+        ]
+        db.session.add_all([old_dispute, recent_dispute, *paged_disputes])
         db.session.commit()
 
     admin_client = app.test_client()
@@ -2749,6 +2755,13 @@ def test_admin_dispute_queue_filters_by_age_and_status_and_is_private(client, ap
     assert b"Older dispute fixture" in all_active.data
     assert b"Recent dispute fixture" in all_active.data
     assert b"Prioritas tinggi" in all_active.data
+    assert b"53 sengketa aktif sesuai filter" in all_active.data
+    assert b"Halaman 1 dari 2" in all_active.data
+    page_two = admin_client.get("/admin/disputes?status=all&page=2")
+    assert page_two.status_code == 200
+    assert b"Halaman 2 dari 2" in page_two.data
+    assert b"Paged dispute 01" in page_two.data
+    assert b"status=all" in page_two.data
 
     overdue = admin_client.get("/admin/disputes?status=all&age=72")
     assert overdue.status_code == 200
