@@ -7086,11 +7086,15 @@ def test_mismatched_tenant_role_cannot_access_other_side_order_or_rfq(client, ap
         order = Order(rfq_id=rfq.id, quote_id=quote.id,
             buyer_company_id=buyer.company_id, supplier_company_id=supplier.company_id)
         db.session.add(order)
+        db.session.flush()
+        dispute = Dispute(order_id=order.id, opened_by_user_id=buyer.id,
+            category="other", description="Private dispute")
+        db.session.add(dispute)
         # Simulate an inconsistent/legacy account role: the account still
         # belongs to the supplier tenant but now carries the buyer platform role.
         supplier.role = "buyer"
         db.session.commit()
-        rfq_id, order_id = rfq.id, order.id
+        rfq_id, order_id, dispute_id = rfq.id, order.id, dispute.id
 
     assert supplier_client.get(f"/rfq/{rfq_id}/messages").status_code == 404
     assert supplier_client.get(f"/orders/{order_id}").status_code == 404
@@ -7101,4 +7105,7 @@ def test_mismatched_tenant_role_cannot_access_other_side_order_or_rfq(client, ap
     }).status_code == 404
     assert supplier_client.post(f"/orders/{order_id}/dispute", data={
         "category": "other", "description": "Tidak boleh membuka sengketa sebagai buyer."
+    }).status_code == 404
+    assert supplier_client.post(f"/disputes/{dispute_id}/messages", data={
+        "body": "Tidak boleh membalas sengketa sebagai buyer pada tenant supplier."
     }).status_code == 404
