@@ -2461,7 +2461,12 @@ def create_app(test_config=None):
     @role_required("supplier")
     @company_role_required("owner", "admin", "procurement")
     def manage_listing_photos(listing_id):
-        listing = Listing.query.filter_by(id=listing_id, company_id=current_user.company_id).first_or_404()
+        # Serialize photo-count validation and writes for this listing. Without a
+        # row lock, concurrent uploads can both observe four photos and add a
+        # fifth, exceeding the published per-listing cap.
+        listing = Listing.query.filter_by(
+            id=listing_id, company_id=current_user.company_id
+        ).with_for_update().populate_existing().first_or_404()
         if request.method == "POST":
             uploads = [item for item in request.files.getlist("photos") if item and item.filename]
             if not uploads:
