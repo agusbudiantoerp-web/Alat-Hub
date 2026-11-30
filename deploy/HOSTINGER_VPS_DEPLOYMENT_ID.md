@@ -36,12 +36,19 @@ This scaffold is not proof that a VPS has been provisioned or production deploye
 
 ## Scheduled application jobs
 
-The application exposes two operational CLI jobs that must be scheduled on the VPS after staging acceptance:
+The default Hostinger Compose stack includes a dedicated `mail-worker` service. It runs both application jobs every 60 seconds:
 
 - `expire-part-stock-reservations --limit 100`: releases spare-part stock and cancels unpaid awarded orders after the 24-hour reservation window. Orders with a submitted or verified payment are deliberately skipped.
-- `process-mail-outbox --limit 50`: delivers due transactional email and applies retry/backoff behavior.
+- `process-mail-outbox --limit 50`: delivers due transactional email and applies retry/backoff behavior when SMTP is configured. If SMTP is not configured, queued messages remain pending.
 
-Example Hostinger cron entries (adjust the absolute project directory and frequency to the operator's setup):
+**Do not add cron entries for these jobs while `mail-worker` is running.** That would create a second scheduler and duplicate work unnecessarily. Monitor the worker with:
+
+```bash
+docker compose --env-file .env -f docker-compose.hostinger.yml ps mail-worker
+docker compose --env-file .env -f docker-compose.hostinger.yml logs --since=1h mail-worker
+```
+
+If the operator intentionally disables `mail-worker`, configure exactly one external scheduler for each command instead. Example cron entries (adjust the absolute project directory):
 
 ```cron
 */5 * * * * cd /opt/alathub && docker compose --env-file .env -f docker-compose.hostinger.yml exec -T web flask --app wsgi expire-part-stock-reservations --limit 100
