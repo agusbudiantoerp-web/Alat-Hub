@@ -27,6 +27,7 @@ Gunakan checklist ini bersama pemilik deployment dan operator. Jangan menandai i
 - [ ] `SECRET_KEY` kuat dan unik; HTTPS, secure cookies, domain, email/support ownership ditetapkan.
 - [ ] `PUBLIC_BASE_URL` menunjuk origin HTTPS resmi; email undangan anggota dan reset password diuji dengan Host header tidak tepercaya dan tetap menghasilkan tautan ke origin kanonis, bukan host dari request.
 - [ ] Monitoring, error alert, resource limits, uptime check, dan log retention dikonfigurasi.
+- [ ] Pastikan hanya satu scheduler aktif untuk reservasi stok dan email outbox: Compose `mail-worker` atau cron alternatif, tidak keduanya. Verifikasi log worker dan status antrean email pada staging.
 
 ## C. Data, recovery, and operations
 - [ ] Backup PostgreSQL dan object storage terjadwal.
