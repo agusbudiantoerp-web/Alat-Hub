@@ -634,3 +634,24 @@ Commits:
 - `4d57e2f` — regression test.
 
 **Validation:** source and test are committed; regression test has not yet been executed because GitHub Actions runner allocation has repeatedly failed before steps. Continue PostgreSQL and cross-tenant E2E acceptance before production.
+
+## Tenant-private company team read boundary and migration-chain review — 30 November 2026
+
+A follow-up route audit found that `GET /company/team` called the active-membership helper but did not require a buyer/supplier tenant role. That helper intentionally only blocks inactive buyer/supplier memberships; it does not reject a platform administrator. A platform administrator associated with a company could therefore read the tenant's member email addresses, company roles, and pending invitations even though the write routes were already protected by `company_role_required`.
+
+**Fix integrated into main:**
+- `company_team` now explicitly requires the platform role to be `buyer` or `supplier` before reading tenant membership and invitation rows.
+- Extended `test_platform_admin_cannot_use_company_owner_membership_permissions` to assert that the same platform-admin account receives HTTP 403 from `GET /company/team`, as well as the existing 403 on invitation creation and no invitation row.
+- This keeps platform administration on dedicated admin screens and company team data behind the tenant membership boundary.
+
+Commits:
+- `2f4f875` — block platform admins from tenant team data.
+- `de654e0` — add regression coverage for tenant team read denial.
+
+**Migration-chain review:**
+- Reviewed the Alembic revision identifiers and `down_revision` links from baseline `0001_metadata_baseline` through `0026_password_reset_tokens`.
+- The 26 revisions form one continuous linear chain with no missing parent, duplicate revision, or parallel head identified in the reviewed files.
+- CI is configured to run PostgreSQL `flask db upgrade` twice, inspect the migrated schema/constraints, compile the Python source, and run the application tests on SQLite and PostgreSQL.
+- The chain has only been statically inspected; no migration has been executed against a fresh database in this review.
+
+**Validation boundary:** the new authorization fix and regression test are committed but not executed. GitHub Actions run `46323686026` completed with both Python matrix jobs failing before any workflow steps were reported (no steps/logs exposed). This does not establish a code/test failure, but it is not a passing CI result. Production remains NO-GO until the workflow can execute successfully and staging acceptance is completed.
