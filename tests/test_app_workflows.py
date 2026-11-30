@@ -5030,6 +5030,32 @@ def test_company_invitation_uses_configured_mail_delivery(client, app, monkeypat
         assert invitation.status == "pending"
 
 
+def test_company_invitation_uses_canonical_public_origin_not_request_host(
+    client, app, monkeypatch
+):
+    import app as app_module
+
+    sent = []
+    def fake_send(recipient, invitation_url, company_name, company_role):
+        sent.append(invitation_url)
+        return True
+
+    monkeypatch.setattr(app_module, "send_company_invitation_email", fake_send)
+    app.config["PUBLIC_BASE_URL"] = "https://market.alathub.id"
+    register(client, "buyer", "canonical-host-owner@company.test", "PT Canonical Host")
+    response = client.post(
+        "/company/team/invite",
+        data={"email": "canonical-host-member@company.test", "company_role": "staff"},
+        headers={"Host": "attacker.example"},
+        follow_redirects=True,
+    )
+
+    assert response.status_code == 200
+    assert len(sent) == 1
+    assert sent[0].startswith("https://market.alathub.id/company/invitation/")
+    assert "attacker.example" not in sent[0]
+
+
 def test_company_invitation_mail_failure_keeps_manual_link_and_hides_error(
     client, app, monkeypatch
 ):
