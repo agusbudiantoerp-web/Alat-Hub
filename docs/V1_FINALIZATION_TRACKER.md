@@ -873,3 +873,16 @@ Commits:
 
 This is a documentation/operations correction; no Hostinger worker or cron service has been provisioned or run by this change.
 Runbook consistency follow-up: the password-recovery acceptance instructions were also aligned with the Compose worker default; cron is now explicitly an alternative only when `mail-worker` is disabled. Commit: `4c73d01`.
+
+
+## Midtrans delayed settlement reconciliation — 30 November 2026
+
+A payment-state review found that a terminal failure/expiry notification could mark a Midtrans payment rejected, after which a later provider-canonical settlement notification was ignored because the local payment was no longer `submitted`. The webhook now permits a provider-confirmed paid state to transition any not-yet-verified Midtrans attempt to `verified`; already verified payments remain unchanged, and terminal failure notifications still only reject submitted attempts. This preserves the provider's reconciled financial state without allowing a later failure notification to downgrade a verified payment.
+
+The Midtrans webhook regression now simulates an expiry notification followed by a canonical settlement, asserts the payment moves from rejected to verified, and confirms the settlement notification remains idempotent on retry.
+
+Commits:
+- f556e02 — allow canonical Midtrans settlement to recover delayed payment.
+- 9604464 — cover delayed Midtrans settlement after expiry notice.
+
+**Validation boundary:** source and regression test are committed to main. Runtime execution remains pending because GitHub Actions runner allocation has not been confirmed; do not treat this change as CI-passed or production-accepted.
