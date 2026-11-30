@@ -897,3 +897,8 @@ Commits:
 - 7d4d85c — assert secure headers on authorized order document downloads.
 
 **Validation boundary:** committed to main; execution awaits a functioning hosted runner and staging acceptance.
+
+
+## Latest CI check — 30 November 2026
+
+Inspected main HEAD run [46357345701](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46357345701), triggered by `426de368a32f90e1498506d38d955ac142725605`. Both Python matrix jobs completed as failure before runner allocation (`runner_id=0`, `steps=[]`); no workflow command or test log exists. This is not evidence of an application test failure or pass. SQLite/PostgreSQL tests, Alembic migration, schema checks, and compile remain **UNVERIFIED**. Owner action remains to restore eligible GitHub-hosted runner allocation or arrange an equivalent secured Linux runner, then execute the unchanged workflow. Production remains **NO-GO**.
