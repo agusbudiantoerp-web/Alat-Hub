@@ -1060,3 +1060,16 @@ The push run [46368352743](https://github.com/agusbudiantoerp-web/Alat-Hub/actio
 - [x] Confirmed condition evidence is limited to active handover-to-return period; handover evidence requires an actual handover timestamp; return evidence is allowed after the return timestamp so the supplier can attach post-return documentation.
 - [x] No additional code change was warranted in this pass; the database cancellation invariant added in migration 0031 closes the invalid cancelled-with-handover state.
 - [ ] Execute the evidence workflow regression/full suite on a functioning hosted runner; current GitHub runner allocation issue remains unresolved.
+
+
+## Payment, refund and commission lifecycle audit (1 December 2026)
+
+Source-level review of the current payment/order/commission routes and persistence safeguards found the following control points:
+
+- Commission snapshots are created from the order's stored quote/commission basis and protected by a unique order ledger. Existing snapshots are reused rather than silently recalculated.
+- Mark-paid and waive actions lock the relevant order/ledger, check supplier-company ownership and allowed ledger states, require a reference/reason, and audit the decision. Paid references are normalized and protected against duplicates by a database uniqueness constraint, including concurrent submissions.
+- Refund processing is restricted to verified payments, validates the requested amount against the verified amount less prior refunds, requires a reference, and records an audit event. Database uniqueness and amount constraints complement route-level validation.
+- Order completion is gated by required fulfillment/receipt state, verified payment, absence of unresolved dispute/refund blockers, and the stock reservation/consumption lifecycle. Cancellation is blocked after fulfillment evidence exists and requires verified amounts to be fully refunded where applicable.
+- These are source-review findings only. The regression suite and PostgreSQL lock/constraint behavior have not been executed because the GitHub Actions runner allocation blocker remains open. This review does not certify accounting reconciliation, provider-side refund execution, escrow, or supplier payout automation.
+
+No production-readiness checkbox is closed by this review. Follow-up acceptance should include concurrent duplicate commission references, partial/multiple refund boundaries, webhook/refund races, and full order-to-ledger reconciliation against PostgreSQL.
