@@ -746,3 +746,13 @@ Commits:
 - efe5742 — cover mismatched role denial for rental evidence.
 
 **Validation boundary:** source and regression assertions are committed; the workflow tests have not executed. Production remains NO-GO pending successful CI and staging acceptance.
+
+
+## Rental evidence ORM relationship correction — 30 November 2026
+
+Static model inspection found an unrelated, misplaced RentalEvidence relationship declared on InventoryAdjustment using the same back-reference name as the valid RentalBooking.evidence relationship. Removed the erroneous InventoryAdjustment relationship and retained RentalBooking.evidence as the sole owner of the rental evidence collection. This avoids duplicate/conflicting ORM back-reference registration and restores the model boundary: evidence belongs to a rental booking, not an inventory adjustment.
+
+Commit:
+- 8e29abe — remove misplaced rental evidence relationship.
+
+The existing rental evidence workflow test renders the buyer booking page after upload, exercising the RentalBooking.evidence collection. That test has not executed in this environment; the correction remains source-reviewed pending CI.
