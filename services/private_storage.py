@@ -131,7 +131,12 @@ def read_private_file(storage_name: str, config) -> bytes:
             aws_secret_access_key=settings["secret_key"],
         )
         response = client.get_object(Bucket=settings["bucket"], Key=storage_name)
-        return response["Body"].read()
+        body = response["Body"]
+        try:
+            return body.read()
+        finally:
+            # boto3 StreamingBody owns an HTTP connection; always release it.
+            body.close()
 
     directory = _local_private_directory(config, create=False)
     if os.name == "nt":
