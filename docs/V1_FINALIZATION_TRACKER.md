@@ -1017,3 +1017,12 @@ The push run [46368352743](https://github.com/agusbudiantoerp-web/Alat-Hub/actio
 - [x] Added regression test for an in-progress order with a reserved item and an in-transit delivery; cancellation must return HTTP 409 and preserve order, stock, and reservation state.
 - Commits: 523affaf (application guard) and a63b171 (regression test).
 - [ ] Execute regression and full workflow suite on an allocated CI runner; hosted runner allocation failures persist. Tests remain UNVERIFIED; production remains NO-GO.
+
+## 2026-11-30 — payment gate before physical dispatch
+
+- Supplier may create a `prepared` delivery record while payment is pending, allowing operational preparation without representing that goods have shipped.
+- Transitions to `in_transit` and `delivered` now require at least one `PaymentRecord(status="verified")` for the order.
+- Any refund record blocks further dispatch/delivery status progression until the payment/refund and dispute state is resolved by the platform.
+- Regression coverage: an unpaid order cannot move a prepared delivery to `in_transit`; after a verified payment record is present, the normal dispatch and arrival workflow proceeds.
+- Commits: `19a526f2bd4790aaaadfc1fa8a9527baf129fd3f` (application guard), `497a5043f9b584c367f0360ddab0194dd1b79240` (regression test).
+- Verification status: code and test committed; hosted GitHub Actions runner provisioning has repeatedly failed before job allocation. The test suite is therefore still **UNVERIFIED** until a runner executes it.
