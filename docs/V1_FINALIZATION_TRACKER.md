@@ -655,3 +655,21 @@ Commits:
 - The chain has only been statically inspected; no migration has been executed against a fresh database in this review.
 
 **Validation boundary:** the new authorization fix and regression test are committed but not executed. GitHub Actions run `46323686026` completed with both Python matrix jobs failing before any workflow steps were reported (no steps/logs exposed). This does not establish a code/test failure, but it is not a passing CI result. Production remains NO-GO until the workflow can execute successfully and staging acceptance is completed.
+
+
+## Participant-workflow tenant identity hardening — 30 November 2026
+
+The route-level audit found that several participant workflows used the lower-level `require_company_role` helper directly rather than the protected `company_role_required` decorator. Because the helper previously checked only the company-role label and active membership, a platform administrator whose account carried a tenant `company_id` and default `owner` label could be treated as a tenant participant in manual workflow paths.
+
+**Fix integrated into main:**
+- `require_company_role` now rejects platform roles other than `buyer` and `supplier` before evaluating company-level roles.
+- RFQ conversation reads and writes explicitly require a buyer/supplier tenant identity; platform administrators must use the dedicated platform support workflows.
+- Order dispute reads and creation now require the matching buyer/supplier role as well as the matching company ID. Platform dispute replies remain available through the separately authorized admin dispute-message route.
+- The order-status route now determines buyer/supplier participation using both platform role and company ID. It preserves the explicit platform-admin operational override without mistaking an admin's associated company ID for tenant membership; admin actions continue to notify both companies.
+- Expanded `test_platform_admin_cannot_use_company_owner_membership_permissions` to cover team, RFQ conversation, and dispute tenant boundaries.
+
+Commits:
+- `3511f04` — enforce tenant identity in participant workflows.
+- `a81d5d6` — add platform-admin participant workflow regression coverage.
+
+**Validation:** source and regression coverage are integrated. The new test has not executed. Latest Actions run for the previous change set `fd2769d` failed before exposing workflow steps; check the run for this commit separately. Continue reviewing every manual authorization path and do not treat static review as runtime acceptance.
