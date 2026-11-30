@@ -6972,6 +6972,29 @@ def test_password_reset_uses_single_use_hashed_token_and_transactional_outbox(cl
     assert b"Dashboard Buyer" in login.data
 
 
+def test_password_reset_uses_canonical_public_origin_not_request_host(client, app):
+    import re
+
+    app.config["PUBLIC_BASE_URL"] = "https://market.alathub.id"
+    register(client, "buyer", "canonical-reset@company.test", "PT Canonical Reset")
+    client.post("/logout")
+    response = client.post(
+        "/password-reset",
+        data={"email": "canonical-reset@company.test"},
+        headers={"Host": "attacker.example"},
+        follow_redirects=True,
+    )
+    assert response.status_code == 200
+    with app.app_context():
+        queued = EmailOutbox.query.filter_by(
+            recipient_email="canonical-reset@company.test",
+            subject="Atur ulang password AlatHub",
+        ).one()
+        match = re.search(r"https://market\\.alathub\\.id/password-reset/[A-Za-z0-9_-]+", queued.body)
+        assert match
+        assert "attacker.example" not in queued.body
+
+
 def test_password_reset_request_does_not_disclose_unknown_email(client, app):
     unknown = client.post("/password-reset", data={
         "email": "not-registered@company.test",
