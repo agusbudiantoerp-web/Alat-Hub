@@ -920,3 +920,12 @@ Inspected main HEAD run [46357345701](https://github.com/agusbudiantoerp-web/Ala
 - [x] Update Hostinger and Indonesian deployment runbooks with health/log inspection instructions.
 - [ ] Execute the new tests and Compose validation on an allocated Linux runner; GitHub Actions currently fails before runner allocation, so these checks remain unverified.
 - [ ] Validate worker health transitions and operator alerting in Hostinger staging. The healthcheck marks the container unhealthy but does not itself restart it or notify an operator.
+
+
+## 30 November 2026 — Encrypted off-site backup runbook
+
+- [x] Replace same-VPS-only pg_dump example with an SSH-streamed, age-encrypted off-site backup procedure.
+- [x] Update restore drill to decrypt and stream to a separately named PostgreSQL drill database over SSH; enable pipefail for pipeline error propagation.
+- [x] State explicitly that a dump retained only on the VPS is not an adequate backup.
+- [ ] Provision the actual backup host, age recipient/identity custody, retention, monitoring, and scheduled job.
+- [ ] Execute and document a real encrypted backup plus isolated restore drill on staging. No backup or restore has been executed by this change.
