@@ -1096,3 +1096,11 @@ No production-readiness checkbox is closed by this review. Follow-up acceptance 
 - [x] Company member rows now distinguish platform-level account deactivation from company-level membership deactivation; the previous combined label could mislead admins about who revoked access.
 - [x] Added a dashboard regression test covering both states and ensuring the ambiguous legacy label is absent.
 - [ ] Execute the focused test and full CI suite on a runner; recent hosted runs fail before test steps are allocated.
+
+
+
+## Company restoration and membership boundary (1 December 2026)
+
+- [x] Added a regression scenario for a verified company with a member whose company-level membership is disabled; company suspension and restoration must not override that separate membership decision.
+- [x] Expected state after restoration: company returns to verified, platform account lock caused by company suspension is restored subject to its own account audit, while `company_member_active=False` remains unchanged.
+- [ ] Execute this focused regression and the full suite on a functioning GitHub Actions runner. The latest hosted workflow failed at runner/job startup; no green test result is claimed.
