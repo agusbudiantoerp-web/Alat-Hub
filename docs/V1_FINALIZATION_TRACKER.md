@@ -850,3 +850,9 @@ Commits:
 - 4c946ee — test company invitation links ignore untrusted request host.
 
 **Validation boundary:** source and regression test are committed to main. The test has not executed because the hosted GitHub Actions runner has not been allocated. Production remains NO-GO pending successful CI and staging acceptance.
+
+## Production checklist hardening — 30 November 2026
+
+Added an explicit release gate requiring invitation and password-reset email links to use the configured HTTPS `PUBLIC_BASE_URL`, including a regression check with an untrusted inbound Host header. The invitation implementation and its Host-header regression are already committed (`177b5b6`, `4c946ee`); this checklist update makes the operational acceptance requirement visible alongside the other production controls. The regression has not been executed because the GitHub Actions runner-allocation blocker remains open.
+
+Commit: 8d97a0f — add canonical email-link origin to production release gate.
