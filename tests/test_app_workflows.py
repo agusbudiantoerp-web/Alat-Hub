@@ -7058,3 +7058,47 @@ def test_platform_admin_cannot_use_company_owner_membership_permissions(client, 
         assert CompanyInvitation.query.filter_by(
             email="must-not-be-invited@company.test"
         ).count() == 0
+
+
+def test_mismatched_tenant_role_cannot_access_other_side_order_or_rfq(client, app):
+    buyer_client = app.test_client()
+    supplier_client = app.test_client()
+    register(buyer_client, "buyer", "tenant-role-buyer@company.test",
+        "PT Tenant Role Buyer")
+    register(supplier_client, "supplier", "tenant-role-supplier@company.test",
+        "PT Tenant Role Supplier")
+
+    with app.app_context():
+        buyer = User.query.filter_by(email="tenant-role-buyer@company.test").one()
+        supplier = User.query.filter_by(email="tenant-role-supplier@company.test").one()
+        buyer.company.verification_status = "verified"
+        supplier.company.verification_status = "verified"
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="RFQ role-boundary",
+            category="Excavator", description="Private buyer RFQ", quantity=1,
+            unit="unit", province="Kalimantan Timur", city="Balikpapan")
+        db.session.add(rfq)
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.company_id,
+            unit_price=1000000, lead_time="2 hari",
+            valid_until=date.today() + timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer.company_id, supplier_company_id=supplier.company_id)
+        db.session.add(order)
+        # Simulate an inconsistent/legacy account role: the account still
+        # belongs to the supplier tenant but now carries the buyer platform role.
+        supplier.role = "buyer"
+        db.session.commit()
+        rfq_id, order_id = rfq.id, order.id
+
+    assert supplier_client.get(f"/rfq/{rfq_id}/messages").status_code == 404
+    assert supplier_client.get(f"/orders/{order_id}").status_code == 404
+    assert supplier_client.get(f"/orders/{order_id}/invoice").status_code == 404
+    assert supplier_client.get(f"/orders/{order_id}/dispute").status_code == 404
+    assert supplier_client.post(f"/orders/{order_id}/messages", data={
+        "body": "Tidak boleh menulis sebagai buyer pada tenant supplier."
+    }).status_code == 404
+    assert supplier_client.post(f"/orders/{order_id}/dispute", data={
+        "category": "other", "description": "Tidak boleh membuka sengketa sebagai buyer."
+    }).status_code == 404
