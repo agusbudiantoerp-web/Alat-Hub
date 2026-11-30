@@ -965,7 +965,9 @@ def require_active_company_membership():
 
 
 def require_company_role(*roles):
-    """Enforce active membership and a company-level permission in participant workflows."""
+    """Enforce tenant identity, active membership and company-level permission."""
+    if current_user.role not in ("buyer", "supplier"):
+        abort(403, description="Aksi ini hanya tersedia bagi anggota perusahaan buyer/supplier.")
     require_active_company_membership()
     if current_user.company_role not in roles:
         abort(403, description="Jabatan akun tidak memiliki izin untuk tindakan ini.")
@@ -3065,8 +3067,10 @@ def create_app(test_config=None):
     @login_required
     @limiter.limit("30 per hour", methods=["POST"])
     def rfq_messages(rfq_id):
-        # RFQ conversations contain private commercial negotiations. Apply the
-        # active-membership gate to reads as well as writes.
+        # RFQ conversations contain private commercial negotiations. A platform
+        # administrator must use the dedicated support workflows, not tenant identity.
+        if current_user.role not in ("buyer", "supplier"):
+            abort(403)
         require_active_company_membership()
         rfq = db.get_or_404(RFQ, rfq_id)
         is_buyer = current_user.company_id == rfq.buyer_company_id
@@ -4682,18 +4686,22 @@ def create_app(test_config=None):
             reason = bounded_platform_text(request.form.get("reason"), "Alasan perubahan", 1000)
         except ValueError as exc:
             abort(400, description=str(exc))
-        is_buyer = current_user.company_id == order.buyer_company_id
-        is_supplier = current_user.company_id == order.supplier_company_id
-        if not (is_buyer or is_supplier or current_user.role == "admin"):
+        is_buyer = current_user.role == "buyer" and current_user.company_id == order.buyer_company_id
+        is_supplier = current_user.role == "supplier" and current_user.company_id == order.supplier_company_id
+        is_platform_admin = current_user.role == "admin"
+        if not (is_buyer or is_supplier or is_platform_admin):
             abort(404)
-        if target in ("supplier_confirmed", "in_progress"):
-            require_company_role("owner", "admin", "procurement", "staff")
-        elif target == "completed":
-            # Final commercial acceptance is reserved for accountable buyer
-            # management/procurement, not operational staff.
-            require_company_role("owner", "admin", "procurement")
-        elif target == "cancelled":
-            require_company_role("owner", "admin", "procurement")
+        # Platform administrators have a deliberate operational override on
+        # this route; do not infer tenant membership from an associated company_id.
+        if not is_platform_admin:
+            if target in ("supplier_confirmed", "in_progress"):
+                require_company_role("owner", "admin", "procurement", "staff")
+            elif target == "completed":
+                # Final commercial acceptance is reserved for accountable buyer
+                # management/procurement, not operational staff.
+                require_company_role("owner", "admin", "procurement")
+            elif target == "cancelled":
+                require_company_role("owner", "admin", "procurement")
         allowed = {
             "created": {"supplier_confirmed", "cancelled"},
             "supplier_confirmed": {"in_progress", "cancelled"},
@@ -4951,7 +4959,9 @@ def create_app(test_config=None):
     @login_required
     def order_dispute(order_id):
         order = db.get_or_404(Order, order_id)
-        if current_user.company_id not in (order.buyer_company_id, order.supplier_company_id):
+        if current_user.role not in ("buyer", "supplier") or current_user.company_id not in (
+            order.buyer_company_id, order.supplier_company_id
+        ):
             abort(404)
         require_active_company_membership()
         if request.method == "POST":
