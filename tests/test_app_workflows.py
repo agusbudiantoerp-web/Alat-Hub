@@ -3300,6 +3300,21 @@ def test_order_delivery_and_buyer_goods_receipt_are_tracked(client, app):
     with app.app_context():
         assert OrderDelivery.query.filter_by(id=delivery_id).one().status == "prepared"
 
+    # A prepared shipment may be recorded before payment, but physical
+    # dispatch must wait for admin verification of the buyer's funds.
+    unpaid_dispatch = supplier_client.post(
+        f"/orders/{order_id}/deliveries/{delivery_id}/status",
+        data={"status": "in_transit", "note": "Armada berangkat sebelum pembayaran."},
+    )
+    assert unpaid_dispatch.status_code == 409
+    with app.app_context():
+        assert OrderDelivery.query.filter_by(id=delivery_id).one().status == "prepared"
+        buyer = User.query.filter_by(email="delivery-buyer@company.test").one()
+        db.session.add(PaymentRecord(order_id=order_id, submitted_by_user_id=buyer.id,
+            amount=2500000, method="bank_transfer_manual",
+            transaction_reference="DELIVERY-VERIFIED-PAYMENT", status="verified"))
+        db.session.commit()
+
     dispatched = supplier_client.post(
         f"/orders/{order_id}/deliveries/{delivery_id}/status",
         data={"status": "in_transit", "note": "Armada berangkat menuju lokasi proyek."},
