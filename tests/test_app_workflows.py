@@ -7917,3 +7917,50 @@ def test_admin_listing_review_queue_paginates_and_preserves_filters(client, app)
     assert b"Spare Part Pagination 01" in second_page.data
     assert b"listing_status=pending_review" in first_page.data
     assert b"listing_status=pending_review" in second_page.data
+
+
+
+@pytest.mark.parametrize(
+    ("initial_attempts", "expected_attempts", "expected_status", "expected_delay_minutes"),
+    [
+        (2, 3, "retry", 20),
+        (7, 8, "dead", None),
+    ],
+)
+def test_transactional_email_worker_applies_backoff_and_dead_letter_limit(
+    client, app, monkeypatch, initial_attempts, expected_attempts,
+    expected_status, expected_delay_minutes,
+):
+    with app.app_context():
+        row = EmailOutbox(
+            idempotency_key=f"{initial_attempts:064x}",
+            recipient_email="retry-policy@company.test",
+            subject="Retry policy test",
+            body="Private transaction notification",
+            status="retry" if initial_attempts else "pending",
+            attempt_count=initial_attempts,
+            next_attempt_at=app_module.utcnow() - timedelta(minutes=1),
+        )
+        db.session.add(row)
+        db.session.commit()
+        row_id = row.id
+
+    def fail_delivery(*args):
+        raise app_module.MailDeliveryError("Sanitized SMTP failure")
+
+    monkeypatch.setattr(app_module, "send_transactional_email", fail_delivery)
+    before = app_module.utcnow()
+    result = app.test_cli_runner().invoke(args=["process-mail-outbox", "--limit", "10"])
+    assert result.exit_code == 0, result.output
+    assert "gagal/ditunda: 1" in result.output
+
+    with app.app_context():
+        row = db.session.get(EmailOutbox, row_id)
+        assert row.attempt_count == expected_attempts
+        assert row.status == expected_status
+        assert row.last_error == "SMTP delivery failed."
+        if expected_delay_minutes is not None:
+            assert before + timedelta(minutes=expected_delay_minutes - 1) <= row.next_attempt_at
+            assert row.next_attempt_at <= before + timedelta(minutes=expected_delay_minutes + 1)
+        else:
+            assert row.next_attempt_at <= before
