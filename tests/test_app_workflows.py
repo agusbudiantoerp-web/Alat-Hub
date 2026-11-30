@@ -7,7 +7,7 @@ import os
 import pytest
 import app as app_module
 
-from app import AuditLog, CommissionLedger, Company, CompanyInvitation, CompanyServiceArea, Dispute, DisputeMessage, GoodsReceipt, Listing, ListingPhoto, Notification, Order, OrderDelivery, OrderDeliveryEvent, OrderDocument, OrderInvoice, OrderItem, OrderMessage, OrderUpdate, EmailOutbox, PasswordResetToken, InventoryAdjustment, OrderInventoryReservation, PaymentGatewayEvent, PaymentRecord, PaymentRefund, PlatformSetting, Quote, QuoteItem, RentalBooking, RentalEvidence, RFQ, RFQItem, RFQInvitation, User, WarrantyClaim, WarrantyClaimEvent, create_app, db
+from app import AuditLog, CommissionLedger, Company, CompanyInvitation, CompanyServiceArea, Dispute, DisputeMessage, GoodsReceipt, Listing, ListingPhoto, Notification, Order, OrderDelivery, OrderDeliveryEvent, OrderDocument, OrderInvoice, OrderInventoryReservation, OrderItem, OrderMessage, OrderUpdate, EmailOutbox, PasswordResetToken, InventoryAdjustment, OrderInventoryReservation, PaymentGatewayEvent, PaymentRecord, PaymentRefund, PlatformSetting, Quote, QuoteItem, RentalBooking, RentalEvidence, RFQ, RFQItem, RFQInvitation, User, WarrantyClaim, WarrantyClaimEvent, create_app, db
 
 
 @pytest.fixture()
@@ -7498,3 +7498,51 @@ def test_confirmed_rental_booking_requires_agreed_positive_rate_at_database_laye
         with pytest.raises(IntegrityError):
             db.session.flush()
         db.session.rollback()
+
+
+def test_stock_reserved_spare_part_order_cannot_complete_without_delivery_and_receipt(client, app):
+    register(client, "buyer", "stock-completion-buyer@company.test", "PT Stock Completion Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="stock-completion-buyer@company.test").one()
+        supplier = Company(name="PT Stock Completion Supplier", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        listing = Listing(company=supplier, listing_type="part", title="Hydraulic Filter",
+            category="Filter", description="Spare part", province="DKI Jakarta",
+            city="Jakarta", stock_qty=8, status="published")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Hydraulic filter order",
+            category="Spare part", description="Filter for excavator", quantity=2,
+            unit="pcs", province="DKI Jakarta", city="Jakarta", status="awarded")
+        db.session.add_all([supplier, listing, rfq])
+        db.session.flush()
+        rfq_item = RFQItem(rfq_id=rfq.id, position=1, description="Hydraulic Filter",
+            quantity=2, unit="pcs")
+        db.session.add(rfq_item)
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.id,
+            unit_price=500000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7),
+            status="accepted")
+        db.session.add(quote)
+        db.session.flush()
+        quote_item = QuoteItem(quote_id=quote.id, rfq_item_id=rfq_item.id, position=1,
+            description="Hydraulic Filter", quantity=2, unit="pcs", unit_price=500000,
+            line_total=1000000, listing_id=listing.id)
+        db.session.add(quote_item)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id, buyer_company_id=buyer.company_id,
+            supplier_company_id=supplier.id, status="in_progress")
+        db.session.add(order)
+        db.session.flush()
+        db.session.add_all([
+            OrderInventoryReservation(order_id=order.id, quote_item_id=quote_item.id,
+                listing_id=listing.id, quantity=2, status="reserved"),
+            PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+                amount=1000000, transaction_reference="TRX-STOCK-COMPLETION-001",
+                status="verified"),
+        ])
+        db.session.commit()
+        order_id = order.id
+
+    response = client.post(f"/orders/{order_id}/status", data={"status": "completed"})
+    assert response.status_code == 409
+    with app.app_context():
+        assert db.session.get(Order, order_id).status == "in_progress"
