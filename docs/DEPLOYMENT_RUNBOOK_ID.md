@@ -255,14 +255,23 @@ POST pesan RFQ mengunci dan membaca ulang RFQ terlebih dahulu, lalu mengunci Com
 
 ## Operasional terjadwal — reservasi stok dan email
 
-Setelah staging acceptance, konfigurasi cron Hostinger untuk dua CLI job berikut. Gunakan satu scheduler per job dan pantau exit status/output:
+**Jalur Hostinger Docker Compose utama:** service `mail-worker` pada `docker-compose.hostinger.yml` sudah menjalankan kedua CLI job secara berulang setiap 60 detik. Job tersebut mengembalikan stok dan membatalkan reservasi spare part yang kedaluwarsa (tanpa melepas order dengan pembayaran submitted/verified), lalu memproses transactional email outbox jika SMTP dikonfigurasi. Pantau log service ini:
+
+```bash
+docker compose --env-file .env -f docker-compose.hostinger.yml logs --since=1h mail-worker
+docker compose --env-file .env -f docker-compose.hostinger.yml ps mail-worker
+```
+
+**Jangan memasang cron Hostinger untuk CLI job yang sama ketika service `mail-worker` aktif.** Pilih tepat satu scheduler untuk setiap job agar tidak ada pemrosesan ganda yang tidak diperlukan.
+
+Cron hanya merupakan alternatif untuk deployment yang secara eksplisit menonaktifkan service `mail-worker`. Jika memilih alternatif tersebut, aktifkan satu jadwal per job dan jangan menjalankan Compose worker bersamaan:
 
 ```cron
 */5 * * * * cd /opt/alathub && docker compose --env-file .env -f docker-compose.hostinger.yml exec -T web flask --app wsgi expire-part-stock-reservations --limit 100
 * * * * * cd /opt/alathub && docker compose --env-file .env -f docker-compose.hostinger.yml exec -T web flask --app wsgi process-mail-outbox --limit 50
 ```
 
-Job pertama mengembalikan stok dan membatalkan order spare part yang belum dibayar setelah 24 jam; payment berstatus submitted/verified tidak dilepas. Job kedua mengirim transactional email dari outbox dengan retry. Sesuaikan path checkout dengan server aktual. Verifikasi kedua perintah secara manual pada staging sebelum mengaktifkan cron produksi.
+Uji pemrosesan dan observabilitas pada staging sebelum memilih salah satu mekanisme. SMTP yang belum dikonfigurasi membuat email tetap tertunda di outbox; pastikan operator memantau log dan antrean, bukan menganggap email terkirim.
 
 
 ## Semantik pengiriman email transaksional
