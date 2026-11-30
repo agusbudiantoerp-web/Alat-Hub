@@ -708,3 +708,14 @@ Commits:
 The deployment guide previously led with the Render Blueprint even though the selected target for this project is Hostinger VPS. Updated `docs/DEPLOYMENT_RUNBOOK_ID.md` to make Hostinger Docker Compose the primary path and Render an alternative. The new section documents prerequisites/firewall boundaries, safe `.env` setup and Compose interpolation validation, first deployment, migration/admin bootstrap sequence, smoke test, SHA-pinned update workflow, service monitoring, database backup, private bucket backup/restore expectations, and the prohibition on deleting production volumes. This is documentation completion only; no VPS, DNS, TLS certificate, secrets, bucket, or production database has been provisioned by this change.
 
 Commit: `f67b0b4`.
+
+
+## Hostinger ClamAV signature-update network path — 30 November 2026
+
+Deployment review found that the ClamAV service was attached only to the Compose `backend` network, which is configured `internal: true`. That isolates the scanner from external network access and can prevent `freshclam` from retrieving current virus definitions. Updated `docker-compose.hostinger.yml` to attach ClamAV to both the private backend network and a dedicated non-internal `egress` network. No host port is published; web-to-scanner traffic remains on the private backend network. Updated the Hostinger runbook to require this topology and prohibit publishing port 3310.
+
+Commits:
+- `9979b0c` — add private ClamAV egress network.
+- `d805364` — document scanner egress and no-public-port rule.
+
+**Validation:** Compose source was statically reviewed; `docker compose config`, container startup, ClamAV signature refresh, and EICAR acceptance have not been run on a Hostinger VPS. CI still has no allocated runner.
