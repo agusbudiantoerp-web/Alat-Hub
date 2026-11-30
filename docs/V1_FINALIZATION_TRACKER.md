@@ -945,3 +945,10 @@ Inspected main HEAD run [46357345701](https://github.com/agusbudiantoerp-web/Ala
 - Quote acceptance now revalidates the supplier's current published listing in the RFQ category and current province service coverage while holding the RFQ and supplier-company locks. A quote cannot be awarded if the supplier lost its marketplace eligibility after submission.
 - Added parametrized regression coverage for a listing unpublished during buyer review and a province service area removed during buyer review. Expected outcome: HTTP 409, RFQ remains open, quote remains submitted, and no order is created.
 - Commits: `694b12a` (application) and `d0d1b73` (regression tests). Test execution remains **UNVERIFIED** until GitHub Actions allocates a runner and reports actual steps/logs. Production remains **NO-GO**.
+
+
+### Service-area write serialization — 30 November 2026
+
+- Supplier service-area updates now lock and refresh the supplier Company row before replacing province coverage. This uses the same company-row lock acquired by RFQ quote submission and award, serializing coverage changes against eligibility checks on PostgreSQL.
+- The award regression now removes the province through the authenticated `/supplier/service-areas` workflow, then confirms the buyer cannot award the stale quote. Listing-unpublish coverage remains a separate parameterized case.
+- Commits: `2790405` (application) and `ccdb881` (workflow regression). Tests remain **UNVERIFIED** pending an Actions runner with actual step logs; production remains **NO-GO**.
