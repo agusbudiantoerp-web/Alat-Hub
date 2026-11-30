@@ -862,3 +862,13 @@ Commit: 8d97a0f — add canonical email-link origin to production release gate.
 Added `test_password_reset_uses_canonical_public_origin_not_request_host` to `tests/test_app_workflows.py`. It posts a password-reset request with an attacker-controlled Host header while `PUBLIC_BASE_URL=https://market.alathub.id`, then asserts the queued reset email contains the canonical HTTPS origin and not the attacker host. This complements the company-invitation Host-header regression. Both tests are committed; execution remains pending an allocated GitHub Actions runner.
 
 Commit: 86f5475 (test addition; follow-up commits correct the test's escaped-host pattern).
+
+## Hostinger background scheduler consistency — 30 November 2026
+
+The Compose deployment already runs `mail-worker`, which loops over expired stock-reservation cleanup and transactional email outbox processing every 60 seconds. The Hostinger runbook also contained a separate cron recipe for those same commands, creating an ambiguous duplicate-scheduler path. Updated the runbook to make Compose `mail-worker` the default and cron an alternative only when that service is disabled. Added a go-live checklist item requiring exactly one scheduler and staging verification of worker logs/outbox state.
+
+Commits:
+- `8f4abe9` — prevent duplicate Hostinger background schedulers.
+- `97f8f60` — add single background scheduler acceptance gate.
+
+This is a documentation/operations correction; no Hostinger worker or cron service has been provisioned or run by this change.
