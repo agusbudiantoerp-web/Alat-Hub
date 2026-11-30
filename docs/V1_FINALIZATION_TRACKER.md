@@ -872,3 +872,4 @@ Commits:
 - `97f8f60` — add single background scheduler acceptance gate.
 
 This is a documentation/operations correction; no Hostinger worker or cron service has been provisioned or run by this change.
+Runbook consistency follow-up: the password-recovery acceptance instructions were also aligned with the Compose worker default; cron is now explicitly an alternative only when `mail-worker` is disabled. Commit: `4c73d01`.
