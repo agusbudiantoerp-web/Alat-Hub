@@ -3578,7 +3578,9 @@ def create_app(test_config=None):
         evidence = db.get_or_404(DeliveryEvidence, evidence_id)
         order = db.get_or_404(Order, evidence.order_id)
         if current_user.role != "admin":
-            if current_user.company_id not in (order.buyer_company_id, order.supplier_company_id):
+            is_buyer_member = current_user.role == "buyer" and current_user.company_id == order.buyer_company_id
+            is_supplier_member = current_user.role == "supplier" and current_user.company_id == order.supplier_company_id
+            if not (is_buyer_member or is_supplier_member):
                 abort(404)
             require_active_company_membership()
         try:
@@ -4965,16 +4967,18 @@ def create_app(test_config=None):
     @login_required
     def order_dispute(order_id):
         order = db.get_or_404(Order, order_id)
-        if current_user.role not in ("buyer", "supplier") or current_user.company_id not in (
-            order.buyer_company_id, order.supplier_company_id
-        ):
+        is_buyer = current_user.role == "buyer" and current_user.company_id == order.buyer_company_id
+        is_supplier = current_user.role == "supplier" and current_user.company_id == order.supplier_company_id
+        if not (is_buyer or is_supplier):
             abort(404)
         require_active_company_membership()
         if request.method == "POST":
             # Serialize dispute creation with order completion and other lifecycle
             # transitions; refresh after acquiring the shared parent-order lock.
             order = Order.query.filter_by(id=order_id).with_for_update().populate_existing().first_or_404()
-            if current_user.company_id not in (order.buyer_company_id, order.supplier_company_id):
+            is_buyer = current_user.role == "buyer" and current_user.company_id == order.buyer_company_id
+            is_supplier = current_user.role == "supplier" and current_user.company_id == order.supplier_company_id
+            if not (is_buyer or is_supplier):
                 abort(404)
             require_company_role("owner", "admin", "procurement", "finance", "staff")
             try:
