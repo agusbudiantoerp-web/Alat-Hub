@@ -4825,10 +4825,9 @@ def create_app(test_config=None):
                     abort(409, description="Order dengan pembayaran terverifikasi hanya dapat dibatalkan setelah seluruh nominal pembayaran dikembalikan dan refund tercatat lengkap oleh admin.")
         previous = order.status
         reservations = OrderInventoryReservation.query.filter_by(order_id=order.id, status="reserved").all()
+        if target == "cancelled" and OrderDelivery.query.filter_by(order_id=order.id).first():
+            abort(409, description="Order yang sudah memiliki catatan pengiriman tidak dapat dibatalkan langsung. Admin harus menyelesaikan status pengiriman, penerimaan barang, dan penanganan transaksi terlebih dahulu.")
         if target == "cancelled" and reservations:
-            active_deliveries = OrderDelivery.query.filter_by(order_id=order.id).all()
-            if active_deliveries:
-                abort(409, description="Order spare part dengan reservasi stok dan catatan pengiriman tidak dapat dibatalkan atau melepas stok otomatis. Admin harus menyelesaikan status pengiriman dan penerimaan barang terlebih dahulu.")
             listing_ids = sorted({row.listing_id for row in reservations})
             locked_inventory = {
                 row.id: row for row in Listing.query.filter(Listing.id.in_(listing_ids))
