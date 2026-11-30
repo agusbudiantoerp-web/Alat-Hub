@@ -1762,6 +1762,14 @@ def test_order_documents_are_private_and_participant_scoped(client, app, tmp_pat
         assert OrderDocument.query.filter_by(order_id=order_id).count() == 1
         assert len(list((tmp_path / "private-order-files").iterdir())) == 1
 
+    # Authorized participants receive private, non-cacheable download headers.
+    monkeypatch.setattr(app_module, "read_private_file", lambda *args, **kwargs: b"%PDF-test")
+    authorized_document = client.get(f"/orders/{order_id}/documents/{document_id}")
+    assert authorized_document.status_code == 200
+    assert authorized_document.headers["X-Content-Type-Options"] == "nosniff"
+    assert authorized_document.headers["Cache-Control"] == "private, no-store"
+    assert authorized_document.headers["Content-Security-Policy"] == "default-src 'none'; sandbox"
+
     outsider_client = app.test_client()
     outsider_client.post("/login", data={
         "email": "docs-outsider@company.test",
@@ -4442,7 +4450,7 @@ def test_company_member_access_migration_is_idempotent_after_metadata_baseline(a
             columns = {item["name"] for item in sa.inspect(connection).get_columns("user")}
             assert "company_member_active" in columns
 
-def test_order_workspace_and_actions_are_isolated_from_unrelated_buyer(client, app):
+def test_order_workspace_and_actions_are_isolated_from_unrelated_buyer(client, app, monkeypatch):
     register(client, "buyer", "scope-buyer@company.test", "PT Scope Buyer")
     with app.app_context():
         buyer = User.query.filter_by(email="scope-buyer@company.test").one()
