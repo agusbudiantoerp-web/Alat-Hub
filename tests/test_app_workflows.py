@@ -6464,6 +6464,32 @@ def test_buyer_rental_cancellation_requires_reason_and_notifies_supplier(client,
 
 
 
+
+def test_cancelled_rental_cannot_have_handover_or_return_timestamp_at_database_level(client, app):
+    with app.app_context():
+        supplier = Company(name="PT Cancelled Rental Constraint Supplier",
+            province="DKI Jakarta", city="Jakarta")
+        buyer = Company(name="PT Cancelled Rental Constraint Buyer",
+            province="DKI Jakarta", city="Jakarta")
+        buyer_user = User(email="cancelled-rental-constraint@company.test",
+            role="buyer", company=buyer)
+        buyer_user.set_password("correct-horse-battery-staple")
+        listing = Listing(company=supplier, listing_type="rental",
+            title="Cancelled Rental Constraint Unit", category="Excavator",
+            description="Unit", province="DKI Jakarta", city="Jakarta",
+            stock_qty=1, status="published")
+        db.session.add_all([supplier, buyer, buyer_user, listing])
+        db.session.flush()
+        booking = RentalBooking(listing_id=listing.id, buyer_company_id=buyer.id,
+            requested_by_user_id=buyer_user.id, start_date=date.today()+timedelta(days=2),
+            end_date=date.today()+timedelta(days=4), quantity=1, status="cancelled",
+            handover_at=app_module.utcnow())
+        db.session.add(booking)
+        with pytest.raises(IntegrityError):
+            db.session.commit()
+        db.session.rollback()
+
+
 def test_buyer_cannot_cancel_rental_after_handover_even_before_scheduled_start(client, app):
     register(client, "supplier", "rental-buyer-handover-guard-supplier@company.test",
         "PT Buyer Handover Guard Supplier")
