@@ -6753,6 +6753,30 @@ def test_email_outbox_duplicate_key_conflict_does_not_abort_business_transaction
         assert EmailOutbox.query.filter_by(idempotency_key=key).count() == 1
         assert AuditLog.query.filter_by(event="OUTBOX_DUPLICATE_TEST").count() == 1
 
+def test_listing_photo_upload_rejects_additional_photos_at_cap(client, app):
+    register(client, "supplier", "listing-photo-cap@company.test", "PT Listing Photo Cap")
+    with app.app_context():
+        supplier = User.query.filter_by(email="listing-photo-cap@company.test").one()
+        listing = Listing(company_id=supplier.company_id, listing_type="part",
+            title="Photo cap listing", category="Spare Part", description="Cap test",
+            province="Kalimantan Timur", city="Balikpapan", stock_qty=1, status="paused")
+        db.session.add(listing)
+        db.session.flush()
+        for number in range(5):
+            db.session.add(ListingPhoto(listing_id=listing.id,
+                storage_name=f"cap-photo-{number}.jpg", original_name=f"{number}.jpg",
+                content_type="image/jpeg", size_bytes=10))
+        db.session.commit()
+        listing_id = listing.id
+
+    response = client.post(f"/supplier/listing/{listing_id}/photos", data={
+        "photos": (BytesIO(b"not-read-because-cap-is-reached"), "sixth.jpg"),
+    }, content_type="multipart/form-data")
+    assert response.status_code == 400
+    with app.app_context():
+        assert ListingPhoto.query.filter_by(listing_id=listing_id).count() == 5
+
+
 def test_deactivated_supplier_member_cannot_view_private_listing_photo_after_login(client, app, monkeypatch):
     register(client, "supplier", "private-photo-supplier@company.test", "PT Private Photo")
     with app.app_context():
