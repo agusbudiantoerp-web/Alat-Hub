@@ -181,3 +181,8 @@ The PostgreSQL schema acceptance script now requires Alembic revision `0025_comm
 ### Password recovery implementation — 30 November 2026
 
 The application now includes email-based password recovery, one-time hashed tokens with 30-minute expiry, account-enumeration-safe responses, rate limits, token rotation, audit events, and auth_version-based revocation of older sessions. Migration 0026 and PostgreSQL schema assertions are included. This is not yet operationally accepted: SMTP/outbox delivery, migration, reset workflow tests, and session revocation must pass on an allocated CI runner and staging. Keep production NO-GO until then.
+
+
+### CI runner allocation update — 30 November 2026
+
+Latest inspected main-branch run: [46357345701](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46357345701), triggered by commit `426de368a32f90e1498506d38d955ac142725605`. Both matrix jobs (Python 3.11 and 3.12) completed as `failure` before any workflow step started; GitHub job metadata reports `runner_id=0` and `steps=[]`. No compile, migration, schema validation, or pytest command is evidenced as executed. This remains a hosted-runner allocation/entitlement blocker, not an application test failure. All runtime tests remain **UNVERIFIED** and production remains **NO-GO**. Do not change application code or weaken the test matrix to disguise this infrastructure failure.
