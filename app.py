@@ -1565,8 +1565,11 @@ def create_app(test_config=None):
         booking = RentalBooking.query.filter_by(id=booking_id).with_for_update().populate_existing().first_or_404()
         if booking.buyer_company_id != current_user.company_id:
             abort(404)
-        if booking.status not in ("requested", "confirmed") or booking.start_date <= date.today():
-            abort(409, description="Booking hanya dapat dibatalkan sebelum tanggal mulai.")
+        if (booking.status not in ("requested", "confirmed")
+                or booking.start_date <= date.today()
+                or booking.handover_at is not None
+                or booking.returned_at is not None):
+            abort(409, description="Booking hanya dapat dibatalkan sebelum tanggal mulai dan sebelum serah-terima unit.")
         try:
             reason = bounded_platform_text(request.form.get("cancellation_reason"), "Alasan pembatalan", 1000, required=True)
         except ValueError as exc:
