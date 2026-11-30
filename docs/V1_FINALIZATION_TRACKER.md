@@ -1104,3 +1104,12 @@ No production-readiness checkbox is closed by this review. Follow-up acceptance 
 - [x] Added a regression scenario for a verified company with a member whose company-level membership is disabled; company suspension and restoration must not override that separate membership decision.
 - [x] Expected state after restoration: company returns to verified, platform account lock caused by company suspension is restored subject to its own account audit, while `company_member_active=False` remains unchanged.
 - [ ] Execute this focused regression and the full suite on a functioning GitHub Actions runner. The latest hosted workflow failed at runner/job startup; no green test result is claimed.
+
+
+
+## Admin company directory pagination (1 December 2026)
+
+- [x] Admin Control Center company directory now paginates 50 records per page instead of silently truncating the directory at 100 companies.
+- [x] Search and company/listing status filters are preserved when navigating between company pages; page numbers are clamped to the available range.
+- [x] Added a workflow regression covering page boundaries and preservation of the pending-company filter.
+- [ ] Execute the focused regression and full suite on a functioning GitHub Actions runner. Previous retries have failed before runner allocation (runner ID 0, no steps), so no test pass is claimed.
