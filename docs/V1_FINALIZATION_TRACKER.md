@@ -777,3 +777,12 @@ GitHub Actions now validates the Hostinger Docker Compose file before Python set
 
 Commit:
 - dde3102 — add Hostinger Compose validation to CI.
+
+
+## Payment capability documentation reconciliation — 30 November 2026
+
+Removed stale deployment wording that described all payments as manual-only. The Hostinger runbook and production go-live checklist now accurately distinguish Midtrans Snap checkout (integrated in source but blocked from live use until merchant onboarding, production credentials, webhook and sandbox acceptance) from manual bank transfer verification. They also state that refunds/commission settlement are admin-recorded after funds move externally, AlatHub is not escrow, and automatic supplier payout is not provided.
+
+Commits:
+- 00ffc8b — align payment runbook with Midtrans Snap implementation.
+- a665742 — correct payment capability note in go-live checklist.
