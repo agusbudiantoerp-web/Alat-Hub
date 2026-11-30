@@ -65,3 +65,37 @@ def test_local_private_storage_refuses_symlink_object_on_read_and_delete(tmp_pat
     with pytest.raises(RuntimeError, match="symbolic link"):
         delete_private_file(key, config)
     assert outside.read_bytes() == b"not private"
+
+
+def test_s3_private_storage_closes_streaming_body_after_read(monkeypatch):
+    import sys
+    from io import BytesIO
+    from types import SimpleNamespace
+
+    from services.private_storage import read_private_file
+
+    class TrackedBody(BytesIO):
+        was_closed = False
+
+        def close(self):
+            self.was_closed = True
+            super().close()
+
+    body = TrackedBody(b"private object")
+    fake_client = SimpleNamespace(
+        get_object=lambda **kwargs: {"Body": body}
+    )
+    monkeypatch.setitem(
+        sys.modules, "boto3",
+        SimpleNamespace(client=lambda *args, **kwargs: fake_client),
+    )
+    config = {
+        "OBJECT_STORAGE_BUCKET": "private-bucket",
+        "OBJECT_STORAGE_ACCESS_KEY": "access",
+        "OBJECT_STORAGE_SECRET_KEY": "secret",
+    }
+
+    assert read_private_file(
+        "ffffffffffffffffffffffffffffffffffffffffffffffff.pdf", config
+    ) == b"private object"
+    assert body.was_closed
