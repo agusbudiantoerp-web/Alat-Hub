@@ -902,3 +902,11 @@ Commits:
 ## Latest CI check — 30 November 2026
 
 Inspected main HEAD run [46357345701](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46357345701), triggered by `426de368a32f90e1498506d38d955ac142725605`. Both Python matrix jobs completed as failure before runner allocation (`runner_id=0`, `steps=[]`); no workflow command or test log exists. This is not evidence of an application test failure or pass. SQLite/PostgreSQL tests, Alembic migration, schema checks, and compile remain **UNVERIFIED**. Owner action remains to restore eligible GitHub-hosted runner allocation or arrange an equivalent secured Linux runner, then execute the unchanged workflow. Production remains **NO-GO**.
+
+
+## Hostinger Redis URL hardening — 30 November 2026
+
+- Docker Compose embeds `REDIS_PASSWORD` directly in a Redis connection URL. Passwords containing reserved URL characters could break the web/worker Redis connection.
+- `scripts/hostinger_preflight.sh` now rejects values outside URL-safe letters, digits, underscore, and hyphen. `.env.hostinger.example` and both deployment runbooks show `openssl rand -hex 32` as the safe generation pattern.
+- Added `tests/test_hostinger_preflight.py` for valid and invalid password cases. Source and tests are committed, not executed.
+- Re-ran failed jobs for Actions run [46361809316](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46361809316); both jobs again ended with `runner_id=0`, `steps=[]`. No compile, migration, or pytest step ran. Runtime validation remains **UNVERIFIED**; production remains **NO-GO**.
