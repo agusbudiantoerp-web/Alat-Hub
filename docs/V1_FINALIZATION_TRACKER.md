@@ -1083,3 +1083,10 @@ No production-readiness checkbox is closed by this review. Follow-up acceptance 
 - Commits: `64e8640` (admin view), `c47622d` (workflow test).
 
 **Validation boundary:** test is committed but has not executed in CI. Existing legacy/demo companies may still have verified status without a historical approval event; review those records manually and preserve their data rather than automatically demoting them.
+
+## Company compliance restoration regression (1 December 2026)
+
+- [x] Added a workflow regression for the rejected → suspended → restored path.
+- [x] Assert restoration returns the company to **rejected**, clears the suspension snapshot, retains the inactive member account, and records the restored compliance state.
+- [ ] Execute this test and the complete workflow suite on a functioning CI runner; hosted runner allocation remains unresolved.
+- [ ] Continue to keep production deployment blocked until CI, PostgreSQL migration rehearsal, and staging acceptance complete.
