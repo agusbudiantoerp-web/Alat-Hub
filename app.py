@@ -3705,6 +3705,16 @@ def create_app(test_config=None):
         transitions = {"prepared": "in_transit", "in_transit": "delivered"}
         if transitions.get(delivery.status) != requested:
             abort(409, description="Perubahan status pengiriman tidak valid.")
+        if requested in ("in_transit", "delivered"):
+            verified_payment = PaymentRecord.query.filter_by(
+                order_id=order.id, status="verified").first()
+            if verified_payment is None:
+                abort(409, description="Pengiriman tidak dapat diberangkatkan atau ditandai tiba sebelum pembayaran order diverifikasi admin.")
+            any_refund = PaymentRefund.query.join(PaymentRecord).filter(
+                PaymentRecord.order_id == order.id
+            ).first()
+            if any_refund is not None:
+                abort(409, description="Pengiriman tidak dapat dilanjutkan setelah refund mulai dicatat. Admin harus menyelesaikan status pembayaran dan sengketa terlebih dahulu.")
         note = request.form.get("note", "").strip()
         try:
             note = bounded_platform_text(note, "Catatan pengiriman", 1000) if note else ""
