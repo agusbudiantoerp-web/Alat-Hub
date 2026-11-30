@@ -42,7 +42,7 @@ Gunakan checklist ini bersama pemilik deployment dan operator. Jangan menandai i
 - [ ] Deploy production dan smoke test sukses; commit SHA dan waktu deployment dicatat.
 - [ ] Rollback path terbukti.
 
-**Catatan:** pembayaran saat ini adalah pencatatan manual, bukan payment gateway/escrow. Contact filtering mengurangi kebocoran tetapi tidak menjamin buyer dan supplier tidak akan bypass. Jangan mengiklankan jaminan yang belum disediakan sistem.
+**Catatan:** source menyediakan Midtrans Snap checkout dan transfer bank manual, tetapi transaksi live belum disetujui sebelum merchant onboarding, credential production, webhook, sandbox acceptance, dan rekonsiliasi operasional selesai. AlatHub bukan escrow dan tidak melakukan automatic supplier payout; refund dan settlement komisi dicatat admin setelah dana diproses di luar platform. Contact filtering mengurangi kebocoran tetapi tidak menjamin buyer dan supplier tidak akan bypass. Jangan mengiklankan jaminan yang belum disediakan sistem.
 
 - [ ] Uji race moderasi listing pada PostgreSQL: pause/resubmit supplier berhadapan dengan publish/reject admin; pastikan hanya satu transisi sah yang tersimpan dan audit trail konsisten.
 - [ ] Uji race compliance listing pada PostgreSQL: pembuatan/resubmit/publish listing harus mengunci dan membaca ulang Company; suspend/reject perusahaan yang menang lock lebih dahulu tidak boleh meninggalkan listing baru yang dapat dipublikasikan.
