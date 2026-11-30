@@ -856,3 +856,9 @@ Commits:
 Added an explicit release gate requiring invitation and password-reset email links to use the configured HTTPS `PUBLIC_BASE_URL`, including a regression check with an untrusted inbound Host header. The invitation implementation and its Host-header regression are already committed (`177b5b6`, `4c946ee`); this checklist update makes the operational acceptance requirement visible alongside the other production controls. The regression has not been executed because the GitHub Actions runner-allocation blocker remains open.
 
 Commit: 8d97a0f — add canonical email-link origin to production release gate.
+
+## Password-reset canonical-origin regression — 30 November 2026
+
+Added `test_password_reset_uses_canonical_public_origin_not_request_host` to `tests/test_app_workflows.py`. It posts a password-reset request with an attacker-controlled Host header while `PUBLIC_BASE_URL=https://market.alathub.id`, then asserts the queued reset email contains the canonical HTTPS origin and not the attacker host. This complements the company-invitation Host-header regression. Both tests are committed; execution remains pending an allocated GitHub Actions runner.
+
+Commit: 86f5475 (test addition; follow-up commits correct the test's escaped-host pattern).
