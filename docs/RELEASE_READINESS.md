@@ -208,3 +208,10 @@ The latest run for commit `599929f782ef877eddff6cefa9fd963ffb02d9ee` was re-run 
 - Corrected the Indonesian runbook: the previous example wrote a SQL dump into a directory on the VPS itself, which is not an off-site backup. The revised example streams pg_dump over SSH from the VPS, encrypts it with age on the separate backup/operator host, and restores by streaming decrypted SQL to a separately named drill database over SSH.
 - The restore drill now enables shell pipefail so SSH/decryption/restore pipeline failures cannot be silently reported as success. The Hostinger deployment guide explicitly requires encrypted off-VPS database backups.
 - This is a documentation/runbook correction only. No backup job, age key, off-site target, or restore drill has been provisioned or executed. Operator configuration and staging restore evidence remain required; production remains **NO-GO**.
+
+
+### Backup pipeline and S3 connection cleanup — 30 November 2026
+
+- Hardened the Indonesian operator backup/restore examples with Bash `set -euo pipefail`, a restrictive umask, SSH batch mode, required environment checks, and a temporary `.partial` backup file that is renamed only after the encrypted pipeline succeeds. Restore commands now stop immediately on decryption, SSH, or PostgreSQL errors.
+- Closed the boto3 S3 `StreamingBody` in a `finally` block after private-object reads to release the underlying HTTP connection even when reading raises. Added a regression test for stream closure.
+- The new regression test and operational command examples have not been executed in a live environment. Off-site target, SSH access, age keys, backup scheduling/retention, and restore drill remain operator/staging prerequisites. Production remains **NO-GO**.
