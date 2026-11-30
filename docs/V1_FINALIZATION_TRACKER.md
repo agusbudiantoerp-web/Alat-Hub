@@ -769,3 +769,11 @@ Commits:
 - 2913599 — assert order chat recipient tenant mapping.
 
 **Validation boundary:** these changes are committed to main; pytest and payment acceptance tests remain unexecuted until GitHub Actions obtains a runner.
+
+
+## Hostinger Compose configuration quality gate — 30 November 2026
+
+GitHub Actions now validates the Hostinger Docker Compose file before Python setup by copying the non-secret example environment file and running docker compose config --quiet. This catches YAML/interpolation/required-variable errors in the production deployment topology without printing resolved secrets or attempting to connect to infrastructure. The CI job still needs an allocated runner before this new gate or the existing migration/tests can be considered executed.
+
+Commit:
+- dde3102 — add Hostinger Compose validation to CI.
