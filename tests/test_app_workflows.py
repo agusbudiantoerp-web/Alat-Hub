@@ -7729,3 +7729,25 @@ def test_stock_reserved_spare_part_order_cannot_complete_without_delivery_and_re
     assert response.status_code == 409
     with app.app_context():
         assert db.session.get(Order, order_id).status == "in_progress"
+
+
+def test_admin_dashboard_displays_company_verification_decision_provenance(client, app):
+    register(client, "buyer", "provenance@company.test", "PT Provenance")
+    with app.app_context():
+        company_id = User.query.filter_by(email="provenance@company.test").one().company_id
+    admin_client = app.test_client()
+    admin_client.post("/login", data={
+        "email": "admin@alathub.test", "password": "admin-password-very-long"
+    })
+    approved = admin_client.post(f"/admin/company/{company_id}/verify")
+    assert approved.status_code == 302
+    dashboard = admin_client.get("/admin")
+    assert dashboard.status_code == 200
+    assert b"COMPANY_VERIFIED" in dashboard.data
+    assert b"admin@alathub.test" in dashboard.data
+    with app.app_context():
+        company = db.session.get(Company, company_id)
+        assert company.verification_status == "verified"
+        assert AuditLog.query.filter_by(
+            event="COMPANY_VERIFIED", object_id=company_id
+        ).count() == 1
