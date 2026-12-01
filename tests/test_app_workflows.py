@@ -41,6 +41,21 @@ def client(app):
     return app.test_client()
 
 
+def database_index_names(connection, table_name):
+    names = {
+        item["name"]
+        for item in __import__("sqlalchemy").inspect(connection).get_indexes(table_name)
+        if item.get("name")
+    }
+    if connection.dialect.name == "sqlite":
+        names.update(row[0] for row in connection.execute(
+            __import__("sqlalchemy").text(
+                "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name=:table"
+            ), {"table": table_name}
+        ))
+    return names
+
+
 def register(client, role, email, company, *, verified=True):
     response = client.post("/register", data={
         "company_name": company,
@@ -2352,12 +2367,7 @@ def test_commission_receipt_reference_migration_is_safe_for_baseline_and_legacy_
     with app.app_context():
         with db.engine.begin() as connection:
             migration.op = Operations(MigrationContext.configure(connection))
-            index_names = {
-                item["name"]
-                for item in __import__("sqlalchemy").inspect(connection).get_indexes(
-                    "commission_ledger"
-                )
-            }
+            index_names = database_index_names(connection, "commission_ledger")
             assert migration.INDEX_NAME in index_names
             migration.upgrade()
 
@@ -4012,12 +4022,7 @@ def test_refund_reference_migration_is_safe_for_metadata_baseline_and_legacy_sch
     with app.app_context():
         with db.engine.begin() as connection:
             migration.op = Operations(MigrationContext.configure(connection))
-            index_names = {
-                item["name"]
-                for item in __import__("sqlalchemy").inspect(connection).get_indexes(
-                    "payment_refund"
-                )
-            }
+            index_names = database_index_names(connection, "payment_refund")
             # db.create_all() represents the 0001 metadata baseline on a fresh DB.
             assert migration.INDEX_NAME in index_names
             migration.upgrade()  # Must not attempt to create the existing index twice.
