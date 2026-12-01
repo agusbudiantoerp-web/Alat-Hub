@@ -16,6 +16,23 @@ depends_on = None
 INDEX_NAME = "uq_commission_paid_reference_normalized"
 
 
+def _index_exists(bind, table_name):
+    inspector = sa.inspect(bind)
+    if INDEX_NAME in {item["name"] for item in inspector.get_indexes(table_name)}:
+        return True
+    dialect = bind.dialect.name
+    if dialect == "sqlite":
+        return bind.execute(sa.text(
+            "SELECT 1 FROM sqlite_master WHERE type='index' AND name=:name"
+        ), {"name": INDEX_NAME}).first() is not None
+    if dialect == "postgresql":
+        return bind.execute(sa.text(
+            "SELECT 1 FROM pg_indexes WHERE schemaname = current_schema() AND indexname=:name"
+        ), {"name": INDEX_NAME}).first() is not None
+    return False
+
+
+
 def upgrade():
     bind = op.get_bind()
     inspector = sa.inspect(bind)
@@ -24,10 +41,7 @@ def upgrade():
             "commission_ledger table is missing; run the baseline migration before revision 0025."
         )
 
-    existing_indexes = {
-        item["name"] for item in inspector.get_indexes("commission_ledger")
-    }
-    if INDEX_NAME in existing_indexes:
+    if _index_exists(bind, "commission_ledger"):
         return
 
     duplicates = bind.execute(sa.text("""
