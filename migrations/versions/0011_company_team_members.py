@@ -47,6 +47,27 @@ def upgrade():
 
     inspector = sa.inspect(bind)
     indexes = {item["name"] for item in inspector.get_indexes("company_invitation")}
+    unique_constraints = {
+        item["name"]
+        for item in inspector.get_unique_constraints("company_invitation")
+        if item.get("name")
+    }
+    # The metadata baseline may have created this table without carrying over
+    # the named uniqueness rule from this historical migration. Ensure the
+    # invariant exists regardless of whether it is represented as a constraint
+    # or as a standalone unique index.
+    if (
+        "uq_company_invitation_token_hash" not in indexes
+        and "uq_company_invitation_token_hash" not in unique_constraints
+    ):
+        op.create_index(
+            "uq_company_invitation_token_hash",
+            "company_invitation",
+            ["token_hash"],
+            unique=True,
+        )
+        indexes.add("uq_company_invitation_token_hash")
+
     for name, column in (
         ("ix_company_invitation_company_id", "company_id"),
         ("ix_company_invitation_email", "email"),
