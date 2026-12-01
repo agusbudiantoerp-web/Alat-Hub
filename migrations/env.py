@@ -50,6 +50,11 @@ def run_migrations_online():
             sa.Column("version_num", sa.String(length=128), primary_key=True),
         )
         version_table.create(connection, checkfirst=True)
+        # Table.create(checkfirst=True) starts SQLAlchemy's implicit transaction.
+        # Commit that bootstrap DDL before Alembic establishes its migration
+        # transaction; otherwise Alembic may treat it as an external transaction
+        # and the connection context rolls back every revision on close.
+        connection.commit()
         context.configure(
             connection=connection,
             target_metadata=target_metadata,
