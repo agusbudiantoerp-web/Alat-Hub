@@ -2695,7 +2695,7 @@ def create_app(test_config=None):
                 if not parsed_items:
                     quantity = Decimal(request.form.get("quantity", "0"))
                     if not quantity.is_finite() or quantity <= 0 or quantity > Decimal("1000000000"):
-                        raise ValueError("Minimal satu item RFQ dengan kuantitas positif wajib diisi.")
+                        raise ValueError("Kuantitas harus berupa angka positif yang valid dan tidak melebihi batas transaksi.")
                     parsed_items = [(title, quantity, bounded_platform_text(request.form.get("unit", "unit"), "Satuan RFQ", 40, required=True))]
                 if len(parsed_items) > 10:
                     raise ValueError("Maksimal 10 item dalam satu RFQ.")
@@ -5968,11 +5968,11 @@ def create_app(test_config=None):
             ):
                 notify_company(company_id, "Reservasi stok order berakhir",
                     f"Order #{order.id} dibatalkan otomatis karena belum ada pengajuan pembayaran dalam 24 jam. Stok spare part telah tersedia kembali.",
-                    url_for("order_detail", order_id=order.id))
+                    f"/orders/{order.id}")
                 enqueue_company_email(company_id, f"inventory-reservation-expired:{order.id}:{role_label}",
                     f"Order dibatalkan · Reservasi stok berakhir · #{order.id}",
                     f"Order #{order.id} dibatalkan otomatis setelah 24 jam tanpa pengajuan pembayaran. Stok spare part telah dikembalikan.",
-                    url_for("order_detail", order_id=order.id))
+                    f"/orders/{order.id}")
             db.session.commit()
             released_orders += 1
         click.echo(f"Order kedaluwarsa: {released_orders}; baris stok dikembalikan: {released_lines}; diperiksa: {len(due_ids)}.")
