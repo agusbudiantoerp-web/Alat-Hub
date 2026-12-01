@@ -1006,7 +1006,10 @@ label{font-weight:600}.pill{font-size:12px;background:#eaf2fa;padding:4px 8px;bo
 
 
 def page(title, body, **context):
-    context.setdefault("today", date.today().isoformat())
+    # Keep a Python date object for Jinja date comparisons (Quote.valid_until,
+    # RFQ.needed_date and rental dates are SQLAlchemy Date values). HTML date
+    # inputs still render this as the canonical ISO-8601 value.
+    context.setdefault("today", date.today())
     context.setdefault("quote_items_subtotal", quote_items_subtotal)
     inner = render_template_string(body, **context)
     unread_notifications = 0
