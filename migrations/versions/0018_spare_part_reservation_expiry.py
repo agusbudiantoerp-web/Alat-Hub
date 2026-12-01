@@ -14,11 +14,13 @@ depends_on = None
 
 
 def upgrade():
-    op.add_column("order_inventory_reservation",
-        sa.Column("expires_at", sa.DateTime(timezone=True), nullable=True))
-    op.create_index("ix_order_inventory_reservation_expires_at",
-        "order_inventory_reservation", ["expires_at"])
-
+    bind = op.get_bind()
+    columns = {item["name"] for item in sa.inspect(bind).get_columns("order_inventory_reservation")}
+    if "expires_at" not in columns:
+        op.add_column("order_inventory_reservation", sa.Column("expires_at", sa.DateTime(timezone=True), nullable=True))
+    indexes = {item["name"] for item in sa.inspect(bind).get_indexes("order_inventory_reservation")}
+    if "ix_order_inventory_reservation_expires_at" not in indexes:
+        op.create_index("ix_order_inventory_reservation_expires_at", "order_inventory_reservation", ["expires_at"])
 
 def downgrade():
     op.drop_index("ix_order_inventory_reservation_expires_at",
