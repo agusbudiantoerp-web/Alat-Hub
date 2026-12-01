@@ -674,6 +674,9 @@ def test_order_status_transitions_are_role_authorized(client, app):
                                    city="Balikpapan", verification_status="verified")
         supplier = User(email="supplier@company.test", role="supplier", company=supplier_company)
         supplier.set_password("correct-horse-battery-staple")
+        staff = User(email="buyer-staff@company.test", role="buyer",
+            company_id=buyer.company_id, company_role="staff")
+        staff.set_password("buyer-staff-password-long")
         rfq = RFQ(buyer_company_id=buyer.company_id, title="Rental excavator",
             category="Excavator", description="Rental unit", quantity=1, unit="unit",
             province="Kalimantan Timur", city="Balikpapan")
@@ -713,10 +716,6 @@ def test_order_status_transitions_are_role_authorized(client, app):
         buyer = User.query.filter_by(email="buyer@company.test").one()
         db.session.add(PaymentRecord(order_id=order_id, submitted_by_user_id=buyer.id,
             amount=1000000, transaction_reference="TRX-VERIFIED-ORDER", status="verified"))
-        staff = User(email="buyer-staff@company.test", role="buyer",
-            company_id=buyer.company_id, company_role="staff")
-        staff.set_password("buyer-staff-password-long")
-        db.session.add(staff)
         db.session.commit()
     assert supplier_client.post(f"/orders/{order_id}/status",
         data={"status": "in_progress"}).status_code == 302
@@ -981,6 +980,9 @@ def test_buyer_can_request_quote_revision_and_supplier_can_resubmit(client, app)
     register(client, "buyer", "buyer@company.test", "PT Buyer")
     with app.app_context():
         buyer = User.query.filter_by(email="buyer@company.test").one()
+        finance = User(email="buyer-finance@company.test", role="buyer",
+            company_id=buyer.company_id, company_role="finance")
+        finance.set_password("buyer-finance-password-long")
         supplier_company = Company(name="PT Supplier", province="Kalimantan Timur",
             city="Balikpapan", verification_status="verified")
         supplier = User(email="supplier@company.test", role="supplier", company=supplier_company)
@@ -1097,7 +1099,6 @@ def test_order_dispute_is_recorded_and_admin_can_resolve(client, app):
     })
     assert resolved.status_code == 302
     with app.app_context():
-        from app import Dispute
         dispute = db.session.get(Dispute, dispute_id)
         assert dispute.status == "resolved"
         assert dispute.resolved_by_user_id is not None
@@ -1142,7 +1143,6 @@ def test_notifications_are_created_and_scoped_to_recipient(client, app):
     assert notifications.status_code == 200
     assert b"Penawaran diterima" in notifications.data
     with app.app_context():
-        from app import Notification
         item = Notification.query.filter_by(recipient_user_id=supplier_id).one()
         assert item.is_read is False
         assert Notification.query.filter_by(recipient_user_id=buyer_id).count() == buyer_notification_count
@@ -1151,7 +1151,6 @@ def test_notifications_are_created_and_scoped_to_recipient(client, app):
     assert client.post(f"/notifications/{notification_id}/read").status_code == 404
     assert supplier_client.post(f"/notifications/{notification_id}/read").status_code == 302
     with app.app_context():
-        from app import Notification
         assert db.session.get(Notification, notification_id).is_read is True
 
 
@@ -1614,6 +1613,9 @@ def test_order_milestone_updates_are_role_scoped_and_audited(client, app):
             city="Balikpapan", verification_status="verified")
         supplier = User(email="milestone-supplier@company.test", role="supplier", company=supplier_company)
         supplier.set_password("correct-horse-battery-staple")
+        supplier_finance = User(email="milestone-finance@company.test", role="supplier",
+            company=supplier_company, company_role="finance")
+        supplier_finance.set_password("milestone-finance-password-long")
         rfq = RFQ(buyer_company_id=buyer.company_id, title="Rental excavator",
             category="Excavator", description="Rental unit", quantity=1, unit="unit",
             province="Kalimantan Timur", city="Balikpapan")
