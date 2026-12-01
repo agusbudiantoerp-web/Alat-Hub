@@ -3101,7 +3101,6 @@ def create_app(test_config=None):
                 db.session.rollback()
                 flash(str(exc))
         existing_quote = Quote.query.filter_by(rfq_id=rfq.id, supplier_company_id=company.id).first()
-        from datetime import date
         expired_existing_quote = bool(existing_quote and existing_quote.status in ("submitted", "revised") and existing_quote.valid_until < date.today())
         return page("Kirim penawaran", """<div class="panel"><h1>{{ rfq.title }}</h1><p>{{ rfq.description }}</p><p>Tanggal kebutuhan buyer: {{ rfq.needed_date or "Belum ditentukan" }}</p>
         <h3>Harga per item</h3>
