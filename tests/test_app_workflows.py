@@ -53,8 +53,6 @@ def register(client, role, email, company):
     # Most workflow tests model a company that has completed the separate
     # compliance review. Tests for the pending state use the registration
     # route directly and explicitly retain verification_status="pending".
-    with app_module.db.session.begin() if False else app_module.db.session.no_autoflush:
-        pass
     with client.application.app_context():
         member = User.query.filter_by(email=email.lower()).first()
         if member and member.company:
