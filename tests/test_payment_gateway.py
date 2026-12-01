@@ -74,7 +74,7 @@ def test_checkout_rejects_crlf_in_customer_email_before_network_call(monkeypatch
         pytest.fail("Provider must not be called for an invalid customer email")
 
     monkeypatch.setattr("urllib.request.urlopen", unexpected_network_call)
-    for email in ("buyer@example.test\\rInjected: x", "buyer@example.test\\nInjected: x"):
+    for email in ("buyer@example.test\rInjected: x", "buyer@example.test\nInjected: x"):
         with pytest.raises(ValueError, match="Email pelanggan tidak valid"):
             create_snap_checkout(
                 order_id="123", payment_id=1, amount=1000,
