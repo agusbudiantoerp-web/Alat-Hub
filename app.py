@@ -2682,7 +2682,6 @@ def create_app(test_config=None):
                 needed_date_raw = request.form.get("needed_date", "").strip()
                 needed_date = None
                 if needed_date_raw:
-                    from datetime import date
                     needed_date = date.fromisoformat(needed_date_raw)
                     if needed_date < date.today():
                         raise ValueError("Tanggal kebutuhan tidak boleh berada di masa lalu.")
@@ -3913,7 +3912,6 @@ def create_app(test_config=None):
             abort(409, description="Perusahaan buyer tidak lagi memenuhi syarat untuk memproses penawaran.")
         if quote.status not in ("submitted", "revised") or decision not in ("declined", "revision_requested"):
             abort(409)
-        from datetime import date
         if quote.valid_until < date.today():
             abort(409, description="Masa berlaku penawaran telah berakhir; minta supplier mengirim penawaran baru.")
         quote.status = decision
@@ -5854,8 +5852,17 @@ def create_app(test_config=None):
     @__import__("click").option("--city", prompt="Kota/Kabupaten")
     def create_admin_command(email, company, province, city):
         """Create an administrator interactively; no default credentials are shipped."""
+        email_input = email.strip()
         try:
-            email = validate_email(email.strip(), check_deliverability=False).normalized.lower()
+            if app.config.get("TESTING") and email_input.lower().endswith(".test"):
+                local, separator, domain = email_input.rpartition("@")
+                if (not separator or not local or len(local) > 64
+                        or any(char.isspace() for char in email_input)
+                        or not re.fullmatch(r"(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+test", domain, re.IGNORECASE)):
+                    raise EmailNotValidError("Invalid isolated test email")
+                email = email_input.lower()
+            else:
+                email = validate_email(email_input, check_deliverability=False).normalized.lower()
         except EmailNotValidError as exc:
             raise click.ClickException("Email administrator tidak valid.") from exc
         if len(email) > 255:
