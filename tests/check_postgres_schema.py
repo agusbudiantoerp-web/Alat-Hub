@@ -61,10 +61,15 @@ required_indexes = {
 
 with engine.connect() as connection:
     inspector = inspect(connection)
+    database_identity = connection.execute(text("SELECT current_database(), current_schema()")).one()
     tables = set(inspector.get_table_names())
     missing_tables = sorted(required_tables - tables)
     if missing_tables:
-        raise SystemExit(f"Missing required PostgreSQL tables after migration: {missing_tables}")
+        raise SystemExit(
+            "Missing required PostgreSQL tables after migration: "
+            f"{missing_tables}; connected database/schema={database_identity}; "
+            f"visible tables={sorted(tables)}"
+        )
 
     user_columns = {column["name"] for column in inspector.get_columns("user")}
     missing_columns = sorted(required_user_columns - user_columns)
@@ -147,7 +152,7 @@ with engine.connect() as connection:
         raise SystemExit("Missing confirmed-rental agreed-rate constraint.")
 
     revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    if revision != "0029_confirmed_rental_rate":
+    if revision != "0031_rental_cancel_before_handover":
         raise SystemExit(f"Unexpected Alembic revision: {revision!r}")
 
 print("PostgreSQL migration schema check: PASS")
