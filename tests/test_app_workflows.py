@@ -7974,8 +7974,14 @@ def test_transactional_email_worker_applies_backoff_and_dead_letter_limit(
         assert row.attempt_count == expected_attempts
         assert row.status == expected_status
         assert row.last_error == "SMTP delivery failed."
+        # SQLite drops timezone metadata from DateTime(timezone=True) values;
+        # PostgreSQL returns an aware UTC timestamp. Normalize the retrieved
+        # value so this assertion checks the same UTC instant on both engines.
+        retry_at = row.next_attempt_at
+        if retry_at.tzinfo is None:
+            retry_at = retry_at.replace(tzinfo=timezone.utc)
         if expected_delay_minutes is not None:
-            assert before + timedelta(minutes=expected_delay_minutes - 1) <= row.next_attempt_at
-            assert row.next_attempt_at <= before + timedelta(minutes=expected_delay_minutes + 1)
+            assert before + timedelta(minutes=expected_delay_minutes - 1) <= retry_at
+            assert retry_at <= before + timedelta(minutes=expected_delay_minutes + 1)
         else:
-            assert row.next_attempt_at <= before
+            assert retry_at <= before
