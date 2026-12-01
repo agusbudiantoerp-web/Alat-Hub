@@ -2376,12 +2376,7 @@ def test_commission_receipt_reference_migration_is_safe_for_baseline_and_legacy_
             )
             migration.upgrade()
             migration.upgrade()
-            index_names = {
-                item["name"]
-                for item in __import__("sqlalchemy").inspect(connection).get_indexes(
-                    "commission_ledger"
-                )
-            }
+            index_names = database_index_names(connection, "commission_ledger")
             assert migration.INDEX_NAME in index_names
 
 
@@ -4027,12 +4022,7 @@ def test_refund_reference_migration_is_safe_for_metadata_baseline_and_legacy_sch
             assert migration.INDEX_NAME in index_names
             migration.upgrade()  # Must not attempt to create the existing index twice.
 
-            index_names = {
-                item["name"]
-                for item in __import__("sqlalchemy").inspect(connection).get_indexes(
-                    "payment_refund"
-                )
-            }
+            index_names = database_index_names(connection, "payment_refund")
             assert migration.INDEX_NAME in index_names
 
             # Legacy databases may have the table but not the newer expression index.
@@ -4042,12 +4032,7 @@ def test_refund_reference_migration_is_safe_for_metadata_baseline_and_legacy_sch
             migration.upgrade()
             migration.upgrade()  # Re-running the revision must remain harmless.
 
-            index_names = {
-                item["name"]
-                for item in __import__("sqlalchemy").inspect(connection).get_indexes(
-                    "payment_refund"
-                )
-            }
+            index_names = database_index_names(connection, "payment_refund")
             assert migration.INDEX_NAME in index_names
 
 
@@ -4976,6 +4961,9 @@ def test_clamav_instream_response_is_interpreted_fail_closed(monkeypatch, respon
 
         def __exit__(self, *args):
             return False
+
+        def settimeout(self, timeout):
+            assert timeout == 2
 
         def sendall(self, payload):
             assert isinstance(payload, bytes)
