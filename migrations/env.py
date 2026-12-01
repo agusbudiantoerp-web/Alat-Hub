@@ -3,6 +3,7 @@ from logging.config import fileConfig
 
 from alembic import context
 from flask import current_app
+import sqlalchemy as sa
 
 config = context.config
 # Flask-Migrate points config_file_name at migrations/alembic.ini by default,
@@ -40,6 +41,15 @@ def run_migrations_offline():
 def run_migrations_online():
     connectable = get_engine()
     with connectable.connect() as connection:
+        # Alembic's default version_num is VARCHAR(32), but this project uses
+        # descriptive revision IDs longer than 32 chars. Pre-create the internal
+        # version table with sufficient width before the first revision runs.
+        version_table = sa.Table(
+            "alembic_version",
+            sa.MetaData(),
+            sa.Column("version_num", sa.String(length=128), primary_key=True),
+        )
+        version_table.create(connection, checkfirst=True)
         context.configure(
             connection=connection,
             target_metadata=target_metadata,
