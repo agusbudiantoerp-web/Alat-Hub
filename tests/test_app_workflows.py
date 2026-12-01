@@ -5631,7 +5631,10 @@ def test_admin_can_inspect_and_retry_dead_transactional_email(client, app):
         assert row.status == "pending"
         assert row.attempt_count == 0
         assert row.last_error == ""
-        assert AuditLog.query.filter_by(event="EMAIL_OUTBOX_MANUAL_RETRY", object_id=row_id).count() == 1
+        audit = AuditLog.query.filter_by(event="EMAIL_OUTBOX_MANUAL_RETRY", object_id=row_id).one()
+        assert audit.actor_user_id is not None
+        assert "Percobaan sebelumnya: 8" in audit.details
+        assert "SMTP delivery failed." in audit.details
 
 
 
