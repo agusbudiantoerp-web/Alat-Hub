@@ -466,7 +466,7 @@ def test_new_rfq_notifies_only_verified_matching_suppliers(client, app):
 
 
 def test_unverified_buyer_cannot_publish_rfq_or_expose_it_to_suppliers(client, app):
-    register(client, "buyer", "pending-buyer@company.test", "PT Pending Buyer")
+    register(client, "buyer", "pending-buyer@company.test", "PT Pending Buyer", verified=False)
     blocked = client.post("/buyer/rfq/new", data={
         "title": "Excavator 20 ton", "category": "Excavator", "quantity": "1",
         "unit": "unit", "description": "Kebutuhan proyek",
@@ -1173,7 +1173,7 @@ def test_rfq_rejects_non_finite_quantity(client, app):
 
 
 def test_admin_can_reject_pending_company_with_reason(client, app):
-    register(client, "buyer", "reject-company@company.test", "PT Reject Company")
+    register(client, "buyer", "reject-company@company.test", "PT Reject Company", verified=False)
     with app.app_context():
         user = User.query.filter_by(email="reject-company@company.test").one()
         company_id = user.company_id
@@ -3595,7 +3595,7 @@ def test_quote_cannot_be_awarded_after_supplier_verification_is_revoked(client, 
 
 
 def test_restoring_suspended_pending_company_does_not_grant_verification(client, app):
-    register(client, "supplier", "pending-restore@company.test", "PT Pending Restore")
+    register(client, "supplier", "pending-restore@company.test", "PT Pending Restore", verified=False)
     with app.app_context():
         supplier = User.query.filter_by(email="pending-restore@company.test").one()
         company_id = supplier.company_id
