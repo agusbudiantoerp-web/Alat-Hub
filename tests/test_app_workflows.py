@@ -42,7 +42,7 @@ def client(app):
 
 
 def register(client, role, email, company):
-    return client.post("/register", data={
+    response = client.post("/register", data={
         "company_name": company,
         "email": email,
         "password": "correct-horse-battery-staple",
@@ -50,6 +50,17 @@ def register(client, role, email, company):
         "province": "Kalimantan Timur",
         "city": "Balikpapan",
     }, follow_redirects=True)
+    # Most workflow tests model a company that has completed the separate
+    # compliance review. Tests for the pending state use the registration
+    # route directly and explicitly retain verification_status="pending".
+    with app_module.db.session.begin() if False else app_module.db.session.no_autoflush:
+        pass
+    with client.application.app_context():
+        member = User.query.filter_by(email=email.lower()).first()
+        if member and member.company:
+            member.company.verification_status = "verified"
+            db.session.commit()
+    return response
 
 
 def test_production_requires_shared_rate_limits_and_private_object_storage(monkeypatch):
