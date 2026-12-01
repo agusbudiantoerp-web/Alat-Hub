@@ -14,28 +14,34 @@ depends_on = None
 
 
 def upgrade():
-    op.add_column("rental_booking", sa.Column("daily_rate", sa.Numeric(18, 2), nullable=True))
-    op.add_column("rental_booking", sa.Column("mobilization_fee", sa.Numeric(18, 2), nullable=False, server_default="0"))
-    op.add_column("rental_booking", sa.Column("demobilization_fee", sa.Numeric(18, 2), nullable=False, server_default="0"))
-    op.add_column("rental_booking", sa.Column("overtime_hourly_rate", sa.Numeric(18, 2), nullable=True))
-    op.add_column("rental_booking", sa.Column("operator_included", sa.Boolean(), nullable=False, server_default=sa.false()))
-    op.add_column("rental_booking", sa.Column("fuel_included", sa.Boolean(), nullable=False, server_default=sa.false()))
-    op.add_column("rental_booking", sa.Column("contract_terms", sa.String(length=2000), nullable=False, server_default=""))
-    op.add_column("rental_booking", sa.Column("handover_notes", sa.String(length=1500), nullable=False, server_default=""))
-    op.add_column("rental_booking", sa.Column("handover_at", sa.DateTime(timezone=True), nullable=True))
-    op.add_column("rental_booking", sa.Column("return_notes", sa.String(length=1500), nullable=False, server_default=""))
-    op.add_column("rental_booking", sa.Column("returned_at", sa.DateTime(timezone=True), nullable=True))
+    inspector = sa.inspect(op.get_bind())
+    columns = {item["name"] for item in inspector.get_columns("rental_booking")}
+    additions = (
+        ("daily_rate", sa.Numeric(18, 2), True, None),
+        ("mobilization_fee", sa.Numeric(18, 2), False, "0"),
+        ("demobilization_fee", sa.Numeric(18, 2), False, "0"),
+        ("overtime_hourly_rate", sa.Numeric(18, 2), True, None),
+        ("operator_included", sa.Boolean(), False, "false"),
+        ("fuel_included", sa.Boolean(), False, "false"),
+        ("contract_terms", sa.String(length=2000), False, ""),
+        ("handover_notes", sa.String(length=1500), False, ""),
+        ("handover_at", sa.DateTime(timezone=True), True, None),
+        ("return_notes", sa.String(length=1500), False, ""),
+        ("returned_at", sa.DateTime(timezone=True), True, None),
+    )
+    for name, type_, nullable, default in additions:
+        if name not in columns:
+            kwargs = {"nullable": nullable}
+            if default is not None:
+                kwargs["server_default"] = sa.text(repr(default)) if default in ("false", "true") else default
+            op.add_column("rental_booking", sa.Column(name, type_, **kwargs))
 
 
 def downgrade():
-    op.drop_column("rental_booking", "returned_at")
-    op.drop_column("rental_booking", "return_notes")
-    op.drop_column("rental_booking", "handover_at")
-    op.drop_column("rental_booking", "handover_notes")
-    op.drop_column("rental_booking", "contract_terms")
-    op.drop_column("rental_booking", "fuel_included")
-    op.drop_column("rental_booking", "operator_included")
-    op.drop_column("rental_booking", "overtime_hourly_rate")
-    op.drop_column("rental_booking", "demobilization_fee")
-    op.drop_column("rental_booking", "mobilization_fee")
-    op.drop_column("rental_booking", "daily_rate")
+    inspector = sa.inspect(op.get_bind())
+    columns = {item["name"] for item in inspector.get_columns("rental_booking")}
+    for name in ("returned_at", "return_notes", "handover_at", "handover_notes", "contract_terms",
+                 "fuel_included", "operator_included", "overtime_hourly_rate", "demobilization_fee",
+                 "mobilization_fee", "daily_rate"):
+        if name in columns:
+            op.drop_column("rental_booking", name)
