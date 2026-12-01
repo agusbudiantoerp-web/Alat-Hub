@@ -1140,7 +1140,7 @@ def create_app(test_config=None):
                         or not domain
                         or any(char.isspace() for char in email_input)
                         or not re.fullmatch(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+", local)
-                        or not re.fullmatch(r"(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+test", domain, re.IGNORECASE)
+                        or not re.fullmatch(r"(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+test", domain, re.IGNORECASE)
                     ):
                         raise EmailNotValidError("Invalid isolated test email")
                     email = email_input.lower()
