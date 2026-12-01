@@ -16,6 +16,23 @@ depends_on = None
 INDEX_NAME = "uq_payment_refund_transaction_reference_normalized"
 
 
+def _index_exists(bind, table_name):
+    inspector = sa.inspect(bind)
+    if INDEX_NAME in {item["name"] for item in inspector.get_indexes(table_name)}:
+        return True
+    dialect = bind.dialect.name
+    if dialect == "sqlite":
+        return bind.execute(sa.text(
+            "SELECT 1 FROM sqlite_master WHERE type='index' AND name=:name"
+        ), {"name": INDEX_NAME}).first() is not None
+    if dialect == "postgresql":
+        return bind.execute(sa.text(
+            "SELECT 1 FROM pg_indexes WHERE schemaname = current_schema() AND indexname=:name"
+        ), {"name": INDEX_NAME}).first() is not None
+    return False
+
+
+
 def upgrade():
     bind = op.get_bind()
     inspector = sa.inspect(bind)
@@ -27,10 +44,7 @@ def upgrade():
     # The metadata baseline creates current-model indexes on a fresh database.
     # On a legacy database the table may exist without this newer expression index.
     # Inspect first so both paths are safe and repeatable.
-    existing_indexes = {
-        item["name"] for item in inspector.get_indexes("payment_refund")
-    }
-    if INDEX_NAME in existing_indexes:
+    if _index_exists(bind, "payment_refund"):
         return
 
     duplicates = bind.execute(sa.text("""
