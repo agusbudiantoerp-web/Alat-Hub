@@ -41,7 +41,7 @@ def client(app):
     return app.test_client()
 
 
-def register(client, role, email, company):
+def register(client, role, email, company, *, verified=True):
     response = client.post("/register", data={
         "company_name": company,
         "email": email,
@@ -50,14 +50,14 @@ def register(client, role, email, company):
         "province": "Kalimantan Timur",
         "city": "Balikpapan",
     }, follow_redirects=True)
-    # Most workflow tests model a company that has completed the separate
-    # compliance review. Tests for the pending state use the registration
-    # route directly and explicitly retain verification_status="pending".
-    with client.application.app_context():
-        member = User.query.filter_by(email=email.lower()).first()
-        if member and member.company:
-            member.company.verification_status = "verified"
-            db.session.commit()
+    # Workflow scenarios opt into an already-reviewed tenant. Registration
+    # and compliance-gate tests pass verified=False to preserve pending state.
+    if verified:
+        with client.application.app_context():
+            member = User.query.filter_by(email=email.lower()).first()
+            if member and member.company:
+                member.company.verification_status = "verified"
+                db.session.commit()
     return response
 
 
@@ -6629,7 +6629,7 @@ def test_admin_company_verification_queue_is_paginated_and_only_shows_pending(cl
 
 
 def test_company_verification_requires_admin_and_pending_status(client, app):
-    register(client, "supplier", "verification-gate@company.test", "PT Verification Gate")
+    register(client, "supplier", "verification-gate@company.test", "PT Verification Gate", verified=False)
     with app.app_context():
         supplier = User.query.filter_by(email="verification-gate@company.test").one()
         company_id = supplier.company_id
@@ -6664,7 +6664,7 @@ def test_company_verification_requires_admin_and_pending_status(client, app):
 
 
 def test_unverified_company_dashboards_explain_verification_gate(client, app):
-    register(client, "buyer", "pending-dashboard-buyer@company.test", "PT Pending Dashboard Buyer")
+    register(client, "buyer", "pending-dashboard-buyer@company.test", "PT Pending Dashboard Buyer", verified=False)
     with app.app_context():
         buyer = User.query.filter_by(email="pending-dashboard-buyer@company.test").one()
         assert buyer.company.verification_status == "pending"
@@ -6675,7 +6675,7 @@ def test_unverified_company_dashboards_explain_verification_gate(client, app):
     assert client.get("/buyer/rfq/new").status_code == 403
 
     client.post("/logout")
-    register(client, "supplier", "pending-dashboard-supplier@company.test", "PT Pending Dashboard Supplier")
+    register(client, "supplier", "pending-dashboard-supplier@company.test", "PT Pending Dashboard Supplier", verified=False)
     with app.app_context():
         supplier = User.query.filter_by(email="pending-dashboard-supplier@company.test").one()
         assert supplier.company.verification_status == "pending"
@@ -7757,7 +7757,7 @@ def test_stock_reserved_spare_part_order_cannot_complete_without_delivery_and_re
 
 
 def test_admin_dashboard_displays_company_verification_decision_provenance(client, app):
-    register(client, "buyer", "provenance@company.test", "PT Provenance")
+    register(client, "buyer", "provenance@company.test", "PT Provenance", verified=False)
     with app.app_context():
         company_id = User.query.filter_by(email="provenance@company.test").one().company_id
     admin_client = app.test_client()
@@ -7779,7 +7779,7 @@ def test_admin_dashboard_displays_company_verification_decision_provenance(clien
 
 
 def test_company_restore_preserves_rejected_compliance_state_and_member_lock(client, app):
-    register(client, "supplier", "rejected-restore@company.test", "PT Rejected Restore")
+    register(client, "supplier", "rejected-restore@company.test", "PT Rejected Restore", verified=False)
     with app.app_context():
         member = User.query.filter_by(email="rejected-restore@company.test").one()
         company_id = member.company_id
