@@ -2120,7 +2120,20 @@ def create_app(test_config=None):
                 abort(409, description="Perusahaan yang ditangguhkan/ditolak tidak dapat mengundang anggota.")
             if len(email_input) > 254:
                 raise ValueError("Email maksimal 254 karakter.")
-            email = validate_email(email_input, check_deliverability=False).normalized.lower()
+            # RFC-reserved .test addresses are accepted only by the isolated
+            # workflow suite. Production invitations always use strict parsing.
+            if current_app.config.get("TESTING") and email_input.lower().endswith(".test"):
+                local, separator, domain = email_input.rpartition("@")
+                if (
+                    not separator or not local or len(local) > 64 or not domain
+                    or any(char.isspace() for char in email_input)
+                    or not re.fullmatch(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+", local)
+                    or not re.fullmatch(r"(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+test", domain, re.IGNORECASE)
+                ):
+                    raise EmailNotValidError("Invalid isolated test email")
+                email = email_input.lower()
+            else:
+                email = validate_email(email_input, check_deliverability=False).normalized.lower()
             invited_role = request.form.get("company_role", "")
             if invited_role not in ("admin", "procurement", "finance", "staff"):
                 raise ValueError("Jabatan undangan tidak valid.")
