@@ -4564,13 +4564,16 @@ def create_app(test_config=None):
         row = EmailOutbox.query.filter_by(id=email_id).with_for_update().populate_existing().first_or_404()
         if row.status != "dead":
             abort(409, description="Hanya email berstatus dead yang dapat dimasukkan ulang secara manual.")
+        previous_attempt_count = row.attempt_count
+        previous_error = row.last_error or "tidak ada"
         row.status = "pending"
         row.attempt_count = 0
         row.next_attempt_at = utcnow()
         row.last_error = ""
         db.session.add(AuditLog(actor_user_id=current_user.id, event="EMAIL_OUTBOX_MANUAL_RETRY",
             object_type="email_outbox", object_id=row.id,
-            details=f"Email antrean untuk {row.recipient_email} dimasukkan ulang oleh admin."))
+            details=(f"Email antrean untuk {row.recipient_email} dimasukkan ulang oleh admin. "
+                f"Percobaan sebelumnya: {previous_attempt_count}; catatan terakhir: {previous_error}.")))
         db.session.commit()
         flash("Email dimasukkan kembali ke antrean. Worker akan memprosesnya pada siklus berikutnya.")
         return redirect(url_for("admin_email_outbox", status="pending"))
