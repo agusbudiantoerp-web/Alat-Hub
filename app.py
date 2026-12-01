@@ -1007,6 +1007,7 @@ label{font-weight:600}.pill{font-size:12px;background:#eaf2fa;padding:4px 8px;bo
 
 def page(title, body, **context):
     context.setdefault("today", date.today().isoformat())
+    context.setdefault("quote_items_subtotal", quote_items_subtotal)
     inner = render_template_string(body, **context)
     unread_notifications = 0
     if current_user.is_authenticated:
