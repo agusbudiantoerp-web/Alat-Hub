@@ -1,10 +1,14 @@
+import os
 from logging.config import fileConfig
 
 from alembic import context
 from flask import current_app
 
 config = context.config
-if config.config_file_name is not None:
+# Flask-Migrate points config_file_name at migrations/alembic.ini by default,
+# but this repository intentionally keeps its Alembic configuration in code.
+# Only load logging configuration when an ini file is actually present.
+if config.config_file_name and os.path.isfile(config.config_file_name):
     fileConfig(config.config_file_name)
 
 target_metadata = current_app.extensions["migrate"].db.metadata
