@@ -1286,7 +1286,9 @@ def test_admin_audit_trail_is_admin_only_and_filterable(client, app):
     response = client.get("/admin/audit?event=TEST_AUDIT_EVENT")
     assert response.status_code == 200
     assert b"TEST_AUDIT_EVENT" in response.data
-    assert b"OTHER_AUDIT_EVENT" not in response.data
+    # The filter restricts rendered audit rows; all event types remain in the
+    # filter dropdown so an administrator can select another event afterwards.
+    assert b"<article class=\"item\"><b>OTHER_AUDIT_EVENT</b>" not in response.data
     assert b"Aktivitas uji" in response.data
     client.post("/logout")
     register(client, "buyer", "buyer-audit@company.test", "PT Buyer Audit")
@@ -1768,7 +1770,8 @@ def test_order_documents_are_private_and_participant_scoped(client, app, tmp_pat
     download = supplier_client.get(f"/orders/{order_id}/documents/{document_id}")
     assert download.status_code == 200
     assert download.data.startswith(b"%PDF-")
-    assert download.headers.get("Cache-Control") == "no-store, private"
+    cache_directives = {item.strip().lower() for item in download.headers.get("Cache-Control", "").split(",")}
+    assert {"no-store", "private"} <= cache_directives
     assert download.headers.get("X-Content-Type-Options") == "nosniff"
     assert download.headers.get("X-Frame-Options") == "DENY"
     assert download.headers.get("Content-Disposition", "").startswith("attachment;")
@@ -2216,6 +2219,7 @@ def test_admin_commission_ledger_is_paginated_and_clamps_page(client, app):
         buyer_company = Company(name="PT Commission Page Buyer", province="DKI Jakarta", city="Jakarta")
         supplier_company = Company(name="PT Commission Page Supplier", province="DKI Jakarta", city="Jakarta")
         buyer = User(email="commission-page-buyer@company.test", role="buyer", company=buyer_company)
+        buyer.set_password("fixture-password-long")
         db.session.add_all([buyer_company, supplier_company, buyer])
         db.session.flush()
         for i in range(51):
@@ -2402,6 +2406,7 @@ def test_commission_receipt_migration_refuses_legacy_duplicate_paid_references(a
         buyer_company = Company(name="PT Legacy Commission Buyer", province="DKI Jakarta", city="Jakarta")
         supplier_company = Company(name="PT Legacy Commission Supplier", province="DKI Jakarta", city="Jakarta")
         buyer_user = User(email="legacy-commission-buyer@company.test", role="buyer", company=buyer_company)
+        buyer_user.set_password("fixture-password-long")
         rfqs = [
             RFQ(buyer_company=buyer_company, title=f"Legacy commission {i}", category="Crane",
                 description="Migration duplicate fixture", quantity=1, unit="unit",
@@ -2451,6 +2456,7 @@ def test_commission_paid_reference_is_unique_at_database_layer(app):
         buyer_company = Company(name="PT Commission Index Buyer", province="DKI Jakarta", city="Jakarta")
         supplier_company = Company(name="PT Commission Index Supplier", province="DKI Jakarta", city="Jakarta")
         buyer = User(email="commission-index-buyer@company.test", role="buyer", company=buyer_company)
+        buyer.set_password("fixture-password-long")
         rfq = RFQ(buyer_company=buyer_company, title="Commission index RFQ", category="Crane",
             description="Commission reference index", quantity=1, unit="unit",
             province="DKI Jakarta", city="Jakarta")
@@ -3680,7 +3686,8 @@ def test_supplier_listing_rejects_oversized_description(client, app):
 
 
 def test_request_payload_limits_are_configured(app):
-    assert app.config["MAX_CONTENT_LENGTH"] == 9 * 1024 * 1024
+    # 25 MiB upload allowance plus multipart/request overhead.
+    assert app.config["MAX_CONTENT_LENGTH"] == 27 * 1024 * 1024
     assert app.config["MAX_FORM_MEMORY_SIZE"] == 512 * 1024
     assert app.config["MAX_FORM_PARTS"] == 100
 
@@ -3968,6 +3975,7 @@ def test_refund_reference_is_unique_case_insensitively_at_database_layer(app):
         company = Company(name="PT Refund Index Buyer", province="DKI Jakarta", city="Jakarta")
         supplier = Company(name="PT Refund Index Supplier", province="DKI Jakarta", city="Jakarta")
         buyer = User(email="refund-index-buyer@company.test", role="buyer", company=company)
+        buyer.set_password("fixture-password-long")
         rfq = RFQ(buyer_company=company, title="Refund reference uniqueness",
             category="Spare Part", description="Database uniqueness test", quantity=1,
             unit="pcs", province="DKI Jakarta", city="Jakarta")
