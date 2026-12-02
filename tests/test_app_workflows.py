@@ -619,6 +619,10 @@ def test_accepting_quote_creates_single_order(client, app):
             province="Kalimantan Timur", city="Balikpapan")
         db.session.add_all([supplier_company, rfq])
         db.session.flush()
+        listing = Listing(company_id=supplier_company.id, title="Excavator 20 ton aktif",
+            listing_type="rental", category="Excavator", description="Listing aktif untuk RFQ",
+            province="Kalimantan Timur", city="Balikpapan", status="published")
+        db.session.add(listing)
         quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
             unit_price=1000000, lead_time="3 hari", valid_until=date.today()+timedelta(days=7))
         db.session.add(quote)
@@ -692,6 +696,14 @@ def test_only_one_competing_quote_can_be_awarded_for_an_rfq(client, app):
             city="Balikpapan", verification_status="verified")
         db.session.add_all([rfq, supplier_a, supplier_b])
         db.session.flush()
+        db.session.add_all([
+            Listing(company_id=supplier_a.id, title="Excavator supplier A",
+                listing_type="rental", category="Excavator", description="Listing A",
+                province="Kalimantan Timur", city="Balikpapan", status="published"),
+            Listing(company_id=supplier_b.id, title="Excavator supplier B",
+                listing_type="rental", category="Excavator", description="Listing B",
+                province="Kalimantan Timur", city="Balikpapan", status="published"),
+        ])
         quote_a = Quote(rfq_id=rfq.id, supplier_company_id=supplier_a.id,
             unit_price=1000000, lead_time="3 hari", valid_until=date.today()+timedelta(days=7))
         quote_b = Quote(rfq_id=rfq.id, supplier_company_id=supplier_b.id,
