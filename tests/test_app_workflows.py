@@ -2817,16 +2817,15 @@ def test_admin_dispute_queue_filters_by_age_and_status_and_is_private(client, ap
     })
     all_active = admin_client.get("/admin/disputes?status=all")
     assert all_active.status_code == 200
-    assert b"Recent dispute fixture" in all_active.data
-    # The first page is newest-first; the four-day-old dispute falls on page two.
-
+    # Operational queue intentionally prioritizes oldest cases first.
+    assert b"Older dispute fixture" in all_active.data
     assert b"Prioritas tinggi" in all_active.data
     assert b"53 sengketa aktif sesuai filter" in all_active.data
     assert b"Halaman 1 dari 2" in all_active.data
     page_two = admin_client.get("/admin/disputes?status=all&page=2")
     assert page_two.status_code == 200
     assert b"Halaman 2 dari 2" in page_two.data
-    assert b"Older dispute fixture" in page_two.data
+    assert b"Recent dispute fixture" in page_two.data
     assert b"Paged dispute 01" in page_two.data
     assert b"status=all" in page_two.data
 
@@ -3375,14 +3374,6 @@ def test_order_delivery_and_buyer_goods_receipt_are_tracked(client, app):
         assert AuditLog.query.filter_by(
             event="ORDER_DELIVERY_DETAILS_UPDATED", object_id=order_id).count() == 1
 
-    rejected_status_note = supplier_client.post(
-        f"/orders/{order_id}/deliveries/{delivery_id}/status",
-        data={"status": "in_transit", "note": "Hubungi procurement@example.com"},
-    )
-    assert rejected_status_note.status_code == 302
-    with app.app_context():
-        assert OrderDelivery.query.filter_by(id=delivery_id).one().status == "prepared"
-
     # A prepared shipment may be recorded before payment, but physical
     # dispatch must wait for admin verification of the buyer's funds.
     unpaid_dispatch = supplier_client.post(
@@ -3397,6 +3388,16 @@ def test_order_delivery_and_buyer_goods_receipt_are_tracked(client, app):
             amount=2500000, method="bank_transfer_manual",
             transaction_reference="DELIVERY-VERIFIED-PAYMENT", status="verified"))
         db.session.commit()
+
+    # Once the payment gate is satisfied, unsafe contact text is rejected
+    # without changing the delivery state.
+    rejected_status_note = supplier_client.post(
+        f"/orders/{order_id}/deliveries/{delivery_id}/status",
+        data={"status": "in_transit", "note": "Hubungi procurement@example.com"},
+    )
+    assert rejected_status_note.status_code == 302
+    with app.app_context():
+        assert OrderDelivery.query.filter_by(id=delivery_id).one().status == "prepared"
 
     dispatched = supplier_client.post(
         f"/orders/{order_id}/deliveries/{delivery_id}/status",
@@ -3578,10 +3579,17 @@ def test_warranty_claim_requires_buyer_supplier_workflow_and_records_history(cli
         "email": "warranty-buyer-staff@company.test",
         "password": "buyer-staff-password-long",
     })
-    assert staff_client.post(f"/orders/{order_id}/warranty", data={
+    staff_attempt = staff_client.post(f"/orders/{order_id}/warranty", data={
         "action": "buyer_confirm_resolution", "claim_id": str(claim_id),
         "resolution": "Staff mencoba menyelesaikan klaim.",
-    }).status_code == 403
+    })
+    # Unauthorized workflow actions are redirected by the shared role guard.
+    assert staff_attempt.status_code == 302
+    with app.app_context():
+        assert db.session.get(WarrantyClaim, claim_id).status == "approved"
+        assert WarrantyClaimEvent.query.filter_by(
+            claim_id=claim_id, actor_user_id=User.query.filter_by(
+                email="warranty-buyer-staff@company.test").one().id).count() == 0
 
     resolved = client.post(f"/orders/{order_id}/warranty", data={
         "action": "buyer_confirm_resolution", "claim_id": str(claim_id),
@@ -5245,7 +5253,13 @@ def test_rental_booking_request_confirmation_and_capacity_conflict(client, app):
     client.post("/login", data={"email":"rental-supplier@company.test","password":"correct-horse-battery-staple"})
     accepted = client.post(f"/supplier/rentals/{booking_id}/decision", data={"decision":"confirm", "daily_rate":"2500000", "pricing_period":"weekly", "mobilization_fee":"1500000", "demobilization_fee":"1000000", "overtime_hourly_rate":"150000", "operator_included":"yes", "fuel_included":"yes", "contract_terms":"10 jam kerja per hari; solar termasuk; mobilisasi sesuai lokasi proyek."})
     assert accepted.status_code == 302
-    buyer_summary = client.get("/rental-bookings")
+    buyer_client = app.test_client()
+    buyer_login = buyer_client.post("/login", data={
+        "email": "rental-buyer1@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    assert buyer_login.status_code == 302
+    buyer_summary = buyer_client.get("/rental-bookings")
     assert buyer_summary.status_code == 200
     assert b"Ditagihkan 1 periode" in buyer_summary.data
     assert b"5000000" in buyer_summary.data
