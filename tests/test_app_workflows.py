@@ -7,7 +7,7 @@ import os
 import pytest
 import app as app_module
 
-from app import AuditLog, CommissionLedger, Company, CompanyInvitation, CompanyServiceArea, DeliveryEvidence, Dispute, DisputeMessage, GoodsReceipt, Listing, ListingPhoto, Notification, Order, OrderDelivery, OrderDeliveryEvent, OrderDocument, OrderInvoice, OrderInventoryReservation, OrderItem, OrderMessage, OrderUpdate, EmailOutbox, PasswordResetToken, InventoryAdjustment, PaymentGatewayEvent, PaymentRecord, PaymentRefund, PlatformSetting, Quote, QuoteItem, RentalBooking, RentalEvidence, RFQ, RFQItem, RFQInvitation, User, WarrantyClaim, WarrantyClaimEvent, create_app, db
+from app import AuditLog, CommissionLedger, Company, CompanyInvitation, CompanyServiceArea, DeliveryEvidence, Dispute, DisputeMessage, GoodsReceipt, Listing, ListingPhoto, Notification, Order, OrderDelivery, OrderDeliveryEvent, OrderDocument, OrderInvoice, OrderInventoryReservation, OrderItem, OrderMessage, OrderUpdate, OrderReview, OrderReviewReport, EmailOutbox, PasswordResetToken, InventoryAdjustment, PaymentGatewayEvent, PaymentRecord, PaymentRefund, PlatformSetting, Quote, QuoteItem, RentalBooking, RentalEvidence, RFQ, RFQItem, RFQInvitation, User, WarrantyClaim, WarrantyClaimEvent, create_app, db
 
 
 @pytest.fixture()
@@ -8062,3 +8062,113 @@ def test_transactional_email_worker_applies_backoff_and_dead_letter_limit(
             assert retry_at <= before + timedelta(minutes=expected_delay_minutes + 1)
         else:
             assert retry_at <= before
+
+
+def _seed_completed_review_order(app, buyer_email="review-buyer@company.test"):
+    with app.app_context():
+        buyer = User.query.filter_by(email=buyer_email).one()
+        supplier_company = Company(name="PT Review Supplier", province="Kalimantan Timur",
+            city="Balikpapan", verification_status="verified")
+        supplier = User(email="review-supplier@company.test", role="supplier",
+            company=supplier_company)
+        supplier.set_password("correct-horse-battery-staple")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Completed review RFQ",
+            category="Excavator", description="Order completed for review tests",
+            quantity=1, unit="unit", province="Kalimantan Timur", city="Balikpapan",
+            status="awarded")
+        db.session.add_all([supplier_company, supplier, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=2500000, lead_time="3 hari",
+            valid_until=date.today()+timedelta(days=14), status="accepted")
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer.company_id, supplier_company_id=supplier_company.id,
+            status="completed")
+        db.session.add(order)
+        db.session.commit()
+        return order.id, supplier_company.id
+
+
+def test_completed_order_reviews_are_tenant_scoped_and_blind_until_both_submit(client, app):
+    register(client, "buyer", "review-buyer@company.test", "PT Review Buyer")
+    order_id, supplier_company_id = _seed_completed_review_order(app)
+    response = client.post(f"/orders/{order_id}/reviews", data={
+        "rating": "5", "body": "Spesifikasi sesuai dan komunikasi jelas."
+    })
+    assert response.status_code == 302
+    with app.app_context():
+        review = OrderReview.query.filter_by(order_id=order_id).one()
+        assert review.rating == 5
+        assert review.status == "submitted"
+        assert review.target_company_id == supplier_company_id
+        assert OrderReview.query.filter_by(order_id=order_id).count() == 1
+    # The buyer's own submission is visible, but the supplier's view remains
+    # blind until the supplier submits or the disclosure window expires.
+    buyer_view = client.get(f"/orders/{order_id}/reviews")
+    assert buyer_view.status_code == 200
+    assert b"5/5" in buyer_view.data
+
+    supplier_client = app.test_client()
+    supplier_client.post("/login", data={"email": "review-supplier@company.test",
+        "password": "correct-horse-battery-staple"})
+    hidden_view = supplier_client.get(f"/orders/{order_id}/reviews")
+    assert hidden_view.status_code == 200
+    assert b"Spesifikasi sesuai" not in hidden_view.data
+    supplier_submit = supplier_client.post(f"/orders/{order_id}/reviews", data={
+        "rating": "4", "body": "Pelaksanaan baik."
+    })
+    assert supplier_submit.status_code == 302
+    buyer_after = client.get(f"/orders/{order_id}/reviews")
+    assert b"Pelaksanaan baik." in buyer_after.data
+
+
+def test_order_review_rejects_incomplete_order_duplicate_and_outsider(client, app):
+    register(client, "buyer", "review-buyer@company.test", "PT Review Buyer")
+    order_id, _supplier_company_id = _seed_completed_review_order(app)
+    with app.app_context():
+        db.session.get(Order, order_id).status = "in_progress"
+        db.session.commit()
+    incomplete = client.post(f"/orders/{order_id}/reviews", data={"rating": "5", "body": ""})
+    assert incomplete.status_code == 409
+    with app.app_context():
+        db.session.get(Order, order_id).status = "completed"
+        db.session.commit()
+    first = client.post(f"/orders/{order_id}/reviews", data={"rating": "5", "body": ""})
+    assert first.status_code == 302
+    duplicate = client.post(f"/orders/{order_id}/reviews", data={"rating": "4", "body": "Revisi"})
+    assert duplicate.status_code == 409
+    outsider = app.test_client()
+    register(outsider, "buyer", "review-outsider@company.test", "PT Review Outsider")
+    denied = outsider.get(f"/orders/{order_id}/reviews")
+    assert denied.status_code == 404
+
+
+def test_order_review_report_and_admin_moderation_are_audited(client, app):
+    register(client, "buyer", "review-buyer@company.test", "PT Review Buyer")
+    order_id, _supplier_company_id = _seed_completed_review_order(app)
+    client.post(f"/orders/{order_id}/reviews", data={"rating": "2", "body": "Perlu perbaikan."})
+    with app.app_context():
+        review_id = OrderReview.query.filter_by(order_id=order_id).one().id
+    supplier_client = app.test_client()
+    supplier_client.post("/login", data={"email": "review-supplier@company.test",
+        "password": "correct-horse-battery-staple"})
+    report = supplier_client.post(f"/orders/{order_id}/reviews/{review_id}/report",
+        data={"reason": "Ulasan perlu diverifikasi."})
+    assert report.status_code == 302
+    admin = app.test_client()
+    admin.post("/login", data={"email": "admin@alathub.test",
+        "password": "admin-password-very-long"})
+    review_page = admin.get(f"/admin/order-reviews/{review_id}/moderation")
+    assert review_page.status_code == 200
+    hidden = admin.post(f"/admin/order-reviews/{review_id}/moderation",
+        data={"action": "hide", "reason": "Menunggu pemeriksaan substansi."})
+    assert hidden.status_code == 302
+    with app.app_context():
+        review = db.session.get(OrderReview, review_id)
+        assert review.status == "hidden"
+        assert review.moderated_by_user_id is not None
+        assert OrderReviewReport.query.filter_by(review_id=review_id, status="resolved").count() == 1
+        assert AuditLog.query.filter_by(event="ORDER_REVIEW_HIDE", object_id=review_id).count() == 1
+
