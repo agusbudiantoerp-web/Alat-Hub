@@ -1173,7 +1173,10 @@ def test_notifications_are_created_and_scoped_to_recipient(client, app):
         rfq = RFQ(buyer_company_id=buyer.company_id, title="Sewa excavator",
             category="Excavator", description="Unit 20 ton", quantity=1, unit="unit",
             province="Kalimantan Timur", city="Balikpapan")
-        db.session.add_all([supplier_company, rfq])
+        listing = Listing(company=supplier_company, listing_type="equipment",
+            title="Excavator 20 ton", category="Excavator", description="Rental excavator",
+            province="Kalimantan Timur", city="Balikpapan", status="published")
+        db.session.add_all([supplier_company, rfq, listing])
         db.session.flush()
         quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
             unit_price=1500000, lead_time="3 hari", valid_until=date.today()+timedelta(days=5))
@@ -3251,7 +3254,10 @@ def test_awarded_rfq_messages_are_restricted_to_winning_supplier(client, app):
         rfq = RFQ(buyer_company_id=buyer.company_id, title="Pengadaan dump truck",
             category="Dump Truck", description="Kebutuhan armada proyek", quantity=2, unit="unit",
             province="Kalimantan Timur", city="Balikpapan")
-        db.session.add_all([winning_supplier, losing_supplier, rfq])
+        winner_listing = Listing(company=winning_supplier, listing_type="equipment",
+            title="Dump truck 10 roda", category="Dump Truck", description="Armada dump truck",
+            province="Kalimantan Timur", city="Balikpapan", status="published")
+        db.session.add_all([winning_supplier, losing_supplier, rfq, winner_listing])
         db.session.flush()
         winning_quote = Quote(rfq_id=rfq.id, supplier_company_id=winning_supplier.id,
             unit_price=500000000, lead_time="14 hari", valid_until=date.today()+timedelta(days=7))
