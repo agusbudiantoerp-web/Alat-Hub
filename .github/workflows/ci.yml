@@ -70,14 +70,28 @@ jobs:
           python -m compileall -q app.py wsgi.py services tests scripts
           sh -n scripts/hostinger_preflight.sh scripts/mail_worker.sh deploy/entrypoint.sh
       - name: Run application workflow tests on SQLite
+        id: sqlite_tests
+        continue-on-error: true
         env:
           SECRET_KEY: ci-only-secret
           DATABASE_URL: sqlite:///ci-tests.db
           ALATHUB_TEST_DATABASE_URL: sqlite:///ci-tests.db
         run: python -m pytest -q
       - name: Run application workflow tests on PostgreSQL
+        id: postgres_tests
+        if: always()
         env:
           SECRET_KEY: ci-only-secret
           DATABASE_URL: postgresql+psycopg://alathub_ci:ci-only-password@localhost:5432/alathub_ci
           ALATHUB_TEST_DATABASE_URL: postgresql+psycopg://alathub_ci:ci-only-password@localhost:5432/alathub_ci
         run: python -m pytest -q
+
+      - name: Enforce both database test results
+        if: always()
+        env:
+          SQLITE_RESULT: ${{ steps.sqlite_tests.outcome }}
+          POSTGRES_RESULT: ${{ steps.postgres_tests.outcome }}
+        run: |
+          echo "SQLite workflow tests: $SQLITE_RESULT"
+          echo "PostgreSQL workflow tests: $POSTGRES_RESULT"
+          test "$SQLITE_RESULT" = "success" && test "$POSTGRES_RESULT" = "success"
