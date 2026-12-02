@@ -75,10 +75,25 @@ def register(client, role, email, company, *, verified=True):
         "province": "Kalimantan Timur",
         "city": "Balikpapan",
     }, follow_redirects=True)
-    if prior_session:
-        with client.session_transaction() as session:
-            session.clear()
-            session.update(prior_session)
+    prior_user_id = prior_session.get("_user_id")
+    if prior_user_id:
+        # Re-authenticate the fixture actor through Flask-Login after account
+        # registration. A raw session restore is not reliable when registration
+        # rotates the session/cookie in newer Flask/Werkzeug combinations.
+        with client.application.app_context():
+            prior_user = db.session.get(User, int(prior_user_id))
+            prior_email = prior_user.email if prior_user else None
+            prior_role = prior_user.role if prior_user else None
+        if prior_email:
+            prior_password = (
+                "admin-password-very-long"
+                if prior_role == "admin"
+                else "correct-horse-battery-staple"
+            )
+            client.post("/login", data={
+                "email": prior_email,
+                "password": prior_password,
+            }, follow_redirects=False)
     # Workflow scenarios opt into an already-reviewed tenant. Registration
     # and compliance-gate tests pass verified=False to preserve pending state.
     if verified:
