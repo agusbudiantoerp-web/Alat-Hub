@@ -4189,6 +4189,24 @@ def create_app(test_config=None):
             abort(403, description="Perusahaan tidak dapat melaporkan ulasannya sendiri.")
         if review.status in ("hidden", "removed"):
             abort(409, description="Ulasan ini sudah tidak ditampilkan.")
+        if review.target_company_id != current_user.company_id:
+            abort(404)
+        # Enforce blind-disclosure policy at the endpoint as well as in the UI.
+        # A participant must not be able to report (and thereby confirm the
+        # existence of) a peer review before it has become visible to them.
+        peer_review = OrderReview.query.filter_by(
+            order_id=order.id,
+            reviewer_company_id=current_user.company_id,
+            target_company_id=review.reviewer_company_id,
+        ).first()
+        mutual_disclosure = (
+            review.status in ("submitted", "published")
+            and peer_review is not None
+            and peer_review.status in ("submitted", "published")
+        )
+        disclosure_expired = not is_future_utc(review.submitted_at + timedelta(days=14))
+        if review.status != "published" and not mutual_disclosure and not disclosure_expired:
+            abort(404)
         try:
             reason = bounded_platform_text(request.form.get("reason"), "Alasan laporan", 500, required=True)
         except ValueError as exc:
