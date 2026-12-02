@@ -4121,7 +4121,7 @@ def create_app(test_config=None):
             reviewer_company_id=target_company_id, target_company_id=reviewer_company_id).first()
         cutoff = utcnow() - timedelta(days=14)
         disclosed = []
-        for item in OrderReview.query.filter_by(order_id=order.id, status.in_(("submitted", "published"))).all():
+        for item in OrderReview.query.filter(OrderReview.order_id == order.id, OrderReview.status.in_(("submitted", "published"))).all():
             if item.status == "published" or not is_future_utc(item.submitted_at + timedelta(days=14)) or peer_review is not None:
                 disclosed.append(item)
         can_review = (order.status == "completed" and own_review is None
@@ -4164,6 +4164,7 @@ def create_app(test_config=None):
         report = OrderReviewReport(review_id=review.id, reporter_user_id=current_user.id,
             reporter_company_id=current_user.company_id, reason=reason)
         db.session.add(report)
+        db.session.flush()
         db.session.add(AuditLog(actor_user_id=current_user.id, event="ORDER_REVIEW_REPORTED",
             object_type="order_review", object_id=review.id, details=f"Report #{report.id}; order #{order.id}"))
         notify_admins("Laporan ulasan transaksi", f"Ulasan order #{order.id} dilaporkan dan menunggu pemeriksaan.",
