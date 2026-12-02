@@ -130,3 +130,32 @@ def test_buyer_can_cancel_future_site_visit_and_supplier_sees_status(site_visit_
     assert b"cancelled" in page.data
     assert client.post(f"/supplier/site-visits/{visit_id}/decision",
         data={"decision":"accepted"}).status_code == 409
+
+def test_supplier_cannot_respond_to_past_site_visit(site_visit_context):
+    app, client, ids = site_visit_context
+    buyer_id, supplier_id, _outsider_id, rfq_id = ids
+    with app.app_context():
+        from datetime import datetime, timezone
+        visit = RFQSiteVisit(
+            rfq_id=rfq_id,
+            buyer_company_id=buyer_id,
+            supplier_company_id=supplier_id,
+            requested_by_user_id=User.query.filter_by(
+                email="buyer-visit@test.invalid"
+            ).one().id,
+            visit_at=datetime.now(timezone.utc) - timedelta(days=1),
+            location="Past project site",
+            agenda="",
+            status="requested",
+        )
+        db.session.add(visit)
+        db.session.commit()
+        visit_id = visit.id
+    login(client, "supplier-visit@test.invalid")
+    response = client.post(
+        "/supplier/site-visits/" + str(visit_id) + "/decision",
+        data={"decision": "accepted", "response": "Too late"},
+    )
+    assert response.status_code == 409
+    with app.app_context():
+        assert db.session.get(RFQSiteVisit, visit_id).status == "requested"
