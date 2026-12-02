@@ -3261,7 +3261,8 @@ def create_app(test_config=None):
         <textarea name="response" maxlength="1000"></textarea><button name="decision" value="accepted">Konfirmasi</button>
         <button class="secondary" name="decision" value="declined">Tolak</button></form>{% endif %}
         </article>{% else %}<p>Belum ada jadwal kunjungan.</p>{% endfor %}</section>""",
-            rfq=rfq, rows=rows, suppliers=suppliers, is_buyer=is_buyer, is_supplier=is_supplier)
+            rfq=rfq, rows=rows, suppliers=suppliers, is_buyer=is_buyer, is_supplier=is_supplier,
+            utcnow=utcnow)
 
     @app.post("/buyer/site-visits/<int:visit_id>/cancel")
     @role_required("buyer")
