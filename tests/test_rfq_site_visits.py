@@ -103,3 +103,27 @@ def test_site_visit_access_and_decision_are_company_scoped(site_visit_context):
         "location": "Other", "agenda": "",
     })
     assert invalid.status_code == 404
+
+
+def test_buyer_can_cancel_future_site_visit_and_supplier_sees_status(site_visit_context):
+    app, client, ids = site_visit_context
+    buyer_id, supplier_id, outsider_id, rfq_id = ids
+    login(client, "buyer-visit@test.invalid")
+    client.post(f"/rfq/{rfq_id}/site-visits", data={
+        "supplier_company_id": str(supplier_id),
+        "visit_at": (date.today()+timedelta(days=4)).isoformat()+"T09:00",
+        "location": "Project site", "agenda": "",
+    })
+    with app.app_context():
+        visit_id = RFQSiteVisit.query.one().id
+    response = client.post(f"/buyer/site-visits/{visit_id}/cancel")
+    assert response.status_code == 302
+    with app.app_context():
+        assert db.session.get(RFQSiteVisit, visit_id).status == "cancelled"
+    client.post("/logout")
+    login(client, "supplier-visit@test.invalid")
+    page = client.get(f"/rfq/{rfq_id}/site-visits")
+    assert page.status_code == 200
+    assert b"cancelled" in page.data
+    assert client.post(f"/supplier/site-visits/{visit_id}/decision",
+        data={"decision":"accepted"}).status_code == 409
