@@ -1043,9 +1043,9 @@ def test_buyer_can_request_quote_revision_and_supplier_can_resubmit(client, app)
             city="Balikpapan", verification_status="verified")
         supplier = User(email="supplier@company.test", role="supplier", company=supplier_company)
         supplier.set_password("correct-horse-battery-staple")
-        Listing(company=supplier_company, listing_type="equipment", title="Excavator",
+        db.session.add(Listing(company=supplier_company, listing_type="equipment", title="Excavator",
             category="Excavator", description="Excavator 20 ton", province="Kalimantan Timur",
-            city="Balikpapan", status="published")
+            city="Balikpapan", status="published"))
         rfq = RFQ(buyer_company_id=buyer.company_id, title="Rental excavator",
             category="Excavator", description="Rental unit", quantity=1, unit="unit",
             province="Kalimantan Timur", city="Balikpapan")
@@ -2194,7 +2194,7 @@ def test_commission_rate_snapshot_due_and_waiver_are_audited(client, app):
         db.session.commit()
         quote_id = quote.id
 
-    accepted = client.post(f"/quotes/{quote_id}/accept", follow_redirects=True)
+    accepted = client.post(f"/buyer/quote/{quote_id}/accept", follow_redirects=True)
     assert accepted.status_code == 200
     with app.app_context():
         ledger = CommissionLedger.query.one()
