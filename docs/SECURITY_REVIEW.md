@@ -61,7 +61,7 @@
 - A source review found that the Midtrans checkout email guard was checking for literal backslash sequences instead of actual carriage-return and line-feed characters.
 - The guard now rejects CR and LF characters before any provider network request.
 - A regression test covers both CR and LF injection attempts and asserts that the provider client is not called.
-- The fix and regression test are committed; execution remains unverified until GitHub Actions allocates a runner.
+- The regression test is included in the CI-tested application snapshot; staging acceptance remains required.
 
 ### 5A. ClamAV INSTREAM protocol regression
 
@@ -74,7 +74,7 @@
 
 - Manual bank-transfer verification now has a server-side evidence gate: an admin cannot mark a `bank_transfer_manual` payment verified unless a private document classified exactly as `Bukti transfer` was uploaded by the buyer company for that same order. The admin screen warning is therefore backed by route enforcement, not only UI guidance.
 - Midtrans payment attempts now commit the AlatHub payment row and deterministic provider order ID before external network I/O. If a provider request times out after the provider may have created the transaction, a buyer retry reuses the same payment ID and provider idempotency key instead of creating a second payment attempt.
-- Regression tests cover missing manual-transfer proof and a simulated Midtrans timeout followed by a successful retry using the same persisted payment attempt. These tests are committed but remain unexecuted until Actions obtains a runner.
+- Regression tests cover missing manual-transfer proof and a simulated Midtrans timeout followed by a successful retry using the same persisted payment attempt. These tests were included in the application CI suite; staging acceptance remains required.
 - Provider timeout leaves the payment attempt pending with no redirect URL so the same attempt can be retried; operations must still monitor provider status and webhook reconciliation before any payment is treated as received.
 
 ### 6. Payment, refund, commission, and lifecycle consistency
@@ -88,7 +88,7 @@
 
 ## Current known release blockers
 
-1. **Automated CI has passed for the reviewed application commit.** GitHub Actions run [#1375](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46841484365), commit `2c16463aaddb509f140ba8a8cd72795616389ac9`, completed successfully on Python 3.11 and 3.12, including SQLite tests, PostgreSQL 16 integration tests, and migration/schema checks. The follow-up documentation commit is being checked by run [#1376](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46842895602); do not treat that run as complete until its final conclusion is successful. CI does not establish production readiness or staging acceptance.
+1. **Automated CI has passed for the reviewed application commit.** GitHub Actions run [#1375](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46841484365), commit `2c16463aaddb509f140ba8a8cd72795616389ac9`, completed successfully on Python 3.11 and 3.12, including SQLite tests, PostgreSQL 16 integration tests, and migration/schema checks. The follow-up documentation commit is being checked by run [#1376](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46842895602); run a fresh CI check for the exact release candidate SHA before deployment. CI does not establish production readiness or staging acceptance.
 2. **PostgreSQL race verification is outstanding.** Run the concurrency matrix on PostgreSQL 16 staging; SQLite does not implement equivalent row-level locking semantics.
 3. **Infrastructure is not provisioned by this repository.** Production requires PostgreSQL, shared Redis, private S3-compatible object storage, reachable ClamAV, secrets, HTTPS/domain, monitoring, backups, and a verified restore drill.
 4. **External operational services are not configured.** Email/SMS/push delivery, support ownership, incident response, and legal/privacy/retention terms need operational setup and approval.
@@ -96,7 +96,7 @@
 
 ## Required next verification
 
-- Confirm follow-up CI run #1376 for the documentation-only commit completes successfully; #1375 already passed for application commit 2c16463.
+- Confirm all checks for the exact release-candidate commit are green; run #1375 is the verified application baseline, not a substitute for checking later code changes.
 - Execute the complete buyer → supplier → admin → order → payment → fulfillment → dispute/refund workflow on PostgreSQL 16.
 - Execute adversarial cross-company and company-role tests for every sensitive read and write route, including notification targets, exports, private files, commission statements, and RFQ messages.
 - Perform dependency/security scanning and a staging restore drill.
@@ -104,7 +104,7 @@
 
 ## Decision
 
-**NO-GO for public production launch at this review point.** The source contains substantial authorization, tenant-scoping, audit, and state-transition controls, but CI execution, PostgreSQL concurrency validation, infrastructure provisioning, operational controls, and legal readiness are not yet verified.
+**NO-GO for public production launch at this review point.** The source contains substantial authorization, tenant-scoping, audit, and state-transition controls, but staging acceptance, production-like concurrency validation, infrastructure provisioning, operational controls, and legal readiness are not yet verified.
 
 
 ### Midtrans webhook state binding — 29 November 2026
@@ -123,7 +123,7 @@
 - Status lookup responses must be JSON objects whose `order_id` exactly matches the requested provider transaction.
 - Regression tests cover cross-environment URLs, nonstandard ports, userinfo, fragments, and non-object JSON responses.
 - Implementation commits: `5cb06a26bb9417b995aaa41db8175e30447d90c5`, `6d7f676a11eb11620ba7ea85619fdeef545eab65`; tests: `51ee45e8ca12020dda44f0eae70e73d4b8b6bd74`.
-- Tests remain unexecuted until GitHub Actions runner allocation is restored.
+- The relevant application test suite passed in CI run #1375; run staging and production-like acceptance before release.
 
 
 ### Midtrans provider ID uniqueness — 29 November 2026
@@ -131,7 +131,7 @@
 - New payment attempts now flush with a nullable provider ID, then assign the deterministic `AH-{order_id}-P{payment_id}` before commit. They no longer use a shared sentinel string that could collide with the unique provider-order index when buyers start checkouts for different orders concurrently.
 - Retry also repairs the temporary legacy sentinel value `pending` if an attempt was persisted by an earlier iteration.
 - Implementation commits: `728c5d804d8c6982703a096ffb6f35a44a85a81f`, `83bc43161e4e01b113908941eb82030a3c7c81ff`.
-- Regression suite includes retry reuse; concurrency and migration behavior still require PostgreSQL CI execution.
+- Regression suite includes retry reuse; PostgreSQL 16 integration and migration/schema checks passed in CI #1375, while staging concurrency acceptance remains required.
 
 
 ### Mandatory webhook transaction state — 29 November 2026
