@@ -4227,7 +4227,9 @@ def create_app(test_config=None):
         elif action == "remove":
             review.status = "removed"
         else:
-            review.status = "published"
+            # Restore moderation without bypassing blind disclosure.
+            # Peer submission / 14-day expiry still controls publication.
+            review.status = "submitted"
         review.moderated_by_user_id = current_user.id
         review.moderated_at = utcnow()
         review.moderation_reason = reason
