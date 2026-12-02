@@ -698,6 +698,7 @@ class OrderReviewReport(db.Model):
     reason = db.Column(db.String(500), nullable=False)
     status = db.Column(db.String(20), nullable=False, default="open")
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
+    reporter_company = db.relationship("Company", foreign_keys=[reporter_company_id])
     __table_args__ = (
         db.UniqueConstraint("review_id", "reporter_company_id", name="uq_order_review_report_company"),
         db.CheckConstraint("status IN ('open','resolved','dismissed')", name="ck_order_review_report_status"),
@@ -4119,10 +4120,14 @@ def create_app(test_config=None):
             reviewer_company_id=reviewer_company_id).first()
         peer_review = OrderReview.query.filter_by(order_id=order.id,
             reviewer_company_id=target_company_id, target_company_id=reviewer_company_id).first()
-        cutoff = utcnow() - timedelta(days=14)
+        mutual_disclosure = own_review is not None and peer_review is not None
         disclosed = []
         for item in OrderReview.query.filter(OrderReview.order_id == order.id, OrderReview.status.in_(("submitted", "published"))).all():
-            if item.status == "published" or not is_future_utc(item.submitted_at + timedelta(days=14)) or peer_review is not None:
+            # Each author can always see their own submission. The counterparty
+            # sees it only after both companies submit or the 14-day window ends.
+            if (item.status == "published" or item.reviewer_company_id == reviewer_company_id
+                    or not is_future_utc(item.submitted_at + timedelta(days=14))
+                    or mutual_disclosure):
                 disclosed.append(item)
         can_review = (order.status == "completed" and own_review is None
             and current_user.company.verification_status == "verified"
