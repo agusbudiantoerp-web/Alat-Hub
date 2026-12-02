@@ -3280,7 +3280,7 @@ def create_app(test_config=None):
         ).with_for_update().populate_existing().first_or_404()
         if buyer.verification_status != "verified":
             abort(409, description="Buyer harus terverifikasi untuk membatalkan kunjungan.")
-        if visit.status not in ("requested", "accepted") or visit.visit_at <= utcnow():
+        if visit.status not in ("requested", "accepted") or not is_future_utc(visit.visit_at):
             abort(409, description="Jadwal tidak lagi dapat dibatalkan melalui platform.")
         visit.status = "cancelled"
         db.session.add(AuditLog(actor_user_id=current_user.id, event="RFQ_SITE_VISIT_CANCELLED",
