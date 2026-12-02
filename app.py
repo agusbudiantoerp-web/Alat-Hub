@@ -1995,6 +1995,26 @@ def create_app(test_config=None):
             abort(404)
         active_listings = Listing.query.filter_by(company_id=company.id, status="published").order_by(Listing.created_at.desc()).limit(60).all()
         completed_orders = Order.query.filter_by(supplier_company_id=company.id, status="completed").count()
+        # Only reviews whose blind-disclosure condition has been met contribute
+        # to public reputation. Hide the score until a minimum sample exists.
+        company_reviews = OrderReview.query.filter(
+            OrderReview.target_company_id == company.id,
+            OrderReview.status.in_(("submitted", "published")),
+        ).all()
+        reviewed_pairs = {(review.order_id, review.reviewer_company_id) for review in
+            OrderReview.query.filter(OrderReview.order_id.in_(
+                {review.order_id for review in company_reviews}
+            )).all()} if company_reviews else set()
+        public_reviews = [
+            review for review in company_reviews
+            if review.status == "published"
+            or not is_future_utc(review.submitted_at + timedelta(days=14))
+            or (review.order_id, company.id) in reviewed_pairs
+        ]
+        rating_count = len(public_reviews)
+        rating_average = (sum(review.rating for review in public_reviews) / rating_count
+            if rating_count else None)
+        rating_display = rating_count >= 3
         service_areas = [row.province for row in CompanyServiceArea.query.filter_by(company_id=company.id).order_by(CompanyServiceArea.province.asc()).all()]
         if not service_areas:
             service_areas = [company.province]
@@ -2005,7 +2025,9 @@ def create_app(test_config=None):
         <p>Cakupan layanan: {{ service_areas|join(", ") }}</p>
         <p>Katalog aktif: <b>{{ active_listings|length }}</b> (maksimal 60 ditampilkan)</p>
         <p>Order selesai di AlatHub: <b>{{ completed_orders }}</b></p>
-        <p class="muted">Angka order hanya mencakup transaksi yang tercatat dan selesai melalui platform. Bukan audit independen atau jaminan mutu.</p></article>
+        {% if rating_display %}<p>Rating transaksi AlatHub: <b>{{ '%.1f'|format(rating_average) }}/5</b> dari {{ rating_count }} ulasan yang sudah dibuka</p>
+        {% else %}<p>Rating transaksi belum ditampilkan. Dibutuhkan minimal 3 ulasan yang sudah dibuka.</p>{% endif %}
+        <p class="muted">Ulasan hanya berasal dari transaksi selesai di AlatHub. Nilai ini adalah pengalaman pengguna platform, bukan audit independen atau jaminan mutu.</p></article>
         <h2>Listing aktif</h2><div class="grid">
         {% for x in active_listings %}<article class="item"><h3>{{ x.title }}</h3><p>{{ x.listing_type }} · {{ x.category }}</p><p>{{ x.city }}, {{ x.province }} · {{ x.condition or "—" }}</p>
         {% if x.price_amount is not none %}<p>Harga indikatif Rp {{ x.price_amount }}{% if x.price_unit %} / {{ x.price_unit }}{% endif %}</p>{% else %}<p>Harga melalui RFQ</p>{% endif %}
@@ -2013,7 +2035,8 @@ def create_app(test_config=None):
         </div><p><a href="/marketplace">Kembali ke marketplace</a></p>
         <p>Untuk menjaga transaksi dan perlindungan kedua pihak, permintaan penawaran serta komunikasi dilanjutkan melalui AlatHub.</p>"""
         return page("Profil Supplier", body, company=company, active_listings=active_listings,
-            completed_orders=completed_orders, service_areas=service_areas)
+            completed_orders=completed_orders, service_areas=service_areas,
+            rating_count=rating_count, rating_average=rating_average, rating_display=rating_display)
 
     @app.get("/notifications")
     @login_required
