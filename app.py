@@ -2002,9 +2002,10 @@ def create_app(test_config=None):
             OrderReview.status.in_(("submitted", "published")),
         ).all()
         reviewed_pairs = {(review.order_id, review.reviewer_company_id) for review in
-            OrderReview.query.filter(OrderReview.order_id.in_(
-                {review.order_id for review in company_reviews}
-            )).all()} if company_reviews else set()
+            OrderReview.query.filter(
+                OrderReview.order_id.in_({review.order_id for review in company_reviews}),
+                OrderReview.status.in_(("submitted", "published")),
+            ).all()} if company_reviews else set()
         public_reviews = [
             review for review in company_reviews
             if review.status == "published"
@@ -4143,7 +4144,10 @@ def create_app(test_config=None):
             reviewer_company_id=reviewer_company_id).first()
         peer_review = OrderReview.query.filter_by(order_id=order.id,
             reviewer_company_id=target_company_id, target_company_id=reviewer_company_id).first()
-        mutual_disclosure = own_review is not None and peer_review is not None
+        mutual_disclosure = (
+            own_review is not None and own_review.status in ("submitted", "published")
+            and peer_review is not None and peer_review.status in ("submitted", "published")
+        )
         disclosed = []
         for item in OrderReview.query.filter(OrderReview.order_id == order.id, OrderReview.status.in_(("submitted", "published"))).all():
             # Each author can always see their own submission. The counterparty
