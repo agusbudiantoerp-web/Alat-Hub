@@ -8182,3 +8182,38 @@ def test_order_review_report_and_admin_moderation_are_audited(client, app):
     still_blind = supplier_client.get(f"/orders/{order_id}/reviews")
     assert b"Perlu perbaikan." not in still_blind.data
 
+
+
+def test_hidden_peer_review_does_not_unlock_blind_disclosure(client, app):
+    register(client, "buyer", "review-buyer@company.test", "PT Review Buyer")
+    order_id, _supplier_company_id = _seed_completed_review_order(app)
+    buyer_submit = client.post(f"/orders/{order_id}/reviews", data={
+        "rating": "5", "body": "Catatan buyer yang masih rahasia."
+    })
+    assert buyer_submit.status_code == 302
+
+    supplier_client = app.test_client()
+    supplier_client.post("/login", data={"email": "review-supplier@company.test",
+        "password": "correct-horse-battery-staple"})
+    supplier_submit = supplier_client.post(f"/orders/{order_id}/reviews", data={
+        "rating": "4", "body": "Catatan supplier."
+    })
+    assert supplier_submit.status_code == 302
+    with app.app_context():
+        supplier_review = OrderReview.query.filter_by(
+            order_id=order_id, reviewer_company_id=_supplier_company_id
+        ).one()
+        supplier_review_id = supplier_review.id
+
+    admin = app.test_client()
+    admin.post("/login", data={"email": "admin@alathub.test",
+        "password": "admin-password-very-long"})
+    hidden = admin.post(f"/admin/order-reviews/{supplier_review_id}/moderation",
+        data={"action": "hide", "reason": "Pemeriksaan laporan."})
+    assert hidden.status_code == 302
+
+    # A hidden peer submission must not count as the second side's valid
+    # submission; otherwise the buyer's still-submitted text leaks.
+    supplier_view = supplier_client.get(f"/orders/{order_id}/reviews")
+    assert supplier_view.status_code == 200
+    assert b"Catatan buyer yang masih rahasia" not in supplier_view.data
