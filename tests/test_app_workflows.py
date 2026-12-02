@@ -3307,7 +3307,8 @@ def test_order_delivery_and_buyer_goods_receipt_are_tracked(client, app):
         rfq = RFQ(buyer_company_id=buyer.company_id, title="Pengadaan hydraulic filter",
             category="Spare Part", description="Filter untuk excavator",
             quantity=10, unit="pcs", province="Kalimantan Timur", city="Balikpapan")
-        db.session.add_all([supplier_company, supplier, rfq])
+        # Persist the separate finance member used by the read-only receipt test.
+        db.session.add_all([finance, supplier_company, supplier, rfq])
         db.session.flush()
         quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
             unit_price=250000, lead_time="5 hari", valid_until=date.today()+timedelta(days=7))
@@ -3512,7 +3513,8 @@ def test_warranty_claim_requires_buyer_supplier_workflow_and_records_history(cli
         rfq = RFQ(buyer_company_id=buyer.company_id, title="Pengadaan seal hydraulic",
             category="Spare Part", description="Seal hydraulic untuk excavator",
             quantity=2, unit="pcs", province="Kalimantan Timur", city="Balikpapan")
-        db.session.add_all([supplier_company, supplier, rfq])
+        # Persist both extra company members before testing their permissions.
+        db.session.add_all([supplier_company, supplier, supplier_finance, staff, rfq])
         db.session.flush()
         quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
             unit_price=350000, lead_time="5 hari", valid_until=date.today()+timedelta(days=7),
@@ -5289,7 +5291,14 @@ def test_rental_booking_request_confirmation_and_capacity_conflict(client, app):
 
     client.post("/logout")
     client.post("/login", data={"email":"rental-supplier@company.test","password":"correct-horse-battery-staple"})
-    conflict = client.post(f"/supplier/rentals/{second_id}/decision", data={"decision":"confirm"})
+    # Provide valid commercial terms so this assertion isolates overlapping capacity.
+    conflict = client.post(f"/supplier/rentals/{second_id}/decision", data={
+        "decision":"confirm", "daily_rate":"2500000", "pricing_period":"weekly",
+        "mobilization_fee":"1500000", "demobilization_fee":"1000000",
+        "overtime_hourly_rate":"150000", "operator_included":"yes",
+        "fuel_included":"yes",
+        "contract_terms":"10 jam kerja per hari; solar termasuk; mobilisasi sesuai lokasi proyek.",
+    })
     assert conflict.status_code == 409
     with app.app_context():
         assert db.session.get(RentalBooking, second_id).status == "requested"
