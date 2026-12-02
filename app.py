@@ -3254,7 +3254,7 @@ def create_app(test_config=None):
         {% for visit in rows %}<article class="item"><b>{{ visit.supplier_company.name }}</b>
         <p>{{ visit.visit_at }} UTC · {{ visit.location }} · Status: {{ visit.status }}</p>
         <p>{{ visit.agenda }}</p><p>Respons supplier: {{ visit.supplier_response or 'Belum ada' }}</p>
-        {% if is_buyer and visit.status in ('requested','accepted') and visit.visit_at > utcnow() %}<form method="post" action="{{ url_for('cancel_rfq_site_visit', visit_id=visit.id) }}">
+        {% if is_buyer and visit.status in ('requested','accepted') and is_future_utc(visit.visit_at) %}<form method="post" action="{{ url_for('cancel_rfq_site_visit', visit_id=visit.id) }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="secondary">Batalkan jadwal</button></form>{% endif %}
         {% if is_supplier and visit.status == 'requested' %}<form method="post" action="{{ url_for('decide_rfq_site_visit', visit_id=visit.id) }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Catatan respons</label>
@@ -3262,7 +3262,7 @@ def create_app(test_config=None):
         <button class="secondary" name="decision" value="declined">Tolak</button></form>{% endif %}
         </article>{% else %}<p>Belum ada jadwal kunjungan.</p>{% endfor %}</section>""",
             rfq=rfq, rows=rows, suppliers=suppliers, is_buyer=is_buyer, is_supplier=is_supplier,
-            utcnow=utcnow)
+            utcnow=utcnow, is_future_utc=is_future_utc)
 
     @app.post("/buyer/site-visits/<int:visit_id>/cancel")
     @role_required("buyer")
