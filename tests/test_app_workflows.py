@@ -1462,6 +1462,7 @@ def test_buyer_quote_comparison_orders_by_estimated_total(client, app):
                 unit_price=800000, tax_amount=50000, delivery_charge=250000,
                 lead_time="4 hari", valid_until=date.today()+timedelta(days=7)),
         ])
+        db.session.commit()
         rfq_id = rfq.id
     response = client.get(f"/buyer/rfq/{rfq_id}")
     assert response.status_code == 200
@@ -2179,12 +2180,16 @@ def test_commission_rate_snapshot_due_and_waiver_are_audited(client, app):
     register(client, "buyer", "commission-buyer@company.test", "PT Commission Buyer")
     with app.app_context():
         buyer = User.query.filter_by(email="commission-buyer@company.test").one()
+        buyer.company.verification_status = "verified"
         supplier_company = Company(name="PT Commission Supplier", province="DKI Jakarta",
             city="Jakarta", verification_status="verified")
         rfq = RFQ(buyer_company_id=buyer.company_id, title="Pengadaan spare part",
             category="Spare Part", description="Spare part alat berat", quantity=2, unit="pcs",
             province="DKI Jakarta", city="Jakarta")
-        db.session.add_all([supplier_company, rfq])
+        listing = Listing(company=supplier_company, listing_type="part",
+            title="Filter spare part", category="Spare Part", description="Spare part alat berat",
+            province="DKI Jakarta", city="Jakarta", stock_qty=20, status="published")
+        db.session.add_all([supplier_company, rfq, listing])
         db.session.flush()
         quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
             unit_price=1000000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
