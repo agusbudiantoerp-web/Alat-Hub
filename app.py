@@ -3254,12 +3254,43 @@ def create_app(test_config=None):
         {% for visit in rows %}<article class="item"><b>{{ visit.supplier_company.name }}</b>
         <p>{{ visit.visit_at }} UTC · {{ visit.location }} · Status: {{ visit.status }}</p>
         <p>{{ visit.agenda }}</p><p>Respons supplier: {{ visit.supplier_response or 'Belum ada' }}</p>
+        {% if is_buyer and visit.status in ('requested','accepted') and visit.visit_at > utcnow() %}<form method="post" action="{{ url_for('cancel_rfq_site_visit', visit_id=visit.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="secondary">Batalkan jadwal</button></form>{% endif %}
         {% if is_supplier and visit.status == 'requested' %}<form method="post" action="{{ url_for('decide_rfq_site_visit', visit_id=visit.id) }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Catatan respons</label>
         <textarea name="response" maxlength="1000"></textarea><button name="decision" value="accepted">Konfirmasi</button>
         <button class="secondary" name="decision" value="declined">Tolak</button></form>{% endif %}
         </article>{% else %}<p>Belum ada jadwal kunjungan.</p>{% endfor %}</section>""",
             rfq=rfq, rows=rows, suppliers=suppliers, is_buyer=is_buyer, is_supplier=is_supplier)
+
+    @app.post("/buyer/site-visits/<int:visit_id>/cancel")
+    @role_required("buyer")
+    @company_role_required("owner", "admin", "procurement")
+    @limiter.limit("20 per hour")
+    def cancel_rfq_site_visit(visit_id):
+        visit_ref = db.session.get(RFQSiteVisit, visit_id)
+        if visit_ref is None or visit_ref.buyer_company_id != current_user.company_id:
+            abort(404)
+        visit = RFQSiteVisit.query.filter_by(
+            id=visit_id, buyer_company_id=current_user.company_id
+        ).with_for_update().populate_existing().first_or_404()
+        buyer = Company.query.filter_by(
+            id=current_user.company_id
+        ).with_for_update().populate_existing().first_or_404()
+        if buyer.verification_status != "verified":
+            abort(409, description="Buyer harus terverifikasi untuk membatalkan kunjungan.")
+        if visit.status not in ("requested", "accepted") or visit.visit_at <= utcnow():
+            abort(409, description="Jadwal tidak lagi dapat dibatalkan melalui platform.")
+        visit.status = "cancelled"
+        db.session.add(AuditLog(actor_user_id=current_user.id, event="RFQ_SITE_VISIT_CANCELLED",
+            object_type="rfq_site_visit", object_id=visit.id,
+            details=f"Buyer #{buyer.id} membatalkan kunjungan RFQ #{visit.rfq_id}."))
+        notify_company(visit.supplier_company_id, "Jadwal kunjungan dibatalkan",
+            f"Buyer {buyer.name} membatalkan kunjungan RFQ #{visit.rfq_id}.",
+            url_for("rfq_site_visits", rfq_id=visit.rfq_id))
+        db.session.commit()
+        flash("Jadwal kunjungan dibatalkan.")
+        return redirect(url_for("rfq_site_visits", rfq_id=visit.rfq_id))
 
     @app.post("/supplier/site-visits/<int:visit_id>/decision")
     @role_required("supplier")
