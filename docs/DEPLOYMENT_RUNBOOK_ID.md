@@ -144,7 +144,7 @@ Jangan menempelkan nilai credential ke issue, chat, screenshot, atau file konfig
 ## 3. Urutan rilis yang aman
 
 1. Pilih commit SHA yang telah ditinjau dan catat sebagai kandidat rilis.
-2. Jalankan CI sampai runner benar-benar dialokasikan dan semua job selesai sukses. Job dengan `runner_id=0`, tanpa steps, atau tanpa log bukan hasil pengujian kode.
+2. **Bukti CI terbaru:** run [#1375](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46841484365) pada commit `2c16463aaddb509f140ba8a8cd72795616389ac9` telah sukses di Python 3.11 dan 3.12, termasuk tes SQLite, integrasi PostgreSQL 16, serta pemeriksaan migration/schema. Verifikasi run CI untuk commit kandidat rilis yang tepat; run [#1376](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46842895602) untuk pembaruan dokumentasi sedang berjalan saat catatan ini ditulis. Run yang masih queued/in progress, tanpa runner, steps, atau log bukan bukti pengujian sukses.
 3. Siapkan staging dengan konfigurasi setara production dan database kosong/terisolasi.
 4. Audit skema database staging. Baseline migration yang ada membuat tabel yang belum tersedia; jangan menganggapnya otomatis menambahkan kolom ke database lama.
 5. Jalankan `flask --app wsgi db upgrade` pada staging dan periksa revision Alembic.
