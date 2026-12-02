@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, feature/rfq-site-visits]
   workflow_dispatch:
 
 permissions:
