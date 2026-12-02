@@ -9,7 +9,7 @@ Base dependency: https://github.com/agusbudiantoerp-web/Alat-Hub/pull/6 (migrati
 - One review per reviewer company/order, database integrity constraints, and migration revision 0033.
 - Submission gated to completed orders, verified active company participants, and no open/in-review dispute.
 - Blind peer disclosure until both companies submit or 14 days elapse.
-- Company report workflow and audited admin hide/restore/remove moderation.
+- Company report workflow and audited admin hide/restore/remove moderation; restore returns reviews to submitted state and does not bypass blind-disclosure eligibility.
 - In-app notifications and order-detail entry point.
 - Supplier profile displays an aggregate score only after at least 3 disclosed reviews; hidden/removed reviews are excluded, and individual review text is not exposed as a public review feed.
 - SQLite/PostgreSQL workflow regression tests and PostgreSQL schema checks.
