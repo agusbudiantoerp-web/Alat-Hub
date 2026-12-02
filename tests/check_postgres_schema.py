@@ -27,6 +27,7 @@ required_tables = {
     "delivery_evidence", "rental_evidence",
     "company_invitation",
     "rental_booking",
+    "rfq_site_visit",
     "commission_ledger",
     "password_reset_token",
     "alembic_version",
@@ -151,8 +152,17 @@ with engine.connect() as connection:
     if "ck_rental_booking_confirmed_rate_required" not in rental_checks:
         raise SystemExit("Missing confirmed-rental agreed-rate constraint.")
 
+    site_visit_columns = {column["name"] for column in inspector.get_columns("rfq_site_visit")}
+    required_site_visit_columns = {"rfq_id", "buyer_company_id", "supplier_company_id", "requested_by_user_id", "visit_at", "location", "agenda", "status", "supplier_response", "created_at"}
+    if not required_site_visit_columns.issubset(site_visit_columns):
+        raise SystemExit(f"Missing RFQ site visit columns: {sorted(required_site_visit_columns - site_visit_columns)}")
+    site_visit_checks = {item["name"] for item in inspector.get_check_constraints("rfq_site_visit")}
+    if not {"ck_rfq_site_visit_status", "ck_rfq_site_visit_distinct_companies"}.issubset(site_visit_checks):
+        raise SystemExit("Missing RFQ site visit integrity constraints.")
+    required_indexes["rfq_site_visit"] = {"ix_rfq_site_visit_rfq_id", "ix_rfq_site_visit_buyer_company_id", "ix_rfq_site_visit_supplier_company_id"}
+
     revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    if revision != "0031_rental_cancel_before_handover":
+    if revision != "0032_rfq_site_visits":
         raise SystemExit(f"Unexpected Alembic revision: {revision!r}")
 
 print("PostgreSQL migration schema check: PASS")
