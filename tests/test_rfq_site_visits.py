@@ -116,6 +116,9 @@ def test_buyer_can_cancel_future_site_visit_and_supplier_sees_status(site_visit_
     })
     with app.app_context():
         visit_id = RFQSiteVisit.query.one().id
+    buyer_page = client.get(f"/rfq/{rfq_id}/site-visits")
+    assert buyer_page.status_code == 200
+    assert b"Batalkan jadwal" in buyer_page.data
     response = client.post(f"/buyer/site-visits/{visit_id}/cancel")
     assert response.status_code == 302
     with app.app_context():
