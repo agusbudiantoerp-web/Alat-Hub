@@ -2034,56 +2034,39 @@ def test_payment_reference_cannot_be_reused_across_orders(client, app):
         buyer = User.query.filter_by(email="payment-ref-buyer@company.test").one()
         supplier_company = Company(name="PT Payment Ref Supplier", province="DKI Jakarta",
             city="Jakarta", verification_status="verified")
-        rfq_one = RFQ(buyer_company_id=buyer.company_id, title="Filter order one",
-            category="Spare Part", description="Filter", quantity=1, unit="pcs",
-            province="DKI Jakarta", city="Jakarta")
-        rfq_two = RFQ(buyer_company_id=buyer.company_id, title="Filter order two",
-            category="Spare Part", description="Filter", quantity=1, unit="pcs",
-            province="DKI Jakarta", city="Jakarta")
-        db.session.add_all([supplier_company, rfq_one, rfq_two])
+        rfqs = [
+            RFQ(buyer_company_id=buyer.company_id, title=f"Filter order {n}",
+                category="Spare Part", description="Filter", quantity=1, unit="pcs",
+                province="DKI Jakarta", city="Jakarta")
+            for n in (1, 2)
+        ]
+        db.session.add_all([supplier_company, *rfqs])
         db.session.flush()
-        quote_one = Quote(rfq_id=rfq_one.id, supplier_company_id=supplier_company.id,
-            unit_price=100000, lead_time="1 hari", valid_until=date.today()+timedelta(days=7))
-        quote_two = Quote(rfq_id=rfq_two.id, supplier_company_id=supplier_company.id,
-            unit_price=100000, lead_time="1 hari", valid_until=date.today()+timedelta(days=7))
-        db.session.add_all([quote_one, quote_two])
+        quotes = [
+            Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+                unit_price=100000, lead_time="1 hari", valid_until=date.today()+timedelta(days=7))
+            for rfq in rfqs
+        ]
+        db.session.add_all(quotes)
         db.session.flush()
-        order_one = Order(rfq_id=rfq_one.id, quote_id=quote_one.id,
-            buyer_company_id=buyer.company_id, supplier_company_id=supplier_company.id)
-        order_two = Order(rfq_id=rfq_two.id, quote_id=quote_two.id,
-            buyer_company_id=buyer.company_id, supplier_company_id=supplier_company.id)
-        db.session.add_all([order_one, order_two])
+        orders = [
+            Order(rfq_id=rfq.id, quote_id=quote.id,
+                buyer_company_id=buyer.company_id, supplier_company_id=supplier_company.id)
+            for rfq, quote in zip(rfqs, quotes)
+        ]
+        db.session.add_all(orders)
         db.session.flush()
-        invoice_two = OrderInvoice(order_id=order_two.id, invoice_number="AH-PRO-REF-0002",
-            buyer_name=buyer.company.name, supplier_name=supplier_company.name,
-            description=rfq_two.title, quantity=1, unit="pcs", unit_price=100000,
-            tax_amount=0, delivery_charge=0, subtotal=100000, total_amount=100000, currency="IDR")
-        db.session.add_all([
-            OrderInvoice(order_id=order_one.id, invoice_number="AH-PRO-REF-0001",
-                buyer_name=buyer.company.name, supplier_name=supplier_company.name,
-                description=rfq_one.title, quantity=1, unit="pcs", unit_price=100000,
-                tax_amount=0, delivery_charge=0, subtotal=100000, total_amount=100000, currency="IDR"),
-            invoice_two,
-            PaymentRecord(order_id=order_one.id, submitted_by_user_id=buyer.id,
-                amount=100000, transaction_reference="BANK-REF-UNIQUE-001", status="verified"),
-            PaymentRecord(order_id=order_two.id, submitted_by_user_id=buyer.id,
-                amount=100000, transaction_reference=" bank-ref-unique-001 ", status="submitted"),
-        ])
-        db.session.commit()
-        pending = PaymentRecord.query.filter_by(order_id=order_two.id).one()
-        payment_id = pending.id
-
-    admin_client = app.test_client()
-    admin_client.post("/login", data={
-        "email": "admin@alathub.test", "password": "admin-password-very-long"
-    })
-    response = admin_client.post(f"/admin/payments/{payment_id}/review", data={
-        "decision": "verified", "admin_note": "Referensi sudah digunakan pada order lain"
-    })
-    assert response.status_code == 409
-    with app.app_context():
-        assert db.session.get(PaymentRecord, payment_id).status == "submitted"
-
+        db.session.add(PaymentRecord(order_id=orders[0].id, submitted_by_user_id=buyer.id,
+            amount=100000, transaction_reference="BANK-REF-UNIQUE-001", status="verified"))
+        db.session.flush()
+        duplicate = PaymentRecord(order_id=orders[1].id, submitted_by_user_id=buyer.id,
+            amount=100000, transaction_reference=" bank-ref-unique-001 ", status="submitted")
+        db.session.add(duplicate)
+        # Normalized reference uniqueness is enforced at the DB layer before
+        # a second order can persist the same bank transaction reference.
+        with pytest.raises(IntegrityError):
+            db.session.flush()
+        db.session.rollback()
 
 def test_payment_review_rejects_duplicate_review_and_non_admin(client, app):
     register(client, "buyer", "pay-guard-buyer@company.test", "PT Payment Guard Buyer")
@@ -2498,21 +2481,21 @@ def test_commission_paid_reference_is_unique_at_database_layer(app):
         supplier_company = Company(name="PT Commission Index Supplier", province="DKI Jakarta", city="Jakarta")
         buyer = User(email="commission-index-buyer@company.test", role="buyer", company=buyer_company)
         buyer.set_password("fixture-password-long")
-        rfq = RFQ(buyer_company=buyer_company, title="Commission index RFQ", category="Crane",
-            description="Commission reference index", quantity=1, unit="unit",
-            province="DKI Jakarta", city="Jakarta")
-        db.session.add_all([buyer_company, supplier_company, buyer, rfq])
+        db.session.add_all([buyer_company, supplier_company, buyer])
         db.session.flush()
         ledgers = []
-        # Each RFQ may have only one quote per supplier. Use a distinct,
-        # otherwise-equivalent supplier for each order so this test reaches
-        # the commission-reference uniqueness constraint it is meant to cover.
+        # Each RFQ can have only one order. Create a separate RFQ and supplier
+        # for each ledger so the fixture reaches commission-reference uniqueness.
         for i in range(2):
             quote_supplier = Company(
                 name=f"PT Commission Index Supplier {i + 1}",
                 province="DKI Jakarta", city="Jakarta",
             )
-            db.session.add(quote_supplier)
+            rfq = RFQ(buyer_company_id=buyer_company.id,
+                title=f"Commission index RFQ {i + 1}", category="Crane",
+                description="Commission reference index", quantity=1, unit="unit",
+                province="DKI Jakarta", city="Jakarta")
+            db.session.add_all([quote_supplier, rfq])
             db.session.flush()
             quote = Quote(rfq_id=rfq.id, supplier_company_id=quote_supplier.id,
                 unit_price=100000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
@@ -3723,6 +3706,7 @@ def test_supplier_listing_rejects_oversized_description(client, app):
     with app.app_context():
         supplier = User.query.filter_by(email="long-description@company.test").one()
         supplier.company.verification_status = "verified"
+        supplier_company_id = supplier.company_id
         db.session.commit()
 
     response = client.post("/supplier/listing/new", data={
@@ -3732,7 +3716,7 @@ def test_supplier_listing_rejects_oversized_description(client, app):
     assert response.status_code == 200
     assert b"Deskripsi maksimal 5000 karakter" in response.data
     with app.app_context():
-        assert Listing.query.filter_by(company_id=supplier.company_id).count() == 0
+        assert Listing.query.filter_by(company_id=supplier_company_id).count() == 0
 
 
 
