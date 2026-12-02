@@ -1,9 +1,9 @@
 # AlatHub — Security Review Register
 
-**Review date:** 29 November 2026  
+**Review date:** 2 December 2026  
 **Branch reviewed:** main  
-**Reviewed application source commit:** a3f45f8738fa5fe45d20b4f524f6cd436e03d91f  
-**Review type:** source-level review of current repository and regression-test coverage. This is not a penetration test, a complete independent security audit, or evidence that CI passed.
+**Reviewed application source commit:** 2c16463aaddb509f140ba8a8cd72795616389ac9  
+**Review type:** source-level review of repository and regression-test coverage, plus CI run #1375 evidence. This is not a penetration test or complete independent security audit.
 
 ## Scope reviewed
 
@@ -54,7 +54,7 @@
 - A source review found that supplier booking confirmation summed every confirmed booking that intersected the requested date range. This could reject a valid booking when existing reservations overlapped the request on separate days but did not occupy units simultaneously.
 - Confirmation now uses an inclusive-date sweep-line calculation and compares the requested quantity against peak concurrent occupancy, matching the marketplace availability rule.
 - A regression test covers two separate confirmed date windows and a new booking spanning both; it asserts confirmation is allowed when peak occupancy plus requested quantity stays within listing stock.
-- The fix and regression test are committed; PostgreSQL row-lock concurrency and regression execution remain unverified until CI obtains a runner.
+- The regression executed in CI run #1375; production-like staging concurrency acceptance remains required.
 
 ### 5B. Payment checkout input validation
 
@@ -68,7 +68,7 @@
 - The scanner sends the documented `zINSTREAM\\0` command and 32-bit network-order chunk lengths, followed by a zero-length terminator.
 - Clamd's stream response is NUL-terminated. The adapter reads through the NUL delimiter with a bounded 4 KiB response; it does not wait for newline/EOF.
 - A clean ` OK` response is accepted, ` FOUND` is rejected as malware, and malformed, oversized, unterminated, or unavailable responses fail closed.
-- Regression fixtures cover clean, infected, invalid, and missing-NUL responses. These tests are committed but execution is not yet evidenced because the current Actions jobs never allocate a runner.
+- Regression fixtures cover clean, infected, invalid, and missing-NUL responses. These fixtures were exercised in the passing CI run #1375.
 
 ### 6A. Payment evidence and retry safety — 29 November 2026
 
@@ -84,11 +84,11 @@
 - Midtrans notifications are checked using the SHA-512 signature, then reconciled against the provider's canonical status API. The application accepts only IDR settlement or capture with fraud status explicitly accepted; webhook order ID and gross amount must match the provider response. Provider status is checked before the application marks the payment verified.
 - Manual bank-transfer verification remains available as a separate route. Admin refund entries are records of funds already transferred outside AlatHub; they do not initiate bank transfers. No escrow, automatic supplier payout, or automatic refund money movement is provided.
 - Payment review and refund writes serialize through the parent Order before the PaymentRecord; cumulative refunds and reference uniqueness are checked. Commission settlement and waiver serialize through Order then CommissionLedger and validate supplier consistency.
-- These controls rely on PostgreSQL row locks for concurrency guarantees. SQLite regression tests do not establish those guarantees. Gateway helper tests exist, but CI has not yet produced evidence that they or the PostgreSQL suite executed successfully.
+- These controls rely on PostgreSQL row locks for concurrency guarantees. CI run #1375 passed the PostgreSQL 16 integration suite, but a production-like staging workflow and operational acceptance remain outstanding.
 
 ## Current known release blockers
 
-1. **CI is unverified.** Latest GitHub Actions run [46252602457](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46252602457) on reviewed HEAD concludes failure before exposing any step summaries or readable logs (`steps: null`, `logs_url: null`). The result cannot be interpreted as a pytest failure or success, and no application test execution can be claimed. The workflow is configured to run the full application suite on SQLite and PostgreSQL 16, plus migration/schema checks; that path remains unverified until a runner completes it.
+1. **Automated CI has passed for the reviewed application commit.** GitHub Actions run [#1375](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46841484365), commit `2c16463aaddb509f140ba8a8cd72795616389ac9`, completed successfully on Python 3.11 and 3.12, including SQLite tests, PostgreSQL 16 integration tests, and migration/schema checks. The follow-up documentation commit is being checked by run [#1376](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46842895602); do not treat that run as complete until its final conclusion is successful. CI does not establish production readiness or staging acceptance.
 2. **PostgreSQL race verification is outstanding.** Run the concurrency matrix on PostgreSQL 16 staging; SQLite does not implement equivalent row-level locking semantics.
 3. **Infrastructure is not provisioned by this repository.** Production requires PostgreSQL, shared Redis, private S3-compatible object storage, reachable ClamAV, secrets, HTTPS/domain, monitoring, backups, and a verified restore drill.
 4. **External operational services are not configured.** Email/SMS/push delivery, support ownership, incident response, and legal/privacy/retention terms need operational setup and approval.
@@ -96,7 +96,7 @@
 
 ## Required next verification
 
-- Resolve the GitHub Actions runner/entitlement issue and rerun the exact reviewed commit.
+- Confirm follow-up CI run #1376 for the documentation-only commit completes successfully; #1375 already passed for application commit 2c16463.
 - Execute the complete buyer → supplier → admin → order → payment → fulfillment → dispute/refund workflow on PostgreSQL 16.
 - Execute adversarial cross-company and company-role tests for every sensitive read and write route, including notification targets, exports, private files, commission statements, and RFQ messages.
 - Perform dependency/security scanning and a staging restore drill.
@@ -113,7 +113,7 @@
 - This prevents a signed but stale webhook state from being paired with a newer provider lookup and incorrectly advancing a payment.
 - Regression coverage added for mismatched provider status code, transaction status, and currency.
 - Implementation commit: `4f3b9db5b293503583689fd020aabc0e02984002`; regression commit: `02d71c6f0287d70dca8c3c20fca0d3dc9a7e8050`.
-- CI execution remains unverified because GitHub Actions jobs continue failing before runner allocation. Do not treat committed tests as passed.
+- CI run #1375 passed the configured suite; staging and production-like acceptance remain outstanding. Do not treat committed tests as passed.
 
 
 ### Midtrans provider response validation — 29 November 2026
@@ -146,4 +146,4 @@ The signed Midtrans notification must include a non-empty `transaction_status` a
 - Reset links expire after 30 minutes, are single-use, and are checked again under User -> PasswordResetToken row locks. The password must meet the same 12–256 character policy as registration and invitation acceptance. Completion writes an audit event and invalidates other existing login sessions by incrementing User.auth_version.
 - Flask-Login strong session protection is enabled. The user loader rejects sessions whose auth_version does not match the database; registration, normal login, and invitation acceptance stamp the current version into the session.
 - Added regression coverage for successful reset, one-time token use, hashed token storage, expiry, generic unknown-email response, and invalidation of a second browser session. PostgreSQL schema acceptance now requires migration 0026 and its token indexes.
-- These are source and test additions only. CI has not yet demonstrated execution; SMTP delivery, token-link handling, PostgreSQL locking, and old-session invalidation must pass staging acceptance before production. Password reset email is not delivered until SMTP is configured and the outbox worker is running.
+- These are source and test additions only. CI run #1375 executed the covered test suite; SMTP delivery, token-link handling, PostgreSQL locking, and old-session invalidation must pass staging acceptance before production. Password reset email is not delivered until SMTP is configured and the outbox worker is running.
