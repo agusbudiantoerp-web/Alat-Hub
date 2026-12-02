@@ -1,3 +1,32 @@
+# Latest verification checkpoint — 2 December 2026
+
+Branch: `main`  
+Source commit: `cf695d0a4050faeecbc7de1a02874f3f01050d53`  
+CI run: [#1380](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46849832510) — **SUCCESS**  
+Earlier corroborating runs: [#1379](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46843653032) and [#1375](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46841484365) — **SUCCESS**
+
+## Current verified CI scope
+Run #1380 completed both Python 3.11 and 3.12 matrix jobs. Both jobs passed:
+- Hostinger Docker Compose configuration validation;
+- fresh PostgreSQL migration and repeat-upgrade check;
+- PostgreSQL schema/constraint verification;
+- Python and deployment-script compilation;
+- full pytest workflow suite on SQLite;
+- full pytest workflow suite on PostgreSQL 16;
+- explicit enforcement that both database test results succeeded.
+
+The earlier runner-allocation incident is resolved for these runs. The old snapshot below is retained as historical evidence and must not be read as the current CI status.
+
+## Current release decision
+**NO-GO for public production.** Green CI validates the committed automated checks; it does not establish that an actual VPS/domain is provisioned, staging E2E has passed, backups have been restored successfully, production secrets/services are configured, Midtrans merchant/live payment is accepted, or legal/operational sign-off is complete.
+
+Outstanding release gates are tracked in [Issue #4](https://github.com/agusbudiantoerp-web/Alat-Hub/issues/4) and the [production go-live checklist](PRODUCTION_GO_LIVE_CHECKLIST.md). The Hostinger runbook is a deployment procedure, not evidence that deployment has occurred.
+
+## Integration branch warning
+RC22 PR #2 remains draft. GitHub comparison at this checkpoint reports the feature branch diverged substantially from current main (878 commits ahead, 1,383 behind; 64 files changed). Do not merge or force-push this branch. Reconstruct intended feature commits onto a fresh branch based on current main, review the complete diff, and rerun CI against the exact integration SHA.
+
+---
+
 # AlatHub V1 — Release Readiness Snapshot
 
 Tanggal pemeriksaan: 29 November 2026  
