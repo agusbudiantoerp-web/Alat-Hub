@@ -2492,16 +2492,25 @@ def test_commission_paid_reference_is_unique_at_database_layer(app):
         db.session.add_all([buyer_company, supplier_company, buyer, rfq])
         db.session.flush()
         ledgers = []
+        # Each RFQ may have only one quote per supplier. Use a distinct,
+        # otherwise-equivalent supplier for each order so this test reaches
+        # the commission-reference uniqueness constraint it is meant to cover.
         for i in range(2):
-            quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            quote_supplier = Company(
+                name=f"PT Commission Index Supplier {i + 1}",
+                province="DKI Jakarta", city="Jakarta",
+            )
+            db.session.add(quote_supplier)
+            db.session.flush()
+            quote = Quote(rfq_id=rfq.id, supplier_company_id=quote_supplier.id,
                 unit_price=100000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
             db.session.add(quote)
             db.session.flush()
             order = Order(rfq_id=rfq.id, quote_id=quote.id, buyer_company_id=buyer_company.id,
-                supplier_company_id=supplier_company.id, status="completed")
+                supplier_company_id=quote_supplier.id, status="completed")
             db.session.add(order)
             db.session.flush()
-            ledger = CommissionLedger(order_id=order.id, supplier_company_id=supplier_company.id,
+            ledger = CommissionLedger(order_id=order.id, supplier_company_id=quote_supplier.id,
                 rate_bps=250, basis_amount=100000, commission_amount=2500,
                 status="paid", payment_reference=("BANK-REF-A" if i == 0 else "bank-ref-a"))
             db.session.add(ledger)
@@ -3594,6 +3603,7 @@ def test_supplier_listing_rejects_title_longer_than_database_limit(client, app):
     with app.app_context():
         supplier = User.query.filter_by(email="long-title@company.test").one()
         supplier.company.verification_status = "verified"
+        supplier_company_id = supplier.company_id
         db.session.commit()
     response = client.post("/supplier/listing/new", data={
         "title": "X" * 181, "listing_type": "part", "category": "Filter",
@@ -3602,7 +3612,7 @@ def test_supplier_listing_rejects_title_longer_than_database_limit(client, app):
     assert response.status_code == 200
     assert b"Nama listing maksimal 180 karakter" in response.data
     with app.app_context():
-        assert Listing.query.filter_by(company_id=supplier.company_id).count() == 0
+        assert Listing.query.filter_by(company_id=supplier_company_id).count() == 0
 
 
 
