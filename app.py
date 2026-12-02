@@ -4100,6 +4100,7 @@ def create_app(test_config=None):
                 target_company_id=target_company_id, reviewer_user_id=current_user.id,
                 rating=rating, body=body, status="submitted", submitted_at=utcnow())
             db.session.add(review)
+            db.session.flush()
             db.session.add(AuditLog(actor_user_id=current_user.id, event="ORDER_REVIEW_SUBMITTED",
                 object_type="order_review", object_id=review.id,
                 details=f"Order #{order.id}; rating {rating}; company #{reviewer_company_id}"))
@@ -4121,7 +4122,7 @@ def create_app(test_config=None):
         cutoff = utcnow() - timedelta(days=14)
         disclosed = []
         for item in OrderReview.query.filter_by(order_id=order.id, status.in_(("submitted", "published"))).all():
-            if item.status == "published" or item.submitted_at <= cutoff or peer_review is not None:
+            if item.status == "published" or not is_future_utc(item.submitted_at + timedelta(days=14)) or peer_review is not None:
                 disclosed.append(item)
         can_review = (order.status == "completed" and own_review is None
             and current_user.company.verification_status == "verified"
@@ -4175,12 +4176,16 @@ def create_app(test_config=None):
         flash("Laporan dikirim ke admin untuk pemeriksaan.")
         return redirect(url_for("order_reviews", order_id=order.id))
 
-    @app.post("/admin/order-reviews/<int:review_id>/moderation")
+    @app.route("/admin/order-reviews/<int:review_id>/moderation", methods=["GET", "POST"])
     @login_required
     def admin_order_review_moderation(review_id):
         if current_user.role != "admin":
             abort(403)
         review = OrderReview.query.filter_by(id=review_id).with_for_update().first_or_404()
+        if request.method == "GET":
+            reports = OrderReviewReport.query.filter_by(review_id=review.id).order_by(OrderReviewReport.created_at.asc()).all()
+            body = """<div class="panel"><h1>Moderasi ulasan #{{ review.id }}</h1><p>Order #{{ review.order_id }} · {{ review.reviewer_company.name }} → {{ review.target_company.name }} · {{ review.rating }}/5</p><p>{{ review.body }}</p><p>Status: {{ review.status }}</p><h2>Laporan</h2>{% for report in reports %}<article class="item"><b>{{ report.reporter_company.name }}</b><p>{{ report.reason }}</p><small>{{ report.status }} · {{ report.created_at }}</small></article>{% else %}<p>Tidak ada laporan.</p>{% endfor %}{% for action in ["hide","restore","remove"] %}<form method="post" class="item"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="{{ action }}"><label>Alasan wajib</label><input name="reason" maxlength="500" required><button>{{ action }}</button></form>{% endfor %}</div>"""
+            return page("Moderasi ulasan", body, review=review, reports=reports)
         action = request.form.get("action", "")
         if action not in ("hide", "restore", "remove"):
             abort(400, description="Aksi moderasi tidak dikenal.")
