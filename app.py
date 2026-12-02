@@ -2854,6 +2854,7 @@ def create_app(test_config=None):
                     ).first()
                     eligible_suppliers.append((supplier_company, invitation))
         return page("Penawaran RFQ", """<h1>{{ rfq.title }}</h1><p>{{ rfq.category }} · Tanggal kebutuhan: {{ rfq.needed_date or "Belum ditentukan" }}</p>
+        <p><a href="/rfq/{{ rfq.id }}/site-visits">Koordinasi kunjungan lapangan untuk RFQ ini</a></p>
         <h2>Daftar item yang diminta</h2><ul>{% for line in rfq.items %}<li>{{ line.description }} — {{ line.quantity }} {{ line.unit }}</li>{% endfor %}</ul>
         {% if rfq.status == 'open' %}{% if current_user.company_role in ['owner', 'admin', 'procurement'] %}<form method="post" action="/buyer/rfq/{{ rfq.id }}/close"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button name="confirm" value="yes">Tutup RFQ dan hentikan penawaran</button></form>{% else %}<p class="muted">Jabatan akun Anda hanya dapat melihat RFQ; pengelolaan RFQ dilakukan Owner, Admin, atau Procurement.</p>{% endif %}{% else %}<p class="pill">RFQ tidak lagi menerima penawaran baru</p>{% endif %}
         <p>Penawaran diurutkan berdasarkan estimasi total biaya (harga × jumlah + pajak + pengiriman/mobilisasi). Perbandingan ini membantu evaluasi; pastikan spesifikasi dan ruang lingkup setara sebelum memilih.</p>
@@ -3166,8 +3167,10 @@ def create_app(test_config=None):
         require_active_company_membership()
         rfq = db.get_or_404(RFQ, rfq_id)
         is_buyer = current_user.role == "buyer" and current_user.company_id == rfq.buyer_company_id
-        supplier_link = RFQInvitation.query.filter_by(
-            rfq_id=rfq.id, supplier_company_id=current_user.company_id
+        supplier_link = RFQInvitation.query.filter(
+            RFQInvitation.rfq_id == rfq.id,
+            RFQInvitation.supplier_company_id == current_user.company_id,
+            RFQInvitation.status.in_(("invited", "quoted")),
         ).first() or Quote.query.filter_by(
             rfq_id=rfq.id, supplier_company_id=current_user.company_id
         ).first()
@@ -3188,8 +3191,10 @@ def create_app(test_config=None):
                 abort(409, description="RFQ harus terbuka dan perusahaan buyer terverifikasi.")
             supplier_id = request.form.get("supplier_company_id", type=int)
             supplier = Company.query.filter_by(id=supplier_id, verification_status="verified").first()
-            linked = RFQInvitation.query.filter_by(
-                rfq_id=rfq.id, supplier_company_id=supplier_id
+            linked = RFQInvitation.query.filter(
+                RFQInvitation.rfq_id == rfq.id,
+                RFQInvitation.supplier_company_id == supplier_id,
+                RFQInvitation.status.in_(("invited", "quoted")),
             ).first() or Quote.query.filter_by(rfq_id=rfq.id, supplier_company_id=supplier_id).first()
             if supplier is None or supplier.id == buyer_company.id or linked is None:
                 abort(404)
