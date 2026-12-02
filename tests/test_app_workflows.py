@@ -61,7 +61,12 @@ def register(client, role, email, company, *, verified=True):
     # authenticated test actor when seeding additional tenants, otherwise later
     # workflow requests accidentally run as the last fixture user (often a
     # supplier instead of the buyer or an admin instead of a company owner).
-    prior_session = client.get_cookie("session")
+    # Snapshot Flask's decoded session, rather than copying its signed cookie:
+    # registration may rotate/clear the cookie and test-client cookie domains
+    # differ between Werkzeug versions. Restoring the session data keeps the
+    # caller's authenticated actor stable across fixture-user creation.
+    with client.session_transaction() as session:
+        prior_session = dict(session)
     response = client.post("/register", data={
         "company_name": company,
         "email": email,
@@ -70,8 +75,10 @@ def register(client, role, email, company, *, verified=True):
         "province": "Kalimantan Timur",
         "city": "Balikpapan",
     }, follow_redirects=True)
-    if prior_session is not None:
-        client.set_cookie("session", prior_session.value)
+    if prior_session:
+        with client.session_transaction() as session:
+            session.clear()
+            session.update(prior_session)
     # Workflow scenarios opt into an already-reviewed tenant. Registration
     # and compliance-gate tests pass verified=False to preserve pending state.
     if verified:
