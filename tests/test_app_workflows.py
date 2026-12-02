@@ -8171,4 +8171,14 @@ def test_order_review_report_and_admin_moderation_are_audited(client, app):
         assert review.moderated_by_user_id is not None
         assert OrderReviewReport.query.filter_by(review_id=review_id, status="resolved").count() == 1
         assert AuditLog.query.filter_by(event="ORDER_REVIEW_HIDE", object_id=review_id).count() == 1
+    # Restoring moderation must not bypass the blind-disclosure window.
+    restored = admin.post(f"/admin/order-reviews/{review_id}/moderation",
+        data={"action": "restore", "reason": "Pemeriksaan selesai; tidak ada pelanggaran."})
+    assert restored.status_code == 302
+    with app.app_context():
+        review = db.session.get(OrderReview, review_id)
+        assert review.status == "submitted"
+        assert AuditLog.query.filter_by(event="ORDER_REVIEW_RESTORE", object_id=review_id).count() == 1
+    still_blind = supplier_client.get(f"/orders/{order_id}/reviews")
+    assert b"Perlu perbaikan." not in still_blind.data
 
