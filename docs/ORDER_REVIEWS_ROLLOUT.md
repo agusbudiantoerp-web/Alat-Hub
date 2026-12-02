@@ -5,21 +5,24 @@ Stacked pull request: https://github.com/agusbudiantoerp-web/Alat-Hub/pull/9
 Base dependency: https://github.com/agusbudiantoerp-web/Alat-Hub/pull/6 (migration revision 0032)
 
 ## Implemented in this branch
-- Transaction-linked buyer/supplier review model; integer rating 1–5 and bounded screened text.
-- Unique review per reviewer company/order, DB integrity checks, and migration revision 0033.
+- Transaction-linked buyer/supplier reviews; integer rating 1–5 and bounded, contact-screened text.
+- One review per reviewer company/order, database integrity constraints, and migration revision 0033.
 - Submission gated to completed orders, verified active company participants, and no open/in-review dispute.
-- Delayed peer disclosure until both participants submit or 14 days elapse.
-- Review reports and audited admin hide/restore/remove moderation.
-- In-app notification, order-detail entry link, SQLite/PostgreSQL workflow regression tests, PostgreSQL schema checks, README notes.
+- Blind peer disclosure until both companies submit or 14 days elapse.
+- Company report workflow and audited admin hide/restore/remove moderation.
+- In-app notifications and order-detail entry point.
+- Supplier profile displays an aggregate score only after at least 3 disclosed reviews; hidden/removed reviews are excluded, and individual review text is not exposed as a public review feed.
+- SQLite/PostgreSQL workflow regression tests and PostgreSQL schema checks.
 
-## Explicitly not complete
-- CI has not yet been confirmed green for PR #9.
-- PR #9 is stacked on PR #6; after #6 is merged, retarget #9 to main and verify migration lineage.
-- No public company aggregate score/rating card is implemented in this slice.
-- No staging/production deployment; follow release gate Issue #4.
+## Verification
+- Feature head `5ad9a62ee284ce76db9f209b44e549e4757bc82c` passed CI run [46983705815](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46983705815): Python 3.11/3.12, fresh migration, PostgreSQL schema/constraints, compile, and SQLite/PostgreSQL workflow suites.
+- This documentation-only checkpoint update creates a new PR head; confirm its triggered CI is green before review/merge.
+- PR #9 remains stacked on PR #6. After #6 merges, retarget #9 to `main`, verify the 0032 → 0033 migration lineage, and rerun the complete CI.
 
-## Merge order
-1. Review and merge PR #6 only after its owner accepts it and checks are green.
-2. Retarget PR #9 to main, confirm 0032 -> 0033 Alembic lineage, run full CI.
-3. Review PR #9 and merge only with owner approval.
-4. Add public aggregate ratings only with sample-size disclosure and moderation/anti-abuse review.
+## Merge and release order
+1. Repository owner reviews and merges PR #6 after accepting its green checks.
+2. Retarget PR #9 to `main` after the dependency is merged; rerun CI on the new head.
+3. Repository owner reviews and merges PR #9 only after checks and migration lineage pass.
+4. Complete staging and operational acceptance in [Issue #4](https://github.com/agusbudiantoerp-web/Alat-Hub/issues/4) before any public production launch.
+
+No production deployment is represented by these CI results.
