@@ -8154,6 +8154,10 @@ def test_order_review_report_and_admin_moderation_are_audited(client, app):
     supplier_client = app.test_client()
     supplier_client.post("/login", data={"email": "review-supplier@company.test",
         "password": "correct-horse-battery-staple"})
+    peer_submit = supplier_client.post(f"/orders/{order_id}/reviews", data={
+        "rating": "4", "body": "Pengalaman supplier."
+    })
+    assert peer_submit.status_code == 302
     report = supplier_client.post(f"/orders/{order_id}/reviews/{review_id}/report",
         data={"reason": "Ulasan perlu diverifikasi."})
     assert report.status_code == 302
@@ -8171,7 +8175,6 @@ def test_order_review_report_and_admin_moderation_are_audited(client, app):
         assert review.moderated_by_user_id is not None
         assert OrderReviewReport.query.filter_by(review_id=review_id, status="resolved").count() == 1
         assert AuditLog.query.filter_by(event="ORDER_REVIEW_HIDE", object_id=review_id).count() == 1
-    # Restoring moderation must not bypass the blind-disclosure window.
     restored = admin.post(f"/admin/order-reviews/{review_id}/moderation",
         data={"action": "restore", "reason": "Pemeriksaan selesai; tidak ada pelanggaran."})
     assert restored.status_code == 302
@@ -8179,9 +8182,23 @@ def test_order_review_report_and_admin_moderation_are_audited(client, app):
         review = db.session.get(OrderReview, review_id)
         assert review.status == "submitted"
         assert AuditLog.query.filter_by(event="ORDER_REVIEW_RESTORE", object_id=review_id).count() == 1
-    still_blind = supplier_client.get(f"/orders/{order_id}/reviews")
-    assert b"Perlu perbaikan." not in still_blind.data
+    # Mutual disclosure remains valid after moderation restore.
+    disclosed = supplier_client.get(f"/orders/{order_id}/reviews")
+    assert b"Perlu perbaikan." in disclosed.data
 
+
+def test_review_report_is_rejected_before_blind_disclosure(client, app):
+    register(client, "buyer", "review-buyer@company.test", "PT Review Buyer")
+    order_id, _supplier_company_id = _seed_completed_review_order(app)
+    client.post(f"/orders/{order_id}/reviews", data={"rating": "5", "body": "Belum dibuka."})
+    with app.app_context():
+        review_id = OrderReview.query.filter_by(order_id=order_id).one().id
+    supplier_client = app.test_client()
+    supplier_client.post("/login", data={"email": "review-supplier@company.test",
+        "password": "correct-horse-battery-staple"})
+    response = supplier_client.post(f"/orders/{order_id}/reviews/{review_id}/report",
+        data={"reason": "Laporan sebelum disclosure."})
+    assert response.status_code == 404
 
 
 def test_hidden_peer_review_does_not_unlock_blind_disclosure(client, app):
