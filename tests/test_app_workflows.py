@@ -3444,8 +3444,9 @@ def test_order_delivery_and_buyer_goods_receipt_are_tracked(client, app):
     assert finance_login.status_code == 302
     finance_workspace = finance_client.get(f"/orders/{order_id}/deliveries")
     assert finance_workspace.status_code == 200
+    # The read-only workspace may link to itself; finance must not receive
+    # the buyer-only goods-receipt action.
     assert f"/orders/{order_id}/deliveries/{delivery_id}/receipt".encode() not in finance_workspace.data
-    assert f"/orders/{order_id}/deliveries".encode() not in finance_workspace.data
     assert finance_client.post(
         f"/orders/{order_id}/deliveries/{delivery_id}/receipt",
         data={"receipt_status": "accepted", "notes": "Finance tidak boleh mencatat penerimaan."},
@@ -3585,8 +3586,8 @@ def test_warranty_claim_requires_buyer_supplier_workflow_and_records_history(cli
         "action": "buyer_confirm_resolution", "claim_id": str(claim_id),
         "resolution": "Staff mencoba menyelesaikan klaim.",
     })
-    # Unauthorized workflow actions are redirected by the shared role guard.
-    assert staff_attempt.status_code == 302
+    # Unauthorized warranty workflow actions are explicitly forbidden.
+    assert staff_attempt.status_code == 403
     with app.app_context():
         assert db.session.get(WarrantyClaim, claim_id).status == "approved"
         assert WarrantyClaimEvent.query.filter_by(
