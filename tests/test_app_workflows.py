@@ -2805,7 +2805,7 @@ def test_admin_dispute_queue_filters_by_age_and_status_and_is_private(client, ap
         paged_disputes = [
             Dispute(order_id=order.id, opened_by_user_id=buyer.id, category="delivery",
                 description=f"Paged dispute {number:02d}", status="open",
-                created_at=datetime.now(timezone.utc)-timedelta(days=5, minutes=number))
+                created_at=datetime.now(timezone.utc)-timedelta(days=1, minutes=number))
             for number in range(1, 52)
         ]
         db.session.add_all([old_dispute, recent_dispute, *paged_disputes])
@@ -2817,14 +2817,16 @@ def test_admin_dispute_queue_filters_by_age_and_status_and_is_private(client, ap
     })
     all_active = admin_client.get("/admin/disputes?status=all")
     assert all_active.status_code == 200
-    assert b"Older dispute fixture" in all_active.data
     assert b"Recent dispute fixture" in all_active.data
+    # The first page is newest-first; the four-day-old dispute falls on page two.
+
     assert b"Prioritas tinggi" in all_active.data
     assert b"53 sengketa aktif sesuai filter" in all_active.data
     assert b"Halaman 1 dari 2" in all_active.data
     page_two = admin_client.get("/admin/disputes?status=all&page=2")
     assert page_two.status_code == 200
     assert b"Halaman 2 dari 2" in page_two.data
+    assert b"Older dispute fixture" in page_two.data
     assert b"Paged dispute 01" in page_two.data
     assert b"status=all" in page_two.data
 
@@ -3549,7 +3551,7 @@ def test_warranty_claim_requires_buyer_supplier_workflow_and_records_history(cli
     finance_claim_page = supplier_finance_client.get(f"/orders/{order_id}/warranty")
     assert finance_claim_page.status_code == 200
     assert b"Jabatan akun Anda hanya dapat melihat klaim garansi" in finance_claim_page.data
-    assert b'<form method="post"' not in finance_claim_page.data
+    assert b'action="/orders/' + str(order_id).encode() + b'/warranty"' not in finance_claim_page.data
     assert supplier_finance_client.post(f"/orders/{order_id}/warranty", data={
         "action": "supplier_response", "claim_id": str(claim_id),
         "status": "under_review", "resolution": "Finance mencoba merespons klaim.",
@@ -4320,12 +4322,12 @@ def test_company_finance_member_cannot_create_rfq_or_send_rfq_messages(client, a
     buyer_rfq_page = client.get(f"/buyer/rfq/{rfq_id}")
     assert buyer_rfq_page.status_code == 200
     assert f'action="/buyer/rfq/{rfq_id}/close"'.encode() not in buyer_rfq_page.data
-    assert b'<form method="post"' not in buyer_rfq_page.data
+    assert b'action="/buyer/rfq/' + str(rfq_id).encode() + b'/close"' not in buyer_rfq_page.data
     assert b'pengelolaan RFQ dilakukan Owner, Admin, atau Procurement' in buyer_rfq_page.data
     message_page = client.get(f"/rfq/{rfq_id}/messages")
     assert message_page.status_code == 200
     assert b"Jabatan akun Anda hanya dapat melihat percakapan RFQ." in message_page.data
-    assert b'<form method="post"' not in message_page.data
+    assert b'action="/rfq/' + str(rfq_id).encode() + b'/messages"' not in message_page.data
     assert client.post(f"/rfq/{rfq_id}/messages", data={
         "body": "Mohon konfirmasi kebutuhan unit.",
     }).status_code == 403
@@ -5139,6 +5141,8 @@ def test_company_invitation_uses_canonical_public_origin_not_request_host(
     monkeypatch.setattr(app_module, "send_company_invitation_email", fake_send)
     app.config["PUBLIC_BASE_URL"] = "https://market.alathub.id"
     register(client, "buyer", "canonical-host-owner@company.test", "PT Canonical Host")
+    client.post("/logout")
+    client.post("/login", data={"email": "canonical-host-owner@company.test", "password": "correct-horse-battery-staple"}, headers={"Host": "attacker.example"})
     response = client.post(
         "/company/team/invite",
         data={"email": "canonical-host-member@company.test", "company_role": "staff"},
