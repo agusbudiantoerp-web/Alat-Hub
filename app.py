@@ -3309,8 +3309,8 @@ def create_app(test_config=None):
         ).with_for_update().populate_existing().first_or_404()
         if company.verification_status != "verified":
             abort(409, description="Supplier harus terverifikasi untuk merespons kunjungan.")
-        if visit.status != "requested":
-            abort(409, description="Permintaan kunjungan sudah diproses.")
+        if visit.status != "requested" or not is_future_utc(visit.visit_at):
+            abort(409, description="Permintaan kunjungan sudah diproses atau jadwalnya telah lewat.")
         decision = request.form.get("decision", "")
         if decision not in ("accepted", "declined"):
             abort(400, description="Respons kunjungan tidak valid.")
