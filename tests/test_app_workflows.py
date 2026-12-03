@@ -8234,3 +8234,98 @@ def test_hidden_peer_review_does_not_unlock_blind_disclosure(client, app):
     supplier_view = supplier_client.get(f"/orders/{order_id}/reviews")
     assert supplier_view.status_code == 200
     assert b"Catatan buyer yang masih rahasia" not in supplier_view.data
+
+def test_supplier_reputation_requires_three_disclosed_reviews_and_excludes_hidden(app, client):
+    with app.app_context():
+        supplier = Company(
+            name="PT Reputation Supplier",
+            province="Kalimantan Timur",
+            city="Balikpapan",
+            verification_status="verified",
+        )
+        db.session.add(supplier)
+        db.session.flush()
+        review_ids = []
+        for index in range(3):
+            buyer_company = Company(
+                name=f"PT Reputation Buyer {index}",
+                province="Kalimantan Timur",
+                city="Balikpapan",
+                verification_status="verified",
+            )
+            buyer_user = User(
+                email=f"reputation-buyer-{index}@company.test",
+                role="buyer",
+                company=buyer_company,
+            )
+            buyer_user.set_password("correct-horse-battery-staple")
+            db.session.add_all([buyer_company, buyer_user])
+            db.session.flush()
+            rfq = RFQ(
+                buyer_company_id=buyer_company.id,
+                title=f"Reputation RFQ {index}",
+                category="Excavator",
+                description="Completed transaction for reputation aggregation",
+                quantity=1,
+                unit="unit",
+                province="Kalimantan Timur",
+                city="Balikpapan",
+                status="awarded",
+            )
+            db.session.add(rfq)
+            db.session.flush()
+            quote = Quote(
+                rfq_id=rfq.id,
+                supplier_company_id=supplier.id,
+                unit_price=2500000,
+                lead_time="3 hari",
+                valid_until=date.today() + timedelta(days=14),
+                status="accepted",
+            )
+            db.session.add(quote)
+            db.session.flush()
+            order = Order(
+                rfq_id=rfq.id,
+                quote_id=quote.id,
+                buyer_company_id=buyer_company.id,
+                supplier_company_id=supplier.id,
+                status="completed",
+            )
+            db.session.add(order)
+            db.session.flush()
+            review = OrderReview(
+                order_id=order.id,
+                reviewer_company_id=buyer_company.id,
+                target_company_id=supplier.id,
+                reviewer_user_id=buyer_user.id,
+                rating=4,
+                body="Transaksi selesai dan sesuai.",
+                status="submitted",
+                submitted_at=datetime.now(timezone.utc) - timedelta(days=15),
+            )
+            db.session.add(review)
+            db.session.flush()
+            review_ids.append(review.id)
+        supplier_id = supplier.id
+        db.session.commit()
+
+    profile = client.get(f"/supplier/company/{supplier_id}")
+    assert profile.status_code == 200
+    assert b"Rating transaksi belum ditampilkan" in profile.data
+
+    with app.app_context():
+        db.session.get(OrderReview, review_ids[2]).status = "hidden"
+        db.session.commit()
+
+    hidden_profile = client.get(f"/supplier/company/{supplier_id}")
+    assert hidden_profile.status_code == 200
+    assert b"Rating transaksi belum ditampilkan" in hidden_profile.data
+
+    with app.app_context():
+        db.session.get(OrderReview, review_ids[2]).status = "submitted"
+        db.session.commit()
+
+    eligible_profile = client.get(f"/supplier/company/{supplier_id}")
+    assert eligible_profile.status_code == 200
+    assert b"4.0/5" in eligible_profile.data
+    assert b"3 ulasan yang sudah dibuka" in eligible_profile.data
