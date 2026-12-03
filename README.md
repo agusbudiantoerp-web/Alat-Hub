@@ -288,10 +288,9 @@ Owner/Admin mengelola undangan dan status akses anggota melalui **Dashboard → 
 Status keanggotaan perusahaan memiliki flag terpisah dari suspensi administrator AlatHub; anggota yang dinonaktifkan owner/admin langsung ditolak pada request berikutnya dan tidak menerima notifikasi perusahaan. Semua perubahan akses diaudit. Pemeriksaan jabatan internal ditegakkan pada jalur utama pesan RFQ/order, klaim garansi, status order, dokumen, milestone, sengketa, dan fulfillment. Konfirmasi final order selesai serta konfirmasi penyelesaian klaim buyer dibatasi ke Owner/Admin/Procurement; Staff hanya membantu pencatatan operasional dan respons supplier. Akses baca detail transaksi tetap dibatasi pada perusahaan peserta. Audit endpoint menyeluruh, negative tests lintas perusahaan untuk setiap objek, dan verifikasi role matrix pada PostgreSQL tetap menjadi release gate; fitur ini belum menjadi sertifikasi keamanan.
 
 
-## Current CI runner status — 28 November 2026 (latest audit)
+## Current CI runner status — 3 December 2026
 
-Latest verification: workflow [#1375](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46841484365) passed both Python matrix jobs. Earlier runner-allocation failures are historical and no longer describe the current CI state. Continue to monitor subsequent pushes and treat each run's recorded result as authoritative.
-
+Latest documentation-branch verification: [PR #10 CI run #47000200231](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/47000200231) passed on Python 3.11 and 3.12, including Hostinger Compose validation, fresh PostgreSQL migrations and schema checks, Python/deployment compilation, and SQLite/PostgreSQL workflow tests. The feature branches are separately tracked: [PR #6 CI #46991853030](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46991853030) and [PR #9 CI #46995727508](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46995727508) also passed their respective Python matrix jobs. A green CI run verifies the tested commit only; it does not establish that the pull request has been reviewed or merged, nor that staging or production has been deployed. Treat each subsequent run's recorded result as authoritative.
 
 ### Alur verifikasi perusahaan
 
