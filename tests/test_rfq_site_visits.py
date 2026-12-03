@@ -76,6 +76,12 @@ def test_buyer_can_request_and_invited_supplier_can_confirm_site_visit(site_visi
         "decision": "accepted", "response": "Confirmed by operations",
     })
     assert accepted.status_code == 302
+    # A processed request is terminal: a second, conflicting supplier
+    # response must not overwrite the accepted decision.
+    conflicting = client.post(f"/supplier/site-visits/{visit_id}/decision", data={
+        "decision": "declined", "response": "Conflicting second response",
+    })
+    assert conflicting.status_code == 409
     with app.app_context():
         assert db.session.get(RFQSiteVisit, visit_id).status == "accepted"
 
