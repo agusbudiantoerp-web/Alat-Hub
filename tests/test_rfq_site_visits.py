@@ -165,3 +165,54 @@ def test_supplier_cannot_respond_to_past_site_visit(site_visit_context):
     assert response.status_code == 409
     with app.app_context():
         assert db.session.get(RFQSiteVisit, visit_id).status == "requested"
+
+def test_inactive_supplier_membership_cannot_read_or_respond_to_site_visit(site_visit_context):
+    app, client, ids = site_visit_context
+    buyer_id, supplier_id, _outsider_id, rfq_id = ids
+    with app.app_context():
+        buyer = User.query.filter_by(email="buyer-visit@test.invalid").one()
+        supplier = User.query.filter_by(email="supplier-visit@test.invalid").one()
+        visit = RFQSiteVisit(
+            rfq_id=rfq_id,
+            buyer_company_id=buyer_id,
+            supplier_company_id=supplier_id,
+            requested_by_user_id=buyer.id,
+            visit_at=__import__("datetime").datetime.now(__import__("datetime").timezone.utc) + timedelta(days=2),
+            location="Restricted project",
+            agenda="",
+            status="requested",
+        )
+        db.session.add(visit)
+        db.session.commit()
+        visit_id = visit.id
+    login(client, "supplier-visit@test.invalid")
+    with app.app_context():
+        supplier = User.query.filter_by(email="supplier-visit@test.invalid").one()
+        supplier.company_member_active = False
+        db.session.commit()
+    assert client.get(f"/rfq/{rfq_id}/site-visits").status_code == 403
+    assert client.post(
+        f"/supplier/site-visits/{visit_id}/decision",
+        data={"decision": "accepted", "response": "Not authorized"},
+    ).status_code == 403
+    with app.app_context():
+        assert db.session.get(RFQSiteVisit, visit_id).status == "requested"
+
+
+def test_finance_member_cannot_schedule_rfq_site_visit(site_visit_context):
+    app, client, ids = site_visit_context
+    _buyer_id, supplier_id, _outsider_id, rfq_id = ids
+    with app.app_context():
+        buyer = User.query.filter_by(email="buyer-visit@test.invalid").one()
+        buyer.company_role = "finance"
+        db.session.commit()
+    login(client, "buyer-visit@test.invalid")
+    response = client.post(f"/rfq/{rfq_id}/site-visits", data={
+        "supplier_company_id": str(supplier_id),
+        "visit_at": (date.today()+timedelta(days=3)).isoformat()+"T09:00",
+        "location": "Project site",
+        "agenda": "Finance role must not schedule",
+    })
+    assert response.status_code == 403
+    with app.app_context():
+        assert RFQSiteVisit.query.count() == 0
