@@ -314,3 +314,14 @@ Pada halaman Pengiriman & Penerimaan, supplier dapat mengunggah bukti surat jala
 ## Account recovery
 
 The login page links to email-based password recovery. Reset links are random, stored as hashes, expire after 30 minutes, and can be used once; new requests invalidate previous links. Password reset revokes older login sessions using an account session version. Recovery email requires SMTP configuration and the transactional outbox worker. This feature remains subject to CI and staging acceptance before production use.
+
+
+## Current integration status — 3 December 2026
+
+The following work is available for review but has **not** been merged into `main`:
+
+- **RFQ site visits:** [PR #6](https://github.com/agusbudiantoerp-web/Alat-Hub/pull/6), migration `0032_rfq_site_visits`. Exact-head GitHub Actions run [46991853030](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46991853030) passed on Python 3.11 and 3.12, including fresh PostgreSQL migrations/schema checks and SQLite/PostgreSQL workflow tests. Repository-owner review and merge are pending.
+- **Completed-order reviews and moderation:** [PR #9](https://github.com/agusbudiantoerp-web/Alat-Hub/pull/9), migration `0033_order_reviews`, depends on PR #6 and remains a draft stacked on that branch. Exact-head run [46995727508](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46995727508) passed on Python 3.11 and 3.12. After PR #6 is merged, PR #9 must be retargeted to `main` and its full CI rerun.
+- No production deployment is implied by passing CI. Public launch remains **NO-GO** until the staging, infrastructure, payment, backup/restore, security, legal, and operational acceptance checklist in [Issue #4](https://github.com/agusbudiantoerp-web/Alat-Hub/issues/4) is completed.
+
+The integration order is intentional: merge PR #6 after owner review, retarget and retest PR #9, then continue the next feature slice from the verified mainline. Do not merge stacked migrations out of order.
