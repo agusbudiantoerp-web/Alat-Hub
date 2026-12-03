@@ -288,10 +288,9 @@ Owner/Admin mengelola undangan dan status akses anggota melalui **Dashboard → 
 Status keanggotaan perusahaan memiliki flag terpisah dari suspensi administrator AlatHub; anggota yang dinonaktifkan owner/admin langsung ditolak pada request berikutnya dan tidak menerima notifikasi perusahaan. Semua perubahan akses diaudit. Pemeriksaan jabatan internal ditegakkan pada jalur utama pesan RFQ/order, klaim garansi, status order, dokumen, milestone, sengketa, dan fulfillment. Konfirmasi final order selesai serta konfirmasi penyelesaian klaim buyer dibatasi ke Owner/Admin/Procurement; Staff hanya membantu pencatatan operasional dan respons supplier. Akses baca detail transaksi tetap dibatasi pada perusahaan peserta. Audit endpoint menyeluruh, negative tests lintas perusahaan untuk setiap objek, dan verifikasi role matrix pada PostgreSQL tetap menjadi release gate; fitur ini belum menjadi sertifikasi keamanan.
 
 
-## Current CI runner status — 28 November 2026 (latest audit)
+## Current CI runner status — 4 December 2026
 
-Latest verification: workflow [#1375](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46841484365) passed both Python matrix jobs. Earlier runner-allocation failures are historical and no longer describe the current CI state. Continue to monitor subsequent pushes and treat each run's recorded result as authoritative.
-
+Latest documentation-branch verification before this README refresh: [PR #10 CI run #47004614067](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/47004614067) passed on Python 3.11 and 3.12, including Hostinger Compose validation, fresh PostgreSQL migrations and schema checks, Python/deployment compilation, and SQLite/PostgreSQL workflow tests. The feature branches are separately tracked: [PR #6 CI #47223935007](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/47223935007) and [PR #9 CI #47220452076](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/47220452076) passed their exact tested heads on Python 3.11 and 3.12. A green CI run verifies the tested commit only; it does not establish that the pull request has been reviewed or merged, nor that staging or production has been deployed. Treat each subsequent run's recorded result as authoritative.
 
 ### Alur verifikasi perusahaan
 
@@ -314,3 +313,15 @@ Pada halaman Pengiriman & Penerimaan, supplier dapat mengunggah bukti surat jala
 ## Account recovery
 
 The login page links to email-based password recovery. Reset links are random, stored as hashes, expire after 30 minutes, and can be used once; new requests invalidate previous links. Password reset revokes older login sessions using an account session version. Recovery email requires SMTP configuration and the transactional outbox worker. This feature remains subject to CI and staging acceptance before production use.
+
+
+## Current integration status — 4 December 2026
+
+The following work is available for review but has **not** been merged into `main`:
+
+- **RFQ site visits:** [PR #6](https://github.com/agusbudiantoerp-web/Alat-Hub/pull/6), migration `0032_rfq_site_visits`, head `53c49b15a249bd76f91e0a3571daea8a11e67fb1`. Exact-head GitHub Actions run [47223935007](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/47223935007) passed on Python 3.11 and 3.12, including fresh PostgreSQL migrations/schema checks and SQLite/PostgreSQL workflow tests. The latest test-only addition confirms a conflicting second supplier response returns HTTP 409 without changing the first accepted decision. Independent review and repository-owner integration decision remain pending.
+- **Completed-order reviews and moderation:** [PR #9](https://github.com/agusbudiantoerp-web/Alat-Hub/pull/9), migration `0033_order_reviews`, head `5ef255443c1f665afb6c5a877135d2cf282d75ca`. It depends on PR #6 and remains a draft stacked on that branch. Exact-head run [47220452076](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/47220452076) passed on Python 3.11 and 3.12. After PR #6 is integrated, PR #9 must be retargeted to `main` and its full CI rerun.
+- **Documentation reconciliation:** [PR #10](https://github.com/agusbudiantoerp-web/Alat-Hub/pull/10) changes this README only. Its previous exact-head run [47004614067](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/47004614067) passed on Python 3.11 and 3.12; this README refresh requires a new exact-head run.
+- No production deployment is implied by passing CI. Public launch remains **NO-GO** until the staging, infrastructure, payment, backup/restore, security, legal, and operational acceptance checklist in [Issue #4](https://github.com/agusbudiantoerp-web/Alat-Hub/issues/4) is completed.
+
+The integration order is intentional: complete independent review and owner integration of PR #6, retarget and retest PR #9, then continue the next feature slice from the verified mainline. Do not merge stacked migrations out of order.
