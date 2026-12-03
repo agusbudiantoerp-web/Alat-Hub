@@ -8301,7 +8301,8 @@ def test_supplier_reputation_requires_three_disclosed_reviews_and_excludes_hidde
                 rating=4,
                 body="Transaksi selesai dan sesuai.",
                 status="submitted",
-                submitted_at=datetime.now(timezone.utc) - timedelta(days=15),
+                submitted_at=(datetime.now(timezone.utc) - timedelta(days=15)
+                    if index < 2 else datetime.now(timezone.utc)),
             )
             db.session.add(review)
             db.session.flush()
@@ -8322,7 +8323,9 @@ def test_supplier_reputation_requires_three_disclosed_reviews_and_excludes_hidde
     assert b"Rating transaksi belum ditampilkan" in hidden_profile.data
 
     with app.app_context():
-        db.session.get(OrderReview, review_ids[2]).status = "submitted"
+        eligible_review = db.session.get(OrderReview, review_ids[2])
+        eligible_review.status = "submitted"
+        eligible_review.submitted_at = datetime.now(timezone.utc) - timedelta(days=15)
         db.session.commit()
 
     eligible_profile = client.get(f"/supplier/company/{supplier_id}")
