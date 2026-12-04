@@ -6511,6 +6511,14 @@ def test_rental_handover_evidence_is_private_scanned_and_tenant_scoped(client, a
         assert RentalEvidence.query.filter_by(rental_booking_id=booking_id, evidence_type="return").count() == 1
         assert AuditLog.query.filter_by(event="RENTAL_EVIDENCE_UPLOADED",
             object_type="rental_booking", object_id=booking_id).count() == 3
+    # Revoking supplier verification must also revoke access to private rental evidence.
+    with app.app_context():
+        supplier = User.query.filter_by(email="rental-evidence-supplier@company.test").one()
+        supplier.company.verification_status = "pending"
+        db.session.commit()
+    assert client.get(f"/rental-evidence/{evidence_id}").status_code == 404
+    assert client.post(f"/rental-bookings/{booking_id}/evidence", data={
+        "evidence_type":"return", "evidence":(BytesIO(b"%PDF-1.7 revoked"), "revoked.pdf")}).status_code == 404
     client.post("/logout")
     client.post("/login", data={"email":"rental-evidence-outsider@company.test",
         "password":"correct-horse-battery-staple"})
