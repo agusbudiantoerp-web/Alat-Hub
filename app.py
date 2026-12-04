@@ -2524,6 +2524,11 @@ def create_app(test_config=None):
             id=listing_id, company_id=current_user.company_id
         ).with_for_update().populate_existing().first_or_404()
         if request.method == "POST":
+            supplier_company = Company.query.filter_by(
+                id=current_user.company_id
+            ).with_for_update().populate_existing().first_or_404()
+            if supplier_company.verification_status != "verified":
+                abort(409, description="Perusahaan harus tetap terverifikasi untuk mengunggah foto listing.")
             uploads = [item for item in request.files.getlist("photos") if item and item.filename]
             if not uploads:
                 flash("Pilih minimal satu foto JPG, JPEG, atau PNG.")
