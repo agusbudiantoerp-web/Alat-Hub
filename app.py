@@ -4131,6 +4131,11 @@ def create_app(test_config=None):
         order = Order.query.filter_by(id=order_id).with_for_update().populate_existing().first_or_404()
         if current_user.role != "buyer" or current_user.company_id != order.buyer_company_id:
             abort(404)
+        buyer_company = Company.query.filter_by(
+            id=order.buyer_company_id
+        ).with_for_update().populate_existing().first_or_404()
+        if buyer_company.verification_status != "verified":
+            abort(404)
         if order.status not in ("created", "supplier_confirmed"):
             abort(409, description="Checkout hanya tersedia untuk order yang belum berjalan atau selesai.")
         if PaymentRefund.query.join(PaymentRecord).filter(PaymentRecord.order_id == order.id).first():
