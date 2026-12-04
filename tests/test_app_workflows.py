@@ -7105,6 +7105,26 @@ def test_listing_photo_upload_rejects_additional_photos_at_cap(client, app):
         assert ListingPhoto.query.filter_by(listing_id=listing_id).count() == 5
 
 
+def test_unverified_supplier_cannot_upload_listing_photos(client, app):
+    register(client, "supplier", "unverified-photo-supplier@company.test", "PT Unverified Photo")
+    with app.app_context():
+        supplier = User.query.filter_by(email="unverified-photo-supplier@company.test").one()
+        listing = Listing(company_id=supplier.company_id, listing_type="part",
+            title="Unverified photo listing", category="Spare Part", description="Draft",
+            province="Kalimantan Timur", city="Balikpapan", stock_qty=1, status="pending")
+        db.session.add(listing)
+        db.session.commit()
+        listing_id = listing.id
+        assert supplier.company.verification_status != "verified"
+
+    response = client.post(f"/supplier/listing/{listing_id}/photos", data={
+        "photos": (BytesIO(b"\\x89PNG\\r\\n\\x1a\\nvalid image bytes"), "photo.png"),
+    }, content_type="multipart/form-data")
+    assert response.status_code == 409
+    with app.app_context():
+        assert ListingPhoto.query.filter_by(listing_id=listing_id).count() == 0
+
+
 def test_deactivated_supplier_member_cannot_view_private_listing_photo_after_login(client, app, monkeypatch):
     register(client, "supplier", "private-photo-supplier@company.test", "PT Private Photo")
     with app.app_context():
