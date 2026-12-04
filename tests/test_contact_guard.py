@@ -118,3 +118,27 @@ def test_contact_guard_keeps_ordinary_percent_and_html_text():
     result = scan_contact_text(message)
     assert result.blocked is False
     assert result.masked_text == message
+
+def test_legacy_app_services_import_uses_canonical_contact_guard():
+    from app.services.contact_guard import (
+        MAX_SAFE_TEXT_LENGTH as legacy_limit,
+        require_platform_safe_text as legacy_require,
+        scan_contact_text as legacy_scan,
+    )
+    from services.contact_guard import MAX_SAFE_TEXT_LENGTH
+
+    assert legacy_limit == MAX_SAFE_TEXT_LENGTH
+    evasive_message = "Email procurement [at] example [dot] co [dot] id"
+    assert legacy_scan(evasive_message).blocked is True
+    with pytest.raises(ValueError, match="kontak"):
+        legacy_require(evasive_message)
+
+
+def test_legacy_contact_guard_enforces_canonical_text_limit():
+    from app.services.contact_guard import (
+        MAX_SAFE_TEXT_LENGTH as legacy_limit,
+        require_platform_safe_text as legacy_require,
+    )
+
+    with pytest.raises(ValueError, match="terlalu panjang"):
+        legacy_require("x" * (legacy_limit + 1))
