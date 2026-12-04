@@ -2613,6 +2613,7 @@ def create_app(test_config=None):
             and current_user.role == "supplier"
             and current_user.company_id == listing.company_id
             and current_user.company_member_active
+            and listing.company.verification_status == "verified"
         )
         admin = current_user.is_authenticated and current_user.role == "admin"
         if not (public or owner or admin):
