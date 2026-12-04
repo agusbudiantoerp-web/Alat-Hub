@@ -6516,6 +6516,10 @@ def test_rental_handover_evidence_is_private_scanned_and_tenant_scoped(client, a
         supplier = User.query.filter_by(email="rental-evidence-supplier@company.test").one()
         supplier.company.verification_status = "pending"
         db.session.commit()
+    # Revoking verification must hide the private booking dashboard and its
+    # availability calendar, not only block evidence upload/download.
+    assert client.get("/supplier/rentals").status_code == 404
+    assert client.get("/supplier/rentals/calendar?month=2027-01").status_code == 404
     assert client.get(f"/rental-evidence/{evidence_id}").status_code == 404
     assert client.post(f"/rental-bookings/{booking_id}/evidence", data={
         "evidence_type":"return", "evidence":(BytesIO(b"%PDF-1.7 revoked"), "revoked.pdf")}).status_code == 404
