@@ -1733,6 +1733,11 @@ def create_app(test_config=None):
     @app.get("/supplier/rentals")
     @role_required("supplier")
     def supplier_rentals():
+        supplier_company = Company.query.filter_by(
+            id=current_user.company_id, verification_status="verified"
+        ).first()
+        if supplier_company is None:
+            abort(404)
         rows = RentalBooking.query.join(Listing).filter(Listing.company_id == current_user.company_id).order_by(RentalBooking.created_at.desc()).limit(300).all()
         return page("Kelola Rental", """
         <section class="panel"><h1>Permintaan dan booking rental</h1>
@@ -1764,6 +1769,11 @@ def create_app(test_config=None):
     @app.get("/supplier/rentals/calendar")
     @role_required("supplier")
     def supplier_rental_calendar():
+        supplier_company = Company.query.filter_by(
+            id=current_user.company_id, verification_status="verified"
+        ).first()
+        if supplier_company is None:
+            abort(404)
         raw_month = request.args.get("month", "").strip()
         try:
             if raw_month:
