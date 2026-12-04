@@ -119,26 +119,31 @@ def test_contact_guard_keeps_ordinary_percent_and_html_text():
     assert result.blocked is False
     assert result.masked_text == message
 
-def test_legacy_app_services_import_uses_canonical_contact_guard():
-    from app.services.contact_guard import (
-        MAX_SAFE_TEXT_LENGTH as legacy_limit,
-        require_platform_safe_text as legacy_require,
-        scan_contact_text as legacy_scan,
-    )
+def _load_legacy_contact_guard():
+    # app.py is a module, not a Python package; load this compatibility module
+    # by its repository path instead of importing the invalid app.services name.
+    import importlib.util
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[1] / "app" / "services" / "contact_guard.py"
+    spec = importlib.util.spec_from_file_location("legacy_contact_guard", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_legacy_contact_guard_uses_canonical_normalization():
     from services.contact_guard import MAX_SAFE_TEXT_LENGTH
 
-    assert legacy_limit == MAX_SAFE_TEXT_LENGTH
+    legacy = _load_legacy_contact_guard()
+    assert legacy.MAX_SAFE_TEXT_LENGTH == MAX_SAFE_TEXT_LENGTH
     evasive_message = "Email procurement [at] example [dot] co [dot] id"
-    assert legacy_scan(evasive_message).blocked is True
+    assert legacy.scan_contact_text(evasive_message).blocked is True
     with pytest.raises(ValueError, match="kontak"):
-        legacy_require(evasive_message)
+        legacy.require_platform_safe_text(evasive_message)
 
 
 def test_legacy_contact_guard_enforces_canonical_text_limit():
-    from app.services.contact_guard import (
-        MAX_SAFE_TEXT_LENGTH as legacy_limit,
-        require_platform_safe_text as legacy_require,
-    )
-
+    legacy = _load_legacy_contact_guard()
     with pytest.raises(ValueError, match="terlalu panjang"):
-        legacy_require("x" * (legacy_limit + 1))
+        legacy.require_platform_safe_text("x" * (legacy.MAX_SAFE_TEXT_LENGTH + 1))
