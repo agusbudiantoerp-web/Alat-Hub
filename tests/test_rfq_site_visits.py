@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 import pytest
 
 from app import Company, RFQ, RFQInvitation, RFQSiteVisit, User, create_app, db
@@ -216,3 +216,62 @@ def test_finance_member_cannot_schedule_rfq_site_visit(site_visit_context):
     assert response.status_code == 403
     with app.app_context():
         assert RFQSiteVisit.query.count() == 0
+
+
+
+def test_unverified_buyer_and_closed_rfq_cannot_schedule_site_visit(site_visit_context):
+    app, client, ids = site_visit_context
+    buyer_id, supplier_id, _outsider_id, rfq_id = ids
+    login(client, "buyer-visit@test.invalid")
+    payload = {
+        "supplier_company_id": str(supplier_id),
+        "visit_at": (date.today() + timedelta(days=3)).isoformat() + "T09:00",
+        "location": "Project site",
+        "agenda": "Verification and RFQ state guard",
+    }
+    with app.app_context():
+        buyer_company = db.session.get(Company, buyer_id)
+        buyer_company.verification_status = "pending"
+        db.session.commit()
+    unverified = client.post(f"/rfq/{rfq_id}/site-visits", data=payload)
+    assert unverified.status_code == 409
+    with app.app_context():
+        buyer_company = db.session.get(Company, buyer_id)
+        buyer_company.verification_status = "verified"
+        rfq = db.session.get(RFQ, rfq_id)
+        rfq.status = "closed"
+        db.session.commit()
+    closed = client.post(f"/rfq/{rfq_id}/site-visits", data=payload)
+    assert closed.status_code == 409
+    with app.app_context():
+        assert RFQSiteVisit.query.count() == 0
+
+
+def test_unverified_supplier_cannot_accept_site_visit(site_visit_context):
+    app, client, ids = site_visit_context
+    buyer_id, supplier_id, _outsider_id, rfq_id = ids
+    with app.app_context():
+        buyer = User.query.filter_by(email="buyer-visit@test.invalid").one()
+        visit = RFQSiteVisit(
+            rfq_id=rfq_id,
+            buyer_company_id=buyer_id,
+            supplier_company_id=supplier_id,
+            requested_by_user_id=buyer.id,
+            visit_at=datetime.now(timezone.utc) + timedelta(days=2),
+            location="Verified supplier only",
+            agenda="",
+            status="requested",
+        )
+        supplier_company = db.session.get(Company, supplier_id)
+        supplier_company.verification_status = "pending"
+        db.session.add(visit)
+        db.session.commit()
+        visit_id = visit.id
+    login(client, "supplier-visit@test.invalid")
+    response = client.post(
+        f"/supplier/site-visits/{visit_id}/decision",
+        data={"decision": "accepted", "response": "Not verified"},
+    )
+    assert response.status_code == 409
+    with app.app_context():
+        assert db.session.get(RFQSiteVisit, visit_id).status == "requested"
