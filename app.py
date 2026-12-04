@@ -3174,7 +3174,14 @@ def create_app(test_config=None):
         ).first() or Quote.query.filter_by(
             rfq_id=rfq.id, supplier_company_id=current_user.company_id
         ).first()
-        is_supplier = current_user.role == "supplier" and supplier_link is not None
+        supplier_company_verified = Company.query.filter_by(
+            id=current_user.company_id, verification_status="verified"
+        ).first() is not None
+        is_supplier = (
+            current_user.role == "supplier"
+            and supplier_link is not None
+            and supplier_company_verified
+        )
         if not (is_buyer or is_supplier):
             abort(404)
         if request.method == "POST":
