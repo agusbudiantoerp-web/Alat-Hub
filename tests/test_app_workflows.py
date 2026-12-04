@@ -3390,6 +3390,11 @@ def test_order_delivery_and_buyer_goods_receipt_are_tracked(client, app):
         data={"status": "in_transit", "note": "Berangkat setelah verifikasi dicabut."},
     )
     assert revoked_status.status_code == 404
+    revoked_create = supplier_client.post(
+        f"/orders/{order_id}/deliveries",
+        data={"carrier": "Armada saat verifikasi dicabut", "tracking_reference": "SJ-REVOKED"},
+    )
+    assert revoked_create.status_code == 404
     with app.app_context():
         supplier_company = db.session.get(Company, supplier_company_id)
         supplier_company.verification_status = "verified"
