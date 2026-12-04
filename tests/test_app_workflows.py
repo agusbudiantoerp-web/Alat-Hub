@@ -7118,7 +7118,7 @@ def test_unverified_supplier_cannot_upload_listing_photos(client, app):
         assert supplier.company.verification_status != "verified"
 
     response = client.post(f"/supplier/listing/{listing_id}/photos", data={
-        "photos": (BytesIO(b"\\x89PNG\\r\\n\\x1a\\nvalid image bytes"), "photo.png"),
+        "photos": (BytesIO(b"\x89PNG\r\n\x1a\nvalid image bytes"), "photo.png"),
     }, content_type="multipart/form-data")
     assert response.status_code == 409
     with app.app_context():
