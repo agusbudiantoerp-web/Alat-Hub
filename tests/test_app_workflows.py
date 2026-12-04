@@ -7151,9 +7151,19 @@ def test_deactivated_supplier_member_cannot_view_private_listing_photo_after_log
     assert private_response.status_code == 200
     assert private_response.headers["Cache-Control"] == "private, no-store"
 
-    # Revoke membership after the session is established to exercise stale-session access.
+    # Verification loss must revoke private photo reads even while the
+    # supplier's membership and authenticated session remain active.
     with app.app_context():
         member = db.session.get(User, supplier_id)
+        member.company.verification_status = "pending"
+        db.session.commit()
+    assert client.get(f"/listing-photos/{photo_id}").status_code == 404
+
+    # Restore verification, then separately exercise stale-session membership revocation.
+    with app.app_context():
+        member = db.session.get(User, supplier_id)
+        member.company.verification_status = "verified"
+        db.session.commit()
         member.company_member_active = False
         db.session.commit()
     assert client.get(f"/listing-photos/{photo_id}").status_code == 404
