@@ -3496,6 +3496,21 @@ def test_order_delivery_and_buyer_goods_receipt_are_tracked(client, app):
     denied = outsider.get(f"/delivery-evidence/{evidence_id}")
     assert denied.status_code == 404
 
+    # A supplier loses access to private shipment evidence immediately when
+    # the company's verification is revoked, including already-issued sessions.
+    with app.app_context():
+        supplier = User.query.filter_by(email="delivery-supplier@company.test").one()
+        supplier.company.verification_status = "pending"
+        db.session.commit()
+    assert supplier_client.get(f"/delivery-evidence/{evidence_id}").status_code == 404
+    revoked_upload = supplier_client.post(
+        f"/orders/{order_id}/deliveries/{delivery_id}/evidence",
+        data={"evidence_type": "arrival",
+            "evidence": (BytesIO(b"%PDF-1.7 revoked"), "revoked.pdf")},
+        content_type="multipart/form-data",
+    )
+    assert revoked_upload.status_code == 404
+
 def test_warranty_claim_requires_buyer_supplier_workflow_and_records_history(client, app):
     register(client, "buyer", "warranty-buyer@company.test", "PT Warranty Buyer")
     with app.app_context():
