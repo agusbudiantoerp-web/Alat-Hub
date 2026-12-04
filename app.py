@@ -4935,6 +4935,10 @@ def create_app(test_config=None):
         is_supplier = current_user.role == "supplier" and current_user.company_id == order.supplier_company_id
         if not (is_buyer or is_supplier):
             abort(404)
+        if is_supplier and Company.query.filter_by(
+            id=order.supplier_company_id, verification_status="verified"
+        ).first() is None:
+            abort(404)
         require_company_role("owner", "admin", "procurement", "finance", "staff")
         if order.status == "cancelled":
             abort(409, description="Order yang dibatalkan tidak menerima dokumen.")
@@ -5024,6 +5028,10 @@ def create_app(test_config=None):
             if not (is_buyer_member or is_supplier_member):
                 abort(404)
             require_active_company_membership()
+            if is_supplier_member and Company.query.filter_by(
+                id=order.supplier_company_id, verification_status="verified"
+            ).first() is None:
+                abort(404)
         # Scope the document lookup to the already-authorized parent order;
         # unrelated document IDs are indistinguishable from missing documents.
         doc = OrderDocument.query.filter_by(id=document_id, order_id=order.id).first_or_404()
