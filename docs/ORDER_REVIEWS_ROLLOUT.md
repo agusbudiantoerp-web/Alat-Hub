@@ -15,9 +15,11 @@ Base dependency: https://github.com/agusbudiantoerp-web/Alat-Hub/pull/6 (migrati
 - SQLite/PostgreSQL workflow regression tests and PostgreSQL schema checks.
 
 ## Verification
-- Feature head `5ad9a62ee284ce76db9f209b44e549e4757bc82c` passed CI run [46983705815](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46983705815): Python 3.11/3.12, fresh migration, PostgreSQL schema/constraints, compile, and SQLite/PostgreSQL workflow suites.
-- Latest audit fix also requires both sides' reviews to remain in submitted/published status before mutual disclosure; public supplier aggregates ignore hidden/removed peer submissions. A regression test covers the hidden-peer privacy case. Confirm the CI triggered by the latest head is green before review/merge.
-- PR #9 remains stacked on PR #6. After #6 merges, retarget #9 to `main`, verify the 0032 → 0033 migration lineage, and rerun the complete CI.
+
+- Latest PR #9 head: `5ef255443c1f665afb6c5a877135d2cf282d75ca`.
+- Exact-head CI [run #47220452076](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/47220452076) completed successfully on Python 3.11 and 3.12. Both matrix jobs passed fresh PostgreSQL migration, schema/constraint verification, Python compilation, SQLite workflow tests, and PostgreSQL workflow tests.
+- The preceding run [#47218159345](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/47218159345) failed because the reputation test fixture aged all three reviews before the aggregate assertion. The fixture was corrected in the current head; the implementation behavior was correct.
+- PR #9 remains draft and stacked on PR #6 because migration 0033 depends on revision 0032. The green run validates this feature-branch head only; it is not an integrated-main or staging acceptance result.
 
 ## Merge and release order
 1. Repository owner reviews and merges PR #6 after accepting its green checks.
