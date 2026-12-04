@@ -268,6 +268,8 @@ def test_unverified_supplier_cannot_accept_site_visit(site_visit_context):
         db.session.commit()
         visit_id = visit.id
     login(client, "supplier-visit@test.invalid")
+    # Unverified suppliers must not even read private visit details.
+    assert client.get(f"/rfq/{rfq_id}/site-visits").status_code == 404
     response = client.post(
         f"/supplier/site-visits/{visit_id}/decision",
         data={"decision": "accepted", "response": "Not verified"},
