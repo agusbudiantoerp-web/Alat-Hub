@@ -1958,6 +1958,19 @@ def test_buyer_payment_submission_and_admin_manual_review(client, app):
     }, content_type="multipart/form-data")
     assert proof.status_code == 302
 
+    with app.app_context():
+        buyer_company = Company.query.filter_by(name="PT Payment Buyer").one()
+        buyer_company.verification_status = "pending"
+        db.session.commit()
+    revoked_submission = client.post(f"/orders/{order_id}/payments", data={
+        "transaction_reference": "TRX-ALATHUB-REVOKED"
+    })
+    assert revoked_submission.status_code == 404
+    with app.app_context():
+        buyer_company = Company.query.filter_by(name="PT Payment Buyer").one()
+        buyer_company.verification_status = "verified"
+        db.session.commit()
+
     submitted = client.post(f"/orders/{order_id}/payments", data={
         "transaction_reference": "TRX-ALATHUB-0001"
     }, follow_redirects=True)
