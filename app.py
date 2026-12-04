@@ -3536,6 +3536,11 @@ def create_app(test_config=None):
         order = Order.query.filter_by(id=order_id).with_for_update().populate_existing().first_or_404()
         if current_user.company_id != order.supplier_company_id:
             abort(404)
+        supplier_company = Company.query.filter_by(
+            id=order.supplier_company_id
+        ).with_for_update().populate_existing().first_or_404()
+        if supplier_company.verification_status != "verified":
+            abort(404)
         if order.status not in ("supplier_confirmed", "in_progress"):
             abort(409, description="Supplier harus mengonfirmasi order sebelum membuat pengiriman.")
         carrier = request.form.get("carrier", "").strip()
