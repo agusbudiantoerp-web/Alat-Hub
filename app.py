@@ -3584,6 +3584,10 @@ def create_app(test_config=None):
         if not (is_supplier or is_buyer):
             abort(404)
         require_active_company_membership()
+        if is_supplier and Company.query.filter_by(
+            id=order.supplier_company_id, verification_status="verified"
+        ).first() is None:
+            abort(404)
         if current_user.company_role not in ("owner", "admin", "procurement", "staff"):
             abort(403)
         evidence_type = request.form.get("evidence_type", "").strip()
@@ -3661,6 +3665,10 @@ def create_app(test_config=None):
             if not (is_buyer_member or is_supplier_member):
                 abort(404)
             require_active_company_membership()
+            if is_supplier_member and Company.query.filter_by(
+                id=order.supplier_company_id, verification_status="verified"
+            ).first() is None:
+                abort(404)
         try:
             raw = read_private_file(evidence.storage_name, app.config)
         except FileNotFoundError:
