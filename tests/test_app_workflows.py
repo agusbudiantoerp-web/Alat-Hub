@@ -7113,9 +7113,10 @@ def test_unverified_supplier_cannot_upload_listing_photos(client, app):
             title="Unverified photo listing", category="Spare Part", description="Draft",
             province="Kalimantan Timur", city="Balikpapan", stock_qty=1, status="pending")
         db.session.add(listing)
+        supplier.company.verification_status = "pending"
         db.session.commit()
         listing_id = listing.id
-        assert supplier.company.verification_status != "verified"
+        assert supplier.company.verification_status == "pending"
 
     response = client.post(f"/supplier/listing/{listing_id}/photos", data={
         "photos": (BytesIO(b"\x89PNG\r\n\x1a\nvalid image bytes"), "photo.png"),
