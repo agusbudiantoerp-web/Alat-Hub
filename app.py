@@ -5065,6 +5065,12 @@ def create_app(test_config=None):
         if not (is_buyer or is_supplier):
             abort(404)
         require_company_role("owner", "admin", "procurement", "staff")
+        if is_supplier:
+            supplier_company = Company.query.filter_by(
+                id=order.supplier_company_id
+            ).with_for_update().populate_existing().first_or_404()
+            if supplier_company.verification_status != "verified":
+                abort(409, description="Perusahaan supplier harus terverifikasi untuk mencatat progres pelaksanaan order.")
         if order.status == "cancelled":
             abort(409, description="Order yang dibatalkan tidak menerima update.")
         if PaymentRefund.query.join(PaymentRecord).filter(
