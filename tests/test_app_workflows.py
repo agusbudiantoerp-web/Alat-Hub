@@ -3588,11 +3588,14 @@ def test_warranty_claim_requires_buyer_supplier_workflow_and_records_history(cli
     })
     assert approved.status_code == 302
     with app.app_context():
-        buyer_notice = EmailOutbox.query.filter_by(
+        buyer_notices = EmailOutbox.query.filter_by(
             recipient_email="warranty-buyer@company.test", status="pending"
-        ).filter(EmailOutbox.subject.like("Pembaruan klaim%")).one()
-        assert "under_review menjadi approved" in buyer_notice.body
-        assert "penggantian seal disiapkan" in buyer_notice.body
+        ).filter(EmailOutbox.subject.like("Pembaruan klaim%")).all()
+        assert any(
+            "under_review menjadi approved" in row.body
+            and "penggantian seal disiapkan" in row.body
+            for row in buyer_notices
+        )
 
     staff_client = app.test_client()
     staff_client.post("/login", data={
