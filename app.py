@@ -3227,8 +3227,14 @@ def create_app(test_config=None):
             db.session.add(AuditLog(actor_user_id=current_user.id, event="RFQ_SITE_VISIT_REQUESTED",
                 object_type="rfq_site_visit", object_id=visit.id,
                 details=f"Jadwal kunjungan RFQ #{rfq.id} diajukan kepada supplier #{supplier.id}."))
-            notify_company(supplier.id, "Permintaan kunjungan RFQ",
-                f"Buyer mengajukan kunjungan untuk RFQ {rfq.title}.", url_for("rfq_site_visits", rfq_id=rfq.id))
+            visit_path = url_for("rfq_site_visits", rfq_id=rfq.id)
+            visit_message = f"Buyer mengajukan jadwal kunjungan untuk RFQ {rfq.title} pada {visit.visit_at:%Y-%m-%d %H:%M} UTC di {visit.location}."
+            notify_company(supplier.id, "Permintaan kunjungan RFQ", visit_message, visit_path)
+            enqueue_company_email(
+                supplier.id, f"rfq-site-visit-requested:{visit.id}",
+                f"Permintaan kunjungan RFQ · AlatHub #{rfq.id}",
+                visit_message, visit_path,
+            )
             db.session.commit()
             flash("Permintaan kunjungan dikirim kepada supplier.")
             return redirect(url_for("rfq_site_visits", rfq_id=rfq.id))
@@ -3293,9 +3299,15 @@ def create_app(test_config=None):
         db.session.add(AuditLog(actor_user_id=current_user.id, event="RFQ_SITE_VISIT_CANCELLED",
             object_type="rfq_site_visit", object_id=visit.id,
             details=f"Buyer #{buyer.id} membatalkan kunjungan RFQ #{visit.rfq_id}."))
+        visit_path = url_for("rfq_site_visits", rfq_id=visit.rfq_id)
+        cancellation_message = f"Buyer {buyer.name} membatalkan jadwal kunjungan RFQ #{visit.rfq_id}."
         notify_company(visit.supplier_company_id, "Jadwal kunjungan dibatalkan",
-            f"Buyer {buyer.name} membatalkan kunjungan RFQ #{visit.rfq_id}.",
-            url_for("rfq_site_visits", rfq_id=visit.rfq_id))
+            cancellation_message, visit_path)
+        enqueue_company_email(
+            visit.supplier_company_id, f"rfq-site-visit-cancelled:{visit.id}",
+            f"Jadwal kunjungan dibatalkan · AlatHub #{visit.rfq_id}",
+            cancellation_message, visit_path,
+        )
         db.session.commit()
         flash("Jadwal kunjungan dibatalkan.")
         return redirect(url_for("rfq_site_visits", rfq_id=visit.rfq_id))
@@ -3330,8 +3342,15 @@ def create_app(test_config=None):
         db.session.add(AuditLog(actor_user_id=current_user.id, event="RFQ_SITE_VISIT_" + decision.upper(),
             object_type="rfq_site_visit", object_id=visit.id,
             details=f"Supplier #{company.id} merespons kunjungan RFQ #{visit.rfq_id}: {decision}."))
+        visit_path = url_for("rfq_site_visits", rfq_id=visit.rfq_id)
+        decision_message = f"Supplier {company.name} {decision} permintaan kunjungan untuk RFQ #{visit.rfq_id}."
         notify_company(visit.buyer_company_id, "Respons kunjungan RFQ",
-            f"Supplier {company.name} {decision} permintaan kunjungan.", url_for("buyer_rfq", rfq_id=visit.rfq_id))
+            decision_message, url_for("buyer_rfq", rfq_id=visit.rfq_id))
+        enqueue_company_email(
+            visit.buyer_company_id, f"rfq-site-visit-decision:{visit.id}:{decision}",
+            f"Respons kunjungan RFQ · AlatHub #{visit.rfq_id}",
+            decision_message, visit_path,
+        )
         db.session.commit()
         flash("Respons jadwal kunjungan berhasil disimpan.")
         return redirect(url_for("rfq_site_visits", rfq_id=visit.rfq_id))
