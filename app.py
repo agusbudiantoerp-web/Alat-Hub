@@ -3232,7 +3232,7 @@ def create_app(test_config=None):
             notify_company(supplier.id, "Permintaan kunjungan RFQ", visit_message, visit_path)
             enqueue_company_email(
                 supplier.id, f"rfq-site-visit-requested:{visit.id}",
-                f"Permintaan kunjungan RFQ · AlatHub #{rfq.id}",
+                f"Permintaan kunjungan RFQ - AlatHub #{rfq.id}",
                 visit_message, visit_path,
             )
             db.session.commit()
