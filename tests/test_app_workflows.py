@@ -360,6 +360,15 @@ def test_buyer_can_invite_only_eligible_supplier_to_rfq_inside_platform(client, 
             recipient_user_id=supplier_user_id, title="Undangan RFQ khusus"
         ).one()
         assert notification.target_url == f"/supplier/rfq/{rfq_id}"
+        email = EmailOutbox.query.filter_by(
+            idempotency_key=hashlib.sha256(
+                f"rfq-invitation:{rfq_id}:{supplier_company_id}:{supplier_user_id}".encode("utf-8")
+            ).hexdigest()
+        ).one()
+        assert email.recipient_email == "invite-supplier@company.test"
+        assert email.status == "pending"
+        assert f"/supplier/rfq/{rfq_id}" in email.body
+        assert "Sewa Excavator 20 Ton" in email.subject
 
     supplier_login = client.post("/logout")
     assert supplier_login.status_code == 302
