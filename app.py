@@ -5795,6 +5795,12 @@ def create_app(test_config=None):
         listing.status = "rejected"
         db.session.add(AuditLog(actor_user_id=current_user.id, event="LISTING_REJECTED",
             object_type="listing", object_id=listing.id, details=reason))
+        notify_company(
+            listing.company_id,
+            "Listing belum disetujui",
+            f"Listing {listing.title} belum dapat dipublikasikan. Alasan dari tim AlatHub: {reason}",
+            url_for("dashboard"),
+        )
         db.session.commit()
         return redirect(url_for("admin_dashboard"))
 
@@ -5812,6 +5818,12 @@ def create_app(test_config=None):
             abort(409, description="Verifikasi perusahaan diperlukan.")
         listing.status = "published"
         db.session.add(AuditLog(actor_user_id=current_user.id, event="LISTING_PUBLISHED", object_type="listing", object_id=listing.id))
+        notify_company(
+            listing.company_id,
+            "Listing berhasil dipublikasikan",
+            f"Listing {listing.title} telah disetujui dan sekarang tampil di marketplace AlatHub.",
+            url_for("dashboard"),
+        )
         db.session.commit()
         return redirect(url_for("admin_dashboard"))
 
