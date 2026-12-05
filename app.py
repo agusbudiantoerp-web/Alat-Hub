@@ -4908,7 +4908,20 @@ def create_app(test_config=None):
     @app.get("/admin/payments")
     @role_required("admin")
     def admin_payments():
-        payments = PaymentRecord.query.order_by(PaymentRecord.created_at.desc()).limit(200).all()
+        status_filter = request.args.get("status", "submitted").strip().lower()
+        if status_filter not in ("all", "submitted", "verified", "rejected"):
+            abort(400, description="Filter status pembayaran tidak valid.")
+        page_size = 25
+        page_number = max(1, request.args.get("page", 1, type=int) or 1)
+        payment_query = PaymentRecord.query
+        if status_filter != "all":
+            payment_query = payment_query.filter(PaymentRecord.status == status_filter)
+        total_payments = payment_query.count()
+        total_pages = max(1, (total_payments + page_size - 1) // page_size)
+        page_number = min(page_number, total_pages)
+        payments = payment_query.order_by(
+            PaymentRecord.created_at.desc(), PaymentRecord.id.desc()
+        ).offset((page_number - 1) * page_size).limit(page_size).all()
         order_ids = [payment.order_id for payment in payments]
         proof_documents = {}
         if order_ids:
@@ -4928,6 +4941,15 @@ def create_app(test_config=None):
         body = """
         <section class="panel"><h1>Verifikasi pembayaran manual</h1>
         <p>Admin wajib mencocokkan mutasi bank, nominal proforma, dan bukti transfer. Aplikasi belum memproses transfer atau escrow otomatis.</p>
+        <form method="get"><label>Filter status pembayaran</label><select name="status">
+        {% for value, label in [('submitted','Menunggu pemeriksaan'),('verified','Terverifikasi'),('rejected','Ditolak'),('all','Semua status')] %}
+        <option value="{{ value }}" {% if status_filter == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select><button>Filter</button> <a href="/admin/payments">Reset ke antrean pemeriksaan</a></form>
+        <p>{{ total_payments }} pembayaran sesuai filter · Halaman {{ page_number }} dari {{ total_pages }} · Maksimal {{ page_size }} per halaman.</p>
+        {% if total_pages > 1 %}<nav aria-label="Navigasi antrean pembayaran">
+        {% if page_number > 1 %}<a class="btn secondary" href="{{ url_for('admin_payments', status=status_filter, page=page_number - 1) }}">Sebelumnya</a>{% endif %}
+        {% if page_number < total_pages %}<a class="btn" href="{{ url_for('admin_payments', status=status_filter, page=page_number + 1) }}">Berikutnya</a>{% endif %}
+        </nav>{% endif %}
         {% for p in payments %}<article class="item"><b><a href="/orders/{{ p.order_id }}">Order #{{ p.order_id }}</a> · Rp {{ p.amount }}</b>
         <p>Referensi: {{ p.transaction_reference }} · Status: {{ p.status }}</p>
         {% if proof_documents.get(p.order_id) %}<p><a href="/orders/{{ p.order_id }}/documents/{{ proof_documents[p.order_id].id }}">Buka bukti transfer privat</a></p>{% else %}<p class="muted">Bukti transfer tidak ditemukan; jangan verifikasi.</p>{% endif %}
@@ -4945,7 +4967,9 @@ def create_app(test_config=None):
         <label>Referensi transfer refund bank</label><input name="transaction_reference" maxlength="120" required>
         <label>Catatan / alasan refund</label><input name="admin_note" maxlength="500" required>
         <button>Catat refund yang telah ditransfer</button></form>{% endif %}</article>{% else %}<p>Belum ada pengajuan pembayaran.</p>{% endfor %}</section>"""
-        return page("Verifikasi Pembayaran", body, payments=payments, proof_documents=proof_documents, refunds=refunds)
+        return page("Verifikasi Pembayaran", body, payments=payments, proof_documents=proof_documents,
+            refunds=refunds, status_filter=status_filter, total_payments=total_payments,
+            page_number=page_number, total_pages=total_pages, page_size=page_size)
 
     @app.post("/admin/payments/<int:payment_id>/review")
     @role_required("admin")

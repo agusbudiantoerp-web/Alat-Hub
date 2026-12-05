@@ -2023,6 +2023,9 @@ def test_buyer_payment_submission_and_admin_manual_review(client, app):
     review_queue = admin_client.get("/admin/payments")
     assert review_queue.status_code == 200
     assert b"Buka bukti transfer privat" in review_queue.data
+    assert b"Menunggu pemeriksaan" in review_queue.data
+    assert b"1 pembayaran sesuai filter" in review_queue.data
+    assert admin_client.get("/admin/payments?status=invalid").status_code == 400
     with app.app_context():
         payment = db.session.get(PaymentRecord, payment_id)
         payment.amount = 1149999
@@ -2039,6 +2042,12 @@ def test_buyer_payment_submission_and_admin_manual_review(client, app):
         "decision": "verified", "admin_note": "Mutasi bank sudah dicocokkan"
     }, follow_redirects=True)
     assert reviewed.status_code == 200
+    verified_queue = admin_client.get("/admin/payments?status=verified")
+    assert verified_queue.status_code == 200
+    assert b"1 pembayaran sesuai filter" in verified_queue.data
+    empty_submitted_queue = admin_client.get("/admin/payments?status=submitted")
+    assert empty_submitted_queue.status_code == 200
+    assert b"0 pembayaran sesuai filter" in empty_submitted_queue.data
     with app.app_context():
         payment = db.session.get(PaymentRecord, payment_id)
         assert payment.status == "verified"
