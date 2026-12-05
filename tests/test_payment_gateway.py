@@ -149,7 +149,7 @@ def test_status_lookup_uses_api_host_and_auth_and_checks_order_id(monkeypatch):
         captured["url"] = request.full_url
         captured["auth"] = request.get_header("Authorization")
         return Response()
-    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    patch_provider_opener(monkeypatch, fake_urlopen)
     from services.payment_gateway import fetch_midtrans_status
     status = fetch_midtrans_status("AH-17-P4", config={"MIDTRANS_SERVER_KEY":"secret","MIDTRANS_MODE":"sandbox"})
     assert captured["url"] == "https://api.sandbox.midtrans.com/v2/AH-17-P4/status"
@@ -180,7 +180,7 @@ def test_checkout_rejects_wrong_environment_or_nonstandard_provider_url(monkeypa
         def __exit__(self, *args): return False
         def read(self, size):
             return json.dumps({"token": "tok", "redirect_url": redirect_url}).encode()
-    monkeypatch.setattr("urllib.request.urlopen", lambda *a, **k: Response())
+    patch_provider_opener(monkeypatch, lambda *a, **k: Response())
     with pytest.raises(PaymentGatewayError, match="URL checkout"):
         create_snap_checkout(
             order_id="123", payment_id=1, amount=1000, item_name="test",
@@ -195,7 +195,7 @@ def test_checkout_rejects_non_object_provider_response(monkeypatch):
         def __enter__(self): return self
         def __exit__(self, *args): return False
         def read(self, size): return b'["not-an-object"]'
-    monkeypatch.setattr("urllib.request.urlopen", lambda *a, **k: Response())
+    patch_provider_opener(monkeypatch, lambda *a, **k: Response())
     with pytest.raises(PaymentGatewayError, match="Respons checkout provider"):
         create_snap_checkout(
             order_id="123", payment_id=1, amount=1000, item_name="test",
