@@ -8093,6 +8093,13 @@ def test_order_invoice_rejects_cross_tenant_quote_links(app):
         db.session.add(order)
         db.session.flush()
         order_id = order.id
+        # Simulate a legacy invoice snapshot that predates the tenant guard.
+        db.session.add(OrderInvoice(
+            order_id=order.id, invoice_number="AH-LEGACY-CROSS-TENANT",
+            buyer_name="PT Other Invoice Buyer", supplier_name="PT Other Invoice Supplier",
+            description="Snapshot from mismatched quote", quantity=1, unit="unit",
+            unit_price=100000, subtotal=100000, total_amount=100000,
+        ))
         db.session.commit()
 
     buyer_client = app.test_client()
@@ -8104,4 +8111,4 @@ def test_order_invoice_rejects_cross_tenant_quote_links(app):
     response = buyer_client.get(f"/orders/{order_id}/invoice")
     assert response.status_code == 404
     with app.app_context():
-        assert OrderInvoice.query.filter_by(order_id=order_id).count() == 0
+        assert OrderInvoice.query.filter_by(order_id=order_id).count() == 1
