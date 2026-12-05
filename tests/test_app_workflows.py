@@ -5557,9 +5557,9 @@ def test_midtrans_webhook_reconciles_settlement_and_is_idempotent(client, app, m
             Notification.title.in_(("Pembayaran berhasil", "Pembayaran order terkonfirmasi"))
         ).count() == 0
         assert EmailOutbox.query.filter(
-            EmailOutbox.idempotency_key.in_([
-                __import__("hashlib").sha256(f"midtrans-paid:{payment_id}:buyer:{buyer_id}".encode()).hexdigest()
-                for buyer_id in []
+            EmailOutbox.subject.in_([
+                f"Pembayaran berhasil · AlatHub #{order_id}",
+                f"Pembayaran diterima · AlatHub #{order_id}",
             ])
         ).count() == 0
         assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 2
