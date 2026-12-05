@@ -36,7 +36,7 @@ def site_visit_context():
         rfq = RFQ(buyer_company_id=buyer_company.id, title="Site visit RFQ",
             category="Excavator", description="Visit scope", quantity=1, unit="unit",
             province="DKI Jakarta", city="Jakarta", needed_date=date.today()+timedelta(days=14))
-        db.session.add_all([buyer, supplier, outsider, rfq])
+        db.session.add_all([buyer, supplier, supplier_member, inactive_supplier_member, outsider, rfq])
         db.session.flush()
         invitation = RFQInvitation(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
             invited_by_user_id=buyer.id, status="invited")
