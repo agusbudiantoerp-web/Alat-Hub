@@ -6877,6 +6877,19 @@ def test_company_verification_requires_admin_and_pending_status(client, app):
         assert AuditLog.query.filter_by(
             event="COMPANY_VERIFIED", object_id=company_id
         ).count() == 1
+        approval_notice = Notification.query.filter_by(
+            recipient_user_id=supplier.id,
+            title="Perusahaan berhasil diverifikasi",
+        ).one()
+        assert "fitur marketplace" in approval_notice.body.lower()
+        assert approval_notice.target_url == "/dashboard"
+        approval_email = EmailOutbox.query.filter_by(
+            subject="Perusahaan berhasil diverifikasi · AlatHub",
+        ).one()
+        assert approval_email.recipient_email == "verification-gate@company.test"
+        assert "fitur marketplace" in approval_email.body.lower()
+        assert "/dashboard" in approval_email.body
+        assert approval_email.status == "pending"
 
     # A repeated approval cannot silently reprocess a non-pending company.
     repeated = client.post(f"/admin/company/{company_id}/verify")
