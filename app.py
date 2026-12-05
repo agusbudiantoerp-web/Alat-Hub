@@ -3565,9 +3565,18 @@ def create_app(test_config=None):
             from_status=None, to_status="prepared", note="Pengiriman disiapkan di AlatHub."))
         db.session.add(AuditLog(actor_user_id=current_user.id, event="ORDER_DELIVERY_CREATED",
             object_type="order", object_id=order.id, details=f"Pengiriman #{delivery.id} disiapkan."))
+        delivery_path = url_for("order_deliveries", order_id=order.id)
+        delivery_message = (
+            f"Supplier menyiapkan pengiriman #{delivery.id} untuk order #{order.id}. "
+            "Masuk ke AlatHub untuk memantau detail pengiriman."
+        )
         notify_company(order.buyer_company_id, "Pengiriman order disiapkan",
-            f"Supplier menyiapkan pengiriman untuk order #{order.id}.",
-            url_for("order_deliveries", order_id=order.id))
+            delivery_message, delivery_path)
+        enqueue_company_email(
+            order.buyer_company_id, f"order-delivery-created:{delivery.id}",
+            f"Pengiriman order disiapkan · AlatHub #{order.id}",
+            delivery_message, delivery_path,
+        )
         db.session.commit()
         flash("Pengiriman berhasil dicatat.")
         return redirect(url_for("order_deliveries", order_id=order.id))
@@ -3768,9 +3777,18 @@ def create_app(test_config=None):
         db.session.add(AuditLog(actor_user_id=current_user.id, event="ORDER_DELIVERY_STATUS_CHANGED",
             object_type="order", object_id=order.id,
             details=f"Pengiriman #{delivery.id}: {previous} menjadi {requested}."))
+        delivery_path = url_for("order_deliveries", order_id=order.id)
+        delivery_message = (
+            f"Pengiriman #{delivery.id} untuk order #{order.id} berubah dari "
+            f"{previous} menjadi {requested}." + (f" Catatan: {note}" if note else "")
+        )
         notify_company(order.buyer_company_id, "Status pengiriman diperbarui",
-            f"Pengiriman order #{order.id} kini berstatus {requested}.",
-            url_for("order_deliveries", order_id=order.id))
+            delivery_message, delivery_path)
+        enqueue_company_email(
+            order.buyer_company_id, f"order-delivery-status:{delivery.id}:{requested}",
+            f"Status pengiriman berubah · AlatHub #{order.id}",
+            delivery_message, delivery_path,
+        )
         db.session.commit()
         flash("Status pengiriman diperbarui.")
         return redirect(url_for("order_deliveries", order_id=order.id))
@@ -3814,9 +3832,18 @@ def create_app(test_config=None):
         db.session.add(AuditLog(actor_user_id=current_user.id, event="GOODS_RECEIPT_RECORDED",
             object_type="order", object_id=order.id,
             details=f"Pengiriman #{delivery.id}; hasil penerimaan: {receipt_status}."))
+        receipt_path = url_for("order_deliveries", order_id=order.id)
+        receipt_message = (
+            f"Buyer mencatat hasil penerimaan untuk pengiriman #{delivery.id} "
+            f"pada order #{order.id}: {receipt_status}. Catatan: {notes}"
+        )
         notify_company(order.supplier_company_id, "Buyer mencatat penerimaan barang",
-            f"Buyer mencatat hasil penerimaan untuk order #{order.id}: {receipt_status}.",
-            url_for("order_deliveries", order_id=order.id))
+            receipt_message, receipt_path)
+        enqueue_company_email(
+            order.supplier_company_id, f"order-goods-receipt:{receipt.id}",
+            f"Hasil penerimaan barang · AlatHub #{order.id}",
+            receipt_message, receipt_path,
+        )
         try:
             db.session.commit()
         except IntegrityError:
@@ -4720,6 +4747,14 @@ def create_app(test_config=None):
             f"Pembayaran order #{order.id}: {decision}. Catatan: {note}", url_for("order_detail", order_id=order.id))
         notify_company(order.supplier_company_id, "Hasil verifikasi pembayaran",
             f"Pembayaran order #{order.id}: {decision}.", url_for("order_detail", order_id=order.id))
+        payment_path = url_for("order_detail", order_id=order.id)
+        for company_id in (order.buyer_company_id, order.supplier_company_id):
+            enqueue_company_email(
+                company_id, f"payment-review:{payment.id}:{decision}",
+                f"Hasil verifikasi pembayaran · AlatHub #{order.id}",
+                f"Pembayaran untuk order #{order.id} telah {decision}. Catatan admin: {note}",
+                payment_path,
+            )
         db.session.commit()
         flash("Hasil pemeriksaan pembayaran tersimpan.")
         return redirect(url_for("admin_payments"))
@@ -4780,6 +4815,17 @@ def create_app(test_config=None):
             f"Admin mencatat refund Rp {amount} untuk order #{order.id}. Referensi: {reference}.", url_for("order_detail", order_id=order.id))
         notify_company(order.supplier_company_id, "Refund pembayaran dicatat",
             f"Admin mencatat refund Rp {amount} untuk order #{order.id}.", url_for("order_detail", order_id=order.id))
+        refund_path = url_for("order_detail", order_id=order.id)
+        refund_message = (
+            f"Admin mencatat refund Rp {amount} untuk order #{order.id}. "
+            f"Referensi: {reference}. Catatan: {note}"
+        )
+        for company_id in (order.buyer_company_id, order.supplier_company_id):
+            enqueue_company_email(
+                company_id, f"payment-refund:{refund.id}",
+                f"Refund pembayaran dicatat · AlatHub #{order.id}",
+                refund_message, refund_path,
+            )
         db.session.commit()
         flash("Catatan refund tersimpan. Pastikan dana benar-benar telah dikirim melalui bank.")
         return redirect(url_for("admin_payments"))
