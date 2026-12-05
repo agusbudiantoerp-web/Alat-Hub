@@ -137,3 +137,9 @@ def test_currency_amount_exemption_does_not_hide_a_real_phone_number():
     )
     assert result.blocked is True
     assert "phone" in result.categories
+
+
+def test_currency_prefix_does_not_exempt_phone_number_without_decimal_amount():
+    result = scan_contact_text("Kontak supplier: Rp 081234567890")
+    assert result.blocked is True
+    assert "phone" in result.categories
