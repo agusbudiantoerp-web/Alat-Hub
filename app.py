@@ -4058,6 +4058,11 @@ def create_app(test_config=None):
             abort(404)
         if delivery is None:
             abort(404)
+        buyer_company = Company.query.filter_by(
+            id=order.buyer_company_id
+        ).with_for_update().populate_existing().first_or_404()
+        if buyer_company.verification_status != "verified":
+            abort(409, description="Perusahaan buyer harus terverifikasi untuk mencatat penerimaan barang.")
         if delivery.status != "delivered":
             abort(409, description="Buyer hanya dapat mencatat penerimaan setelah supplier menandai barang tiba.")
         if GoodsReceipt.query.filter_by(delivery_id=delivery.id).first():
