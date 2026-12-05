@@ -2769,8 +2769,8 @@ def create_app(test_config=None):
         buyer_company = Company.query.filter_by(
             id=rfq.buyer_company_id
         ).with_for_update().populate_existing().first()
-        if buyer_company is None or buyer_company.verification_status in ("suspended", "rejected"):
-            abort(409, description="Perusahaan buyer tidak lagi memenuhi syarat untuk menutup RFQ.")
+        if buyer_company is None or buyer_company.verification_status != "verified":
+            abort(409, description="Perusahaan buyer harus berstatus terverifikasi untuk menutup RFQ.")
         if rfq.status != "open":
             abort(409, description="Hanya RFQ yang masih terbuka dapat ditutup.")
         if Order.query.filter_by(rfq_id=rfq.id).first():
@@ -2922,8 +2922,8 @@ def create_app(test_config=None):
         buyer_company = Company.query.filter_by(
             id=rfq.buyer_company_id
         ).with_for_update().populate_existing().first()
-        if buyer_company is None or buyer_company.verification_status in ("suspended", "rejected"):
-            abort(409, description="Perusahaan buyer tidak lagi memenuhi syarat untuk mengelola undangan.")
+        if buyer_company is None or buyer_company.verification_status != "verified":
+            abort(409, description="Perusahaan buyer harus berstatus terverifikasi untuk mengelola undangan.")
         if rfq.status != "open" or Order.query.filter_by(rfq_id=rfq.id).first():
             abort(409, description="Undangan hanya dapat dibatalkan saat RFQ masih terbuka.")
         invitation = RFQInvitation.query.filter_by(
@@ -2954,8 +2954,8 @@ def create_app(test_config=None):
         supplier_company = Company.query.filter_by(
             id=current_user.company_id
         ).with_for_update().populate_existing().first_or_404()
-        if supplier_company.verification_status in ("suspended", "rejected"):
-            abort(409, description="Perusahaan supplier tidak lagi memenuhi syarat untuk merespons undangan.")
+        if supplier_company.verification_status != "verified":
+            abort(409, description="Perusahaan supplier harus berstatus terverifikasi untuk merespons undangan.")
         if rfq.status != "open":
             abort(409, description="RFQ sudah ditutup; undangan tidak lagi dapat ditolak.")
         invitation = RFQInvitation.query.filter_by(
@@ -3929,8 +3929,8 @@ def create_app(test_config=None):
         buyer_company = Company.query.filter_by(
             id=rfq.buyer_company_id
         ).with_for_update().populate_existing().first()
-        if buyer_company is None or buyer_company.verification_status in ("suspended", "rejected"):
-            abort(409, description="Perusahaan buyer tidak lagi memenuhi syarat untuk memproses penawaran.")
+        if buyer_company is None or buyer_company.verification_status != "verified":
+            abort(409, description="Perusahaan buyer harus berstatus terverifikasi untuk memproses penawaran.")
         if quote.status not in ("submitted", "revised") or decision not in ("declined", "revision_requested"):
             abort(409)
         if quote.valid_until < date.today():
