@@ -581,6 +581,18 @@ def test_buyer_can_close_only_own_open_rfq_and_stop_supplier_quotes(client, app)
             recipient_user_id=invited_user.id, title="Undangan RFQ kedaluwarsa"
         ).one()
         assert "otomatis kedaluwarsa" in expired_notice.body
+        quote_email = EmailOutbox.query.filter_by(
+            recipient_email="rfq-close-supplier@company.test"
+        ).one()
+        assert quote_email.status == "pending"
+        assert quote_email.subject == "RFQ ditutup oleh buyer · AlatHub"
+        assert "Rental Excavator 20 Ton" in quote_email.body
+        invited_email = EmailOutbox.query.filter_by(
+            recipient_email="rfq-close-invited@company.test"
+        ).one()
+        assert invited_email.status == "pending"
+        assert invited_email.subject == "Undangan RFQ kedaluwarsa · AlatHub"
+        assert "Rental Excavator 20 Ton" in invited_email.body
 
     other_client = app.test_client()
     other_client.post("/login", data={
