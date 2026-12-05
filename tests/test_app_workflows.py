@@ -1177,7 +1177,7 @@ def test_order_dispute_is_recorded_and_admin_can_resolve(client, app):
     # private dispute history and must not be able to add another message.
     with app.app_context():
         dispute_order = Dispute.query.filter_by(id=dispute_id).one()
-        supplier_company_id = dispute_order.order.supplier_company_id
+        supplier_company_id = db.session.get(Order, dispute_order.order_id).supplier_company_id
         suspended_supplier = db.session.get(Company, supplier_company_id)
         suspended_supplier.verification_status = "suspended"
         db.session.commit()
