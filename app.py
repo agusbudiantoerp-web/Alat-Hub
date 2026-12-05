@@ -3276,6 +3276,10 @@ def create_app(test_config=None):
         if not (is_buyer or is_supplier):
             abort(404)
         require_active_company_membership()
+        if is_supplier:
+            supplier_company = Company.query.filter_by(id=order.supplier_company_id).first()
+            if supplier_company is None or supplier_company.verification_status != "verified":
+                abort(404)
         quote = db.session.get(Quote, order.quote_id)
         accepted_receipt = GoodsReceipt.query.filter_by(order_id=order.id, receipt_status="accepted").first()
         can_open_claim = order.status == "completed" or accepted_receipt is not None
@@ -3295,6 +3299,12 @@ def create_app(test_config=None):
             if not (is_buyer or is_supplier):
                 abort(404)
             require_active_company_membership()
+            if is_supplier:
+                supplier_company = Company.query.filter_by(
+                    id=order.supplier_company_id
+                ).with_for_update().populate_existing().first()
+                if supplier_company is None or supplier_company.verification_status != "verified":
+                    abort(404)
             quote = db.session.get(Quote, order.quote_id)
             accepted_receipt = GoodsReceipt.query.filter_by(order_id=order.id, receipt_status="accepted").first()
             can_open_claim = order.status == "completed" or accepted_receipt is not None
