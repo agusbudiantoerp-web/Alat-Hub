@@ -1364,6 +1364,18 @@ def test_supplier_is_notified_when_admin_publishes_or_rejects_listing(client, ap
         assert "Foto produk belum jelas" in rejected_notice.body
         assert "Hydraulic Hose Review" in rejected_notice.body
         assert rejected_notice.target_url == "/dashboard"
+        approved_email = EmailOutbox.query.filter(
+            EmailOutbox.subject == "Listing berhasil dipublikasikan · AlatHub",
+            EmailOutbox.body.contains("Hydraulic Pump Approved"),
+        ).one()
+        rejected_email = EmailOutbox.query.filter(
+            EmailOutbox.subject == "Listing belum disetujui · AlatHub",
+            EmailOutbox.body.contains("Foto produk belum jelas"),
+        ).one()
+        assert approved_email.recipient_email == "listing-moderation-notice@company.test"
+        assert rejected_email.recipient_email == "listing-moderation-notice@company.test"
+        assert approved_email.status == "pending"
+        assert rejected_email.status == "pending"
 
 
 def test_admin_audit_trail_is_admin_only_and_filterable(client, app):
