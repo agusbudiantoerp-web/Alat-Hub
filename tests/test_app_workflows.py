@@ -5254,6 +5254,21 @@ def test_rental_booking_request_confirmation_and_capacity_conflict(client, app):
 
     client.post("/logout")
     client.post("/login", data={"email":"rental-supplier@company.test","password":"correct-horse-battery-staple"})
+    with app.app_context():
+        supplier = User.query.filter_by(email="rental-supplier@company.test").one()
+        db.session.get(Company, supplier.company_id).verification_status = "pending"
+        db.session.commit()
+    blocked_confirmation = client.post(f"/supplier/rentals/{booking_id}/decision", data={
+        "decision":"confirm", "daily_rate":"2500000", "pricing_period":"weekly",
+        "mobilization_fee":"1500000", "demobilization_fee":"1000000",
+        "overtime_hourly_rate":"150000", "operator_included":"yes", "fuel_included":"yes",
+        "contract_terms":"10 jam kerja per hari; solar termasuk; mobilisasi sesuai lokasi proyek.",
+    })
+    assert blocked_confirmation.status_code == 409
+    with app.app_context():
+        supplier = User.query.filter_by(email="rental-supplier@company.test").one()
+        db.session.get(Company, supplier.company_id).verification_status = "verified"
+        db.session.commit()
     accepted = client.post(f"/supplier/rentals/{booking_id}/decision", data={"decision":"confirm", "daily_rate":"2500000", "pricing_period":"weekly", "mobilization_fee":"1500000", "demobilization_fee":"1000000", "overtime_hourly_rate":"150000", "operator_included":"yes", "fuel_included":"yes", "contract_terms":"10 jam kerja per hari; solar termasuk; mobilisasi sesuai lokasi proyek."})
     assert accepted.status_code == 302
     buyer_client = app.test_client()
@@ -5303,6 +5318,20 @@ def test_rental_booking_request_confirmation_and_capacity_conflict(client, app):
     assert conflict.status_code == 409
     with app.app_context():
         assert db.session.get(RentalBooking, second_id).status == "requested"
+        supplier = User.query.filter_by(email="rental-supplier@company.test").one()
+        db.session.get(Company, supplier.company_id).verification_status = "pending"
+        db.session.commit()
+    # Rejecting a request is an allowed exit even while supplier verification
+    # is pending; it must not create a new rental commitment.
+    rejected_while_pending = client.post(
+        f"/supplier/rentals/{second_id}/decision",
+        data={"decision":"reject", "supplier_note":"Kapasitas unit tidak tersedia."},
+    )
+    assert rejected_while_pending.status_code == 302
+    with app.app_context():
+        assert db.session.get(RentalBooking, second_id).status == "rejected"
+        supplier = User.query.filter_by(email="rental-supplier@company.test").one()
+        db.session.get(Company, supplier.company_id).verification_status = "verified"
         confirmed = db.session.get(RentalBooking, booking_id)
         confirmed.start_date = date.today()
         confirmed.end_date = date.today()
