@@ -1,4 +1,5 @@
 from sqlalchemy.exc import IntegrityError
+import hashlib
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 from decimal import Decimal
@@ -360,6 +361,15 @@ def test_buyer_can_invite_only_eligible_supplier_to_rfq_inside_platform(client, 
             recipient_user_id=supplier_user_id, title="Undangan RFQ khusus"
         ).one()
         assert notification.target_url == f"/supplier/rfq/{rfq_id}"
+        email = EmailOutbox.query.filter_by(
+            idempotency_key=hashlib.sha256(
+                f"rfq-invitation:{rfq_id}:{supplier_company_id}:{supplier_user_id}".encode("utf-8")
+            ).hexdigest()
+        ).one()
+        assert email.recipient_email == "invite-supplier@company.test"
+        assert email.status == "pending"
+        assert f"/supplier/rfq/{rfq_id}" in email.body
+        assert "Sewa Excavator 20 Ton" in email.subject
 
     supplier_login = client.post("/logout")
     assert supplier_login.status_code == 302
@@ -422,6 +432,12 @@ def test_supplier_can_decline_invitation_and_buyer_is_notified(client, app):
             title="Respons undangan RFQ",
         ).one()
         assert notice.target_url == f"/buyer/rfq/{rfq_id}"
+        email = EmailOutbox.query.filter_by(
+            recipient_email="decline-buyer@company.test"
+        ).one()
+        assert email.status == "pending"
+        assert f"/buyer/rfq/{rfq_id}" in email.body
+        assert "Sewa Excavator" in email.subject
     blocked = client.get(f"/supplier/rfq/{rfq_id}")
     assert blocked.status_code == 404
 
@@ -468,6 +484,12 @@ def test_buyer_can_withdraw_unanswered_rfq_invitation(client, app):
             rfq_id=rfq_id, supplier_company_id=supplier_company_id
         ).one()
         assert invitation.status == "withdrawn"
+        email = EmailOutbox.query.filter_by(
+            recipient_email="withdraw-supplier@company.test"
+        ).one()
+        assert email.status == "pending"
+        assert "Undangan RFQ dibatalkan" in email.subject
+        assert "/dashboard" in email.body
         assert invitation.status_changed_at is not None
         assert AuditLog.query.filter_by(event="RFQ_INVITATION_WITHDRAWN", object_id=rfq_id).count() == 1
         assert Notification.query.filter_by(
