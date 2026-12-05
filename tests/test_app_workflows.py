@@ -865,7 +865,7 @@ def test_order_cannot_be_completed_while_dispute_is_open_or_under_review(client,
         db.session.add(quote)
         db.session.flush()
         order = Order(rfq_id=rfq.id, quote_id=quote.id, buyer_company_id=buyer.company_id,
-            supplier_company_id=supplier_company_id, status="in_progress")
+            supplier_company_id=supplier_company.id, status="in_progress")
         db.session.add(order)
         db.session.flush()
         dispute = Dispute(order_id=order.id, opened_by_user_id=buyer.id,
