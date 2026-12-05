@@ -648,7 +648,14 @@ def test_suspended_buyer_company_cannot_award_existing_quote(client, app):
         rfq = RFQ(buyer_company_id=buyer.company_id, title="RFQ after buyer suspension",
             category="Excavator", description="Existing quote must not be awarded",
             quantity=1, unit="unit", province="Kalimantan Timur", city="Balikpapan")
-        db.session.add_all([supplier, rfq])
+        db.session.add_all([supplier, rfq, buyer_notice_member])
+        db.session.flush()
+        supplier_notice_member = User(
+            email="refund-supplier-notify@company.test", role="supplier",
+            company_id=supplier.id, company_role="owner",
+        )
+        supplier_notice_member.set_password("correct-horse-battery-staple")
+        db.session.add(supplier_notice_member)
         db.session.flush()
         quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.id,
             unit_price=1000000, lead_time="3 hari", valid_until=date.today()+timedelta(days=7))
@@ -3148,6 +3155,12 @@ def test_admin_can_record_bounded_audited_refund_only_for_verified_payment(clien
     register(client, "buyer", "refund-buyer@company.test", "PT Refund Buyer")
     with app.app_context():
         buyer = User.query.filter_by(email="refund-buyer@company.test").one()
+        # Explicit active company members make the email fan-out expectation deterministic.
+        buyer_notice_member = User(
+            email="refund-buyer-notify@company.test", role="buyer",
+            company_id=buyer.company_id, company_role="finance",
+        )
+        buyer_notice_member.set_password("correct-horse-battery-staple")
         supplier = Company(name="PT Refund Supplier", province="DKI Jakarta",
             city="Jakarta", verification_status="verified")
         rfq = RFQ(buyer_company_id=buyer.company_id, title="Refund test order",
@@ -3223,12 +3236,17 @@ def test_admin_can_record_bounded_audited_refund_only_for_verified_payment(clien
         assert AuditLog.query.filter_by(event="PAYMENT_REFUND_RECORDED",
             object_type="order", object_id=order_id).count() == 2
         buyer_refund_emails = EmailOutbox.query.filter_by(
-            recipient_email="refund-buyer@company.test"
+            recipient_email="refund-buyer-notify@company.test"
+        ).filter(EmailOutbox.subject.like("Refund pembayaran%")).all()
+        supplier_refund_emails = EmailOutbox.query.filter_by(
+            recipient_email="refund-supplier-notify@company.test"
         ).filter(EmailOutbox.subject.like("Refund pembayaran%")).all()
         assert len(buyer_refund_emails) == 2
         assert all(row.status == "pending" for row in buyer_refund_emails)
         assert any("REFUND-PART-1" in row.body for row in buyer_refund_emails)
         assert any("REFUND-PART-2" in row.body for row in buyer_refund_emails)
+        assert len(supplier_refund_emails) == 2
+        assert all(row.status == "pending" for row in supplier_refund_emails)
 
     order_page = client.get(f"/orders/{order_id}")
     assert order_page.status_code == 200
