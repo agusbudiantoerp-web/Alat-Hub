@@ -8062,3 +8062,76 @@ def test_transactional_email_worker_applies_backoff_and_dead_letter_limit(
             assert retry_at <= before + timedelta(minutes=expected_delay_minutes + 1)
         else:
             assert retry_at <= before
+
+
+def test_pending_companies_cannot_mutate_existing_rfq_lifecycle(client, app):
+    register(client, "buyer", "pending-rfq-owner@company.test", "PT Pending RFQ Owner")
+    register(client, "supplier", "pending-rfq-supplier@company.test", "PT Pending RFQ Supplier")
+    with app.app_context():
+        buyer = User.query.filter_by(email="pending-rfq-owner@company.test").one()
+        supplier = User.query.filter_by(email="pending-rfq-supplier@company.test").one()
+        buyer.company.verification_status = "verified"
+        supplier.company.verification_status = "verified"
+        rfq = RFQ(
+            buyer_company_id=buyer.company_id, title="RFQ pending compliance",
+            category="Excavator", description="Pengujian status verifikasi",
+            quantity=1, unit="unit", province="Kalimantan Timur", city="Balikpapan",
+        )
+        db.session.add(rfq)
+        db.session.flush()
+        quote = Quote(
+            rfq_id=rfq.id, supplier_company_id=supplier.company_id,
+            unit_price=1000000, lead_time="3 hari",
+            valid_until=date.today() + timedelta(days=7),
+        )
+        invitation = RFQInvitation(
+            rfq_id=rfq.id, supplier_company_id=supplier.company_id,
+            invited_by_user_id=buyer.id, status="invited",
+        )
+        db.session.add_all([quote, invitation])
+        db.session.commit()
+        rfq_id, quote_id = rfq.id, quote.id
+        buyer_company_id, supplier_company_id = buyer.company_id, supplier.company_id
+
+    client.post("/login", data={
+        "email": "pending-rfq-owner@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    with app.app_context():
+        buyer_company = db.session.get(Company, buyer_company_id)
+        buyer_company.verification_status = "pending"
+        db.session.commit()
+
+    assert client.post(f"/buyer/rfq/{rfq_id}/close").status_code == 409
+    assert client.post(
+        f"/buyer/rfq/{rfq_id}/invite/{supplier_company_id}/withdraw"
+    ).status_code == 409
+    assert client.post(f"/buyer/quote/{quote_id}/decision", data={
+        "decision": "declined",
+    }).status_code == 409
+
+    client.post("/logout")
+    client.post("/login", data={
+        "email": "pending-rfq-supplier@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    with app.app_context():
+        supplier_company = db.session.get(Company, supplier_company_id)
+        supplier_company.verification_status = "pending"
+        db.session.commit()
+    assert client.post(f"/supplier/rfq/{rfq_id}/invitation/decline").status_code == 409
+
+    with app.app_context():
+        assert db.session.get(RFQ, rfq_id).status == "open"
+        assert db.session.get(Quote, quote_id).status == "submitted"
+        invitation = RFQInvitation.query.filter_by(
+            rfq_id=rfq_id, supplier_company_id=supplier_company_id
+        ).one()
+        assert invitation.status == "invited"
+        assert AuditLog.query.filter(
+            AuditLog.event.in_((
+                "RFQ_CLOSED", "RFQ_INVITATION_WITHDRAWN",
+                "QUOTE_DECLINED", "RFQ_INVITATION_DECLINED",
+            )),
+            AuditLog.object_id == rfq_id,
+        ).count() == 0
