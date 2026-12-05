@@ -1244,8 +1244,24 @@ def test_admin_can_reject_pending_company_with_reason(client, app):
     with app.app_context():
         user = User.query.filter_by(email="reject-company@company.test").one()
         assert user.company.verification_status == "rejected"
-        assert user.is_active is False
+        assert user.is_active is True
         assert AuditLog.query.filter_by(event="COMPANY_REJECTED", object_id=company_id).one().details == "Dokumen legal tidak lengkap"
+        notice = Notification.query.filter_by(
+            recipient_user_id=user.id, title="Verifikasi perusahaan ditolak"
+        ).one()
+        assert "Dokumen legal tidak lengkap" in notice.body
+    # Rejected applicants can still sign in and see the actionable decision,
+    # but cannot start a new RFQ.
+    applicant = app.test_client()
+    assert applicant.post("/login", data={
+        "email": "reject-company@company.test",
+        "password": "correct-horse-battery-staple",
+    }).status_code == 302
+    dashboard = applicant.get("/dashboard")
+    assert dashboard.status_code == 200
+    assert b"Verifikasi perusahaan ditolak" in dashboard.data
+    assert b"Dokumen legal tidak lengkap" in dashboard.data
+    assert applicant.get("/buyer/rfq/new").status_code == 403
 
 def test_admin_can_suspend_and_restore_supplier_company(client, app):
     register(client, "supplier", "suspend@company.test", "PT Suspend")
@@ -8062,3 +8078,38 @@ def test_transactional_email_worker_applies_backoff_and_dead_letter_limit(
             assert retry_at <= before + timedelta(minutes=expected_delay_minutes + 1)
         else:
             assert retry_at <= before
+
+
+def test_rejected_supplier_can_read_decision_but_cannot_publish_listing(client, app):
+    register(client, "supplier", "rejected-supplier@company.test",
+        "PT Rejected Supplier", verified=False)
+    with app.app_context():
+        supplier = User.query.filter_by(email="rejected-supplier@company.test").one()
+        company_id = supplier.company_id
+    admin = app.test_client()
+    assert admin.post("/login", data={
+        "email": "admin@alathub.test",
+        "password": "admin-password-very-long",
+    }).status_code == 302
+    assert admin.post(f"/admin/company/{company_id}/reject", data={
+        "reason": "Akta perusahaan perlu diperbarui",
+    }).status_code == 302
+
+    applicant = app.test_client()
+    assert applicant.post("/login", data={
+        "email": "rejected-supplier@company.test",
+        "password": "correct-horse-battery-staple",
+    }).status_code == 302
+    dashboard = applicant.get("/dashboard")
+    assert dashboard.status_code == 200
+    assert b"Verifikasi perusahaan ditolak" in dashboard.data
+    assert b"Akta perusahaan perlu diperbarui" in dashboard.data
+    assert applicant.get("/supplier/listing/new").status_code == 403
+    with app.app_context():
+        supplier = User.query.filter_by(email="rejected-supplier@company.test").one()
+        assert supplier.is_active is True
+        assert supplier.company.verification_status == "rejected"
+        assert Notification.query.filter_by(
+            recipient_user_id=supplier.id,
+            title="Verifikasi perusahaan ditolak",
+        ).count() == 1
