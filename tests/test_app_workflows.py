@@ -3451,6 +3451,22 @@ def test_order_delivery_and_buyer_goods_receipt_are_tracked(client, app):
         f"/orders/{order_id}/deliveries/{delivery_id}/receipt",
         data={"receipt_status": "accepted", "notes": "Finance tidak boleh mencatat penerimaan."},
     ).status_code == 403
+    with app.app_context():
+        buyer = User.query.filter_by(email="delivery-buyer@company.test").one()
+        buyer_company = db.session.get(Company, buyer.company_id)
+        buyer_company.verification_status = "pending"
+        db.session.commit()
+    pending_buyer_receipt = client.post(
+        f"/orders/{order_id}/deliveries/{delivery_id}/receipt",
+        data={"receipt_status": "accepted", "notes": "Barang diterima."},
+    )
+    assert pending_buyer_receipt.status_code == 409
+    with app.app_context():
+        assert GoodsReceipt.query.filter_by(delivery_id=delivery_id).count() == 0
+        buyer = User.query.filter_by(email="delivery-buyer@company.test").one()
+        db.session.get(Company, buyer.company_id).verification_status = "verified"
+        db.session.commit()
+
     rejected_receipt = client.post(
         f"/orders/{order_id}/deliveries/{delivery_id}/receipt",
         data={"receipt_status": "accepted", "notes": "Hubungi 0812-3456-7890"},
