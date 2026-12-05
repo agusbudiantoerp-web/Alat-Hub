@@ -1322,6 +1322,50 @@ def test_admin_can_reject_pending_listing_with_reason(client, app):
         event = AuditLog.query.filter_by(event="LISTING_REJECTED", object_id=listing_id).one()
         assert event.details == "Foto dan spesifikasi tidak memadai"
 
+def test_supplier_is_notified_when_admin_publishes_or_rejects_listing(client, app):
+    register(client, "supplier", "listing-moderation-notice@company.test", "PT Listing Moderation Notice")
+    with app.app_context():
+        supplier = User.query.filter_by(email="listing-moderation-notice@company.test").one()
+        supplier.company.verification_status = "verified"
+        published_listing = Listing(company_id=supplier.company_id, listing_type="part",
+            title="Hydraulic Pump Approved", category="Spare Part", description="Pompa hydraulic",
+            province="Kalimantan Timur", city="Balikpapan")
+        rejected_listing = Listing(company_id=supplier.company_id, listing_type="part",
+            title="Hydraulic Hose Review", category="Spare Part", description="Selang hydraulic",
+            province="Kalimantan Timur", city="Balikpapan")
+        db.session.add_all([published_listing, rejected_listing])
+        db.session.commit()
+        published_id, rejected_id, supplier_id = published_listing.id, rejected_listing.id, supplier.id
+
+    admin_client = app.test_client()
+    login = admin_client.post("/login", data={
+        "email": "admin@alathub.test",
+        "password": "admin-password-very-long",
+    })
+    assert login.status_code == 302
+    assert admin_client.post(f"/admin/listing/{published_id}/publish").status_code == 302
+    assert admin_client.post(f"/admin/listing/{rejected_id}/reject", data={
+        "reason": "Foto produk belum jelas",
+    }).status_code == 302
+
+    with app.app_context():
+        assert db.session.get(Listing, published_id).status == "published"
+        assert db.session.get(Listing, rejected_id).status == "rejected"
+        approved_notice = Notification.query.filter_by(
+            recipient_user_id=supplier_id,
+            title="Listing berhasil dipublikasikan",
+        ).one()
+        rejected_notice = Notification.query.filter_by(
+            recipient_user_id=supplier_id,
+            title="Listing belum disetujui",
+        ).one()
+        assert "Hydraulic Pump Approved" in approved_notice.body
+        assert approved_notice.target_url == "/dashboard"
+        assert "Foto produk belum jelas" in rejected_notice.body
+        assert "Hydraulic Hose Review" in rejected_notice.body
+        assert rejected_notice.target_url == "/dashboard"
+
+
 def test_admin_audit_trail_is_admin_only_and_filterable(client, app):
     with app.app_context():
         db.session.add(AuditLog(event="TEST_AUDIT_EVENT", object_type="test", object_id=42, details="Aktivitas uji"))
