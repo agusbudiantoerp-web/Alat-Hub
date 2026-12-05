@@ -27,6 +27,27 @@ def test_provider_requests_never_follow_redirects():
     ) is None
 
 
+def test_provider_opener_installs_no_redirect_handler(monkeypatch):
+    from services.payment_gateway import _NoRedirectHandler, _open_provider_request
+
+    captured = {}
+
+    class FakeOpener:
+        def open(self, request, timeout):
+            return "provider-response"
+
+    def fake_build_opener(*handlers):
+        captured["handlers"] = handlers
+        return FakeOpener()
+
+    monkeypatch.setattr("urllib.request.build_opener", fake_build_opener)
+    result = _open_provider_request(object(), timeout=3)
+
+    assert result == "provider-response"
+    assert any(isinstance(handler, _NoRedirectHandler)
+               for handler in captured["handlers"])
+
+
 def test_idr_amount_requires_exact_positive_whole_rupiah():
     assert rupiah_integer(Decimal("1250000")) == 1250000
     for invalid in ("0", "-1", "10.50", "NaN", "1e100"):
