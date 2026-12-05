@@ -1088,8 +1088,11 @@ def test_order_dispute_is_recorded_and_admin_can_resolve(client, app):
     register(client, "buyer", "buyer@company.test", "PT Buyer")
     with app.app_context():
         buyer = User.query.filter_by(email="buyer@company.test").one()
+        # Pending verification must not remove either party's ability to
+        # raise or respond to a dispute on an existing contractual order.
         supplier_company = Company(name="PT Supplier", province="Kalimantan Timur",
-            city="Balikpapan", verification_status="verified")
+            city="Balikpapan", verification_status="pending")
+        buyer.company.verification_status = "pending"
         dispute_supplier = User(email="dispute-supplier@company.test", role="supplier", company=supplier_company)
         dispute_supplier.set_password("correct-horse-battery-staple")
         rfq = RFQ(buyer_company_id=buyer.company_id, title="Rental excavator",
@@ -1107,6 +1110,8 @@ def test_order_dispute_is_recorded_and_admin_can_resolve(client, app):
         db.session.commit()
         order_id = order.id
 
+    # Verification status is an onboarding/trading gate, not a reason to
+    # suppress contractual remedies or the platform's dispute process.
     opened = client.post(f"/orders/{order_id}/dispute", data={
         "category": "delivery",
         "description": "Unit belum tiba sesuai jadwal mobilisasi yang disepakati.",
@@ -1127,6 +1132,9 @@ def test_order_dispute_is_recorded_and_admin_can_resolve(client, app):
         "body": "Supplier sedang menyiapkan unit pengganti dan jadwal mobilisasi."
     })
     assert supplier_reply.status_code == 302
+    with app.app_context():
+        assert db.session.get(Company, buyer.company_id).verification_status == "pending"
+        assert db.session.get(Company, supplier_company.id).verification_status == "pending"
     admin = app.test_client()
     admin.post("/login", data={
         "email": "admin@alathub.test",
