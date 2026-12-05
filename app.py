@@ -2338,7 +2338,7 @@ def create_app(test_config=None):
             return page("Dashboard Buyer", """<h1>Dashboard Buyer</h1>
             {% if company.verification_status == 'verified' %}<a class="btn" href="/buyer/rfq/new">Buat RFQ</a>
             {% elif company.verification_status == 'rejected' %}<section class="panel"><h2>Verifikasi perusahaan ditolak</h2>
-            <p>Akses akun tetap tersedia agar perusahaan dapat membaca alasan penolakan dan memperbaiki dokumen. Aktivitas komersial baru tetap dibatasi.</p>
+            <p>Akses akun tetap tersedia agar perusahaan dapat membaca alasan penolakan dan menindaklanjuti proses verifikasi dengan AlatHub. Aktivitas komersial baru tetap dibatasi.</p>
             {% if rejection %}<p><b>Alasan:</b> {{ rejection.details }}</p>{% endif %}</section>
             {% else %}<section class="panel"><h2>Verifikasi perusahaan sedang diproses</h2>
             <p>Status perusahaan: <b>{{ company.verification_status }}</b>. Anda dapat meninjau dashboard, tetapi RFQ baru baru dapat dipublikasikan setelah administrator AlatHub menyelesaikan verifikasi perusahaan.</p>
@@ -2361,7 +2361,7 @@ def create_app(test_config=None):
             return page("Dashboard Supplier", """<h1>Dashboard Supplier</h1><p>Status perusahaan: {{ company.verification_status }}</p>
             {% if company.verification_status == 'verified' %}<a class="btn" href="/supplier/listing/new">Tambah listing</a>
             {% elif company.verification_status == 'rejected' %}<section class="panel"><h2>Verifikasi perusahaan ditolak</h2>
-            <p>Akses akun tetap tersedia agar perusahaan dapat membaca alasan penolakan dan memperbaiki dokumen. Listing publik dan aktivitas komersial baru tetap dibatasi.</p>
+            <p>Akses akun tetap tersedia agar perusahaan dapat membaca alasan penolakan dan menindaklanjuti proses verifikasi dengan AlatHub. Listing publik dan aktivitas komersial baru tetap dibatasi.</p>
             {% if rejection %}<p><b>Alasan:</b> {{ rejection.details }}</p>{% endif %}</section>
             {% else %}<section class="panel"><h2>Verifikasi perusahaan sedang diproses</h2>
             <p>Listing publik dan aktivitas penawaran baru akan tersedia setelah administrator AlatHub menyelesaikan verifikasi perusahaan.</p>
