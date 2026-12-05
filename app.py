@@ -845,6 +845,12 @@ def ensure_order_invoice(order, actor_user_id=None):
     if quote is None:
         return None
     rfq = quote.rfq
+    # Prevent a corrupt or legacy cross-tenant order/quote link from
+    # exposing another buyer's or supplier's commercial information.
+    if (quote.rfq_id != order.rfq_id
+            or rfq.buyer_company_id != order.buyer_company_id
+            or quote.supplier_company_id != order.supplier_company_id):
+        return None
     subtotal = quote_items_subtotal(quote)
     invoice = OrderInvoice(order_id=order.id,
         invoice_number=f"AH-PRO-{datetime.now(timezone.utc):%Y%m%d}-{order.id:06d}",
