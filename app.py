@@ -2903,6 +2903,11 @@ def create_app(test_config=None):
         notify_company(supplier.id, "Undangan RFQ khusus",
             f"Buyer mengundang perusahaan Anda untuk meninjau RFQ kategori {rfq.category}. Buka detail RFQ melalui AlatHub.",
             url_for("supplier_rfq", rfq_id=rfq.id))
+        enqueue_company_email(supplier.id, f"rfq-invitation:{rfq.id}:{supplier.id}",
+            f"Undangan RFQ baru · {rfq.title[:140]}",
+            f"Perusahaan Anda menerima undangan untuk meninjau RFQ {rfq.title} (kategori {rfq.category}). "
+            "Masuk ke AlatHub untuk memeriksa spesifikasi dan merespons undangan.",
+            url_for("supplier_rfq", rfq_id=rfq.id))
         try:
             db.session.commit()
         except IntegrityError:
