@@ -5093,6 +5093,10 @@ def create_app(test_config=None):
         if not (is_buyer or is_supplier):
             abort(404)
         require_active_company_membership()
+        if is_supplier:
+            supplier_company = Company.query.filter_by(id=order.supplier_company_id).first()
+            if supplier_company is None or supplier_company.verification_status != "verified":
+                abort(404)
         if request.method == "POST":
             # Serialize dispute creation with order completion and other lifecycle
             # transitions; refresh after acquiring the shared parent-order lock.
@@ -5101,6 +5105,13 @@ def create_app(test_config=None):
             is_supplier = current_user.role == "supplier" and current_user.company_id == order.supplier_company_id
             if not (is_buyer or is_supplier):
                 abort(404)
+            require_active_company_membership()
+            if is_supplier:
+                supplier_company = Company.query.filter_by(
+                    id=order.supplier_company_id
+                ).with_for_update().populate_existing().first()
+                if supplier_company is None or supplier_company.verification_status != "verified":
+                    abort(404)
             require_company_role("owner", "admin", "procurement", "finance", "staff")
             try:
                 category = require_platform_safe_text(request.form.get("category", "").strip())
@@ -5170,6 +5181,13 @@ def create_app(test_config=None):
         if not is_admin and not (is_buyer or is_supplier):
             abort(404)
         if not is_admin:
+            require_active_company_membership()
+            if is_supplier:
+                supplier_company = Company.query.filter_by(
+                    id=order.supplier_company_id
+                ).with_for_update().populate_existing().first()
+                if supplier_company is None or supplier_company.verification_status != "verified":
+                    abort(404)
             require_company_role("owner", "admin", "procurement", "finance", "staff")
         if dispute.status not in ("open", "under_review"):
             abort(409, description="Diskusi sengketa telah ditutup.")
