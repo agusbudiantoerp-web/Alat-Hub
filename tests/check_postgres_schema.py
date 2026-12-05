@@ -30,6 +30,7 @@ required_tables = {
     "rfq_site_visit",
     "commission_ledger",
     "password_reset_token",
+    "order_review", "order_review_report",
     "alembic_version",
 }
 required_user_columns = {"company_role", "company_member_active", "auth_version"}
@@ -58,6 +59,8 @@ required_indexes = {
     "rental_booking": {"ix_rental_booking_listing_dates_status"},
     "commission_ledger": {"uq_commission_paid_reference_normalized"},
     "password_reset_token": {"ix_password_reset_token_user_id", "ix_password_reset_token_token_hash", "ix_password_reset_token_expires_at", "ix_password_reset_user_active"},
+    "order_review": {"ix_order_review_order_id", "ix_order_review_reviewer_company_id", "ix_order_review_target_company_id", "ix_order_review_order_status", "ix_order_review_target_status"},
+    "order_review_report": {"ix_order_review_report_review_id", "ix_order_review_report_reporter_company_id", "ix_order_review_report_status"},
 }
 
 with engine.connect() as connection:
@@ -161,8 +164,29 @@ with engine.connect() as connection:
         raise SystemExit("Missing RFQ site visit integrity constraints.")
     required_indexes["rfq_site_visit"] = {"ix_rfq_site_visit_rfq_id", "ix_rfq_site_visit_buyer_company_id", "ix_rfq_site_visit_supplier_company_id"}
 
+    review_columns = {column["name"] for column in inspector.get_columns("order_review")}
+    required_review_columns = {"order_id", "reviewer_company_id", "target_company_id", "reviewer_user_id", "rating", "body", "status", "submitted_at", "moderated_by_user_id", "moderated_at", "moderation_reason"}
+    if not required_review_columns.issubset(review_columns):
+        raise SystemExit(f"Missing order review columns: {sorted(required_review_columns - review_columns)}")
+    review_checks = {item["name"] for item in inspector.get_check_constraints("order_review")}
+    if not {"ck_order_review_rating_range", "ck_order_review_distinct_companies", "ck_order_review_status", "ck_order_review_body_length"}.issubset(review_checks):
+        raise SystemExit("Missing order review integrity constraints.")
+    review_unique = {item.get("name") for item in inspector.get_unique_constraints("order_review")}
+    if "uq_order_review_reviewer_company" not in review_unique:
+        raise SystemExit("Missing one-review-per-company/order unique constraint.")
+    report_columns = {column["name"] for column in inspector.get_columns("order_review_report")}
+    required_report_columns = {"review_id", "reporter_user_id", "reporter_company_id", "reason", "status", "created_at"}
+    if not required_report_columns.issubset(report_columns):
+        raise SystemExit(f"Missing order review report columns: {sorted(required_report_columns - report_columns)}")
+    report_checks = {item["name"] for item in inspector.get_check_constraints("order_review_report")}
+    if not {"ck_order_review_report_status", "ck_order_review_report_reason_nonempty"}.issubset(report_checks):
+        raise SystemExit("Missing order review report integrity constraints.")
+    report_unique = {item.get("name") for item in inspector.get_unique_constraints("order_review_report")}
+    if "uq_order_review_report_company" not in report_unique:
+        raise SystemExit("Missing one-report-per-company/review unique constraint.")
+
     revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    if revision != "0032_rfq_site_visits":
+    if revision != "0033_order_reviews":
         raise SystemExit(f"Unexpected Alembic revision: {revision!r}")
 
 print("PostgreSQL migration schema check: PASS")

@@ -663,6 +663,49 @@ class Order(db.Model):
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
 
 
+class OrderReview(db.Model):
+    """Blind, transaction-bound company review; publication is delayed for fairness."""
+    id = db.Column(db.Integer, primary_key=True)
+    order_id = db.Column(db.Integer, db.ForeignKey("order.id"), nullable=False, index=True)
+    reviewer_company_id = db.Column(db.Integer, db.ForeignKey("company.id"), nullable=False, index=True)
+    target_company_id = db.Column(db.Integer, db.ForeignKey("company.id"), nullable=False, index=True)
+    reviewer_user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    rating = db.Column(db.Integer, nullable=False)
+    body = db.Column(db.String(1500), nullable=False, default="")
+    status = db.Column(db.String(20), nullable=False, default="submitted")
+    submitted_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
+    moderated_by_user_id = db.Column(db.Integer, db.ForeignKey("user.id"))
+    moderated_at = db.Column(db.DateTime(timezone=True))
+    moderation_reason = db.Column(db.String(500), nullable=False, default="")
+    order = db.relationship("Order")
+    reviewer_company = db.relationship("Company", foreign_keys=[reviewer_company_id])
+    target_company = db.relationship("Company", foreign_keys=[target_company_id])
+    __table_args__ = (
+        db.UniqueConstraint("order_id", "reviewer_company_id", name="uq_order_review_reviewer_company"),
+        db.CheckConstraint("rating >= 1 AND rating <= 5", name="ck_order_review_rating_range"),
+        db.CheckConstraint("reviewer_company_id != target_company_id", name="ck_order_review_distinct_companies"),
+        db.CheckConstraint("status IN ('submitted','published','hidden','removed')", name="ck_order_review_status"),
+        db.CheckConstraint("length(body) <= 1500", name="ck_order_review_body_length"),
+    )
+
+
+class OrderReviewReport(db.Model):
+    """Company-member report for a review; duplicate reports are idempotently blocked."""
+    id = db.Column(db.Integer, primary_key=True)
+    review_id = db.Column(db.Integer, db.ForeignKey("order_review.id"), nullable=False, index=True)
+    reporter_user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    reporter_company_id = db.Column(db.Integer, db.ForeignKey("company.id"), nullable=False, index=True)
+    reason = db.Column(db.String(500), nullable=False)
+    status = db.Column(db.String(20), nullable=False, default="open")
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
+    reporter_company = db.relationship("Company", foreign_keys=[reporter_company_id])
+    __table_args__ = (
+        db.UniqueConstraint("review_id", "reporter_company_id", name="uq_order_review_report_company"),
+        db.CheckConstraint("status IN ('open','resolved','dismissed')", name="ck_order_review_report_status"),
+        db.CheckConstraint("length(trim(reason)) > 0", name="ck_order_review_report_reason_nonempty"),
+    )
+
+
 class OrderItem(db.Model):
     """Immutable commercial line snapshot copied when a quote is awarded."""
     id = db.Column(db.Integer, primary_key=True)
@@ -1952,6 +1995,27 @@ def create_app(test_config=None):
             abort(404)
         active_listings = Listing.query.filter_by(company_id=company.id, status="published").order_by(Listing.created_at.desc()).limit(60).all()
         completed_orders = Order.query.filter_by(supplier_company_id=company.id, status="completed").count()
+        # Only reviews whose blind-disclosure condition has been met contribute
+        # to public reputation. Hide the score until a minimum sample exists.
+        company_reviews = OrderReview.query.filter(
+            OrderReview.target_company_id == company.id,
+            OrderReview.status.in_(("submitted", "published")),
+        ).all()
+        reviewed_pairs = {(review.order_id, review.reviewer_company_id) for review in
+            OrderReview.query.filter(
+                OrderReview.order_id.in_({review.order_id for review in company_reviews}),
+                OrderReview.status.in_(("submitted", "published")),
+            ).all()} if company_reviews else set()
+        public_reviews = [
+            review for review in company_reviews
+            if review.status == "published"
+            or not is_future_utc(review.submitted_at + timedelta(days=14))
+            or (review.order_id, company.id) in reviewed_pairs
+        ]
+        rating_count = len(public_reviews)
+        rating_average = (sum(review.rating for review in public_reviews) / rating_count
+            if rating_count else None)
+        rating_display = rating_count >= 3
         service_areas = [row.province for row in CompanyServiceArea.query.filter_by(company_id=company.id).order_by(CompanyServiceArea.province.asc()).all()]
         if not service_areas:
             service_areas = [company.province]
@@ -1962,7 +2026,9 @@ def create_app(test_config=None):
         <p>Cakupan layanan: {{ service_areas|join(", ") }}</p>
         <p>Katalog aktif: <b>{{ active_listings|length }}</b> (maksimal 60 ditampilkan)</p>
         <p>Order selesai di AlatHub: <b>{{ completed_orders }}</b></p>
-        <p class="muted">Angka order hanya mencakup transaksi yang tercatat dan selesai melalui platform. Bukan audit independen atau jaminan mutu.</p></article>
+        {% if rating_display %}<p>Rating transaksi AlatHub: <b>{{ '%.1f'|format(rating_average) }}/5</b> dari {{ rating_count }} ulasan yang sudah dibuka</p>
+        {% else %}<p>Rating transaksi belum ditampilkan. Dibutuhkan minimal 3 ulasan yang sudah dibuka.</p>{% endif %}
+        <p class="muted">Ulasan hanya berasal dari transaksi selesai di AlatHub. Nilai ini adalah pengalaman pengguna platform, bukan audit independen atau jaminan mutu.</p></article>
         <h2>Listing aktif</h2><div class="grid">
         {% for x in active_listings %}<article class="item"><h3>{{ x.title }}</h3><p>{{ x.listing_type }} · {{ x.category }}</p><p>{{ x.city }}, {{ x.province }} · {{ x.condition or "—" }}</p>
         {% if x.price_amount is not none %}<p>Harga indikatif Rp {{ x.price_amount }}{% if x.price_unit %} / {{ x.price_unit }}{% endif %}</p>{% else %}<p>Harga melalui RFQ</p>{% endif %}
@@ -1970,7 +2036,8 @@ def create_app(test_config=None):
         </div><p><a href="/marketplace">Kembali ke marketplace</a></p>
         <p>Untuk menjaga transaksi dan perlindungan kedua pihak, permintaan penawaran serta komunikasi dilanjutkan melalui AlatHub.</p>"""
         return page("Profil Supplier", body, company=company, active_listings=active_listings,
-            completed_orders=completed_orders, service_areas=service_areas)
+            completed_orders=completed_orders, service_areas=service_areas,
+            rating_count=rating_count, rating_average=rating_average, rating_display=rating_display)
 
     @app.get("/notifications")
     @login_required
@@ -4026,6 +4093,183 @@ def create_app(test_config=None):
         flash("Hasil penerimaan barang berhasil dicatat.")
         return redirect(url_for("order_deliveries", order_id=order.id))
 
+    @app.route("/orders/<int:order_id>/reviews", methods=["GET", "POST"])
+    @role_required("buyer", "supplier")
+    @limiter.limit("10 per hour", methods=["POST"])
+    def order_reviews(order_id):
+        order = Order.query.filter_by(id=order_id).with_for_update().populate_existing().first_or_404()
+        is_buyer = current_user.role == "buyer" and current_user.company_id == order.buyer_company_id
+        is_supplier = current_user.role == "supplier" and current_user.company_id == order.supplier_company_id
+        if not (is_buyer or is_supplier):
+            abort(404)
+        require_active_company_membership()
+        reviewer_company_id = current_user.company_id
+        target_company_id = order.supplier_company_id if is_buyer else order.buyer_company_id
+        if request.method == "POST":
+            if order.status != "completed":
+                abort(409, description="Ulasan hanya dapat dikirim setelah buyer menyelesaikan order.")
+            if current_user.company.verification_status != "verified":
+                abort(403, description="Perusahaan harus berstatus terverifikasi untuk mengirim ulasan.")
+            if Dispute.query.filter(Dispute.order_id == order.id,
+                    Dispute.status.in_(("open", "under_review"))).first():
+                abort(409, description="Ulasan belum dapat dikirim selama sengketa order masih terbuka.")
+            existing = OrderReview.query.filter_by(
+                order_id=order.id, reviewer_company_id=reviewer_company_id
+            ).first()
+            if existing:
+                abort(409, description="Perusahaan Anda sudah mengirim satu ulasan untuk order ini.")
+            try:
+                rating = int(request.form.get("rating", ""))
+            except (TypeError, ValueError):
+                abort(400, description="Rating harus berupa angka 1 sampai 5.")
+            if rating not in range(1, 6):
+                abort(400, description="Rating harus berada pada rentang 1 sampai 5.")
+            try:
+                body = bounded_platform_text(request.form.get("body"), "Ulasan", 1500)
+            except ValueError as exc:
+                abort(400, description=str(exc))
+            review = OrderReview(order_id=order.id, reviewer_company_id=reviewer_company_id,
+                target_company_id=target_company_id, reviewer_user_id=current_user.id,
+                rating=rating, body=body, status="submitted", submitted_at=utcnow())
+            db.session.add(review)
+            db.session.flush()
+            db.session.add(AuditLog(actor_user_id=current_user.id, event="ORDER_REVIEW_SUBMITTED",
+                object_type="order_review", object_id=review.id,
+                details=f"Order #{order.id}; rating {rating}; company #{reviewer_company_id}"))
+            notify_company(target_company_id, "Ulasan transaksi diterima",
+                f"Mitra transaksi telah mengirim ulasan untuk order #{order.id}. Ulasan akan dibuka sesuai kebijakan publikasi.",
+                url_for("order_detail", order_id=order.id), exclude_user_id=current_user.id)
+            try:
+                db.session.commit()
+            except IntegrityError:
+                db.session.rollback()
+                abort(409, description="Ulasan untuk perusahaan Anda pada order ini sudah tercatat.")
+            flash("Ulasan tersimpan. Untuk mengurangi bias/retaliasi, ulasan mitra baru terlihat setelah kedua pihak mengirim atau 14 hari.")
+            return redirect(url_for("order_reviews", order_id=order.id))
+
+        own_review = OrderReview.query.filter_by(order_id=order.id,
+            reviewer_company_id=reviewer_company_id).first()
+        peer_review = OrderReview.query.filter_by(order_id=order.id,
+            reviewer_company_id=target_company_id, target_company_id=reviewer_company_id).first()
+        mutual_disclosure = (
+            own_review is not None and own_review.status in ("submitted", "published")
+            and peer_review is not None and peer_review.status in ("submitted", "published")
+        )
+        disclosed = []
+        for item in OrderReview.query.filter(OrderReview.order_id == order.id, OrderReview.status.in_(("submitted", "published"))).all():
+            # Each author can always see their own submission. The counterparty
+            # sees it only after both companies submit or the 14-day window ends.
+            if (item.status == "published" or item.reviewer_company_id == reviewer_company_id
+                    or not is_future_utc(item.submitted_at + timedelta(days=14))
+                    or mutual_disclosure):
+                disclosed.append(item)
+        can_review = (order.status == "completed" and own_review is None
+            and current_user.company.verification_status == "verified"
+            and not Dispute.query.filter(Dispute.order_id == order.id,
+                Dispute.status.in_(("open", "under_review"))).first())
+        body = """
+        <div class="panel"><h1>Ulasan transaksi · Order #{{ order.id }}</h1>
+        <p>Ulasan hanya dari perusahaan yang menjadi pihak dalam order selesai. Satu ulasan per perusahaan per order.</p>
+        {% if own_review %}<p class="pill">Ulasan perusahaan Anda sudah tercatat ({{ own_review.rating }}/5) · {{ own_review.status }}</p>{% endif %}
+        {% if can_review %}<form method="post" class="item"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>Rating transaksi (1–5)</label><select name="rating" required><option value="">Pilih rating</option>{% for score in range(1,6) %}<option value="{{ score }}">{{ score }} / 5</option>{% endfor %}</select>
+        <label>Catatan pengalaman (maksimal 1.500 karakter; tanpa kontak pribadi)</label><textarea name="body" maxlength="1500"></textarea><button>Kirim ulasan</button></form>
+        {% else %}<p class="muted">Form ulasan tidak tersedia: order belum selesai, perusahaan belum terverifikasi, atau ulasan sudah dikirim.</p>{% endif %}
+        <h2>Ulasan yang sudah dibuka</h2>
+        {% for review in disclosed %}<article class="item"><b>{{ review.reviewer_company.name }} · {{ review.rating }}/5</b><p>{{ review.body }}</p><small>{{ review.submitted_at }}</small>
+        {% if review.reviewer_company_id != current_user.company_id and review.status != 'hidden' %}<form method="post" action="/orders/{{ order.id }}/reviews/{{ review.id }}/report"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Laporkan ulasan (alasan)</label><input name="reason" maxlength="500" required><button>Laporkan ke admin</button></form>{% endif %}</article>
+        {% else %}<p>Belum ada ulasan yang dibuka. Publikasi dilakukan setelah kedua pihak mengirim ulasan atau 14 hari setelah ulasan pertama.</p>{% endfor %}
+        <p><a href="/orders/{{ order.id }}">Kembali ke order</a></p></div>"""
+        return page("Ulasan order", body, order=order, own_review=own_review,
+            disclosed=disclosed, can_review=can_review)
+
+    @app.post("/orders/<int:order_id>/reviews/<int:review_id>/report")
+    @role_required("buyer", "supplier")
+    @limiter.limit("10 per hour", methods=["POST"])
+    def report_order_review(order_id, review_id):
+        order = db.get_or_404(Order, order_id)
+        if current_user.company_id not in (order.buyer_company_id, order.supplier_company_id):
+            abort(404)
+        require_active_company_membership()
+        review = OrderReview.query.filter_by(id=review_id, order_id=order.id).first_or_404()
+        if review.reviewer_company_id == current_user.company_id:
+            abort(403, description="Perusahaan tidak dapat melaporkan ulasannya sendiri.")
+        if review.status in ("hidden", "removed"):
+            abort(409, description="Ulasan ini sudah tidak ditampilkan.")
+        if review.target_company_id != current_user.company_id:
+            abort(404)
+        # Enforce blind-disclosure policy at the endpoint as well as in the UI.
+        # A participant must not be able to report (and thereby confirm the
+        # existence of) a peer review before it has become visible to them.
+        peer_review = OrderReview.query.filter_by(
+            order_id=order.id,
+            reviewer_company_id=current_user.company_id,
+            target_company_id=review.reviewer_company_id,
+        ).first()
+        mutual_disclosure = (
+            review.status in ("submitted", "published")
+            and peer_review is not None
+            and peer_review.status in ("submitted", "published")
+        )
+        disclosure_expired = not is_future_utc(review.submitted_at + timedelta(days=14))
+        if review.status != "published" and not mutual_disclosure and not disclosure_expired:
+            abort(404)
+        try:
+            reason = bounded_platform_text(request.form.get("reason"), "Alasan laporan", 500, required=True)
+        except ValueError as exc:
+            abort(400, description=str(exc))
+        report = OrderReviewReport(review_id=review.id, reporter_user_id=current_user.id,
+            reporter_company_id=current_user.company_id, reason=reason)
+        db.session.add(report)
+        db.session.flush()
+        db.session.add(AuditLog(actor_user_id=current_user.id, event="ORDER_REVIEW_REPORTED",
+            object_type="order_review", object_id=review.id, details=f"Report #{report.id}; order #{order.id}"))
+        notify_admins("Laporan ulasan transaksi", f"Ulasan order #{order.id} dilaporkan dan menunggu pemeriksaan.",
+            url_for("admin_order_review_moderation", review_id=review.id))
+        try:
+            db.session.commit()
+        except IntegrityError:
+            db.session.rollback()
+            abort(409, description="Perusahaan Anda sudah melaporkan ulasan ini.")
+        flash("Laporan dikirim ke admin untuk pemeriksaan.")
+        return redirect(url_for("order_reviews", order_id=order.id))
+
+    @app.route("/admin/order-reviews/<int:review_id>/moderation", methods=["GET", "POST"])
+    @login_required
+    def admin_order_review_moderation(review_id):
+        if current_user.role != "admin":
+            abort(403)
+        review = OrderReview.query.filter_by(id=review_id).with_for_update().first_or_404()
+        if request.method == "GET":
+            reports = OrderReviewReport.query.filter_by(review_id=review.id).order_by(OrderReviewReport.created_at.asc()).all()
+            body = """<div class="panel"><h1>Moderasi ulasan #{{ review.id }}</h1><p>Order #{{ review.order_id }} · {{ review.reviewer_company.name }} → {{ review.target_company.name }} · {{ review.rating }}/5</p><p>{{ review.body }}</p><p>Status: {{ review.status }}</p><h2>Laporan</h2>{% for report in reports %}<article class="item"><b>{{ report.reporter_company.name }}</b><p>{{ report.reason }}</p><small>{{ report.status }} · {{ report.created_at }}</small></article>{% else %}<p>Tidak ada laporan.</p>{% endfor %}{% for action in ["hide","restore","remove"] %}<form method="post" class="item"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="{{ action }}"><label>Alasan wajib</label><input name="reason" maxlength="500" required><button>{{ action }}</button></form>{% endfor %}</div>"""
+            return page("Moderasi ulasan", body, review=review, reports=reports)
+        action = request.form.get("action", "")
+        if action not in ("hide", "restore", "remove"):
+            abort(400, description="Aksi moderasi tidak dikenal.")
+        try:
+            reason = bounded_platform_text(request.form.get("reason"), "Alasan moderasi", 500, required=True)
+        except ValueError as exc:
+            abort(400, description=str(exc))
+        if action == "hide":
+            review.status = "hidden"
+        elif action == "remove":
+            review.status = "removed"
+        else:
+            # Restore moderation without bypassing blind disclosure.
+            # Peer submission / 14-day expiry still controls publication.
+            review.status = "submitted"
+        review.moderated_by_user_id = current_user.id
+        review.moderated_at = utcnow()
+        review.moderation_reason = reason
+        for report in OrderReviewReport.query.filter_by(review_id=review.id, status="open").all():
+            report.status = "resolved"
+        db.session.add(AuditLog(actor_user_id=current_user.id, event=f"ORDER_REVIEW_{action.upper()}",
+            object_type="order_review", object_id=review.id, details=reason))
+        db.session.commit()
+        flash("Status moderasi ulasan diperbarui.")
+        return redirect(url_for("order_detail", order_id=review.order_id))
+
     @app.get("/orders/<int:order_id>")
     @login_required
     def order_detail(order_id):
@@ -4051,6 +4295,7 @@ def create_app(test_config=None):
         {% if commission %}<p>Komisi AlatHub: Rp {{ commission.commission_amount }} · {{ commission.status }} (tarif snapshot {{ '%.2f'|format(commission.rate_bps / 100) }}%) · <a href="{{ url_for('supplier_commission_invoice', ledger_id=commission.id) }}">Lihat tagihan</a></p>{% endif %}
         {% endif %}
         <p><a class="btn" href="/orders/{{ order.id }}/invoice">Buka proforma invoice</a></p>
+        {% if order.status == "completed" and current_user.role != "admin" %}<p><a class="btn" href="/orders/{{ order.id }}/reviews">Beri / lihat ulasan transaksi</a></p>{% endif %}
         {% if current_user.role != 'admin' %}
         <p><a class="btn" href="/orders/{{ order.id }}/deliveries">Kelola pengiriman & penerimaan barang</a></p>
         <p><a class="btn" href="/orders/{{ order.id }}/warranty">Kelola klaim garansi / purna jual</a></p>
