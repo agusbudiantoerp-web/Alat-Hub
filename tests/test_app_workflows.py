@@ -8093,3 +8093,10 @@ def test_transactional_email_rejects_unsafe_internal_targets(app, unsafe_target)
         assert EmailOutbox.query.filter_by(
             recipient_email="email-target-guard@company.test"
         ).count() == 0
+
+    with app.test_request_context("/", base_url="https://marketplace.test"):
+        with pytest.raises(ValueError, match="safe internal path"):
+            app_module.enqueue_admin_email(
+                "unsafe-admin-target:1", "Pembaruan AlatHub",
+                "Ada pembaruan operasional.", "/\\external.example/path",
+            )
