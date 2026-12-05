@@ -3574,6 +3574,10 @@ def create_app(test_config=None):
         if not (is_buyer or is_supplier):
             abort(404)
         require_active_company_membership()
+        if is_supplier:
+            supplier_company = Company.query.filter_by(id=order.supplier_company_id).first()
+            if supplier_company is None or supplier_company.verification_status == "suspended":
+                abort(404)
         quote = db.session.get(Quote, order.quote_id)
         accepted_receipt = GoodsReceipt.query.filter_by(order_id=order.id, receipt_status="accepted").first()
         can_open_claim = order.status == "completed" or accepted_receipt is not None
@@ -3593,6 +3597,12 @@ def create_app(test_config=None):
             if not (is_buyer or is_supplier):
                 abort(404)
             require_active_company_membership()
+            if is_supplier:
+                supplier_company = Company.query.filter_by(
+                    id=order.supplier_company_id
+                ).with_for_update().populate_existing().first()
+                if supplier_company is None or supplier_company.verification_status == "suspended":
+                    abort(404)
             quote = db.session.get(Quote, order.quote_id)
             accepted_receipt = GoodsReceipt.query.filter_by(order_id=order.id, receipt_status="accepted").first()
             can_open_claim = order.status == "completed" or accepted_receipt is not None
@@ -3629,6 +3639,12 @@ def create_app(test_config=None):
                 notify_company(order.supplier_company_id, "Klaim garansi baru",
                     f"Buyer membuka klaim garansi pada order #{order.id}.",
                     url_for("order_warranty", order_id=order.id))
+                enqueue_company_email(
+                    order.supplier_company_id, f"warranty-opened:{claim.id}",
+                    f"Klaim garansi baru pada order #{order.id}",
+                    f"Buyer mengajukan klaim kategori {category} pada order #{order.id}.",
+                    url_for("order_warranty", order_id=order.id),
+                )
                 db.session.commit()
                 flash("Klaim garansi tercatat di AlatHub.")
                 return redirect(url_for("order_warranty", order_id=order.id))
@@ -3671,6 +3687,12 @@ def create_app(test_config=None):
             notify_company(recipient, "Pembaruan klaim garansi",
                 f"Klaim garansi order #{order.id} kini berstatus {target}.",
                 url_for("order_warranty", order_id=order.id))
+            enqueue_company_email(
+                recipient, f"warranty-status:{claim.id}:{previous}:{target}",
+                f"Pembaruan klaim garansi order #{order.id}",
+                f"Klaim garansi #{claim.id} berubah dari {previous} menjadi {target}. Catatan: {resolution}",
+                url_for("order_warranty", order_id=order.id),
+            )
             try:
                 db.session.commit()
             except IntegrityError:
@@ -5379,6 +5401,12 @@ def create_app(test_config=None):
             notify_company(other_company_id, "Dokumen order baru",
                 f"Dokumen {document_type} ditambahkan pada order #{order.id}.",
                 url_for("order_detail", order_id=order.id))
+            enqueue_company_email(
+                other_company_id, f"order-document:{doc.id}",
+                f"Dokumen baru pada order #{order.id}",
+                f"Dokumen {document_type} ({original_name}) ditambahkan pada order #{order.id}.",
+                url_for("order_detail", order_id=order.id),
+            )
             db.session.commit()
         except Exception:
             # Object storage is outside the SQL transaction. If persistence fails,
