@@ -829,6 +829,10 @@ def ensure_commission_snapshot(order, actor_user_id=None):
         return None
     existing = CommissionLedger.query.filter_by(order_id=order.id).first()
     if existing:
+        # Legacy ledgers are tenant-scoped data too; do not return one that
+        # points at a different supplier than the validated order/quote.
+        if existing.supplier_company_id != order.supplier_company_id:
+            return None
         return existing
     basis = quote_items_subtotal(quote)
     bps = current_commission_bps()
