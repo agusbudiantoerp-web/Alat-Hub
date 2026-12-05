@@ -2023,10 +2023,10 @@ def test_buyer_payment_submission_and_admin_manual_review(client, app):
             object_type="order", object_id=order_id).count() == 1
         buyer_payment_email = EmailOutbox.query.filter_by(
             recipient_email="pay-buyer@company.test"
-        ).one()
+        ).filter(EmailOutbox.subject.like("Hasil verifikasi%")).one()
         supplier_payment_email = EmailOutbox.query.filter_by(
             recipient_email="payment-supplier@company.test"
-        ).one()
+        ).filter(EmailOutbox.subject.like("Hasil verifikasi%")).one()
         assert buyer_payment_email.status == supplier_payment_email.status == "pending"
         assert "verified" in buyer_payment_email.body
         order = db.session.get(Order, order_id)
@@ -3222,11 +3222,13 @@ def test_admin_can_record_bounded_audited_refund_only_for_verified_payment(clien
         assert db.session.get(Order, order_id).status == "cancelled"
         assert AuditLog.query.filter_by(event="PAYMENT_REFUND_RECORDED",
             object_type="order", object_id=order_id).count() == 2
-        buyer_refund_email = EmailOutbox.query.filter_by(
+        buyer_refund_emails = EmailOutbox.query.filter_by(
             recipient_email="refund-buyer@company.test"
-        ).one()
-        assert buyer_refund_email.status == "pending"
-        assert "REFUND-PART-1" in buyer_refund_email.body
+        ).filter(EmailOutbox.subject.like("Refund pembayaran%")).all()
+        assert len(buyer_refund_emails) == 2
+        assert all(row.status == "pending" for row in buyer_refund_emails)
+        assert any("REFUND-PART-1" in row.body for row in buyer_refund_emails)
+        assert any("REFUND-PART-2" in row.body for row in buyer_refund_emails)
 
     order_page = client.get(f"/orders/{order_id}")
     assert order_page.status_code == 200
