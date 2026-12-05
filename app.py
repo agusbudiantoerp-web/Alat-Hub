@@ -840,25 +840,6 @@ def quote_items_subtotal(quote):
     return Decimal(str(quote.unit_price)) * Decimal(str(quote.rfq.quantity))
 
 
-def ensure_commission_snapshot(order, actor_user_id=None):
-    existing = CommissionLedger.query.filter_by(order_id=order.id).first()
-    if existing:
-        return existing
-    quote = db.session.get(Quote, order.quote_id)
-    if quote is None:
-        return None
-    basis = quote_items_subtotal(quote)
-    bps = current_commission_bps()
-    amount = (basis * Decimal(bps) / Decimal(10000)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    ledger = CommissionLedger(order_id=order.id, supplier_company_id=order.supplier_company_id,
-        rate_bps=bps, basis_amount=basis, commission_amount=amount,
-        status="pending_completion" if amount > 0 else "not_configured")
-    db.session.add(ledger)
-    db.session.flush()
-    db.session.add(AuditLog(actor_user_id=actor_user_id, event="COMMISSION_SNAPSHOT_CREATED",
-        object_type="order", object_id=order.id,
-        details=f"Tarif {bps} bps; dasar Rp {basis}; komisi Rp {amount}"))
-    return ledger
 
 
 def ensure_order_invoice(order, actor_user_id=None):
