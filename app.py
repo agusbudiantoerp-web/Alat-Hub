@@ -2373,17 +2373,26 @@ def create_app(test_config=None):
         require_active_company_membership()
         if current_user.role == "buyer":
             company = current_user.company
+            rejection = AuditLog.query.filter_by(
+                object_type="company", object_id=company.id, event="COMPANY_REJECTED"
+            ).order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).first()
             rfqs = RFQ.query.filter_by(buyer_company_id=current_user.company_id).order_by(RFQ.created_at.desc()).all()
             return page("Dashboard Buyer", """<h1>Dashboard Buyer</h1>
             {% if company.verification_status == 'verified' %}<a class="btn" href="/buyer/rfq/new">Buat RFQ</a>
+            {% elif company.verification_status == 'rejected' %}<section class="panel"><h2>Verifikasi perusahaan ditolak</h2>
+            <p>Akses akun tetap tersedia agar perusahaan dapat membaca alasan penolakan dan menindaklanjuti proses verifikasi dengan AlatHub. Aktivitas komersial baru tetap dibatasi.</p>
+            {% if rejection %}<p><b>Alasan:</b> {{ rejection.details }}</p>{% endif %}</section>
             {% else %}<section class="panel"><h2>Verifikasi perusahaan sedang diproses</h2>
             <p>Status perusahaan: <b>{{ company.verification_status }}</b>. Anda dapat meninjau dashboard, tetapi RFQ baru baru dapat dipublikasikan setelah administrator AlatHub menyelesaikan verifikasi perusahaan.</p>
             </section>{% endif %}
             {% for r in rfqs %}<article class="item"><h3>{{ r.title }}</h3><p>{{ r.category }} · {{ r.quantity }} {{ r.unit }} · {{ r.city }}</p>
             <p>Status: {{ r.status }} · {{ r.quotes|length }} penawaran</p><a href="/buyer/rfq/{{ r.id }}">Lihat penawaran</a> · <a href="/rfq/{{ r.id }}/messages">Pesan di AlatHub</a>
-            {% if r.status == 'open' %}<form method="post" action="/buyer/rfq/{{ r.id }}/close"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button name="confirm" value="yes">Tutup RFQ</button></form>{% endif %}</article>{% else %}<p>Belum ada RFQ.</p>{% endfor %}""", rfqs=rfqs, company=company)
+            {% if r.status == 'open' %}<form method="post" action="/buyer/rfq/{{ r.id }}/close"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button name="confirm" value="yes">Tutup RFQ</button></form>{% endif %}</article>{% else %}<p>Belum ada RFQ.</p>{% endfor %}""", rfqs=rfqs, company=company, rejection=rejection)
         if current_user.role == "supplier":
             company = current_user.company
+            rejection = AuditLog.query.filter_by(
+                object_type="company", object_id=company.id, event="COMPANY_REJECTED"
+            ).order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).first()
             rfqs = RFQ.query.join(Company, RFQ.buyer_company_id == Company.id).filter(
                 Company.verification_status == "verified", RFQ.status == "open", RFQ.category.in_(
                 db.session.query(Listing.category).filter_by(company_id=company.id, status="published")
@@ -2393,6 +2402,9 @@ def create_app(test_config=None):
             listings = Listing.query.filter_by(company_id=company.id).all()
             return page("Dashboard Supplier", """<h1>Dashboard Supplier</h1><p>Status perusahaan: {{ company.verification_status }}</p>
             {% if company.verification_status == 'verified' %}<a class="btn" href="/supplier/listing/new">Tambah listing</a>
+            {% elif company.verification_status == 'rejected' %}<section class="panel"><h2>Verifikasi perusahaan ditolak</h2>
+            <p>Akses akun tetap tersedia agar perusahaan dapat membaca alasan penolakan dan menindaklanjuti proses verifikasi dengan AlatHub. Listing publik dan aktivitas komersial baru tetap dibatasi.</p>
+            {% if rejection %}<p><b>Alasan:</b> {{ rejection.details }}</p>{% endif %}</section>
             {% else %}<section class="panel"><h2>Verifikasi perusahaan sedang diproses</h2>
             <p>Listing publik dan aktivitas penawaran baru akan tersedia setelah administrator AlatHub menyelesaikan verifikasi perusahaan.</p>
             </section>{% endif %}
@@ -2400,7 +2412,7 @@ def create_app(test_config=None):
             {% for r in rfqs %}<article class="item"><h3>{{ r.title }}</h3><p>{{ r.category }} · {{ r.quantity }} {{ r.unit }} · {{ r.city }}</p><a href="/supplier/rfq/{{ r.id }}">Buat penawaran</a> · <a href="/rfq/{{ r.id }}/messages">Kanal komunikasi</a></article>{% else %}<p>Belum ada RFQ yang cocok dengan kategori dan provinsi perusahaan.</p>{% endfor %}
             <h2>Listing saya</h2>{% for x in listings %}<article class="item"><b>{{ x.title }}</b> — {{ x.status }}
             <p>Foto: {{ x.photos|length }}/5</p><a href="/supplier/listing/{{ x.id }}/photos">Kelola foto listing</a>
-            {% if x.status == 'published' %}<form method="post" action="/supplier/listing/{{ x.id }}/status"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button name="action" value="pause">Jeda listing</button></form>{% elif x.status == 'paused' %}<form method="post" action="/supplier/listing/{{ x.id }}/status"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button name="action" value="resubmit">Ajukan publikasi ulang</button></form>{% endif %}</article>{% endfor %}""", rfqs=rfqs, listings=listings, company=company)
+            {% if x.status == 'published' %}<form method="post" action="/supplier/listing/{{ x.id }}/status"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button name="action" value="pause">Jeda listing</button></form>{% elif x.status == 'paused' %}<form method="post" action="/supplier/listing/{{ x.id }}/status"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button name="action" value="resubmit">Ajukan publikasi ulang</button></form>{% endif %}</article>{% endfor %}""", rfqs=rfqs, listings=listings, company=company, rejection=rejection)
         return page("Dashboard", "<h1>Dashboard</h1><p>Peran tidak dikenal.</p>")
 
     @app.get("/supplier/performance")
@@ -6197,8 +6209,8 @@ def create_app(test_config=None):
         if not reason or len(reason) > 400:
             abort(400, description="Alasan penolakan wajib diisi (maksimal 400 karakter).")
         company.verification_status = "rejected"
-        # Queue the decision email while members are still active; rejected
-        # registrations are deactivated immediately after this transaction.
+        # Rejected applicants keep sign-in access to read the decision and
+        # correct their records; trading endpoints remain verification-gated.
         enqueue_company_email(
             company.id, f"company-rejected:{company.id}",
             "Pendaftaran perusahaan belum dapat disetujui · AlatHub",
@@ -6206,10 +6218,10 @@ def create_app(test_config=None):
             "Silakan hubungi dukungan AlatHub melalui kanal resmi untuk tindak lanjut.",
             "/login",
         )
-        for member in company.users:
-            member.is_active = False
         db.session.add(AuditLog(actor_user_id=current_user.id, event="COMPANY_REJECTED",
             object_type="company", object_id=company.id, details=reason))
+        notify_company(company.id, "Verifikasi perusahaan ditolak",
+            f"Alasan penolakan: {reason}", url_for("dashboard"))
         db.session.commit()
         return redirect(url_for("admin_dashboard"))
 
