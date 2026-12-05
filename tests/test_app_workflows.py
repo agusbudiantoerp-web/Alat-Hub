@@ -1244,8 +1244,24 @@ def test_admin_can_reject_pending_company_with_reason(client, app):
     with app.app_context():
         user = User.query.filter_by(email="reject-company@company.test").one()
         assert user.company.verification_status == "rejected"
-        assert user.is_active is False
+        assert user.is_active is True
         assert AuditLog.query.filter_by(event="COMPANY_REJECTED", object_id=company_id).one().details == "Dokumen legal tidak lengkap"
+        notice = Notification.query.filter_by(
+            recipient_user_id=user.id, title="Verifikasi perusahaan ditolak"
+        ).one()
+        assert "Dokumen legal tidak lengkap" in notice.body
+    # Rejected applicants can still sign in and see the actionable decision,
+    # but cannot start a new RFQ.
+    applicant = app.test_client()
+    assert applicant.post("/login", data={
+        "email": "reject-company@company.test",
+        "password": "correct-horse-battery-staple",
+    }).status_code == 302
+    dashboard = applicant.get("/dashboard")
+    assert dashboard.status_code == 200
+    assert b"Verifikasi perusahaan ditolak" in dashboard.data
+    assert b"Dokumen legal tidak lengkap" in dashboard.data
+    assert applicant.get("/buyer/rfq/new").status_code == 403
 
 def test_admin_can_suspend_and_restore_supplier_company(client, app):
     register(client, "supplier", "suspend@company.test", "PT Suspend")
