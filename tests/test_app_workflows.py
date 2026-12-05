@@ -8062,3 +8062,34 @@ def test_transactional_email_worker_applies_backoff_and_dead_letter_limit(
             assert retry_at <= before + timedelta(minutes=expected_delay_minutes + 1)
         else:
             assert retry_at <= before
+
+
+
+@pytest.mark.parametrize("unsafe_target", [
+    "//external.example/path",
+    "/\\external.example/path",
+    "/orders/123\\@external.example",
+    "/orders/123\r\nBcc: attacker@example.test",
+    "/orders/123\x00",
+])
+def test_transactional_email_rejects_unsafe_internal_targets(app, unsafe_target):
+    with app.app_context():
+        company = Company(name="PT Email Target Guard", province="DKI Jakarta", city="Jakarta",
+            verification_status="verified")
+        member = User(email="email-target-guard@company.test", role="buyer", company=company)
+        member.set_password("correct-horse-battery-staple")
+        db.session.add_all([company, member])
+        db.session.commit()
+        company_id = company.id
+
+    with app.test_request_context("/", base_url="https://marketplace.test"):
+        with pytest.raises(ValueError, match="safe internal path"):
+            app_module.enqueue_company_email(
+                company_id, "unsafe-target:1", "Pembaruan AlatHub",
+                "Ada pembaruan transaksi.", unsafe_target,
+            )
+
+    with app.app_context():
+        assert EmailOutbox.query.filter_by(
+            recipient_email="email-target-guard@company.test"
+        ).count() == 0
