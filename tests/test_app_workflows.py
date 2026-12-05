@@ -8078,3 +8078,38 @@ def test_transactional_email_worker_applies_backoff_and_dead_letter_limit(
             assert retry_at <= before + timedelta(minutes=expected_delay_minutes + 1)
         else:
             assert retry_at <= before
+
+
+def test_rejected_supplier_can_read_decision_but_cannot_publish_listing(client, app):
+    register(client, "supplier", "rejected-supplier@company.test",
+        "PT Rejected Supplier", verified=False)
+    with app.app_context():
+        supplier = User.query.filter_by(email="rejected-supplier@company.test").one()
+        company_id = supplier.company_id
+    admin = app.test_client()
+    assert admin.post("/login", data={
+        "email": "admin@alathub.test",
+        "password": "admin-password-very-long",
+    }).status_code == 302
+    assert admin.post(f"/admin/company/{company_id}/reject", data={
+        "reason": "Akta perusahaan perlu diperbarui",
+    }).status_code == 302
+
+    applicant = app.test_client()
+    assert applicant.post("/login", data={
+        "email": "rejected-supplier@company.test",
+        "password": "correct-horse-battery-staple",
+    }).status_code == 302
+    dashboard = applicant.get("/dashboard")
+    assert dashboard.status_code == 200
+    assert b"Verifikasi perusahaan ditolak" in dashboard.data
+    assert b"Akta perusahaan perlu diperbarui" in dashboard.data
+    assert applicant.get("/supplier/listing/new").status_code == 403
+    with app.app_context():
+        supplier = User.query.filter_by(email="rejected-supplier@company.test").one()
+        assert supplier.is_active is True
+        assert supplier.company.verification_status == "rejected"
+        assert Notification.query.filter_by(
+            recipient_user_id=supplier.id,
+            title="Verifikasi perusahaan ditolak",
+        ).count() == 1
