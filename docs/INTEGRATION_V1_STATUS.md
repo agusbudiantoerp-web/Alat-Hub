@@ -8,17 +8,51 @@ This branch is an isolated integration target. The default `main` branch is inte
 - Do not deploy this branch directly to production.
 
 ## Integrated pull requests
-| PR | Scope | Result |
-|---|---|---|
-| #6 | RFQ site-visit scheduling foundation | Merged after exact-head CI success |
-| #43 | RFQ site-visit scheduling email notifications | Merged after exact-head CI success; depends on #6 |
+The following PRs were merged into this integration branch only, after checking the exact PR head CI result and GitHub mergeability:
+- #6 RFQ site-visit scheduling foundation
+- #13 verified-supplier rental operations and evidence access
+- #14 order-document access revocation after verification loss
+- #15 delivery-evidence access revocation after verification loss
+- #16 verified-supplier listing-photo upload and private-read controls
+- #17 awarded-RFQ chat access revocation after verification loss
+- #18 verified-supplier delivery update controls
+- #19 verified-buyer payment submission controls
+- #21 verified-company RFQ lifecycle controls
+- #23 verified-buyer goods-receipt controls
+- #25 admin payment review queue filters and pagination
+- #26 pending-tenant dispute remedy access tests
+- #28 company verification approval notifications
+- #29 supplier listing moderation notifications
+- #30 buyer notification for new supplier quotes
+- #31 supplier RFQ invitation email notifications
+- #32 company verification rejection email notices
+- #33 company suspension email notices
+- #36 matched-RFQ email alerts for verified suppliers
+- #37 RFQ closure email notifications
+- #39 commission paid/waived email notices
+- #40 dispute workflow email notifications
+- #41 order-document and warranty email notices
+- #43 RFQ site-visit scheduling email notifications
+- #45 payment-provider redirect protections
+- #46 late Midtrans settlement reconciliation
+- #47 V1 production-readiness release gates
 
-## Held for further review
+## Held for conflict resolution or further review
 | PR | Scope | Current handling |
 |---|---|---|
+| #2 | Company accounts foundation / RC22 integration | GitHub reports merge conflict; major foundation PR requires separate audit and conflict resolution |
 | #9 | Completed-order reviews and moderation | Draft PR; do not merge until marked ready and reviewed |
-| #12 | Unify legacy and canonical contact-exchange guards | Retargeted to this branch; GitHub reports a merge conflict. Rebase/port required before integration |
-| #47 | V1 production-readiness release gates | Documentation-only; exact-head CI still running at last check |
+| #12 | Legacy/canonical contact-exchange guard unification | GitHub reports merge conflict; port/rebase required |
+| #22 | Verified-tenant order status commitments | GitHub reports merge conflict |
+| #24 | Safe rental exits while supplier verification is pending | GitHub reports merge conflict |
+| #27 | Rejected-company correction access | GitHub reports merge conflict |
+| #34 | Supplier email for direct RFQ invitations | GitHub reports merge conflict |
+| #35 | Buyer email when supplier declines RFQ invitation | GitHub reports merge conflict |
+| #38 | Payment and fulfillment transactional emails | GitHub reports merge conflict |
+| #42 | Cross-tenant order financial snapshot consistency | GitHub reports merge conflict |
+| #44 | Strict internal transactional email targets | GitHub reports merge conflict |
+
+A PR marked conflicted is not considered integrated even if its original branch CI passed. Resolve it against the current integration head, then rerun CI.
 
 ## Integration rules
 1. Merge only into this branch, never directly into `main`, during the integration phase.
