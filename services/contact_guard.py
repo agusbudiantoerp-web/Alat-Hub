@@ -76,7 +76,7 @@ def scan_contact_text(value: str | None) -> ContactScan:
     # amounts only for the phone scan while continuing to inspect the full text
     # for email, URL, domain, and social-contact patterns.
     phone_scan_text = re.sub(
-        r"(?i)\b(?:rp|idr)\s*[-+]?\d(?:[\d., ]{0,30}\d)?",
+        r"(?i)\b(?:rp|idr)\s*[-+]?(?:\d+|\d{1,3}(?:[., ]\d{3})+)[.,]\d{2}\b",
         "[nominal]",
         normalized,
     )
