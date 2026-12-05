@@ -5254,6 +5254,21 @@ def test_rental_booking_request_confirmation_and_capacity_conflict(client, app):
 
     client.post("/logout")
     client.post("/login", data={"email":"rental-supplier@company.test","password":"correct-horse-battery-staple"})
+    with app.app_context():
+        supplier = User.query.filter_by(email="rental-supplier@company.test").one()
+        db.session.get(Company, supplier.company_id).verification_status = "pending"
+        db.session.commit()
+    blocked_confirmation = client.post(f"/supplier/rentals/{booking_id}/decision", data={
+        "decision":"confirm", "daily_rate":"2500000", "pricing_period":"weekly",
+        "mobilization_fee":"1500000", "demobilization_fee":"1000000",
+        "overtime_hourly_rate":"150000", "operator_included":"yes", "fuel_included":"yes",
+        "contract_terms":"10 jam kerja per hari; solar termasuk; mobilisasi sesuai lokasi proyek.",
+    })
+    assert blocked_confirmation.status_code == 409
+    with app.app_context():
+        supplier = User.query.filter_by(email="rental-supplier@company.test").one()
+        db.session.get(Company, supplier.company_id).verification_status = "verified"
+        db.session.commit()
     accepted = client.post(f"/supplier/rentals/{booking_id}/decision", data={"decision":"confirm", "daily_rate":"2500000", "pricing_period":"weekly", "mobilization_fee":"1500000", "demobilization_fee":"1000000", "overtime_hourly_rate":"150000", "operator_included":"yes", "fuel_included":"yes", "contract_terms":"10 jam kerja per hari; solar termasuk; mobilisasi sesuai lokasi proyek."})
     assert accepted.status_code == 302
     buyer_client = app.test_client()
@@ -5303,6 +5318,21 @@ def test_rental_booking_request_confirmation_and_capacity_conflict(client, app):
     assert conflict.status_code == 409
     with app.app_context():
         assert db.session.get(RentalBooking, second_id).status == "requested"
+        supplier = User.query.filter_by(email="rental-supplier@company.test").one()
+        db.session.get(Company, supplier.company_id).verification_status = "pending"
+        db.session.commit()
+    # Rejecting a request is an allowed exit even while supplier verification
+    # is pending; it must not create a new rental commitment.
+    rejected_while_pending = client.post(
+        f"/supplier/rentals/{second_id}/decision",
+        data={"decision":"reject", "supplier_note":"Kapasitas unit tidak tersedia."},
+    )
+    assert rejected_while_pending.status_code == 302
+    with app.app_context():
+        assert db.session.get(RentalBooking, second_id).status == "rejected"
+        supplier = User.query.filter_by(email="rental-supplier@company.test").one()
+        db.session.get(Company, supplier.company_id).verification_status = "verified"
+        db.session.commit()
         confirmed = db.session.get(RentalBooking, booking_id)
         confirmed.start_date = date.today()
         confirmed.end_date = date.today()
@@ -8062,3 +8092,67 @@ def test_transactional_email_worker_applies_backoff_and_dead_letter_limit(
             assert retry_at <= before + timedelta(minutes=expected_delay_minutes + 1)
         else:
             assert retry_at <= before
+
+
+def test_pending_supplier_can_cancel_confirmed_rental_before_handover(client, app):
+    register(client, "buyer", "rental-cancel-buyer@company.test", "PT Rental Cancel Buyer")
+    register(client, "supplier", "rental-cancel-supplier@company.test", "PT Rental Cancel Supplier")
+    with app.app_context():
+        buyer = User.query.filter_by(email="rental-cancel-buyer@company.test").one()
+        supplier = User.query.filter_by(email="rental-cancel-supplier@company.test").one()
+        buyer.company.verification_status = "verified"
+        supplier.company.verification_status = "verified"
+        listing = Listing(
+            company_id=supplier.company_id, listing_type="rental",
+            title="Dump Truck Rental", category="Dump Truck",
+            description="Unit angkutan proyek", province="Kalimantan Timur",
+            city="Balikpapan", stock_qty=1, status="published",
+        )
+        db.session.add(listing)
+        db.session.commit()
+        listing_id = listing.id
+
+    buyer_client = app.test_client()
+    buyer_client.post("/login", data={
+        "email": "rental-cancel-buyer@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    assert buyer_client.post(
+        f"/marketplace/listing/{listing_id}/rental-request",
+        data={"start_date": "2027-01-10", "end_date": "2027-01-12",
+              "quantity": "1", "buyer_note": "Kebutuhan proyek."},
+    ).status_code == 302
+    with app.app_context():
+        booking = RentalBooking.query.one()
+        booking_id = booking.id
+
+    supplier_client = app.test_client()
+    supplier_client.post("/login", data={
+        "email": "rental-cancel-supplier@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    assert supplier_client.post(
+        f"/supplier/rentals/{booking_id}/decision",
+        data={"decision": "confirm", "daily_rate": "1000000",
+              "pricing_period": "daily", "mobilization_fee": "0",
+              "demobilization_fee": "0", "overtime_hourly_rate": "",
+              "operator_included": "yes", "fuel_included": "no",
+              "contract_terms": "Tarif harian untuk kebutuhan proyek."},
+    ).status_code == 302
+    with app.app_context():
+        supplier = User.query.filter_by(email="rental-cancel-supplier@company.test").one()
+        db.session.get(Company, supplier.company_id).verification_status = "pending"
+        db.session.commit()
+
+    cancelled = supplier_client.post(
+        f"/supplier/rentals/{booking_id}/decision",
+        data={"decision": "cancel", "supplier_note": "Operasional dihentikan sementara."},
+    )
+    assert cancelled.status_code == 302
+    with app.app_context():
+        booking = db.session.get(RentalBooking, booking_id)
+        assert booking.status == "cancelled"
+        assert AuditLog.query.filter_by(
+            event="RENTAL_BOOKING_CANCELLED_BY_SUPPLIER",
+            object_id=booking_id,
+        ).count() == 1
