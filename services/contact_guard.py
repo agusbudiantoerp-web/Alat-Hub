@@ -71,8 +71,18 @@ def scan_contact_text(value: str | None) -> ContactScan:
         if digits.startswith(("0", "62")) and len(digits) >= 8:
             found.append("phone")
             masked = masked.replace(match.group(), "[kontak disembunyikan]")
+    # Monetary amounts are not contact numbers. Refund/payment notifications
+    # legitimately contain values such as "Rp 400000.00"; mask currency-prefixed
+    # amounts only for the phone scan while continuing to inspect the full text
+    # for email, URL, domain, and social-contact patterns.
+    phone_scan_text = re.sub(
+        r"(?i)\\b(?:rp|idr)\\s*[-+]?\\d(?:[\\d., ]{0,30}\\d)?",
+        "[nominal]",
+        normalized,
+    )
     for category, pattern in PATTERNS:
-        if pattern.search(normalized):
+        scan_text = phone_scan_text if category == "phone" else normalized
+        if pattern.search(scan_text):
             found.append(category)
             masked = pattern.sub("[kontak disembunyikan]", masked)
     return ContactScan(bool(found), tuple(dict.fromkeys(found)),
