@@ -5479,6 +5479,10 @@ def create_app(test_config=None):
         if not (is_buyer or is_supplier):
             abort(404)
         require_active_company_membership()
+        if is_supplier:
+            supplier_company = Company.query.filter_by(id=order.supplier_company_id).first()
+            if supplier_company is None or supplier_company.verification_status == "suspended":
+                abort(404)
         if request.method == "POST":
             # Serialize dispute creation with order completion and other lifecycle
             # transitions; refresh after acquiring the shared parent-order lock.
@@ -5487,6 +5491,13 @@ def create_app(test_config=None):
             is_supplier = current_user.role == "supplier" and current_user.company_id == order.supplier_company_id
             if not (is_buyer or is_supplier):
                 abort(404)
+            require_active_company_membership()
+            if is_supplier:
+                supplier_company = Company.query.filter_by(
+                    id=order.supplier_company_id
+                ).with_for_update().populate_existing().first()
+                if supplier_company is None or supplier_company.verification_status == "suspended":
+                    abort(404)
             require_company_role("owner", "admin", "procurement", "finance", "staff")
             try:
                 category = require_platform_safe_text(request.form.get("category", "").strip())
@@ -5503,10 +5514,23 @@ def create_app(test_config=None):
                     object_type="dispute", object_id=dispute.id))
                 notify_admins("Sengketa order baru", f"Order #{order.id}: {category}",
                     url_for("admin_dashboard"))
+                enqueue_admin_email(
+                    f"dispute-opened:{dispute.id}",
+                    f"Sengketa baru untuk order #{order.id}",
+                    f"Perusahaan peserta mengajukan kendala kategori {category} pada order #{order.id}.",
+                    url_for("admin_dispute_queue"),
+                )
                 other_company_id = order.supplier_company_id if current_user.company_id == order.buyer_company_id else order.buyer_company_id
                 notify_company(other_company_id, "Kendala pada order",
                     f"Pihak lain mengajukan kendala pada order #{order.id}.",
                     url_for("order_dispute", order_id=order.id))
+                enqueue_company_email(
+                    other_company_id,
+                    f"dispute-opened:{dispute.id}",
+                    f"Ada kendala baru pada order #{order.id}",
+                    f"Pihak lain mengajukan kendala kategori {category} pada order #{order.id}.",
+                    url_for("order_dispute", order_id=order.id),
+                )
                 db.session.commit()
                 flash("Kendala tercatat. Tim AlatHub dapat menindaklanjuti melalui admin.")
                 return redirect(url_for("order_detail", order_id=order.id))
@@ -5543,6 +5567,13 @@ def create_app(test_config=None):
         if not is_admin and not (is_buyer or is_supplier):
             abort(404)
         if not is_admin:
+            require_active_company_membership()
+            if is_supplier:
+                supplier_company = Company.query.filter_by(
+                    id=order.supplier_company_id
+                ).with_for_update().populate_existing().first()
+                if supplier_company is None or supplier_company.verification_status == "suspended":
+                    abort(404)
             require_company_role("owner", "admin", "procurement", "finance", "staff")
         if dispute.status not in ("open", "under_review"):
             abort(409, description="Diskusi sengketa telah ditutup.")
@@ -5555,6 +5586,7 @@ def create_app(test_config=None):
         message = DisputeMessage(dispute_id=dispute.id, author_user_id=current_user.id,
             author_company_id=None if is_admin else current_user.company_id, body=body)
         db.session.add(message)
+        db.session.flush()
         db.session.add(AuditLog(actor_user_id=current_user.id, event="DISPUTE_MESSAGE_ADDED",
             object_type="dispute", object_id=dispute.id))
         if is_admin:
@@ -5564,6 +5596,18 @@ def create_app(test_config=None):
             notify_company(order.supplier_company_id, "Pesan baru pada sengketa",
                 f"Tim AlatHub menambahkan pesan pada sengketa order #{order.id}.",
                 url_for("order_dispute", order_id=order.id))
+            enqueue_company_email(
+                order.buyer_company_id, f"dispute-message:{message.id}",
+                f"Pesan baru pada sengketa order #{order.id}",
+                f"Tim AlatHub menambahkan pesan pada sengketa order #{order.id}.",
+                url_for("order_dispute", order_id=order.id),
+            )
+            enqueue_company_email(
+                order.supplier_company_id, f"dispute-message:{message.id}",
+                f"Pesan baru pada sengketa order #{order.id}",
+                f"Tim AlatHub menambahkan pesan pada sengketa order #{order.id}.",
+                url_for("order_dispute", order_id=order.id),
+            )
         else:
             other_company_id = order.supplier_company_id if current_user.company_id == order.buyer_company_id else order.buyer_company_id
             notify_company(other_company_id, "Pesan baru pada sengketa",
@@ -5571,6 +5615,18 @@ def create_app(test_config=None):
                 url_for("order_dispute", order_id=order.id))
             notify_admins("Pesan baru pada sengketa", f"Order #{order.id} memiliki tanggapan baru.",
                 url_for("admin_dispute_queue"))
+            enqueue_company_email(
+                other_company_id, f"dispute-message:{message.id}",
+                f"Pesan baru pada sengketa order #{order.id}",
+                f"Ada pesan baru dari pihak lain pada sengketa order #{order.id}.",
+                url_for("order_dispute", order_id=order.id),
+            )
+            enqueue_admin_email(
+                f"dispute-message:{message.id}",
+                f"Tanggapan baru pada sengketa order #{order.id}",
+                f"Ada tanggapan baru dari peserta pada sengketa order #{order.id}.",
+                url_for("admin_dispute_queue"),
+            )
         db.session.commit()
         flash("Tanggapan sengketa berhasil dikirim.")
         if is_admin:
@@ -5613,6 +5669,18 @@ def create_app(test_config=None):
         notify_company(order.supplier_company_id, "Pembaruan sengketa",
             f"Sengketa order #{order.id} diperbarui: {status}. {resolution}",
             url_for("order_dispute", order_id=order.id))
+        enqueue_company_email(
+            order.buyer_company_id, f"dispute-status:{dispute.id}:{status}",
+            f"Status sengketa order #{order.id} diperbarui",
+            f"Status sengketa menjadi {status}. Catatan AlatHub: {resolution}",
+            url_for("order_dispute", order_id=order.id),
+        )
+        enqueue_company_email(
+            order.supplier_company_id, f"dispute-status:{dispute.id}:{status}",
+            f"Status sengketa order #{order.id} diperbarui",
+            f"Status sengketa menjadi {status}. Catatan AlatHub: {resolution}",
+            url_for("order_dispute", order_id=order.id),
+        )
         db.session.commit()
         return redirect(url_for("admin_dashboard"))
 

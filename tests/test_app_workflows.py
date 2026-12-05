@@ -1142,7 +1142,7 @@ def test_order_dispute_is_recorded_and_admin_can_resolve(client, app):
         rfq = RFQ(buyer_company_id=buyer.company_id, title="Rental excavator",
             category="Excavator", description="Rental unit", quantity=1, unit="unit",
             province="Kalimantan Timur", city="Balikpapan")
-        db.session.add_all([supplier_company, rfq])
+        db.session.add_all([supplier_company, dispute_supplier, rfq])
         db.session.flush()
         buyer_company_id = buyer.company_id
         supplier_company_id = supplier_company.id
@@ -1167,6 +1167,16 @@ def test_order_dispute_is_recorded_and_admin_can_resolve(client, app):
 
     with app.app_context():
         dispute_id = Dispute.query.one().id
+        opened_notice = EmailOutbox.query.filter_by(
+            recipient_email="dispute-supplier@company.test", status="pending"
+        ).one()
+        assert "kendala baru" in opened_notice.subject
+        assert f"/orders/{order_id}/dispute" in opened_notice.body
+        admin_notice = EmailOutbox.query.filter(
+            EmailOutbox.recipient_email == "admin@alathub.test",
+            EmailOutbox.subject.like("Sengketa baru%"),
+        ).one()
+        assert f"order #{order_id}" in admin_notice.body
     supplier_client = app.test_client()
     supplier_client.post("/login", data={
         "email": "dispute-supplier@company.test",
@@ -1205,6 +1215,34 @@ def test_order_dispute_is_recorded_and_admin_can_resolve(client, app):
         assert DisputeMessage.query.filter_by(dispute_id=dispute_id).count() == 2
         assert AuditLog.query.filter_by(event="DISPUTE_MESSAGE_ADDED",
             object_type="dispute", object_id=dispute_id).count() == 2
+        buyer_email = EmailOutbox.query.filter_by(
+            recipient_email="buyer@company.test", status="pending"
+        ).all()
+        supplier_email = EmailOutbox.query.filter_by(
+            recipient_email="dispute-supplier@company.test", status="pending"
+        ).all()
+        assert any("Pesan baru" in row.subject for row in buyer_email)
+        assert any("Pesan baru" in row.subject for row in supplier_email)
+        assert EmailOutbox.query.filter(
+            EmailOutbox.recipient_email == "admin@alathub.test",
+            EmailOutbox.subject.like("Tanggapan baru%"),
+        ).count() == 1
+    # A supplier whose company loses verification must lose access to
+    # private dispute history and must not be able to add another message.
+    with app.app_context():
+        dispute_order = Dispute.query.filter_by(id=dispute_id).one()
+        supplier_company_id = db.session.get(Order, dispute_order.order_id).supplier_company_id
+        suspended_supplier = db.session.get(Company, supplier_company_id)
+        suspended_supplier.verification_status = "suspended"
+        db.session.commit()
+    assert supplier_client.get(f"/orders/{order_id}/dispute").status_code == 404
+    assert supplier_client.post(f"/disputes/{dispute_id}/messages", data={
+        "body": "Akses setelah verifikasi supplier dicabut."
+    }).status_code == 404
+    with app.app_context():
+        db.session.get(Company, supplier_company_id).verification_status = "verified"
+        db.session.commit()
+
     resolved = admin.post(f"/admin/dispute/{dispute_id}/resolve", data={
         "status": "resolved",
         "resolution_note": "Tim operasional mengonfirmasi jadwal pengiriman pengganti.",
@@ -1214,6 +1252,14 @@ def test_order_dispute_is_recorded_and_admin_can_resolve(client, app):
         dispute = db.session.get(Dispute, dispute_id)
         assert dispute.status == "resolved"
         assert dispute.resolved_by_user_id is not None
+        resolved_emails = EmailOutbox.query.filter(
+            EmailOutbox.subject.like("Status sengketa%"),
+            EmailOutbox.status == "pending",
+        ).all()
+        assert any(row.recipient_email == "buyer@company.test" and "resolved" in row.body
+            for row in resolved_emails)
+        assert any(row.recipient_email == "dispute-supplier@company.test" and "resolved" in row.body
+            for row in resolved_emails)
     closed_reply = client.post(f"/disputes/{dispute_id}/messages", data={
         "body": "Pesan setelah penyelesaian tidak boleh masuk."
     })
