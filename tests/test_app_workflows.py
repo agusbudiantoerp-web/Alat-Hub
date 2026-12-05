@@ -3247,8 +3247,11 @@ def test_admin_can_record_bounded_audited_refund_only_for_verified_payment(clien
         assert all(row.status == "pending" for row in buyer_refund_emails)
         assert any("REFUND-PART-1" in row.body for row in buyer_refund_emails)
         assert any("REFUND-PART-2" in row.body for row in buyer_refund_emails)
+        assert any("Pengembalian sebagian telah ditransfer" in row.body for row in buyer_refund_emails)
         assert len(supplier_refund_emails) == 2
         assert all(row.status == "pending" for row in supplier_refund_emails)
+        assert all("REFUND-PART-" not in row.body for row in supplier_refund_emails)
+        assert all("Pengembalian sebagian telah ditransfer" not in row.body for row in supplier_refund_emails)
 
     order_page = client.get(f"/orders/{order_id}")
     assert order_page.status_code == 200
