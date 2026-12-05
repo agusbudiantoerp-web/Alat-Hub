@@ -472,6 +472,30 @@ class RFQInvitation(db.Model):
     )
 
 
+class RFQSiteVisit(db.Model):
+    """Tenant-scoped supplier/buyer site visit coordination for an RFQ."""
+    id = db.Column(db.Integer, primary_key=True)
+    rfq_id = db.Column(db.Integer, db.ForeignKey("rfq.id"), nullable=False, index=True)
+    buyer_company_id = db.Column(db.Integer, db.ForeignKey("company.id"), nullable=False, index=True)
+    supplier_company_id = db.Column(db.Integer, db.ForeignKey("company.id"), nullable=False, index=True)
+    requested_by_user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    visit_at = db.Column(db.DateTime(timezone=True), nullable=False)
+    location = db.Column(db.String(250), nullable=False)
+    agenda = db.Column(db.Text, nullable=False, default="")
+    status = db.Column(db.String(20), nullable=False, default="requested")
+    supplier_response = db.Column(db.Text, nullable=False, default="")
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+    rfq = db.relationship("RFQ")
+    buyer_company = db.relationship("Company", foreign_keys=[buyer_company_id])
+    supplier_company = db.relationship("Company", foreign_keys=[supplier_company_id])
+    __table_args__ = (
+        db.CheckConstraint("status IN ('requested','accepted','declined','cancelled')",
+                          name="ck_rfq_site_visit_status"),
+        db.CheckConstraint("buyer_company_id != supplier_company_id",
+                          name="ck_rfq_site_visit_distinct_companies"),
+    )
+
+
 class Quote(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     rfq_id = db.Column(db.Integer, db.ForeignKey("rfq.id"), nullable=False, index=True)
@@ -2830,6 +2854,7 @@ def create_app(test_config=None):
                     ).first()
                     eligible_suppliers.append((supplier_company, invitation))
         return page("Penawaran RFQ", """<h1>{{ rfq.title }}</h1><p>{{ rfq.category }} · Tanggal kebutuhan: {{ rfq.needed_date or "Belum ditentukan" }}</p>
+        <p><a href="/rfq/{{ rfq.id }}/site-visits">Koordinasi kunjungan lapangan untuk RFQ ini</a></p>
         <h2>Daftar item yang diminta</h2><ul>{% for line in rfq.items %}<li>{{ line.description }} — {{ line.quantity }} {{ line.unit }}</li>{% endfor %}</ul>
         {% if rfq.status == 'open' %}{% if current_user.company_role in ['owner', 'admin', 'procurement'] %}<form method="post" action="/buyer/rfq/{{ rfq.id }}/close"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button name="confirm" value="yes">Tutup RFQ dan hentikan penawaran</button></form>{% else %}<p class="muted">Jabatan akun Anda hanya dapat melihat RFQ; pengelolaan RFQ dilakukan Owner, Admin, atau Procurement.</p>{% endif %}{% else %}<p class="pill">RFQ tidak lagi menerima penawaran baru</p>{% endif %}
         <p>Penawaran diurutkan berdasarkan estimasi total biaya (harga × jumlah + pajak + pengiriman/mobilisasi). Perbandingan ini membantu evaluasi; pastikan spesifikasi dan ruang lingkup setara sebelum memilih.</p>
@@ -3134,6 +3159,182 @@ def create_app(test_config=None):
         <label>Pajak total (IDR)</label><input name="tax_amount" type="number" min="0" step="0.01" value="0"><label>Biaya pengiriman / mobilisasi (IDR)</label><input name="delivery_charge" type="number" min="0" step="0.01" value="0"><label>Lead time / ketersediaan</label><input name="lead_time" required><label>Berlaku sampai</label><input name="valid_until" type="date" required>
         <label>Ketentuan garansi / dukungan purna jual (wajib; tulis “Tidak ada garansi” bila tidak berlaku)</label><input name="warranty_terms" maxlength="500" value="{{ existing_quote.warranty_terms if existing_quote else '' }}" required>
          <label>Catatan penawaran</label><textarea name="notes">{{ existing_quote.notes if existing_quote else '' }}</textarea><button>{{ 'Perbarui penawaran kedaluwarsa' if expired_existing_quote else ('Kirim revisi' if existing_quote else 'Kirim penawaran') }}</button></form></div>""", rfq=rfq, existing_quote=existing_quote, expired_existing_quote=expired_existing_quote, invitation=invitation, available_part_listings=available_part_listings)
+
+    @app.route("/rfq/<int:rfq_id>/site-visits", methods=["GET", "POST"])
+    @role_required("buyer", "supplier")
+    @limiter.limit("20 per hour", methods=["POST"])
+    def rfq_site_visits(rfq_id):
+        require_active_company_membership()
+        rfq = db.get_or_404(RFQ, rfq_id)
+        is_buyer = current_user.role == "buyer" and current_user.company_id == rfq.buyer_company_id
+        supplier_link = RFQInvitation.query.filter(
+            RFQInvitation.rfq_id == rfq.id,
+            RFQInvitation.supplier_company_id == current_user.company_id,
+            RFQInvitation.status.in_(("invited", "quoted")),
+        ).first() or Quote.query.filter_by(
+            rfq_id=rfq.id, supplier_company_id=current_user.company_id
+        ).first()
+        supplier_company_verified = Company.query.filter_by(
+            id=current_user.company_id, verification_status="verified"
+        ).first() is not None
+        is_supplier = (
+            current_user.role == "supplier"
+            and supplier_link is not None
+            and supplier_company_verified
+        )
+        if not (is_buyer or is_supplier):
+            abort(404)
+        if request.method == "POST":
+            if not is_buyer:
+                abort(403)
+            require_company_role("owner", "admin", "procurement")
+            rfq = RFQ.query.filter_by(id=rfq_id).with_for_update().populate_existing().first_or_404()
+            buyer_company = Company.query.filter_by(
+                id=current_user.company_id
+            ).with_for_update().populate_existing().first_or_404()
+            if rfq.buyer_company_id != buyer_company.id:
+                abort(404)
+            if rfq.status != "open" or buyer_company.verification_status != "verified":
+                abort(409, description="RFQ harus terbuka dan perusahaan buyer terverifikasi.")
+            supplier_id = request.form.get("supplier_company_id", type=int)
+            supplier = Company.query.filter_by(id=supplier_id, verification_status="verified").first()
+            linked = RFQInvitation.query.filter(
+                RFQInvitation.rfq_id == rfq.id,
+                RFQInvitation.supplier_company_id == supplier_id,
+                RFQInvitation.status.in_(("invited", "quoted")),
+            ).first() or Quote.query.filter_by(rfq_id=rfq.id, supplier_company_id=supplier_id).first()
+            if supplier is None or supplier.id == buyer_company.id or linked is None:
+                abort(404)
+            try:
+                visit_raw = request.form.get("visit_at", "").strip()
+                visit_at = datetime.fromisoformat(visit_raw)
+                if visit_at.tzinfo is None:
+                    visit_at = visit_at.replace(tzinfo=timezone.utc)
+                visit_at = visit_at.astimezone(timezone.utc)
+                if visit_at <= utcnow() or visit_at > utcnow() + timedelta(days=365):
+                    raise ValueError("Jadwal kunjungan harus dalam 1 tahun ke depan.")
+                location = bounded_platform_text(request.form.get("location"), "Lokasi kunjungan", 250, required=True)
+                agenda = bounded_platform_text(request.form.get("agenda"), "Agenda kunjungan", 1500)
+                if not location:
+                    raise ValueError("Lokasi kunjungan wajib diisi.")
+            except (ValueError, TypeError) as exc:
+                abort(400, description=str(exc))
+            visit = RFQSiteVisit(rfq_id=rfq.id, buyer_company_id=buyer_company.id,
+                supplier_company_id=supplier.id, requested_by_user_id=current_user.id,
+                visit_at=visit_at, location=location, agenda=agenda, status="requested")
+            db.session.add(visit)
+            db.session.flush()
+            db.session.add(AuditLog(actor_user_id=current_user.id, event="RFQ_SITE_VISIT_REQUESTED",
+                object_type="rfq_site_visit", object_id=visit.id,
+                details=f"Jadwal kunjungan RFQ #{rfq.id} diajukan kepada supplier #{supplier.id}."))
+            notify_company(supplier.id, "Permintaan kunjungan RFQ",
+                f"Buyer mengajukan kunjungan untuk RFQ {rfq.title}.", url_for("rfq_site_visits", rfq_id=rfq.id))
+            db.session.commit()
+            flash("Permintaan kunjungan dikirim kepada supplier.")
+            return redirect(url_for("rfq_site_visits", rfq_id=rfq.id))
+        visits = RFQSiteVisit.query.filter_by(
+            rfq_id=rfq.id,
+            buyer_company_id=rfq.buyer_company_id if is_buyer else None,
+        ) if is_buyer else RFQSiteVisit.query.filter_by(
+            rfq_id=rfq.id, supplier_company_id=current_user.company_id
+        )
+        rows = visits.order_by(RFQSiteVisit.visit_at.asc()).limit(100).all()
+        suppliers = []
+        if is_buyer and rfq.status == "open":
+            supplier_ids = {row.supplier_company_id for row in RFQInvitation.query.filter_by(
+                rfq_id=rfq.id).all()}
+            supplier_ids.update(row.supplier_company_id for row in Quote.query.filter_by(rfq_id=rfq.id).all())
+            suppliers = Company.query.filter(
+                Company.id.in_(supplier_ids), Company.verification_status == "verified"
+            ).order_by(Company.name.asc()).all() if supplier_ids else []
+        return page("Kunjungan RFQ", """
+        <section class="panel"><h1>Jadwal kunjungan RFQ: {{ rfq.title }}</h1>
+        <p>Permintaan kunjungan hanya terlihat oleh buyer dan supplier yang terhubung ke RFQ ini.</p>
+        {% if is_buyer and rfq.status == 'open' %}<form method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>Supplier yang diundang / telah mengirim penawaran</label><select name="supplier_company_id" required>
+        {% for supplier in suppliers %}<option value="{{ supplier.id }}">{{ supplier.name }}</option>{% endfor %}</select>
+        <label>Tanggal dan waktu (UTC)</label><input type="datetime-local" name="visit_at" required>
+        <label>Lokasi</label><input name="location" maxlength="250" required>
+        <label>Agenda / ruang lingkup</label><textarea name="agenda" maxlength="1500"></textarea>
+        <button {% if not suppliers %}disabled{% endif %}>Ajukan jadwal kunjungan</button></form>{% endif %}
+        {% for visit in rows %}<article class="item"><b>{{ visit.supplier_company.name }}</b>
+        <p>{{ visit.visit_at }} UTC · {{ visit.location }} · Status: {{ visit.status }}</p>
+        <p>{{ visit.agenda }}</p><p>Respons supplier: {{ visit.supplier_response or 'Belum ada' }}</p>
+        {% if is_buyer and visit.status in ('requested','accepted') and is_future_utc(visit.visit_at) %}<form method="post" action="{{ url_for('cancel_rfq_site_visit', visit_id=visit.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="secondary">Batalkan jadwal</button></form>{% endif %}
+        {% if is_supplier and visit.status == 'requested' %}<form method="post" action="{{ url_for('decide_rfq_site_visit', visit_id=visit.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Catatan respons</label>
+        <textarea name="response" maxlength="1000"></textarea><button name="decision" value="accepted">Konfirmasi</button>
+        <button class="secondary" name="decision" value="declined">Tolak</button></form>{% endif %}
+        </article>{% else %}<p>Belum ada jadwal kunjungan.</p>{% endfor %}</section>""",
+            rfq=rfq, rows=rows, suppliers=suppliers, is_buyer=is_buyer, is_supplier=is_supplier,
+            utcnow=utcnow, is_future_utc=is_future_utc)
+
+    @app.post("/buyer/site-visits/<int:visit_id>/cancel")
+    @role_required("buyer")
+    @company_role_required("owner", "admin", "procurement")
+    @limiter.limit("20 per hour")
+    def cancel_rfq_site_visit(visit_id):
+        visit_ref = db.session.get(RFQSiteVisit, visit_id)
+        if visit_ref is None or visit_ref.buyer_company_id != current_user.company_id:
+            abort(404)
+        visit = RFQSiteVisit.query.filter_by(
+            id=visit_id, buyer_company_id=current_user.company_id
+        ).with_for_update().populate_existing().first_or_404()
+        buyer = Company.query.filter_by(
+            id=current_user.company_id
+        ).with_for_update().populate_existing().first_or_404()
+        if buyer.verification_status != "verified":
+            abort(409, description="Buyer harus terverifikasi untuk membatalkan kunjungan.")
+        if visit.status not in ("requested", "accepted") or not is_future_utc(visit.visit_at):
+            abort(409, description="Jadwal tidak lagi dapat dibatalkan melalui platform.")
+        visit.status = "cancelled"
+        db.session.add(AuditLog(actor_user_id=current_user.id, event="RFQ_SITE_VISIT_CANCELLED",
+            object_type="rfq_site_visit", object_id=visit.id,
+            details=f"Buyer #{buyer.id} membatalkan kunjungan RFQ #{visit.rfq_id}."))
+        notify_company(visit.supplier_company_id, "Jadwal kunjungan dibatalkan",
+            f"Buyer {buyer.name} membatalkan kunjungan RFQ #{visit.rfq_id}.",
+            url_for("rfq_site_visits", rfq_id=visit.rfq_id))
+        db.session.commit()
+        flash("Jadwal kunjungan dibatalkan.")
+        return redirect(url_for("rfq_site_visits", rfq_id=visit.rfq_id))
+
+    @app.post("/supplier/site-visits/<int:visit_id>/decision")
+    @role_required("supplier")
+    @company_role_required("owner", "admin", "procurement")
+    @limiter.limit("20 per hour")
+    def decide_rfq_site_visit(visit_id):
+        visit_ref = db.session.get(RFQSiteVisit, visit_id)
+        if visit_ref is None or visit_ref.supplier_company_id != current_user.company_id:
+            abort(404)
+        visit = RFQSiteVisit.query.filter_by(
+            id=visit_id, supplier_company_id=current_user.company_id
+        ).with_for_update().populate_existing().first_or_404()
+        company = Company.query.filter_by(
+            id=current_user.company_id
+        ).with_for_update().populate_existing().first_or_404()
+        if company.verification_status != "verified":
+            abort(409, description="Supplier harus terverifikasi untuk merespons kunjungan.")
+        if visit.status != "requested" or not is_future_utc(visit.visit_at):
+            abort(409, description="Permintaan kunjungan sudah diproses atau jadwalnya telah lewat.")
+        decision = request.form.get("decision", "")
+        if decision not in ("accepted", "declined"):
+            abort(400, description="Respons kunjungan tidak valid.")
+        try:
+            response_note = bounded_platform_text(request.form.get("response"), "Catatan respons", 1000)
+        except ValueError as exc:
+            abort(400, description=str(exc))
+        visit.status = decision
+        visit.supplier_response = response_note
+        db.session.add(AuditLog(actor_user_id=current_user.id, event="RFQ_SITE_VISIT_" + decision.upper(),
+            object_type="rfq_site_visit", object_id=visit.id,
+            details=f"Supplier #{company.id} merespons kunjungan RFQ #{visit.rfq_id}: {decision}."))
+        notify_company(visit.buyer_company_id, "Respons kunjungan RFQ",
+            f"Supplier {company.name} {decision} permintaan kunjungan.", url_for("buyer_rfq", rfq_id=visit.rfq_id))
+        db.session.commit()
+        flash("Respons jadwal kunjungan berhasil disimpan.")
+        return redirect(url_for("rfq_site_visits", rfq_id=visit.rfq_id))
 
     @app.route("/rfq/<int:rfq_id>/messages", methods=["GET", "POST"])
     @login_required
