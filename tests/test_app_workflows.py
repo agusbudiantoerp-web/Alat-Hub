@@ -1177,7 +1177,8 @@ def test_order_dispute_is_recorded_and_admin_can_resolve(client, app):
     # private dispute history and must not be able to add another message.
     with app.app_context():
         dispute_order = Dispute.query.filter_by(id=dispute_id).one()
-        suspended_supplier = db.session.get(Company, dispute_order.order.supplier_company_id)
+        supplier_company_id = dispute_order.order.supplier_company_id
+        suspended_supplier = db.session.get(Company, supplier_company_id)
         suspended_supplier.verification_status = "suspended"
         db.session.commit()
     assert supplier_client.get(f"/orders/{order_id}/dispute").status_code == 404
@@ -1185,7 +1186,7 @@ def test_order_dispute_is_recorded_and_admin_can_resolve(client, app):
         "body": "Akses setelah verifikasi supplier dicabut."
     }).status_code == 404
     with app.app_context():
-        db.session.get(Company, dispute_order.order.supplier_company_id).verification_status = "verified"
+        db.session.get(Company, supplier_company_id).verification_status = "verified"
         db.session.commit()
 
     resolved = admin.post(f"/admin/dispute/{dispute_id}/resolve", data={
