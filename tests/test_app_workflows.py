@@ -422,6 +422,13 @@ def test_supplier_can_decline_invitation_and_buyer_is_notified(client, app):
             title="Respons undangan RFQ",
         ).one()
         assert notice.target_url == f"/buyer/rfq/{rfq_id}"
+        decline_email = EmailOutbox.query.filter_by(
+            recipient_email="decline-buyer@company.test"
+        ).one()
+        assert decline_email.status == "pending"
+        assert decline_email.subject == "Respons undangan RFQ · AlatHub"
+        assert "memilih tidak mengirim penawaran" in decline_email.body
+        assert f"/buyer/rfq/{rfq_id}" in decline_email.body
     blocked = client.get(f"/supplier/rfq/{rfq_id}")
     assert blocked.status_code == 404
 
