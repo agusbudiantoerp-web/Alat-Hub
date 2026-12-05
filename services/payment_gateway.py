@@ -23,6 +23,19 @@ class PaymentGatewayError(RuntimeError):
     """Provider checkout could not be created or validated."""
 
 
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Never forward provider credentials or payment payloads through redirects."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _open_provider_request(request, *, timeout):
+    """Open a fixed-provider request without following HTTP redirects."""
+    opener = urllib.request.build_opener(_NoRedirectHandler())
+    return opener.open(request, timeout=timeout)
+
+
 def _settings(config=None):
     config = config or os.environ
     server_key = (config.get("MIDTRANS_SERVER_KEY") or "").strip()
@@ -73,7 +86,7 @@ def create_snap_checkout(*, order_id: str, payment_id: int, amount, item_name: s
                  "Accept": "application/json", "Idempotency-Key": f"alathub-payment-{payment_id}"},
         method="POST")
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with _open_provider_request(request, timeout=timeout) as response:
             if response.status not in (200, 201):
                 raise PaymentGatewayError("Provider tidak menerima permintaan checkout.")
             result = json.loads(response.read(128 * 1024).decode("utf-8"))
