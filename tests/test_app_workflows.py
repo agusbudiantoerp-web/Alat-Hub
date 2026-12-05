@@ -5332,6 +5332,7 @@ def test_rental_booking_request_confirmation_and_capacity_conflict(client, app):
         assert db.session.get(RentalBooking, second_id).status == "rejected"
         supplier = User.query.filter_by(email="rental-supplier@company.test").one()
         db.session.get(Company, supplier.company_id).verification_status = "verified"
+        db.session.commit()
         confirmed = db.session.get(RentalBooking, booking_id)
         confirmed.start_date = date.today()
         confirmed.end_date = date.today()
