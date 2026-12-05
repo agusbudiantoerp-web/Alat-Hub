@@ -1928,6 +1928,9 @@ def test_buyer_payment_submission_and_admin_manual_review(client, app):
         buyer = User.query.filter_by(email="pay-buyer@company.test").one()
         supplier_company = Company(name="PT Payment Supplier", province="Kalimantan Timur",
             city="Balikpapan", verification_status="verified")
+        supplier_member = User(email="payment-supplier@company.test", role="supplier",
+            company=supplier_company)
+        supplier_member.set_password("correct-horse-battery-staple")
         rfq = RFQ(buyer_company_id=buyer.company_id, title="Rental dump truck",
             category="Dump Truck", description="Rental armada", quantity=2, unit="unit",
             province="Kalimantan Timur", city="Balikpapan")
