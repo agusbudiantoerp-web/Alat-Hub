@@ -3228,7 +3228,7 @@ def create_app(test_config=None):
                 object_type="rfq_site_visit", object_id=visit.id,
                 details=f"Jadwal kunjungan RFQ #{rfq.id} diajukan kepada supplier #{supplier.id}."))
             visit_path = url_for("rfq_site_visits", rfq_id=rfq.id)
-            visit_message = f"Buyer mengajukan jadwal kunjungan untuk RFQ {rfq.title} pada {visit.visit_at:%Y-%m-%d %H:%M} UTC di {visit.location}."
+            visit_message = f"Buyer mengajukan jadwal kunjungan untuk RFQ {rfq.title} pada {visit.visit_at:%d %B %Y pukul %H:%M} UTC di {visit.location}."
             notify_company(supplier.id, "Permintaan kunjungan RFQ", visit_message, visit_path)
             enqueue_company_email(
                 supplier.id, f"rfq-site-visit-requested:{visit.id}",
