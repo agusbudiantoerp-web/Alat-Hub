@@ -138,7 +138,7 @@ def fetch_midtrans_status(provider_order_id: str, *, config=None, timeout: float
         "Authorization": "Basic " + token, "Accept": "application/json",
     }, method="GET")
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with _open_provider_request(request, timeout=timeout) as response:
             result = json.loads(response.read(128 * 1024).decode("utf-8"))
     except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
         raise PaymentGatewayError("Rekonsiliasi status transaksi provider gagal.") from exc
