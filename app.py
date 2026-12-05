@@ -5706,6 +5706,14 @@ def create_app(test_config=None):
         if not reason or len(reason) > 400:
             abort(400, description="Alasan penangguhan wajib diisi (maksimal 400 karakter).")
         company.verification_status = "suspended"
+        # Notify active members before the compliance lock disables their logins.
+        enqueue_company_email(
+            company.id, f"company-suspended:{company.id}",
+            "Akses perusahaan ditangguhkan · AlatHub",
+            f"Akses perusahaan {company.name} ditangguhkan oleh tim AlatHub. "
+            f"Alasan: {reason}. Silakan hubungi dukungan melalui kanal resmi untuk tindak lanjut.",
+            "/login",
+        )
         for member in company.users:
             member.is_active = False
         db.session.add(AuditLog(actor_user_id=current_user.id, event="COMPANY_SUSPENDED",
