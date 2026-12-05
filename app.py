@@ -1863,10 +1863,14 @@ def create_app(test_config=None):
         if listing is None:
             abort(404)
         supplier_company = Company.query.filter_by(id=current_user.company_id).with_for_update().populate_existing().first()
-        if supplier_company is None or supplier_company.verification_status != "verified":
-            abort(409, description="Perusahaan supplier harus berstatus terverifikasi untuk mengelola booking.")
+        if supplier_company is None:
+            abort(404)
         booking = RentalBooking.query.filter_by(id=booking_id, listing_id=listing.id).with_for_update().populate_existing().first_or_404()
         decision = request.form.get("decision", "")
+        # Pending suppliers may still reject requests or cancel before handover.
+        # These are risk-reducing exits, not new commercial commitments.
+        if decision in ("confirm", "handover", "complete") and supplier_company.verification_status != "verified":
+            abort(409, description="Perusahaan supplier harus berstatus terverifikasi untuk mengonfirmasi atau menjalankan booking.")
         try:
             note = bounded_platform_text(request.form.get("supplier_note"), "Catatan supplier", 1000)
         except ValueError as exc:
