@@ -4748,13 +4748,21 @@ def create_app(test_config=None):
         notify_company(order.supplier_company_id, "Hasil verifikasi pembayaran",
             f"Pembayaran order #{order.id}: {decision}.", url_for("order_detail", order_id=order.id))
         payment_path = url_for("order_detail", order_id=order.id)
-        for company_id in (order.buyer_company_id, order.supplier_company_id):
-            enqueue_company_email(
-                company_id, f"payment-review:{payment.id}:{decision}",
-                f"Hasil verifikasi pembayaran · AlatHub #{order.id}",
-                f"Pembayaran untuk order #{order.id} telah {decision}. Catatan admin: {note}",
-                payment_path,
-            )
+        # The admin's free-form review note is buyer-facing; do not disclose it
+        # to the supplier, whose in-app notice intentionally contains only the
+        # payment decision.
+        enqueue_company_email(
+            order.buyer_company_id, f"payment-review:{payment.id}:{decision}",
+            f"Hasil verifikasi pembayaran · AlatHub #{order.id}",
+            f"Pembayaran untuk order #{order.id} telah {decision}. Catatan admin: {note}",
+            payment_path,
+        )
+        enqueue_company_email(
+            order.supplier_company_id, f"payment-review:{payment.id}:{decision}",
+            f"Hasil verifikasi pembayaran · AlatHub #{order.id}",
+            f"Pembayaran untuk order #{order.id} telah {decision}. Masuk ke AlatHub untuk melihat status order.",
+            payment_path,
+        )
         db.session.commit()
         flash("Hasil pemeriksaan pembayaran tersimpan.")
         return redirect(url_for("admin_payments"))
@@ -4816,16 +4824,24 @@ def create_app(test_config=None):
         notify_company(order.supplier_company_id, "Refund pembayaran dicatat",
             f"Admin mencatat refund Rp {amount} untuk order #{order.id}.", url_for("order_detail", order_id=order.id))
         refund_path = url_for("order_detail", order_id=order.id)
-        refund_message = (
+        buyer_refund_message = (
             f"Admin mencatat refund Rp {amount} untuk order #{order.id}. "
             f"Referensi: {reference}. Catatan: {note}"
         )
-        for company_id in (order.buyer_company_id, order.supplier_company_id):
-            enqueue_company_email(
-                company_id, f"payment-refund:{refund.id}",
-                f"Refund pembayaran dicatat · AlatHub #{order.id}",
-                refund_message, refund_path,
-            )
+        enqueue_company_email(
+            order.buyer_company_id, f"payment-refund:{refund.id}",
+            f"Refund pembayaran dicatat · AlatHub #{order.id}",
+            buyer_refund_message, refund_path,
+        )
+        # Keep the supplier notification aligned with the existing in-app
+        # notice; buyer payment references and private admin notes are not
+        # disclosed to the supplier.
+        enqueue_company_email(
+            order.supplier_company_id, f"payment-refund:{refund.id}",
+            f"Refund pembayaran dicatat · AlatHub #{order.id}",
+            f"Admin mencatat refund untuk order #{order.id}. Masuk ke AlatHub untuk melihat status order.",
+            refund_path,
+        )
         db.session.commit()
         flash("Catatan refund tersimpan. Pastikan dana benar-benar telah dikirim melalui bank.")
         return redirect(url_for("admin_payments"))
