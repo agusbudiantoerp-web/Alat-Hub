@@ -1178,7 +1178,7 @@ def test_notifications_are_created_and_scoped_to_recipient(client, app):
         listing = Listing(company=supplier_company, listing_type="equipment",
             title="Excavator 20 ton", category="Excavator", description="Rental excavator",
             province="Kalimantan Timur", city="Balikpapan", status="published")
-        db.session.add_all([supplier_company, supplier_member, rfq, listing])
+        db.session.add_all([supplier_company, rfq, listing])
         db.session.flush()
         quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
             unit_price=1500000, lead_time="3 hari", valid_until=date.today()+timedelta(days=5))
@@ -2197,7 +2197,7 @@ def test_commission_rate_snapshot_due_and_waiver_are_audited(client, app):
         listing = Listing(company=supplier_company, listing_type="part",
             title="Filter spare part", category="Spare Part", description="Spare part alat berat",
             province="DKI Jakarta", city="Jakarta", stock_qty=20, status="published")
-        db.session.add_all([supplier_company, rfq, listing])
+        db.session.add_all([supplier_company, supplier_member, rfq, listing])
         db.session.flush()
         quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
             unit_price=1000000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
