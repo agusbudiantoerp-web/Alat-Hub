@@ -5222,10 +5222,24 @@ def create_app(test_config=None):
         if not is_platform_admin:
             if target in ("supplier_confirmed", "in_progress"):
                 require_company_role("owner", "admin", "procurement", "staff")
+                # A supplier may only make a new fulfillment commitment while
+                # its company is currently verified. Cancellation remains an
+                # available risk-reducing exit for an existing order.
+                if is_supplier:
+                    supplier_company = Company.query.filter_by(
+                        id=order.supplier_company_id
+                    ).with_for_update().populate_existing().first_or_404()
+                    if supplier_company.verification_status != "verified":
+                        abort(409, description="Perusahaan supplier harus terverifikasi untuk mengonfirmasi atau menjalankan order.")
             elif target == "completed":
                 # Final commercial acceptance is reserved for accountable buyer
                 # management/procurement, not operational staff.
                 require_company_role("owner", "admin", "procurement")
+                buyer_company = Company.query.filter_by(
+                    id=order.buyer_company_id
+                ).with_for_update().populate_existing().first_or_404()
+                if buyer_company.verification_status != "verified":
+                    abort(409, description="Perusahaan buyer harus terverifikasi untuk menyelesaikan order.")
             elif target == "cancelled":
                 require_company_role("owner", "admin", "procurement")
         allowed = {
@@ -5342,7 +5356,6 @@ def create_app(test_config=None):
         db.session.commit()
         flash("Status order diperbarui.")
         return redirect(url_for("order_detail", order_id=order.id))
-
     @app.post("/orders/<int:order_id>/documents")
     @login_required
     @limiter.limit("10 per hour")
