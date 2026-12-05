@@ -3631,6 +3631,19 @@ def test_warranty_claim_requires_buyer_supplier_workflow_and_records_history(cli
         assert any("approved menjadi resolved" in row.body for row in supplier_notice)
         assert any("Buyer mengonfirmasi penggantian seal" in row.body for row in supplier_notice)
 
+        # Revoking supplier verification must revoke access to private warranty
+        # history and prevent any further claim mutation.
+        supplier_company_id = db.session.get(Order, order_id).supplier_company_id
+        revoked_company = db.session.get(Company, supplier_company_id)
+        revoked_company.verification_status = "suspended"
+        db.session.commit()
+
+    assert supplier_client.get(f"/orders/{order_id}/warranty").status_code == 404
+    assert supplier_client.post(f"/orders/{order_id}/warranty", data={
+        "action": "supplier_response", "claim_id": str(claim_id),
+        "status": "under_review", "resolution": "Akses setelah verifikasi dicabut.",
+    }).status_code == 404
+
 
 def test_registration_rejects_city_longer_than_database_limit(client, app):
     response = client.post("/register", data={
