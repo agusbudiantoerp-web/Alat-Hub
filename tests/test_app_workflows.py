@@ -865,7 +865,7 @@ def test_order_cannot_be_completed_while_dispute_is_open_or_under_review(client,
         db.session.add(quote)
         db.session.flush()
         order = Order(rfq_id=rfq.id, quote_id=quote.id, buyer_company_id=buyer.company_id,
-            supplier_company_id=supplier_company.id, status="in_progress")
+            supplier_company_id=supplier_company_id, status="in_progress")
         db.session.add(order)
         db.session.flush()
         dispute = Dispute(order_id=order.id, opened_by_user_id=buyer.id,
@@ -1100,7 +1100,9 @@ def test_order_dispute_is_recorded_and_admin_can_resolve(client, app):
             province="Kalimantan Timur", city="Balikpapan")
         db.session.add_all([supplier_company, rfq])
         db.session.flush()
-        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+        buyer_company_id = buyer.company_id
+        supplier_company_id = supplier_company.id
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company_id,
             unit_price=1000000, lead_time="3 hari", valid_until=date.today()+timedelta(days=7))
         db.session.add(quote)
         db.session.flush()
@@ -1133,8 +1135,8 @@ def test_order_dispute_is_recorded_and_admin_can_resolve(client, app):
     })
     assert supplier_reply.status_code == 302
     with app.app_context():
-        assert db.session.get(Company, buyer.company_id).verification_status == "pending"
-        assert db.session.get(Company, supplier_company.id).verification_status == "pending"
+        assert db.session.get(Company, buyer_company_id).verification_status == "pending"
+        assert db.session.get(Company, supplier_company_id).verification_status == "pending"
     admin = app.test_client()
     admin.post("/login", data={
         "email": "admin@alathub.test",
