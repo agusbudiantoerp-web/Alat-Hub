@@ -1246,6 +1246,15 @@ def test_admin_can_reject_pending_company_with_reason(client, app):
         assert user.company.verification_status == "rejected"
         assert user.is_active is False
         assert AuditLog.query.filter_by(event="COMPANY_REJECTED", object_id=company_id).one().details == "Dokumen legal tidak lengkap"
+        queued = EmailOutbox.query.filter(
+            EmailOutbox.idempotency_key == __import__("hashlib").sha256(
+                f"company-rejected:{company_id}:{user.id}".encode("utf-8")
+            ).hexdigest()
+        ).one()
+        assert queued.recipient_email == "reject-company@company.test"
+        assert queued.subject == "Pendaftaran perusahaan belum dapat disetujui · AlatHub"
+        assert "Dokumen legal tidak lengkap" in queued.body
+        assert queued.status == "pending"
 
 def test_admin_can_suspend_and_restore_supplier_company(client, app):
     register(client, "supplier", "suspend@company.test", "PT Suspend")
