@@ -5507,6 +5507,16 @@ def create_app(test_config=None):
         if not (is_buyer or is_supplier):
             abort(404)
         require_company_role("owner", "admin", "procurement", "staff")
+        # Fulfillment milestones must remain behind current company verification.
+        if is_supplier and Company.query.filter_by(
+            id=order.supplier_company_id, verification_status="verified"
+        ).first() is None:
+            abort(409, description="Perusahaan supplier harus terverifikasi untuk mencatat progres order.")
+        if is_buyer and request.form.get("milestone", "").strip() in {"received", "acceptance"}:
+            if Company.query.filter_by(
+                id=order.buyer_company_id, verification_status="verified"
+            ).first() is None:
+                abort(409, description="Perusahaan buyer harus terverifikasi untuk mencatat penerimaan atau penyelesaian order.")
         if order.status == "cancelled":
             abort(409, description="Order yang dibatalkan tidak menerima update.")
         if PaymentRefund.query.join(PaymentRecord).filter(
