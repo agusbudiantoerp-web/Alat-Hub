@@ -2029,6 +2029,8 @@ def test_buyer_payment_submission_and_admin_manual_review(client, app):
         ).filter(EmailOutbox.subject.like("Hasil verifikasi%")).one()
         assert buyer_payment_email.status == supplier_payment_email.status == "pending"
         assert "verified" in buyer_payment_email.body
+        assert "Catatan admin:" in buyer_payment_email.body
+        assert "Catatan admin:" not in supplier_payment_email.body
         order = db.session.get(Order, order_id)
         order.status = "completed"
         db.session.commit()
