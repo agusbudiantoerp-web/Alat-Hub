@@ -118,3 +118,10 @@ def test_contact_guard_keeps_ordinary_percent_and_html_text():
     result = scan_contact_text(message)
     assert result.blocked is False
     assert result.masked_text == message
+
+def test_transactional_visit_schedule_format_is_not_misclassified_as_phone_number():
+    from datetime import datetime, timezone
+
+    visit_at = datetime(2026, 12, 8, 9, 0, tzinfo=timezone.utc)
+    message = f"Buyer mengajukan jadwal kunjungan pada {visit_at:%d %B %Y pukul %H:%M} UTC."
+    assert require_platform_safe_text(message) == message
