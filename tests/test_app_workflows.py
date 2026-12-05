@@ -528,6 +528,16 @@ def test_new_rfq_notifies_only_verified_matching_suppliers(client, app):
             title="RFQ baru yang sesuai").count() == 1
         assert Notification.query.filter_by(recipient_user_id=unmatched.id,
             title="RFQ baru yang sesuai").count() == 0
+        matched_email = EmailOutbox.query.filter_by(
+            recipient_email="rfq-notify-supplier@company.test"
+        ).one()
+        assert matched_email.status == "pending"
+        assert matched_email.subject == "RFQ baru sesuai layanan Anda · AlatHub"
+        assert "Sewa Excavator 20 ton" in matched_email.body
+        assert "/dashboard" in matched_email.body
+        assert EmailOutbox.query.filter_by(
+            recipient_email="rfq-notify-unmatched@company.test"
+        ).count() == 0
         assert AuditLog.query.filter_by(event="RFQ_CREATED").count() == 1
 
 

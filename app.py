@@ -2781,11 +2781,23 @@ def create_app(test_config=None):
                     if supplier_company and supplier_covers_province(
                         supplier_company.id, supplier_company.province, rfq.province
                     ):
+                        rfq_notice_path = url_for("dashboard")
+                        rfq_notice_message = (
+                            f"Ada RFQ baru yang sesuai: {rfq.title} "
+                            f"(kategori {rfq.category}) di {rfq.city}, {rfq.province}. "
+                            "Masuk ke AlatHub untuk meninjau spesifikasi dan mengirim "
+                            "penawaran melalui platform."
+                        )
                         notify_company(
                             supplier_company.id,
                             "RFQ baru yang sesuai",
-                            f"Ada permintaan baru kategori {rfq.category} di {rfq.city}, {rfq.province}. Buka dashboard AlatHub untuk meninjau spesifikasi.",
-                            url_for("dashboard"),
+                            rfq_notice_message,
+                            rfq_notice_path,
+                        )
+                        enqueue_company_email(
+                            supplier_company.id, f"rfq-matched:{rfq.id}",
+                            "RFQ baru sesuai layanan Anda · AlatHub",
+                            rfq_notice_message, rfq_notice_path,
                         )
                         notified_companies += 1
                 db.session.commit()
