@@ -5095,7 +5095,7 @@ def create_app(test_config=None):
         require_active_company_membership()
         if is_supplier:
             supplier_company = Company.query.filter_by(id=order.supplier_company_id).first()
-            if supplier_company is None or supplier_company.verification_status != "verified":
+            if supplier_company is None or supplier_company.verification_status == "suspended":
                 abort(404)
         if request.method == "POST":
             # Serialize dispute creation with order completion and other lifecycle
@@ -5110,7 +5110,7 @@ def create_app(test_config=None):
                 supplier_company = Company.query.filter_by(
                     id=order.supplier_company_id
                 ).with_for_update().populate_existing().first()
-                if supplier_company is None or supplier_company.verification_status != "verified":
+                if supplier_company is None or supplier_company.verification_status == "suspended":
                     abort(404)
             require_company_role("owner", "admin", "procurement", "finance", "staff")
             try:
