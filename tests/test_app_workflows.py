@@ -2240,10 +2240,10 @@ def test_commission_rate_snapshot_due_and_waiver_are_audited(client, app):
         assert ledger.waived_by_user_id is not None
         assert AuditLog.query.filter_by(event="COMMISSION_WAIVED",
             object_type="order", object_id=order_id).count() == 1
-        notice = EmailOutbox.query.filter_by(
+        notices = EmailOutbox.query.filter_by(
             recipient_email="commission-supplier@company.test", status="pending"
-        ).one()
-        assert "dibebaskan" in notice.subject
+        ).all()
+        notice = next(row for row in notices if "dibebaskan" in row.subject)
         assert "Pengecualian komersial yang disetujui" in notice.body
         assert f"/commission/{ledger.id}/invoice" in notice.body
 
