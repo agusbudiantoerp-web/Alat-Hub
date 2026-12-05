@@ -5553,6 +5553,15 @@ def test_midtrans_webhook_reconciles_settlement_and_is_idempotent(client, app, m
             EmailOutbox.subject.like("%rekonsiliasi pembayaran%")
         ).one()
         assert "Order tetap dibatalkan" in admin_email.body
+        assert Notification.query.filter(
+            Notification.title.in_(("Pembayaran berhasil", "Pembayaran order terkonfirmasi"))
+        ).count() == 0
+        assert EmailOutbox.query.filter(
+            EmailOutbox.idempotency_key.in_([
+                __import__("hashlib").sha256(f"midtrans-paid:{payment_id}:buyer:{buyer_id}".encode()).hexdigest()
+                for buyer_id in []
+            ])
+        ).count() == 0
         assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 2
 
     duplicate = client.post("/payments/midtrans/notification", json=settled_notification)
