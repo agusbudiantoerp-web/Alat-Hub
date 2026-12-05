@@ -4845,6 +4845,13 @@ def create_app(test_config=None):
         db.session.add(AuditLog(actor_user_id=current_user.id, event="COMMISSION_MARKED_PAID",
             object_type="order", object_id=ledger.order_id,
             details=f"Komisi Rp {ledger.commission_amount} diterima; referensi {reference}"))
+        enqueue_company_email(
+            ledger.supplier_company_id,
+            f"commission-paid:{ledger.id}",
+            f"Komisi AlatHub untuk order #{order.id} telah diterima",
+            f"Pembayaran komisi AlatHub sebesar Rp {ledger.commission_amount} telah dicatat diterima. Referensi: {reference}.",
+            url_for("supplier_commission_invoice", ledger_id=ledger.id),
+        )
         try:
             db.session.flush()
         except IntegrityError:
@@ -4881,6 +4888,13 @@ def create_app(test_config=None):
         ledger.waived_at = utcnow()
         db.session.add(AuditLog(actor_user_id=current_user.id, event="COMMISSION_WAIVED",
             object_type="order", object_id=ledger.order_id, details=reason))
+        enqueue_company_email(
+            ledger.supplier_company_id,
+            f"commission-waived:{ledger.id}",
+            f"Komisi AlatHub untuk order #{order.id} dibebaskan",
+            f"Komisi AlatHub sebesar Rp {ledger.commission_amount} untuk order #{order.id} telah dibebaskan. Alasan: {reason}",
+            url_for("supplier_commission_invoice", ledger_id=ledger.id),
+        )
         db.session.commit()
         flash("Pembebasan komisi tercatat.")
         return redirect(url_for("admin_commission"))

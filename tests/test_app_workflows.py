@@ -2352,13 +2352,16 @@ def test_commission_rate_snapshot_due_and_waiver_are_audited(client, app):
         buyer.company.verification_status = "verified"
         supplier_company = Company(name="PT Commission Supplier", province="DKI Jakarta",
             city="Jakarta", verification_status="verified")
+        supplier_member = User(email="commission-supplier@company.test", role="supplier",
+            company=supplier_company)
+        supplier_member.set_password("correct-horse-battery-staple")
         rfq = RFQ(buyer_company_id=buyer.company_id, title="Pengadaan spare part",
             category="Spare Part", description="Spare part alat berat", quantity=2, unit="pcs",
             province="DKI Jakarta", city="Jakarta")
         listing = Listing(company=supplier_company, listing_type="part",
             title="Filter spare part", category="Spare Part", description="Spare part alat berat",
             province="DKI Jakarta", city="Jakarta", stock_qty=20, status="published")
-        db.session.add_all([supplier_company, rfq, listing])
+        db.session.add_all([supplier_company, supplier_member, rfq, listing])
         db.session.flush()
         quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
             unit_price=1000000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
@@ -2401,6 +2404,12 @@ def test_commission_rate_snapshot_due_and_waiver_are_audited(client, app):
         assert ledger.waived_by_user_id is not None
         assert AuditLog.query.filter_by(event="COMMISSION_WAIVED",
             object_type="order", object_id=order_id).count() == 1
+        notices = EmailOutbox.query.filter_by(
+            recipient_email="commission-supplier@company.test", status="pending"
+        ).all()
+        notice = next(row for row in notices if "dibebaskan" in row.subject)
+        assert "Pengecualian komersial yang disetujui" in notice.body
+        assert f"/commission/{ledger.id}/invoice" in notice.body
 
 
 def test_commission_rate_rejects_out_of_range_and_precision(client):
@@ -2457,11 +2466,13 @@ def test_admin_can_record_supplier_commission_receipt_once(client, app):
     with app.app_context():
         buyer_company = Company(name="PT Receipt Buyer", province="DKI Jakarta", city="Jakarta")
         supplier_company = Company(name="PT Receipt Supplier", province="DKI Jakarta", city="Jakarta")
+        supplier_member = User(email="receipt-supplier@company.test", role="supplier", company=supplier_company)
+        supplier_member.set_password("correct-horse-battery-staple")
         buyer = User(email="receipt-buyer@company.test", role="buyer", company=buyer_company)
         buyer.set_password("correct-horse-battery-staple")
         rfq = RFQ(buyer_company=buyer_company, title="Rental crane", category="Crane",
             description="Rental crane", quantity=1, unit="unit", province="DKI Jakarta", city="Jakarta")
-        db.session.add_all([buyer_company, supplier_company, buyer, rfq])
+        db.session.add_all([buyer_company, supplier_company, buyer, supplier_member, rfq])
         db.session.flush()
         quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
             unit_price=2000000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
@@ -2497,6 +2508,12 @@ def test_admin_can_record_supplier_commission_receipt_once(client, app):
         assert ledger.paid_by_user_id is not None
         assert AuditLog.query.filter_by(event="COMMISSION_MARKED_PAID",
             object_type="order", object_id=order_id).count() == 1
+        notice = EmailOutbox.query.filter_by(
+            recipient_email="receipt-supplier@company.test", status="pending"
+        ).one()
+        assert "telah diterima" in notice.subject
+        assert "TRX-KOMISI-ALATHUB-2026" in notice.body
+        assert f"/commission/{ledger.id}/invoice" in notice.body
 
 def test_commission_receipt_reference_cannot_be_reused_across_ledgers(client, app):
     with app.app_context():
