@@ -3331,6 +3331,12 @@ def create_app(test_config=None):
                 notify_company(order.supplier_company_id, "Klaim garansi baru",
                     f"Buyer membuka klaim garansi pada order #{order.id}.",
                     url_for("order_warranty", order_id=order.id))
+                enqueue_company_email(
+                    order.supplier_company_id, f"warranty-opened:{claim.id}",
+                    f"Klaim garansi baru pada order #{order.id}",
+                    f"Buyer mengajukan klaim kategori {category} pada order #{order.id}.",
+                    url_for("order_warranty", order_id=order.id),
+                )
                 db.session.commit()
                 flash("Klaim garansi tercatat di AlatHub.")
                 return redirect(url_for("order_warranty", order_id=order.id))
@@ -3373,6 +3379,12 @@ def create_app(test_config=None):
             notify_company(recipient, "Pembaruan klaim garansi",
                 f"Klaim garansi order #{order.id} kini berstatus {target}.",
                 url_for("order_warranty", order_id=order.id))
+            enqueue_company_email(
+                recipient, f"warranty-status:{claim.id}:{previous}:{target}",
+                f"Pembaruan klaim garansi order #{order.id}",
+                f"Klaim garansi #{claim.id} berubah dari {previous} menjadi {target}. Catatan: {resolution}",
+                url_for("order_warranty", order_id=order.id),
+            )
             try:
                 db.session.commit()
             except IntegrityError:
@@ -4997,6 +5009,12 @@ def create_app(test_config=None):
             notify_company(other_company_id, "Dokumen order baru",
                 f"Dokumen {document_type} ditambahkan pada order #{order.id}.",
                 url_for("order_detail", order_id=order.id))
+            enqueue_company_email(
+                other_company_id, f"order-document:{doc.id}",
+                f"Dokumen baru pada order #{order.id}",
+                f"Dokumen {document_type} ({original_name}) ditambahkan pada order #{order.id}.",
+                url_for("order_detail", order_id=order.id),
+            )
             db.session.commit()
         except Exception:
             # Object storage is outside the SQL transaction. If persistence fails,
