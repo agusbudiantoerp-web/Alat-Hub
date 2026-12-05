@@ -2944,6 +2944,11 @@ def create_app(test_config=None):
         notify_company(supplier_company_id, "Undangan RFQ dibatalkan",
             "Buyer membatalkan undangan RFQ. Periksa dashboard AlatHub untuk detail.",
             url_for("dashboard"))
+        enqueue_company_email(supplier_company_id, f"rfq-invitation-withdrawn:{rfq.id}:{supplier_company_id}",
+            f"Undangan RFQ dibatalkan · {rfq.title[:140]}",
+            f"Buyer membatalkan undangan perusahaan Anda untuk RFQ {rfq.title}. "
+            "Periksa dashboard AlatHub untuk detail.",
+            url_for("dashboard"))
         db.session.commit()
         flash("Undangan RFQ berhasil dibatalkan.")
         return redirect(url_for("buyer_rfq", rfq_id=rfq.id))
@@ -2975,6 +2980,11 @@ def create_app(test_config=None):
             details=f"Supplier #{current_user.company_id} menolak undangan RFQ."))
         notify_company(rfq.buyer_company_id, "Respons undangan RFQ",
             "Supplier memilih tidak mengirim penawaran untuk RFQ ini.",
+            url_for("buyer_rfq", rfq_id=rfq.id))
+        enqueue_company_email(rfq.buyer_company_id, f"rfq-invitation-declined:{rfq.id}:{supplier_company.id}",
+            f"Respons undangan RFQ · {rfq.title[:140]}",
+            f"Supplier menolak undangan untuk RFQ {rfq.title}. "
+            "Masuk ke AlatHub untuk melihat status undangan dan mengelola proses pengadaan.",
             url_for("buyer_rfq", rfq_id=rfq.id))
         db.session.commit()
         flash("Undangan ditolak. Buyer menerima pembaruan melalui AlatHub.")
