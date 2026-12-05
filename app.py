@@ -2968,9 +2968,18 @@ def create_app(test_config=None):
         db.session.add(AuditLog(actor_user_id=current_user.id, event="RFQ_INVITATION_DECLINED",
             object_type="rfq", object_id=rfq.id,
             details=f"Supplier #{current_user.company_id} menolak undangan RFQ."))
+        decline_path = url_for("buyer_rfq", rfq_id=rfq.id)
+        decline_message = (
+            f"Supplier {supplier_company.name} memilih tidak mengirim penawaran "
+            f"untuk RFQ {rfq.title}. Anda dapat melanjutkan proses dengan supplier "
+            "lain melalui AlatHub."
+        )
         notify_company(rfq.buyer_company_id, "Respons undangan RFQ",
-            "Supplier memilih tidak mengirim penawaran untuk RFQ ini.",
-            url_for("buyer_rfq", rfq_id=rfq.id))
+            decline_message, decline_path)
+        enqueue_company_email(
+            rfq.buyer_company_id, f"rfq-invitation-declined:{invitation.id}",
+            "Respons undangan RFQ · AlatHub", decline_message, decline_path,
+        )
         db.session.commit()
         flash("Undangan ditolak. Buyer menerima pembaruan melalui AlatHub.")
         return redirect(url_for("dashboard"))
