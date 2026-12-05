@@ -5801,6 +5801,13 @@ def create_app(test_config=None):
             f"Listing {listing.title} belum dapat dipublikasikan. Alasan dari tim AlatHub: {reason}",
             url_for("dashboard"),
         )
+        enqueue_company_email(
+            listing.company_id,
+            f"listing-rejected:{listing.id}",
+            "Listing belum disetujui · AlatHub",
+            f"Listing {listing.title} belum dapat dipublikasikan. Alasan dari tim AlatHub: {reason}",
+            url_for("dashboard"),
+        )
         db.session.commit()
         return redirect(url_for("admin_dashboard"))
 
@@ -5821,6 +5828,13 @@ def create_app(test_config=None):
         notify_company(
             listing.company_id,
             "Listing berhasil dipublikasikan",
+            f"Listing {listing.title} telah disetujui dan sekarang tampil di marketplace AlatHub.",
+            url_for("dashboard"),
+        )
+        enqueue_company_email(
+            listing.company_id,
+            f"listing-published:{listing.id}",
+            "Listing berhasil dipublikasikan · AlatHub",
             f"Listing {listing.title} telah disetujui dan sekarang tampil di marketplace AlatHub.",
             url_for("dashboard"),
         )
