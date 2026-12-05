@@ -1095,7 +1095,7 @@ def test_order_dispute_is_recorded_and_admin_can_resolve(client, app):
         rfq = RFQ(buyer_company_id=buyer.company_id, title="Rental excavator",
             category="Excavator", description="Rental unit", quantity=1, unit="unit",
             province="Kalimantan Timur", city="Balikpapan")
-        db.session.add_all([supplier_company, rfq])
+        db.session.add_all([supplier_company, dispute_supplier, rfq])
         db.session.flush()
         quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
             unit_price=1000000, lead_time="3 hari", valid_until=date.today()+timedelta(days=7))
@@ -1116,6 +1116,16 @@ def test_order_dispute_is_recorded_and_admin_can_resolve(client, app):
 
     with app.app_context():
         dispute_id = Dispute.query.one().id
+        opened_notice = EmailOutbox.query.filter_by(
+            recipient_email="dispute-supplier@company.test", status="pending"
+        ).one()
+        assert "kendala baru" in opened_notice.subject
+        assert f"/orders/{order_id}/dispute" in opened_notice.body
+        admin_notice = EmailOutbox.query.filter(
+            EmailOutbox.recipient_email == "admin@alathub.test",
+            EmailOutbox.subject.like("Sengketa baru%"),
+        ).one()
+        assert f"order #{order_id}" in admin_notice.body
     supplier_client = app.test_client()
     supplier_client.post("/login", data={
         "email": "dispute-supplier@company.test",
@@ -1151,6 +1161,18 @@ def test_order_dispute_is_recorded_and_admin_can_resolve(client, app):
         assert DisputeMessage.query.filter_by(dispute_id=dispute_id).count() == 2
         assert AuditLog.query.filter_by(event="DISPUTE_MESSAGE_ADDED",
             object_type="dispute", object_id=dispute_id).count() == 2
+        buyer_email = EmailOutbox.query.filter_by(
+            recipient_email="buyer@company.test", status="pending"
+        ).all()
+        supplier_email = EmailOutbox.query.filter_by(
+            recipient_email="dispute-supplier@company.test", status="pending"
+        ).all()
+        assert any("Pesan baru" in row.subject for row in buyer_email)
+        assert any("Pesan baru" in row.subject for row in supplier_email)
+        assert EmailOutbox.query.filter(
+            EmailOutbox.recipient_email == "admin@alathub.test",
+            EmailOutbox.subject.like("Tanggapan baru%"),
+        ).count() == 1
     resolved = admin.post(f"/admin/dispute/{dispute_id}/resolve", data={
         "status": "resolved",
         "resolution_note": "Tim operasional mengonfirmasi jadwal pengiriman pengganti.",
@@ -1160,6 +1182,14 @@ def test_order_dispute_is_recorded_and_admin_can_resolve(client, app):
         dispute = db.session.get(Dispute, dispute_id)
         assert dispute.status == "resolved"
         assert dispute.resolved_by_user_id is not None
+        resolved_emails = EmailOutbox.query.filter(
+            EmailOutbox.subject.like("Status sengketa%"),
+            EmailOutbox.status == "pending",
+        ).all()
+        assert any(row.recipient_email == "buyer@company.test" and "resolved" in row.body
+            for row in resolved_emails)
+        assert any(row.recipient_email == "dispute-supplier@company.test" and "resolved" in row.body
+            for row in resolved_emails)
     closed_reply = client.post(f"/disputes/{dispute_id}/messages", data={
         "body": "Pesan setelah penyelesaian tidak boleh masuk."
     })
