@@ -8615,3 +8615,40 @@ def test_pending_companies_can_exit_existing_rfq_lifecycle_but_not_negotiate(cli
             ))
         ).count()
         assert events == 4
+
+
+@pytest.mark.parametrize("unsafe_target", [
+    "//external.example/path",
+    "/\\external.example/path",
+    "/orders/123\\@external.example",
+    "/orders/123\r\nBcc: attacker@example.test",
+    "/orders/123\x00",
+])
+def test_transactional_email_rejects_unsafe_internal_targets(app, unsafe_target):
+    with app.app_context():
+        company = Company(name="PT Email Target Guard", province="DKI Jakarta", city="Jakarta",
+            verification_status="verified")
+        member = User(email="email-target-guard@company.test", role="buyer", company=company)
+        member.set_password("correct-horse-battery-staple")
+        db.session.add_all([company, member])
+        db.session.commit()
+        company_id = company.id
+
+    with app.test_request_context("/", base_url="https://marketplace.test"):
+        with pytest.raises(ValueError, match="safe internal path"):
+            app_module.enqueue_company_email(
+                company_id, "unsafe-target:1", "Pembaruan AlatHub",
+                "Ada pembaruan transaksi.", unsafe_target,
+            )
+
+    with app.app_context():
+        assert EmailOutbox.query.filter_by(
+            recipient_email="email-target-guard@company.test"
+        ).count() == 0
+
+    with app.test_request_context("/", base_url="https://marketplace.test"):
+        with pytest.raises(ValueError, match="safe internal path"):
+            app_module.enqueue_admin_email(
+                "unsafe-admin-target:1", "Pembaruan AlatHub",
+                "Ada pembaruan operasional.", "/\\external.example/path",
+            )
