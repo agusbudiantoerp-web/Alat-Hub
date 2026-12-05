@@ -3390,9 +3390,13 @@ def create_app(test_config=None):
         require_active_company_membership()
         rfq = db.get_or_404(RFQ, rfq_id)
         is_buyer = current_user.role == "buyer" and current_user.company_id == rfq.buyer_company_id
-        is_awarded_supplier = current_user.role == "supplier" and Order.query.filter_by(
-            rfq_id=rfq.id, supplier_company_id=current_user.company_id
-        ).first() is not None
+        is_awarded_supplier = (
+            current_user.role == "supplier"
+            and current_user.company.verification_status == "verified"
+            and Order.query.filter_by(
+                rfq_id=rfq.id, supplier_company_id=current_user.company_id
+            ).first() is not None
+        )
         eligible_listing = Listing.query.filter_by(
             company_id=current_user.company_id, category=rfq.category, status="published"
         ).first()

@@ -3280,7 +3280,10 @@ def test_awarded_rfq_messages_are_restricted_to_winning_supplier(client, app):
             unit_price=500000000, lead_time="14 hari", valid_until=date.today()+timedelta(days=7))
         losing_quote = Quote(rfq_id=rfq.id, supplier_company_id=losing_supplier.id,
             unit_price=510000000, lead_time="10 hari", valid_until=date.today()+timedelta(days=7))
-        db.session.add_all([winning_quote, losing_quote])
+        winning_member = User(email="rfq-award-chat-supplier@company.test",
+            role="supplier", company=winning_supplier)
+        winning_member.set_password("correct-horse-battery-staple")
+        db.session.add_all([winning_quote, losing_quote, winning_member])
         db.session.commit()
         rfq_id, winner_id, loser_id = rfq.id, winning_supplier.id, losing_supplier.id
         winning_quote_id = winning_quote.id
@@ -3305,6 +3308,17 @@ def test_awarded_rfq_messages_are_restricted_to_winning_supplier(client, app):
         messages = RFQMessage.query.filter_by(rfq_id=rfq_id).all()
         assert len(messages) == 1
         assert messages[0].recipient_company_id == winner_id
+
+    supplier_client = app.test_client()
+    supplier_client.post("/login", data={
+        "email": "rfq-award-chat-supplier@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    with app.app_context():
+        winning_supplier = Company.query.get(winner_id)
+        winning_supplier.verification_status = "pending"
+        db.session.commit()
+    assert supplier_client.get(f"/rfq/{rfq_id}/messages").status_code == 404
 
 def test_order_delivery_and_buyer_goods_receipt_are_tracked(client, app):
     register(client, "buyer", "delivery-buyer@company.test", "PT Delivery Buyer")
