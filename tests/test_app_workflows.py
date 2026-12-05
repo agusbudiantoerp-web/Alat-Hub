@@ -5866,6 +5866,14 @@ def test_midtrans_webhook_reconciles_settlement_and_is_idempotent(client, app, m
         assert expired.status == "rejected"
         assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 1
 
+    # The order may be cancelled after an expiry notification but before a
+    # delayed settlement arrives. Real funds must be recorded without reopening
+    # the cancelled order or telling either counterparty that fulfilment can start.
+    with app.app_context():
+        cancelled_order = db.session.get(Order, order_id)
+        cancelled_order.status = "cancelled"
+        db.session.commit()
+
     # Provider's canonical status can later reconcile to settlement. A prior
     # terminal notification must not permanently block confirmed funds.
     canonical.update({"status_code": "200", "transaction_status": "settlement"})
@@ -5877,7 +5885,47 @@ def test_midtrans_webhook_reconciles_settlement_and_is_idempotent(client, app, m
         paid = db.session.get(PaymentRecord, payment_id)
         assert paid.status == "verified"
         assert paid.paid_at is not None
+        assert db.session.get(Order, order_id).status == "cancelled"
+        late_event = PaymentGatewayEvent.query.filter_by(
+            payment_id=payment_id, processing_result="paid_after_cancelled_order"
+        ).one()
+        assert late_event.provider_status == "settlement"
+        admin_notice = Notification.query.filter_by(
+            title="Dana diterima setelah order dibatalkan"
+        ).one()
+        assert admin_notice.recipient_user_id == User.query.filter_by(role="admin").one().id
+        admin_email = EmailOutbox.query.filter(
+            EmailOutbox.subject.like("%rekonsiliasi pembayaran%")
+        ).one()
+        assert "Order tetap dibatalkan" in admin_email.body
+        assert Notification.query.filter(
+            Notification.title.in_(("Pembayaran berhasil", "Pembayaran order terkonfirmasi"))
+        ).count() == 0
+        assert EmailOutbox.query.filter(
+            EmailOutbox.subject.in_([
+                f"Pembayaran berhasil · AlatHub #{order_id}",
+                f"Pembayaran diterima · AlatHub #{order_id}",
+            ])
+        ).count() == 0
         assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 2
+
+    # Admin can reconcile the late settlement through the existing audited
+    # refund workflow without reopening the cancelled order.
+    admin = app.test_client()
+    admin.post("/login", data={"email": "admin@alathub.test",
+        "password": "admin-password-very-long"})
+    refund_response = admin.post(f"/admin/payments/{payment_id}/refund", data={
+        "amount": "1000000.00",
+        "transaction_reference": "MIDTRANS-LATE-SETTLEMENT-REFUND",
+        "admin_note": "Dana settlement terlambat telah dikembalikan ke buyer"
+    })
+    assert refund_response.status_code == 302
+    with app.app_context():
+        refund = PaymentRefund.query.filter_by(payment_id=payment_id).one()
+        assert refund.amount == Decimal("1000000.00")
+        assert db.session.get(Order, order_id).status == "cancelled"
+        assert AuditLog.query.filter_by(event="PAYMENT_REFUND_RECORDED",
+            object_type="order", object_id=order_id).count() == 1
 
     duplicate = client.post("/payments/midtrans/notification", json=settled_notification)
     assert duplicate.status_code == 200

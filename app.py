@@ -4595,7 +4595,8 @@ def create_app(test_config=None):
         provider_transaction_status = str(canonical.get("transaction_status") or "unknown").lower()
         paid = payment_gateway.provider_status_is_paid(canonical)
         terminal_failure = provider_transaction_status in {"expire", "cancel", "deny", "failure"}
-        result = "paid" if paid else ("terminal_failure" if terminal_failure else "not_paid")
+        result = ("paid_after_cancelled_order" if paid and order.status == "cancelled"
+            else ("paid" if paid else ("terminal_failure" if terminal_failure else "not_paid")))
         event = PaymentGatewayEvent(event_key=event_key, payment_id=payment.id,
             provider_order_id=provider_order_id,
             provider_status=provider_transaction_status[:40],
@@ -4605,24 +4606,41 @@ def create_app(test_config=None):
             payment.status = "verified"
             payment.paid_at = utcnow()
             payment.reviewed_at = payment.paid_at
-            payment.admin_note = "Dikonfirmasi otomatis melalui notifikasi Midtrans dan rekonsiliasi status provider."
-            db.session.add(AuditLog(actor_user_id=None, event="MIDTRANS_PAYMENT_VERIFIED",
-                object_type="order", object_id=order.id,
-                details=f"Pembayaran Midtrans #{payment.id} terkonfirmasi; status provider settlement/capture accepted."))
-            notify_company(order.buyer_company_id, "Pembayaran berhasil",
-                f"Pembayaran order #{order.id} telah dikonfirmasi oleh Midtrans.",
-                url_for("order_detail", order_id=order.id))
-            notify_company(order.supplier_company_id, "Pembayaran order terkonfirmasi",
-                f"Pembayaran order #{order.id} telah dikonfirmasi oleh Midtrans.",
-                url_for("order_detail", order_id=order.id))
-            enqueue_company_email(order.buyer_company_id, f"midtrans-paid:{payment.id}:buyer",
-                f"Pembayaran berhasil · AlatHub #{order.id}",
-                f"Midtrans telah mengonfirmasi pembayaran order #{order.id}.",
-                url_for("order_detail", order_id=order.id))
-            enqueue_company_email(order.supplier_company_id, f"midtrans-paid:{payment.id}:supplier",
-                f"Pembayaran diterima · AlatHub #{order.id}",
-                f"Pembayaran order #{order.id} telah dikonfirmasi oleh Midtrans.",
-                url_for("order_detail", order_id=order.id))
+            payment.admin_note = (
+                "Dana Midtrans terkonfirmasi setelah order dibatalkan. Order tetap dibatalkan; admin wajib meninjau dan memproses rekonsiliasi/refund."
+                if order.status == "cancelled"
+                else "Dikonfirmasi otomatis melalui notifikasi Midtrans dan rekonsiliasi status provider."
+            )
+            if order.status == "cancelled":
+                db.session.add(AuditLog(actor_user_id=None,
+                    event="MIDTRANS_PAYMENT_RECEIVED_AFTER_ORDER_CANCELLATION",
+                    object_type="order", object_id=order.id,
+                    details=f"Dana pembayaran Midtrans #{payment.id} terkonfirmasi setelah order dibatalkan; perlu rekonsiliasi/refund admin."))
+                notify_admins("Dana diterima setelah order dibatalkan",
+                    f"Midtrans mengonfirmasi dana untuk order #{order.id} setelah order dibatalkan. Tinjau pembayaran #{payment.id} dan proses rekonsiliasi/refund.",
+                    url_for("admin_payments"))
+                enqueue_admin_email(f"midtrans-late-paid-cancelled:{payment.id}",
+                    f"Perlu rekonsiliasi pembayaran · AlatHub #{order.id}",
+                    f"Midtrans mengonfirmasi dana pembayaran #{payment.id} untuk order #{order.id} setelah order dibatalkan. Order tetap dibatalkan; admin perlu meninjau dan memproses rekonsiliasi/refund.",
+                    url_for("admin_payments"))
+            else:
+                db.session.add(AuditLog(actor_user_id=None, event="MIDTRANS_PAYMENT_VERIFIED",
+                    object_type="order", object_id=order.id,
+                    details=f"Pembayaran Midtrans #{payment.id} terkonfirmasi; status provider settlement/capture accepted."))
+                notify_company(order.buyer_company_id, "Pembayaran berhasil",
+                    f"Pembayaran order #{order.id} telah dikonfirmasi oleh Midtrans.",
+                    url_for("order_detail", order_id=order.id))
+                notify_company(order.supplier_company_id, "Pembayaran order terkonfirmasi",
+                    f"Pembayaran order #{order.id} telah dikonfirmasi oleh Midtrans.",
+                    url_for("order_detail", order_id=order.id))
+                enqueue_company_email(order.buyer_company_id, f"midtrans-paid:{payment.id}:buyer",
+                    f"Pembayaran berhasil · AlatHub #{order.id}",
+                    f"Midtrans telah mengonfirmasi pembayaran order #{order.id}.",
+                    url_for("order_detail", order_id=order.id))
+                enqueue_company_email(order.supplier_company_id, f"midtrans-paid:{payment.id}:supplier",
+                    f"Pembayaran diterima · AlatHub #{order.id}",
+                    f"Pembayaran order #{order.id} telah dikonfirmasi oleh Midtrans.",
+                    url_for("order_detail", order_id=order.id))
         elif terminal_failure and payment.status == "submitted":
             payment.status = "rejected"
             payment.reviewed_at = utcnow()
