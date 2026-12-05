@@ -2018,6 +2018,14 @@ def test_buyer_payment_submission_and_admin_manual_review(client, app):
         assert payment.reviewed_by_user_id is not None
         assert AuditLog.query.filter_by(event="PAYMENT_VERIFIED",
             object_type="order", object_id=order_id).count() == 1
+        buyer_payment_email = EmailOutbox.query.filter_by(
+            recipient_email="pay-buyer@company.test"
+        ).one()
+        supplier_payment_email = EmailOutbox.query.filter_by(
+            recipient_email="payment-supplier@company.test"
+        ).one()
+        assert buyer_payment_email.status == supplier_payment_email.status == "pending"
+        assert "terverifikasi" in buyer_payment_email.body
         order = db.session.get(Order, order_id)
         order.status = "completed"
         db.session.commit()
@@ -3211,6 +3219,11 @@ def test_admin_can_record_bounded_audited_refund_only_for_verified_payment(clien
         assert db.session.get(Order, order_id).status == "cancelled"
         assert AuditLog.query.filter_by(event="PAYMENT_REFUND_RECORDED",
             object_type="order", object_id=order_id).count() == 2
+        buyer_refund_email = EmailOutbox.query.filter_by(
+            recipient_email="refund-buyer@company.test"
+        ).one()
+        assert buyer_refund_email.status == "pending"
+        assert "REFUND-PART-1" in buyer_refund_email.body
 
     order_page = client.get(f"/orders/{order_id}")
     assert order_page.status_code == 200
@@ -3352,6 +3365,11 @@ def test_order_delivery_and_buyer_goods_receipt_are_tracked(client, app):
         delivery = OrderDelivery.query.filter_by(order_id=order_id).one()
         delivery_id = delivery.id
         assert delivery.status == "prepared"
+        prepared_email = EmailOutbox.query.filter_by(
+            recipient_email="delivery-buyer@company.test"
+        ).one()
+        assert prepared_email.status == "pending"
+        assert "Pengiriman order disiapkan" in prepared_email.subject
 
     rejected_details = supplier_client.post(
         f"/orders/{order_id}/deliveries/{delivery_id}/details",
@@ -3472,6 +3490,12 @@ def test_order_delivery_and_buyer_goods_receipt_are_tracked(client, app):
             email="delivery-buyer@company.test").one().company_id
         assert OrderDeliveryEvent.query.filter_by(delivery_id=delivery_id).count() == 6
         assert OrderDelivery.query.filter_by(id=delivery_id).one().status == "delivered"
+        receipt_email = EmailOutbox.query.filter_by(
+            recipient_email="delivery-supplier@company.test"
+        ).one()
+        assert receipt_email.status == "pending"
+        assert "Hasil penerimaan barang" in receipt_email.subject
+        assert "diterima dan sesuai spesifikasi" in receipt_email.body
 
     duplicate = client.post(
         f"/orders/{order_id}/deliveries/{delivery_id}/receipt",
