@@ -1,7 +1,7 @@
 from datetime import date, datetime, timedelta, timezone
 import pytest
 
-from app import Company, RFQ, RFQInvitation, RFQSiteVisit, User, create_app, db
+from app import Company, EmailOutbox, RFQ, RFQInvitation, RFQSiteVisit, User, create_app, db
 
 
 @pytest.fixture()
@@ -68,6 +68,11 @@ def test_buyer_can_request_and_invited_supplier_can_confirm_site_visit(site_visi
         visit_id = visit.id
         assert visit.status == "requested"
         assert visit.buyer_company_id == buyer_id
+        supplier_email = EmailOutbox.query.filter_by(
+            recipient_email="supplier-visit@test.invalid",
+            status="pending",
+        ).filter(EmailOutbox.subject.like("Permintaan kunjungan RFQ%")).one()
+        assert f"/rfq/{rfq_id}/site-visits" in supplier_email.body
     client.post("/logout")
     login(client, "supplier-visit@test.invalid")
     page = client.get(f"/rfq/{rfq_id}/site-visits")
@@ -76,6 +81,12 @@ def test_buyer_can_request_and_invited_supplier_can_confirm_site_visit(site_visi
         "decision": "accepted", "response": "Confirmed by operations",
     })
     assert accepted.status_code == 302
+    with app.app_context():
+        buyer_email = EmailOutbox.query.filter_by(
+            recipient_email="buyer-visit@test.invalid",
+            status="pending",
+        ).filter(EmailOutbox.subject.like("Respons kunjungan RFQ%")).one()
+        assert f"/rfq/{rfq_id}/site-visits" in buyer_email.body
     # A processed request is terminal: a second, conflicting supplier
     # response must not overwrite the accepted decision.
     conflicting = client.post(f"/supplier/site-visits/{visit_id}/decision", data={
@@ -129,6 +140,11 @@ def test_buyer_can_cancel_future_site_visit_and_supplier_sees_status(site_visit_
     assert response.status_code == 302
     with app.app_context():
         assert db.session.get(RFQSiteVisit, visit_id).status == "cancelled"
+        supplier_email = EmailOutbox.query.filter_by(
+            recipient_email="supplier-visit@test.invalid",
+            status="pending",
+        ).filter(EmailOutbox.subject.like("Jadwal kunjungan dibatalkan%")).one()
+        assert f"/rfq/{rfq_id}/site-visits" in supplier_email.body
     client.post("/logout")
     login(client, "supplier-visit@test.invalid")
     page = client.get(f"/rfq/{rfq_id}/site-visits")
