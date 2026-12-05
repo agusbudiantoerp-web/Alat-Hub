@@ -1662,6 +1662,10 @@ def create_app(test_config=None):
         is_buyer = current_user.role == "buyer" and current_user.company_id == booking.buyer_company_id
         if not (is_supplier or is_buyer) or booking.listing_id != listing.id:
             abort(404)
+        if is_supplier and Company.query.filter_by(
+            id=listing.company_id, verification_status="verified"
+        ).first() is None:
+            abort(404)
         require_active_company_membership()
         require_company_role("owner", "admin", "procurement", "staff")
         evidence_type = request.form.get("evidence_type", "").strip()
@@ -1735,6 +1739,10 @@ def create_app(test_config=None):
             is_supplier_member = current_user.role == "supplier" and current_user.company_id == listing.company_id
             if not (is_buyer_member or is_supplier_member) or not current_user.company_member_active:
                 abort(404)
+            if is_supplier_member and Company.query.filter_by(
+                id=listing.company_id, verification_status="verified"
+            ).first() is None:
+                abort(404)
         try:
             raw = read_private_file(evidence.storage_name, app.config)
         except FileNotFoundError:
@@ -1749,6 +1757,11 @@ def create_app(test_config=None):
     @app.get("/supplier/rentals")
     @role_required("supplier")
     def supplier_rentals():
+        supplier_company = Company.query.filter_by(
+            id=current_user.company_id, verification_status="verified"
+        ).first()
+        if supplier_company is None:
+            abort(404)
         rows = RentalBooking.query.join(Listing).filter(Listing.company_id == current_user.company_id).order_by(RentalBooking.created_at.desc()).limit(300).all()
         return page("Kelola Rental", """
         <section class="panel"><h1>Permintaan dan booking rental</h1>
@@ -1780,6 +1793,11 @@ def create_app(test_config=None):
     @app.get("/supplier/rentals/calendar")
     @role_required("supplier")
     def supplier_rental_calendar():
+        supplier_company = Company.query.filter_by(
+            id=current_user.company_id, verification_status="verified"
+        ).first()
+        if supplier_company is None:
+            abort(404)
         raw_month = request.args.get("month", "").strip()
         try:
             if raw_month:
