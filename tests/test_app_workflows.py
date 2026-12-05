@@ -8121,6 +8121,10 @@ def test_pending_companies_cannot_advance_order_status(client, app):
     assert supplier_client.post(
         f"/orders/{order_id}/status", data={"status": "supplier_confirmed"}
     ).status_code == 409
+    assert supplier_client.post(
+        f"/orders/{order_id}/updates",
+        data={"milestone": "mobilization", "description": "Persiapan mobilisasi unit."},
+    ).status_code == 409
 
     with app.app_context():
         supplier_company = db.session.get(Company, supplier_company_id)
@@ -8142,6 +8146,7 @@ def test_pending_companies_cannot_advance_order_status(client, app):
 
     with app.app_context():
         assert db.session.get(Order, order_id).status == "in_progress"
+        assert OrderUpdate.query.filter_by(order_id=order_id).count() == 0
         assert db.session.query(CommissionLedger).filter_by(
             order_id=order_id
         ).one().status == "pending_completion"
