@@ -5684,6 +5684,15 @@ def create_app(test_config=None):
         if not reason or len(reason) > 400:
             abort(400, description="Alasan penolakan wajib diisi (maksimal 400 karakter).")
         company.verification_status = "rejected"
+        # Queue the decision email while members are still active; rejected
+        # registrations are deactivated immediately after this transaction.
+        enqueue_company_email(
+            company.id, f"company-rejected:{company.id}",
+            "Pendaftaran perusahaan belum dapat disetujui · AlatHub",
+            f"Pendaftaran {company.name} belum dapat disetujui. Alasan: {reason}. "
+            "Silakan hubungi dukungan AlatHub melalui kanal resmi untuk tindak lanjut.",
+            "/login",
+        )
         for member in company.users:
             member.is_active = False
         db.session.add(AuditLog(actor_user_id=current_user.id, event="COMPANY_REJECTED",
