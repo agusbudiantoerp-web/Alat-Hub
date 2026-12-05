@@ -8064,7 +8064,7 @@ def test_transactional_email_worker_applies_backoff_and_dead_letter_limit(
             assert retry_at <= before
 
 
-def test_pending_companies_cannot_mutate_existing_rfq_lifecycle(client, app):
+def test_pending_companies_can_exit_existing_rfq_lifecycle_but_not_negotiate(client, app):
     register(client, "buyer", "pending-rfq-owner@company.test", "PT Pending RFQ Owner")
     register(client, "supplier", "pending-rfq-supplier@company.test", "PT Pending RFQ Supplier")
     with app.app_context():
@@ -8088,9 +8088,21 @@ def test_pending_companies_cannot_mutate_existing_rfq_lifecycle(client, app):
             rfq_id=rfq.id, supplier_company_id=supplier.company_id,
             invited_by_user_id=buyer.id, status="invited",
         )
-        db.session.add_all([quote, invitation])
+        supplier_exit_rfq = RFQ(
+            buyer_company_id=buyer.company_id, title="RFQ supplier decline",
+            category="Excavator", description="Undangan yang dapat ditolak",
+            quantity=1, unit="unit", province="Kalimantan Timur", city="Balikpapan",
+        )
+        db.session.add_all([quote, invitation, supplier_exit_rfq])
+        db.session.flush()
+        supplier_exit_invitation = RFQInvitation(
+            rfq_id=supplier_exit_rfq.id, supplier_company_id=supplier.company_id,
+            invited_by_user_id=buyer.id, status="invited",
+        )
+        db.session.add(supplier_exit_invitation)
         db.session.commit()
         rfq_id, quote_id = rfq.id, quote.id
+        supplier_exit_rfq_id = supplier_exit_rfq.id
         buyer_company_id, supplier_company_id = buyer.company_id, supplier.company_id
 
     client.post("/login", data={
@@ -8102,13 +8114,18 @@ def test_pending_companies_cannot_mutate_existing_rfq_lifecycle(client, app):
         buyer_company.verification_status = "pending"
         db.session.commit()
 
-    assert client.post(f"/buyer/rfq/{rfq_id}/close").status_code == 409
-    assert client.post(
-        f"/buyer/rfq/{rfq_id}/invite/{supplier_company_id}/withdraw"
-    ).status_code == 409
+    # Commercial negotiation is gated, but declining/closing/withdrawing are
+    # safe exits that prevent new exposure on an already-open RFQ.
+    assert client.post(f"/buyer/quote/{quote_id}/decision", data={
+        "decision": "revision_requested",
+    }).status_code == 409
     assert client.post(f"/buyer/quote/{quote_id}/decision", data={
         "decision": "declined",
-    }).status_code == 409
+    }).status_code == 302
+    assert client.post(
+        f"/buyer/rfq/{rfq_id}/invite/{supplier_company_id}/withdraw"
+    ).status_code == 302
+    assert client.post(f"/buyer/rfq/{rfq_id}/close").status_code == 302
 
     client.post("/logout")
     client.post("/login", data={
@@ -8119,19 +8136,22 @@ def test_pending_companies_cannot_mutate_existing_rfq_lifecycle(client, app):
         supplier_company = db.session.get(Company, supplier_company_id)
         supplier_company.verification_status = "pending"
         db.session.commit()
-    assert client.post(f"/supplier/rfq/{rfq_id}/invitation/decline").status_code == 409
+    assert client.post(
+        f"/supplier/rfq/{supplier_exit_rfq_id}/invitation/decline"
+    ).status_code == 302
 
     with app.app_context():
-        assert db.session.get(RFQ, rfq_id).status == "open"
-        assert db.session.get(Quote, quote_id).status == "submitted"
-        invitation = RFQInvitation.query.filter_by(
-            rfq_id=rfq_id, supplier_company_id=supplier_company_id
-        ).one()
-        assert invitation.status == "invited"
-        assert AuditLog.query.filter(
+        assert db.session.get(RFQ, rfq_id).status == "closed"
+        assert db.session.get(Quote, quote_id).status == "declined"
+        assert db.session.get(RFQ, supplier_exit_rfq_id).status == "open"
+        invitations = RFQInvitation.query.filter(
+            RFQInvitation.supplier_company_id == supplier_company_id
+        ).order_by(RFQInvitation.rfq_id.asc()).all()
+        assert {row.status for row in invitations} == {"withdrawn", "declined"}
+        events = AuditLog.query.filter(
             AuditLog.event.in_((
                 "RFQ_CLOSED", "RFQ_INVITATION_WITHDRAWN",
                 "QUOTE_DECLINED", "RFQ_INVITATION_DECLINED",
-            )),
-            AuditLog.object_id == rfq_id,
-        ).count() == 0
+            ))
+        ).count()
+        assert events == 4
