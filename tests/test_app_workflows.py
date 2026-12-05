@@ -648,14 +648,7 @@ def test_suspended_buyer_company_cannot_award_existing_quote(client, app):
         rfq = RFQ(buyer_company_id=buyer.company_id, title="RFQ after buyer suspension",
             category="Excavator", description="Existing quote must not be awarded",
             quantity=1, unit="unit", province="Kalimantan Timur", city="Balikpapan")
-        db.session.add_all([supplier, rfq, buyer_notice_member])
-        db.session.flush()
-        supplier_notice_member = User(
-            email="refund-supplier-notify@company.test", role="supplier",
-            company_id=supplier.id, company_role="owner",
-        )
-        supplier_notice_member.set_password("correct-horse-battery-staple")
-        db.session.add(supplier_notice_member)
+        db.session.add_all([supplier, rfq])
         db.session.flush()
         quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.id,
             unit_price=1000000, lead_time="3 hari", valid_until=date.today()+timedelta(days=7))
@@ -3166,7 +3159,14 @@ def test_admin_can_record_bounded_audited_refund_only_for_verified_payment(clien
         rfq = RFQ(buyer_company_id=buyer.company_id, title="Refund test order",
             category="Spare Part", description="Refund workflow", quantity=1,
             unit="pcs", province="DKI Jakarta", city="Jakarta")
-        db.session.add_all([supplier, rfq])
+        db.session.add_all([supplier, rfq, buyer_notice_member])
+        db.session.flush()
+        supplier_notice_member = User(
+            email="refund-supplier-notify@company.test", role="supplier",
+            company_id=supplier.id, company_role="owner",
+        )
+        supplier_notice_member.set_password("correct-horse-battery-staple")
+        db.session.add(supplier_notice_member)
         db.session.flush()
         quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.id,
             unit_price=1000000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
