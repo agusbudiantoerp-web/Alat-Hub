@@ -8143,6 +8143,10 @@ def test_pending_companies_cannot_advance_order_status(client, app):
     assert buyer_client.post(
         f"/orders/{order_id}/status", data={"status": "completed"}
     ).status_code == 409
+    assert buyer_client.post(
+        f"/orders/{order_id}/updates",
+        data={"milestone": "acceptance", "description": "Persetujuan penerimaan barang."},
+    ).status_code == 409
 
     with app.app_context():
         assert db.session.get(Order, order_id).status == "in_progress"
