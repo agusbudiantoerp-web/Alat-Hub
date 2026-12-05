@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main, feature/rfq-site-visits]
+    branches: [main, feature/rfq-site-visits, integration/alathub-v1]
   workflow_dispatch:
 
 permissions:
