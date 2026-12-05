@@ -12,6 +12,42 @@ from services.payment_gateway import (
 )
 
 
+def patch_provider_opener(monkeypatch, fake_open):
+    class FakeOpener:
+        def open(self, request, timeout):
+            return fake_open(request, timeout)
+    monkeypatch.setattr("urllib.request.build_opener", lambda *handlers: FakeOpener())
+
+
+def test_provider_requests_never_follow_redirects():
+    from services.payment_gateway import _NoRedirectHandler
+    handler = _NoRedirectHandler()
+    assert handler.redirect_request(
+        None, None, 302, "Found", {}, "https://attacker.example/steal"
+    ) is None
+
+
+def test_provider_opener_installs_no_redirect_handler(monkeypatch):
+    from services.payment_gateway import _NoRedirectHandler, _open_provider_request
+
+    captured = {}
+
+    class FakeOpener:
+        def open(self, request, timeout):
+            return "provider-response"
+
+    def fake_build_opener(*handlers):
+        captured["handlers"] = handlers
+        return FakeOpener()
+
+    monkeypatch.setattr("urllib.request.build_opener", fake_build_opener)
+    result = _open_provider_request(object(), timeout=3)
+
+    assert result == "provider-response"
+    assert any(isinstance(handler, _NoRedirectHandler)
+               for handler in captured["handlers"])
+
+
 def test_idr_amount_requires_exact_positive_whole_rupiah():
     assert rupiah_integer(Decimal("1250000")) == 1250000
     for invalid in ("0", "-1", "10.50", "NaN", "1e100"):
@@ -35,7 +71,7 @@ def test_checkout_uses_server_auth_idempotency_and_validates_provider_url(monkey
         captured["body"] = json.loads(request.data)
         return Response()
 
-    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    patch_provider_opener(monkeypatch, fake_urlopen)
     result = create_snap_checkout(order_id="123", payment_id=8, amount=Decimal("99000"),
         item_name="Rental Excavator", customer_email="buyer@example.test",
         config={"MIDTRANS_SERVER_KEY":"secret-server-key", "MIDTRANS_MODE":"sandbox"})
@@ -52,7 +88,7 @@ def test_checkout_rejects_non_provider_redirect(monkeypatch):
         def __exit__(self, *args): return False
         def read(self, size):
             return b'{"token":"tok","redirect_url":"https://evil.example/phish"}'
-    monkeypatch.setattr("urllib.request.urlopen", lambda *a, **k: Response())
+    patch_provider_opener(monkeypatch, lambda *a, **k: Response())
     with pytest.raises(PaymentGatewayError, match="URL checkout"):
         create_snap_checkout(order_id="123", payment_id=1, amount=1000,
             item_name="test", customer_email="a@b.test",
@@ -73,7 +109,7 @@ def test_checkout_rejects_crlf_in_customer_email_before_network_call(monkeypatch
     def unexpected_network_call(*args, **kwargs):
         pytest.fail("Provider must not be called for an invalid customer email")
 
-    monkeypatch.setattr("urllib.request.urlopen", unexpected_network_call)
+    patch_provider_opener(monkeypatch, unexpected_network_call)
     for email in ("buyer@example.test\rInjected: x", "buyer@example.test\nInjected: x"):
         with pytest.raises(ValueError, match="Email pelanggan tidak valid"):
             create_snap_checkout(
@@ -134,7 +170,7 @@ def test_status_lookup_uses_api_host_and_auth_and_checks_order_id(monkeypatch):
         captured["url"] = request.full_url
         captured["auth"] = request.get_header("Authorization")
         return Response()
-    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    patch_provider_opener(monkeypatch, fake_urlopen)
     from services.payment_gateway import fetch_midtrans_status
     status = fetch_midtrans_status("AH-17-P4", config={"MIDTRANS_SERVER_KEY":"secret","MIDTRANS_MODE":"sandbox"})
     assert captured["url"] == "https://api.sandbox.midtrans.com/v2/AH-17-P4/status"
@@ -165,7 +201,7 @@ def test_checkout_rejects_wrong_environment_or_nonstandard_provider_url(monkeypa
         def __exit__(self, *args): return False
         def read(self, size):
             return json.dumps({"token": "tok", "redirect_url": redirect_url}).encode()
-    monkeypatch.setattr("urllib.request.urlopen", lambda *a, **k: Response())
+    patch_provider_opener(monkeypatch, lambda *a, **k: Response())
     with pytest.raises(PaymentGatewayError, match="URL checkout"):
         create_snap_checkout(
             order_id="123", payment_id=1, amount=1000, item_name="test",
@@ -180,7 +216,7 @@ def test_checkout_rejects_non_object_provider_response(monkeypatch):
         def __enter__(self): return self
         def __exit__(self, *args): return False
         def read(self, size): return b'["not-an-object"]'
-    monkeypatch.setattr("urllib.request.urlopen", lambda *a, **k: Response())
+    patch_provider_opener(monkeypatch, lambda *a, **k: Response())
     with pytest.raises(PaymentGatewayError, match="Respons checkout provider"):
         create_snap_checkout(
             order_id="123", payment_id=1, amount=1000, item_name="test",
