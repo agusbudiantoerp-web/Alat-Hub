@@ -8062,3 +8062,98 @@ def test_transactional_email_worker_applies_backoff_and_dead_letter_limit(
             assert retry_at <= before + timedelta(minutes=expected_delay_minutes + 1)
         else:
             assert retry_at <= before
+
+
+
+def test_pending_companies_cannot_advance_order_status(client, app):
+    register(client, "buyer", "pending-order-buyer@company.test", "PT Pending Order Buyer")
+    register(client, "supplier", "pending-order-supplier@company.test", "PT Pending Order Supplier")
+    with app.app_context():
+        buyer = User.query.filter_by(email="pending-order-buyer@company.test").one()
+        supplier = User.query.filter_by(email="pending-order-supplier@company.test").one()
+        buyer.company.verification_status = "verified"
+        supplier.company.verification_status = "verified"
+        rfq = RFQ(
+            buyer_company_id=buyer.company_id, title="Order status verification gate",
+            category="Excavator", description="Regression test", quantity=1, unit="unit",
+            province="Kalimantan Timur", city="Balikpapan",
+        )
+        db.session.add(rfq)
+        db.session.flush()
+        quote = Quote(
+            rfq_id=rfq.id, supplier_company_id=supplier.company_id,
+            unit_price=1500000, lead_time="3 hari",
+            valid_until=date.today() + timedelta(days=7),
+        )
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(
+            rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer.company_id, supplier_company_id=supplier.company_id,
+        )
+        db.session.add(order)
+        db.session.flush()
+        payment = PaymentRecord(
+            order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=1500000, transaction_reference="TRX-PENDING-ORDER-STATUS",
+            status="verified",
+        )
+        ledger = CommissionLedger(
+            order_id=order.id, supplier_company_id=supplier.company_id,
+            rate_bps=250, basis_amount=1500000, commission_amount=37500,
+            status="pending_completion",
+        )
+        db.session.add_all([payment, ledger])
+        db.session.commit()
+        order_id = order.id
+        buyer_company_id = buyer.company_id
+        supplier_company_id = supplier.company_id
+
+    supplier_client = app.test_client()
+    supplier_client.post("/login", data={
+        "email": "pending-order-supplier@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    with app.app_context():
+        supplier_company = db.session.get(Company, supplier_company_id)
+        supplier_company.verification_status = "pending"
+        db.session.commit()
+    assert supplier_client.post(
+        f"/orders/{order_id}/status", data={"status": "supplier_confirmed"}
+    ).status_code == 409
+    assert supplier_client.post(
+        f"/orders/{order_id}/updates",
+        data={"milestone": "mobilization", "description": "Persiapan mobilisasi unit."},
+    ).status_code == 409
+
+    with app.app_context():
+        supplier_company = db.session.get(Company, supplier_company_id)
+        supplier_company.verification_status = "verified"
+        order = db.session.get(Order, order_id)
+        order.status = "in_progress"
+        buyer_company = db.session.get(Company, buyer_company_id)
+        buyer_company.verification_status = "pending"
+        db.session.commit()
+
+    buyer_client = app.test_client()
+    buyer_client.post("/login", data={
+        "email": "pending-order-buyer@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    assert buyer_client.post(
+        f"/orders/{order_id}/status", data={"status": "completed"}
+    ).status_code == 409
+    assert buyer_client.post(
+        f"/orders/{order_id}/updates",
+        data={"milestone": "acceptance", "description": "Persetujuan penerimaan barang."},
+    ).status_code == 409
+
+    with app.app_context():
+        assert db.session.get(Order, order_id).status == "in_progress"
+        assert OrderUpdate.query.filter_by(order_id=order_id).count() == 0
+        assert db.session.query(CommissionLedger).filter_by(
+            order_id=order_id
+        ).one().status == "pending_completion"
+        assert AuditLog.query.filter_by(
+            event="ORDER_STATUS_CHANGED", object_id=order_id
+        ).count() == 0
