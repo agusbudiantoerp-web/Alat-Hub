@@ -1823,6 +1823,20 @@ def test_order_documents_are_private_and_participant_scoped(client, app, tmp_pat
     assert download.headers.get("X-Frame-Options") == "DENY"
     assert download.headers.get("Content-Disposition", "").startswith("attachment;")
 
+    # Revoking supplier verification must revoke access to private order documents.
+    with app.app_context():
+        supplier = User.query.filter_by(email="docs-supplier@company.test").one()
+        supplier.company.verification_status = "pending"
+        db.session.commit()
+    assert supplier_client.get(
+        f"/orders/{order_id}/documents/{document_id}"
+    ).status_code == 404
+    revoked_upload = supplier_client.post(f"/orders/{order_id}/documents", data={
+        "document_type": "Dokumen setelah pencabutan",
+        "document": (BytesIO(b"%PDF-1.7 revoked"), "revoked.pdf"),
+    }, content_type="multipart/form-data")
+    assert revoked_upload.status_code == 404
+
     # The private object store is not part of the SQL transaction. A failed
     # metadata commit must roll back the row and remove the newly written object.
     def fail_document_commit():
