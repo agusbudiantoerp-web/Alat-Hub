@@ -8093,6 +8093,15 @@ def test_order_invoice_rejects_cross_tenant_quote_links(app):
         db.session.add(order)
         db.session.flush()
         order_id = order.id
+        # A legacy commission ledger must not bypass the tenant relationship check.
+        db.session.add(CommissionLedger(
+            order_id=order.id, supplier_company_id=other_supplier.id,
+            rate_bps=500, basis_amount=100000, commission_amount=500,
+            status="pending_completion",
+        ))
+        db.session.flush()
+        assert app_module.ensure_commission_snapshot(order) is None
+        assert CommissionLedger.query.filter_by(order_id=order.id).count() == 1
         # Simulate a legacy invoice snapshot that predates the tenant guard.
         db.session.add(OrderInvoice(
             order_id=order.id, invoice_number="AH-LEGACY-CROSS-TENANT",
