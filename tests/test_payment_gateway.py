@@ -12,6 +12,21 @@ from services.payment_gateway import (
 )
 
 
+def patch_provider_opener(monkeypatch, fake_open):
+    class FakeOpener:
+        def open(self, request, timeout):
+            return fake_open(request, timeout)
+    monkeypatch.setattr("urllib.request.build_opener", lambda *handlers: FakeOpener())
+
+
+def test_provider_requests_never_follow_redirects():
+    from services.payment_gateway import _NoRedirectHandler
+    handler = _NoRedirectHandler()
+    assert handler.redirect_request(
+        None, None, 302, "Found", {}, "https://attacker.example/steal"
+    ) is None
+
+
 def test_idr_amount_requires_exact_positive_whole_rupiah():
     assert rupiah_integer(Decimal("1250000")) == 1250000
     for invalid in ("0", "-1", "10.50", "NaN", "1e100"):
@@ -35,7 +50,7 @@ def test_checkout_uses_server_auth_idempotency_and_validates_provider_url(monkey
         captured["body"] = json.loads(request.data)
         return Response()
 
-    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    patch_provider_opener(monkeypatch, fake_urlopen)
     result = create_snap_checkout(order_id="123", payment_id=8, amount=Decimal("99000"),
         item_name="Rental Excavator", customer_email="buyer@example.test",
         config={"MIDTRANS_SERVER_KEY":"secret-server-key", "MIDTRANS_MODE":"sandbox"})
@@ -52,7 +67,7 @@ def test_checkout_rejects_non_provider_redirect(monkeypatch):
         def __exit__(self, *args): return False
         def read(self, size):
             return b'{"token":"tok","redirect_url":"https://evil.example/phish"}'
-    monkeypatch.setattr("urllib.request.urlopen", lambda *a, **k: Response())
+    patch_provider_opener(monkeypatch, lambda *a, **k: Response())
     with pytest.raises(PaymentGatewayError, match="URL checkout"):
         create_snap_checkout(order_id="123", payment_id=1, amount=1000,
             item_name="test", customer_email="a@b.test",
@@ -73,7 +88,7 @@ def test_checkout_rejects_crlf_in_customer_email_before_network_call(monkeypatch
     def unexpected_network_call(*args, **kwargs):
         pytest.fail("Provider must not be called for an invalid customer email")
 
-    monkeypatch.setattr("urllib.request.urlopen", unexpected_network_call)
+    patch_provider_opener(monkeypatch, unexpected_network_call)
     for email in ("buyer@example.test\rInjected: x", "buyer@example.test\nInjected: x"):
         with pytest.raises(ValueError, match="Email pelanggan tidak valid"):
             create_snap_checkout(
