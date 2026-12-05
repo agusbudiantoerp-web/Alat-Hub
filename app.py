@@ -817,12 +817,23 @@ def quote_items_subtotal(quote):
 
 
 def ensure_commission_snapshot(order, actor_user_id=None):
-    existing = CommissionLedger.query.filter_by(order_id=order.id).first()
-    if existing:
-        return existing
     quote = db.session.get(Quote, order.quote_id)
     if quote is None:
         return None
+    rfq = quote.rfq
+    # Financial snapshots must never combine an order with another tenant's
+    # RFQ or supplier quote, including when a legacy ledger already exists.
+    if (quote.rfq_id != order.rfq_id
+            or rfq.buyer_company_id != order.buyer_company_id
+            or quote.supplier_company_id != order.supplier_company_id):
+        return None
+    existing = CommissionLedger.query.filter_by(order_id=order.id).first()
+    if existing:
+        # Legacy ledgers are tenant-scoped data too; do not return one that
+        # points at a different supplier than the validated order/quote.
+        if existing.supplier_company_id != order.supplier_company_id:
+            return None
+        return existing
     basis = quote_items_subtotal(quote)
     bps = current_commission_bps()
     amount = (basis * Decimal(bps) / Decimal(10000)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
@@ -838,13 +849,20 @@ def ensure_commission_snapshot(order, actor_user_id=None):
 
 
 def ensure_order_invoice(order, actor_user_id=None):
-    invoice = OrderInvoice.query.filter_by(order_id=order.id).first()
-    if invoice:
-        return invoice
     quote = db.session.get(Quote, order.quote_id)
     if quote is None:
         return None
     rfq = quote.rfq
+    # Validate the live order/quote tenant relationship before returning even
+    # a previously persisted snapshot. Legacy/corrupt links must never expose
+    # commercial data through the invoice route or payment workflows.
+    if (quote.rfq_id != order.rfq_id
+            or rfq.buyer_company_id != order.buyer_company_id
+            or quote.supplier_company_id != order.supplier_company_id):
+        return None
+    invoice = OrderInvoice.query.filter_by(order_id=order.id).first()
+    if invoice:
+        return invoice
     subtotal = quote_items_subtotal(quote)
     invoice = OrderInvoice(order_id=order.id,
         invoice_number=f"AH-PRO-{datetime.now(timezone.utc):%Y%m%d}-{order.id:06d}",

@@ -8062,3 +8062,87 @@ def test_transactional_email_worker_applies_backoff_and_dead_letter_limit(
             assert retry_at <= before + timedelta(minutes=expected_delay_minutes + 1)
         else:
             assert retry_at <= before
+
+
+def test_order_invoice_rejects_cross_tenant_quote_links(app):
+    buyer_company = Company(name="PT Invoice Buyer", province="DKI Jakarta", city="Jakarta",
+        verification_status="verified")
+    supplier_company = Company(name="PT Invoice Supplier", province="DKI Jakarta", city="Jakarta",
+        verification_status="verified")
+    other_buyer = Company(name="PT Other Invoice Buyer", province="Jawa Barat", city="Bandung")
+    other_supplier = Company(name="PT Other Invoice Supplier", province="Jawa Barat", city="Bandung")
+    buyer = User(email="invoice-tenant-buyer@company.test", role="buyer", company=buyer_company)
+    buyer.set_password("correct-horse-battery-staple")
+    with app.app_context():
+        db.session.add_all([buyer_company, supplier_company, other_buyer, other_supplier, buyer])
+        db.session.flush()
+        order_rfq = RFQ(buyer_company_id=buyer_company.id, title="Order tenant RFQ",
+            category="Spare Part", description="RFQ milik buyer order", quantity=1,
+            unit="unit", province="DKI Jakarta", city="Jakarta")
+        quote_rfq = RFQ(buyer_company_id=other_buyer.id, title="Other tenant RFQ",
+            category="Spare Part", description="RFQ milik tenant lain", quantity=1,
+            unit="unit", province="Jawa Barat", city="Bandung")
+        db.session.add_all([order_rfq, quote_rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=quote_rfq.id, supplier_company_id=other_supplier.id,
+            unit_price=100000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=order_rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer_company.id, supplier_company_id=supplier_company.id)
+        db.session.add(order)
+        db.session.flush()
+        order_id = order.id
+        # A legacy commission ledger must not bypass the tenant relationship check.
+        db.session.add(CommissionLedger(
+            order_id=order.id, supplier_company_id=other_supplier.id,
+            rate_bps=500, basis_amount=100000, commission_amount=500,
+            status="pending_completion",
+        ))
+        db.session.flush()
+        assert app_module.ensure_commission_snapshot(order) is None
+        assert CommissionLedger.query.filter_by(order_id=order.id).count() == 1
+
+        # Even with a valid order/quote relationship, a legacy ledger linked
+        # to a different supplier must not be returned to the caller.
+        valid_rfq = RFQ(buyer_company_id=buyer_company.id, title="Valid tenant RFQ",
+            category="Spare Part", description="RFQ valid untuk order", quantity=1,
+            unit="unit", province="DKI Jakarta", city="Jakarta")
+        db.session.add(valid_rfq)
+        db.session.flush()
+        valid_quote = Quote(rfq_id=valid_rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=200000, lead_time="3 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(valid_quote)
+        db.session.flush()
+        valid_order = Order(rfq_id=valid_rfq.id, quote_id=valid_quote.id,
+            buyer_company_id=buyer_company.id, supplier_company_id=supplier_company.id)
+        db.session.add(valid_order)
+        db.session.flush()
+        db.session.add(CommissionLedger(
+            order_id=valid_order.id, supplier_company_id=other_supplier.id,
+            rate_bps=500, basis_amount=200000, commission_amount=1000,
+            status="pending_completion",
+        ))
+        db.session.flush()
+        assert app_module.ensure_commission_snapshot(valid_order) is None
+        assert CommissionLedger.query.filter_by(order_id=valid_order.id).one().supplier_company_id == other_supplier.id
+
+        # Simulate a legacy invoice snapshot that predates the tenant guard.
+        db.session.add(OrderInvoice(
+            order_id=order.id, invoice_number="AH-LEGACY-CROSS-TENANT",
+            buyer_name="PT Other Invoice Buyer", supplier_name="PT Other Invoice Supplier",
+            description="Snapshot from mismatched quote", quantity=1, unit="unit",
+            unit_price=100000, subtotal=100000, total_amount=100000,
+        ))
+        db.session.commit()
+
+    buyer_client = app.test_client()
+    login = buyer_client.post("/login", data={
+        "email": "invoice-tenant-buyer@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    assert login.status_code == 302
+    response = buyer_client.get(f"/orders/{order_id}/invoice")
+    assert response.status_code == 404
+    with app.app_context():
+        assert OrderInvoice.query.filter_by(order_id=order_id).count() == 1
