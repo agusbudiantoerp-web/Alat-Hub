@@ -41,7 +41,7 @@ def test_transactional_email_falls_back_when_message_contains_contact_details():
             status="pending",
         ).one()
         assert "0812-3456-7890" not in notice.body
-        assert "Pembaruan transaksi AlatHub" in notice.body
+        assert notice.subject == "Pembaruan transaksi AlatHub"
         assert "Silakan masuk ke AlatHub" in notice.body
         db.session.remove()
         db.drop_all()
