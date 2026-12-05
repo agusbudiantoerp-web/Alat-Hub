@@ -5669,6 +5669,12 @@ def create_app(test_config=None):
             abort(409, description="Hanya perusahaan berstatus menunggu verifikasi yang dapat diverifikasi.")
         company.verification_status = "verified"
         db.session.add(AuditLog(actor_user_id=current_user.id, event="COMPANY_VERIFIED", object_type="company", object_id=company.id))
+        notify_company(
+            company.id,
+            "Perusahaan berhasil diverifikasi",
+            "Verifikasi perusahaan telah disetujui. Anda kini dapat menggunakan fitur marketplace sesuai peran dan ketentuan AlatHub.",
+            url_for("dashboard"),
+        )
         db.session.commit()
         return redirect(url_for("admin_dashboard"))
 
