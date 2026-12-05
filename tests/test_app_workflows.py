@@ -8102,6 +8102,31 @@ def test_order_invoice_rejects_cross_tenant_quote_links(app):
         db.session.flush()
         assert app_module.ensure_commission_snapshot(order) is None
         assert CommissionLedger.query.filter_by(order_id=order.id).count() == 1
+
+        # Even with a valid order/quote relationship, a legacy ledger linked
+        # to a different supplier must not be returned to the caller.
+        valid_rfq = RFQ(buyer_company_id=buyer_company.id, title="Valid tenant RFQ",
+            category="Spare Part", description="RFQ valid untuk order", quantity=1,
+            unit="unit", province="DKI Jakarta", city="Jakarta")
+        db.session.add(valid_rfq)
+        db.session.flush()
+        valid_quote = Quote(rfq_id=valid_rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=200000, lead_time="3 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(valid_quote)
+        db.session.flush()
+        valid_order = Order(rfq_id=valid_rfq.id, quote_id=valid_quote.id,
+            buyer_company_id=buyer_company.id, supplier_company_id=supplier_company.id)
+        db.session.add(valid_order)
+        db.session.flush()
+        db.session.add(CommissionLedger(
+            order_id=valid_order.id, supplier_company_id=other_supplier.id,
+            rate_bps=500, basis_amount=200000, commission_amount=1000,
+            status="pending_completion",
+        ))
+        db.session.flush()
+        assert app_module.ensure_commission_snapshot(valid_order) is None
+        assert CommissionLedger.query.filter_by(order_id=valid_order.id).one().supplier_company_id == other_supplier.id
+
         # Simulate a legacy invoice snapshot that predates the tenant guard.
         db.session.add(OrderInvoice(
             order_id=order.id, invoice_number="AH-LEGACY-CROSS-TENANT",
