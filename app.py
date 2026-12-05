@@ -2847,14 +2847,28 @@ def create_app(test_config=None):
         db.session.add(AuditLog(actor_user_id=current_user.id, event="RFQ_CLOSED",
             object_type="rfq", object_id=rfq.id, details="Buyer menutup RFQ; penawaran baru dihentikan dan undangan yang belum dijawab dikedaluwarsakan."))
         supplier_ids = {quote.supplier_company_id for quote in rfq.quotes}
+        dashboard_path = url_for("dashboard")
         for supplier_id in supplier_ids:
-            notify_company(supplier_id, "RFQ ditutup",
-                f"Buyer telah menutup RFQ: {rfq.title}. Penawaran baru tidak lagi diterima.",
-                url_for("dashboard"))
+            close_message = (
+                f"Buyer telah menutup RFQ: {rfq.title}. Penawaran baru tidak lagi "
+                "diterima. Anda dapat memeriksa riwayat RFQ melalui dashboard AlatHub."
+            )
+            notify_company(supplier_id, "RFQ ditutup", close_message, dashboard_path)
+            enqueue_company_email(
+                supplier_id, f"rfq-closed:{rfq.id}",
+                "RFQ ditutup oleh buyer · AlatHub", close_message, dashboard_path,
+            )
         for supplier_id in set(pending_invitation_ids) - supplier_ids:
+            expired_message = (
+                f"RFQ {rfq.title} telah ditutup oleh buyer. Undangan yang belum "
+                "dijawab otomatis kedaluwarsa dan tidak perlu ditindaklanjuti."
+            )
             notify_company(supplier_id, "Undangan RFQ kedaluwarsa",
-                "RFQ telah ditutup oleh buyer. Undangan yang belum dijawab otomatis kedaluwarsa.",
-                url_for("dashboard"))
+                expired_message, dashboard_path)
+            enqueue_company_email(
+                supplier_id, f"rfq-invitation-expired:{rfq.id}",
+                "Undangan RFQ kedaluwarsa · AlatHub", expired_message, dashboard_path,
+            )
         db.session.commit()
         flash("RFQ berhasil ditutup. Supplier tidak dapat mengirim penawaran baru.")
         return redirect(url_for("buyer_rfq", rfq_id=rfq.id))
