@@ -5521,6 +5521,14 @@ def test_midtrans_webhook_reconciles_settlement_and_is_idempotent(client, app, m
         assert expired.status == "rejected"
         assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 1
 
+    # The order may be cancelled after an expiry notification but before a
+    # delayed settlement arrives. Real funds must be recorded without reopening
+    # the cancelled order or telling either counterparty that fulfilment can start.
+    with app.app_context():
+        cancelled_order = db.session.get(Order, order_id)
+        cancelled_order.status = "cancelled"
+        db.session.commit()
+
     # Provider's canonical status can later reconcile to settlement. A prior
     # terminal notification must not permanently block confirmed funds.
     canonical.update({"status_code": "200", "transaction_status": "settlement"})
@@ -5532,6 +5540,19 @@ def test_midtrans_webhook_reconciles_settlement_and_is_idempotent(client, app, m
         paid = db.session.get(PaymentRecord, payment_id)
         assert paid.status == "verified"
         assert paid.paid_at is not None
+        assert db.session.get(Order, order_id).status == "cancelled"
+        late_event = PaymentGatewayEvent.query.filter_by(
+            payment_id=payment_id, processing_result="paid_after_cancelled_order"
+        ).one()
+        assert late_event.provider_status == "settlement"
+        admin_notice = Notification.query.filter_by(
+            title="Dana diterima setelah order dibatalkan"
+        ).one()
+        assert admin_notice.recipient_user_id == User.query.filter_by(role="admin").one().id
+        admin_email = EmailOutbox.query.filter(
+            EmailOutbox.subject.like("%rekonsiliasi pembayaran%")
+        ).one()
+        assert "Order tetap dibatalkan" in admin_email.body
         assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 2
 
     duplicate = client.post("/payments/midtrans/notification", json=settled_notification)
