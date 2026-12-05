@@ -1,4 +1,5 @@
 from sqlalchemy.exc import IntegrityError
+import hashlib
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 from decimal import Decimal
