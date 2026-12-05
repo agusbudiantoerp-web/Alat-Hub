@@ -5186,7 +5186,7 @@ def create_app(test_config=None):
                 supplier_company = Company.query.filter_by(
                     id=order.supplier_company_id
                 ).with_for_update().populate_existing().first()
-                if supplier_company is None or supplier_company.verification_status != "verified":
+                if supplier_company is None or supplier_company.verification_status == "suspended":
                     abort(404)
             require_company_role("owner", "admin", "procurement", "finance", "staff")
         if dispute.status not in ("open", "under_review"):
