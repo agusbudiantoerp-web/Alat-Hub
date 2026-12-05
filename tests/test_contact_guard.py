@@ -118,3 +118,28 @@ def test_contact_guard_keeps_ordinary_percent_and_html_text():
     result = scan_contact_text(message)
     assert result.blocked is False
     assert result.masked_text == message
+
+
+@pytest.mark.parametrize("message", [
+    "Refund tercatat sebesar Rp 400000.00 untuk order AlatHub.",
+    "Pembayaran sebesar IDR 1,250,000.00 sudah diverifikasi.",
+    "Refund sebesar Rp 400.000,00 telah dicatat.",
+])
+def test_currency_amounts_are_not_mistaken_for_contact_numbers(message):
+    result = scan_contact_text(message)
+    assert result.blocked is False
+    assert result.masked_text == message
+
+
+def test_currency_amount_exemption_does_not_hide_a_real_phone_number():
+    result = scan_contact_text(
+        "Refund sebesar Rp 400000.00. Hubungi 0812-3456-7890 untuk koordinasi."
+    )
+    assert result.blocked is True
+    assert "phone" in result.categories
+
+
+def test_currency_prefix_does_not_exempt_phone_number_without_decimal_amount():
+    result = scan_contact_text("Kontak supplier: Rp 081234567890")
+    assert result.blocked is True
+    assert "phone" in result.categories

@@ -1928,6 +1928,9 @@ def test_buyer_payment_submission_and_admin_manual_review(client, app):
         buyer = User.query.filter_by(email="pay-buyer@company.test").one()
         supplier_company = Company(name="PT Payment Supplier", province="Kalimantan Timur",
             city="Balikpapan", verification_status="verified")
+        supplier_member = User(email="payment-supplier@company.test", role="supplier",
+            company=supplier_company)
+        supplier_member.set_password("correct-horse-battery-staple")
         rfq = RFQ(buyer_company_id=buyer.company_id, title="Rental dump truck",
             category="Dump Truck", description="Rental armada", quantity=2, unit="unit",
             province="Kalimantan Timur", city="Balikpapan")
@@ -2018,6 +2021,16 @@ def test_buyer_payment_submission_and_admin_manual_review(client, app):
         assert payment.reviewed_by_user_id is not None
         assert AuditLog.query.filter_by(event="PAYMENT_VERIFIED",
             object_type="order", object_id=order_id).count() == 1
+        buyer_payment_email = EmailOutbox.query.filter_by(
+            recipient_email="pay-buyer@company.test"
+        ).filter(EmailOutbox.subject.like("Hasil verifikasi%")).one()
+        supplier_payment_email = EmailOutbox.query.filter_by(
+            recipient_email="payment-supplier@company.test"
+        ).filter(EmailOutbox.subject.like("Hasil verifikasi%")).one()
+        assert buyer_payment_email.status == supplier_payment_email.status == "pending"
+        assert "verified" in buyer_payment_email.body
+        assert "Catatan admin:" in buyer_payment_email.body
+        assert "Catatan admin:" not in supplier_payment_email.body
         order = db.session.get(Order, order_id)
         order.status = "completed"
         db.session.commit()
@@ -3137,12 +3150,25 @@ def test_admin_can_record_bounded_audited_refund_only_for_verified_payment(clien
     register(client, "buyer", "refund-buyer@company.test", "PT Refund Buyer")
     with app.app_context():
         buyer = User.query.filter_by(email="refund-buyer@company.test").one()
+        # Explicit active company members make the email fan-out expectation deterministic.
+        buyer_notice_member = User(
+            email="refund-buyer-notify@company.test", role="buyer",
+            company_id=buyer.company_id, company_role="finance",
+        )
+        buyer_notice_member.set_password("correct-horse-battery-staple")
         supplier = Company(name="PT Refund Supplier", province="DKI Jakarta",
             city="Jakarta", verification_status="verified")
         rfq = RFQ(buyer_company_id=buyer.company_id, title="Refund test order",
             category="Spare Part", description="Refund workflow", quantity=1,
             unit="pcs", province="DKI Jakarta", city="Jakarta")
-        db.session.add_all([supplier, rfq])
+        db.session.add_all([supplier, rfq, buyer_notice_member])
+        db.session.flush()
+        supplier_notice_member = User(
+            email="refund-supplier-notify@company.test", role="supplier",
+            company_id=supplier.id, company_role="owner",
+        )
+        supplier_notice_member.set_password("correct-horse-battery-staple")
+        db.session.add(supplier_notice_member)
         db.session.flush()
         quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.id,
             unit_price=1000000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
@@ -3211,6 +3237,21 @@ def test_admin_can_record_bounded_audited_refund_only_for_verified_payment(clien
         assert db.session.get(Order, order_id).status == "cancelled"
         assert AuditLog.query.filter_by(event="PAYMENT_REFUND_RECORDED",
             object_type="order", object_id=order_id).count() == 2
+        buyer_refund_emails = EmailOutbox.query.filter_by(
+            recipient_email="refund-buyer-notify@company.test"
+        ).filter(EmailOutbox.subject.like("Refund pembayaran%")).all()
+        supplier_refund_emails = EmailOutbox.query.filter_by(
+            recipient_email="refund-supplier-notify@company.test"
+        ).filter(EmailOutbox.subject.like("Refund pembayaran%")).all()
+        assert len(buyer_refund_emails) == 2
+        assert all(row.status == "pending" for row in buyer_refund_emails)
+        assert any("REFUND-PART-1" in row.body for row in buyer_refund_emails)
+        assert any("REFUND-PART-2" in row.body for row in buyer_refund_emails)
+        assert any("Pengembalian sebagian telah ditransfer" in row.body for row in buyer_refund_emails)
+        assert len(supplier_refund_emails) == 2
+        assert all(row.status == "pending" for row in supplier_refund_emails)
+        assert all("REFUND-PART-" not in row.body for row in supplier_refund_emails)
+        assert all("Pengembalian sebagian telah ditransfer" not in row.body for row in supplier_refund_emails)
 
     order_page = client.get(f"/orders/{order_id}")
     assert order_page.status_code == 200
@@ -3352,6 +3393,11 @@ def test_order_delivery_and_buyer_goods_receipt_are_tracked(client, app):
         delivery = OrderDelivery.query.filter_by(order_id=order_id).one()
         delivery_id = delivery.id
         assert delivery.status == "prepared"
+        prepared_email = EmailOutbox.query.filter_by(
+            recipient_email="delivery-buyer@company.test"
+        ).one()
+        assert prepared_email.status == "pending"
+        assert "Pengiriman order disiapkan" in prepared_email.subject
 
     rejected_details = supplier_client.post(
         f"/orders/{order_id}/deliveries/{delivery_id}/details",
@@ -3472,6 +3518,12 @@ def test_order_delivery_and_buyer_goods_receipt_are_tracked(client, app):
             email="delivery-buyer@company.test").one().company_id
         assert OrderDeliveryEvent.query.filter_by(delivery_id=delivery_id).count() == 6
         assert OrderDelivery.query.filter_by(id=delivery_id).one().status == "delivered"
+        receipt_email = EmailOutbox.query.filter_by(
+            recipient_email="delivery-supplier@company.test"
+        ).one()
+        assert receipt_email.status == "pending"
+        assert "Hasil penerimaan barang" in receipt_email.subject
+        assert "diterima dan sesuai spesifikasi" in receipt_email.body
 
     duplicate = client.post(
         f"/orders/{order_id}/deliveries/{delivery_id}/receipt",
