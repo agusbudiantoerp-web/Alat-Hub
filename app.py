@@ -5675,6 +5675,13 @@ def create_app(test_config=None):
             "Verifikasi perusahaan telah disetujui. Anda kini dapat menggunakan fitur marketplace sesuai peran dan ketentuan AlatHub.",
             url_for("dashboard"),
         )
+        enqueue_company_email(
+            company.id,
+            f"company-verified:{company.id}",
+            "Perusahaan berhasil diverifikasi · AlatHub",
+            "Verifikasi perusahaan telah disetujui. Anda kini dapat menggunakan fitur marketplace sesuai peran dan ketentuan AlatHub.",
+            url_for("dashboard"),
+        )
         db.session.commit()
         return redirect(url_for("admin_dashboard"))
 
