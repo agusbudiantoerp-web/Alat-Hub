@@ -1808,6 +1808,12 @@ def test_order_documents_are_private_and_participant_scoped(client, app, tmp_pat
         assert (tmp_path / "private-order-files" / doc.storage_name).is_file()
         assert AuditLog.query.filter_by(event="ORDER_DOCUMENT_UPLOADED",
             object_type="order", object_id=order_id).count() == 1
+        document_notice = EmailOutbox.query.filter_by(
+            recipient_email="docs-supplier@company.test", status="pending"
+        ).one()
+        assert "Dokumen baru" in document_notice.subject
+        assert "Surat jalan" in document_notice.body
+        assert f"/orders/{order_id}" in document_notice.body
 
     supplier_client = app.test_client()
     supplier_client.post("/login", data={
@@ -3546,6 +3552,11 @@ def test_warranty_claim_requires_buyer_supplier_workflow_and_records_history(cli
         claim = WarrantyClaim.query.filter_by(order_id=order_id).one()
         claim_id = claim.id
         assert claim.status == "open"
+        warranty_notice = EmailOutbox.query.filter_by(
+            recipient_email="warranty-supplier@company.test", status="pending"
+        ).one()
+        assert "Klaim garansi baru" in warranty_notice.subject
+        assert f"/orders/{order_id}/warranty" in warranty_notice.body
 
     supplier_finance_client = app.test_client()
     supplier_finance_client.post("/login", data={
@@ -3576,6 +3587,12 @@ def test_warranty_claim_requires_buyer_supplier_workflow_and_records_history(cli
         "status": "approved", "resolution": "Klaim disetujui; penggantian seal disiapkan.",
     })
     assert approved.status_code == 302
+    with app.app_context():
+        buyer_notice = EmailOutbox.query.filter_by(
+            recipient_email="warranty-buyer@company.test", status="pending"
+        ).filter(EmailOutbox.subject.like("Pembaruan klaim%")).one()
+        assert "under_review menjadi approved" in buyer_notice.body
+        assert "penggantian seal disiapkan" in buyer_notice.body
 
     staff_client = app.test_client()
     staff_client.post("/login", data={
@@ -3605,6 +3622,11 @@ def test_warranty_claim_requires_buyer_supplier_workflow_and_records_history(cli
         assert claim.resolved_by_user_id == User.query.filter_by(
             email="warranty-buyer@company.test").one().id
         assert WarrantyClaimEvent.query.filter_by(claim_id=claim_id).count() == 4
+        supplier_notice = EmailOutbox.query.filter_by(
+            recipient_email="warranty-supplier@company.test", status="pending"
+        ).filter(EmailOutbox.subject.like("Pembaruan klaim%")).all()
+        assert any("approved menjadi resolved" in row.body for row in supplier_notice)
+        assert any("Buyer mengonfirmasi penggantian seal" in row.body for row in supplier_notice)
 
 
 def test_registration_rejects_city_longer_than_database_limit(client, app):
