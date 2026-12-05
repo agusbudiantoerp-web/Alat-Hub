@@ -1264,6 +1264,15 @@ def test_admin_can_suspend_and_restore_supplier_company(client, app):
         assert supplier.company.verification_status == "suspended"
         event = AuditLog.query.filter_by(event="COMPANY_SUSPENDED", object_id=company_id).one()
         assert event.details == "Dokumen legal tidak valid"
+        queued = EmailOutbox.query.filter(
+            EmailOutbox.idempotency_key == __import__("hashlib").sha256(
+                f"company-suspended:{company_id}:{supplier.id}".encode("utf-8")
+            ).hexdigest()
+        ).one()
+        assert queued.recipient_email == "suspend@company.test"
+        assert queued.subject == "Akses perusahaan ditangguhkan · AlatHub"
+        assert "Dokumen legal tidak valid" in queued.body
+        assert queued.status == "pending"
     # Existing supplier session must be forced out after suspension.
     blocked_session = client.get("/dashboard")
     assert blocked_session.status_code == 302
