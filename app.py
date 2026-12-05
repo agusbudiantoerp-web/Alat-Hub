@@ -273,8 +273,12 @@ def _enqueue_email_once(idempotency_key, recipient_email, subject, body):
 
 def enqueue_company_email(company_id, event_key, subject, message, target_path):
     """Enqueue one idempotent transactional email per active company member."""
-    if not target_path.startswith("/") or target_path.startswith("//"):
-        raise ValueError("Transactional email target must be an internal path.")
+    if (not isinstance(target_path, str)
+            or not target_path.startswith("/")
+            or target_path.startswith("//")
+            or "\\" in target_path
+            or any(ord(char) < 32 or ord(char) == 127 for char in target_path)):
+        raise ValueError("Transactional email target must be a safe internal path.")
     try:
         safe_subject = require_platform_safe_text(str(subject or "").strip())
         safe_message = require_platform_safe_text(str(message or "").strip())
@@ -291,8 +295,12 @@ def enqueue_company_email(company_id, event_key, subject, message, target_path):
 
 def enqueue_admin_email(event_key, subject, message, target_path):
     """Queue operational alerts to active platform administrators."""
-    if not target_path.startswith("/") or target_path.startswith("//"):
-        raise ValueError("Transactional email target must be an internal path.")
+    if (not isinstance(target_path, str)
+            or not target_path.startswith("/")
+            or target_path.startswith("//")
+            or "\\" in target_path
+            or any(ord(char) < 32 or ord(char) == 127 for char in target_path)):
+        raise ValueError("Transactional email target must be a safe internal path.")
     try:
         safe_subject = require_platform_safe_text(str(subject or "").strip())
         safe_message = require_platform_safe_text(str(message or "").strip())
