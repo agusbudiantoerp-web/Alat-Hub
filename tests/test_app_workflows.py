@@ -3402,6 +3402,34 @@ def test_order_delivery_and_buyer_goods_receipt_are_tracked(client, app):
         assert "pengganti" in update_event.note.lower()
         assert AuditLog.query.filter_by(
             event="ORDER_DELIVERY_DETAILS_UPDATED", object_id=order_id).count() == 1
+        supplier_company_id = delivery.supplier_company_id if hasattr(delivery, "supplier_company_id") else Order.query.filter_by(id=order_id).one().supplier_company_id
+        supplier_company = db.session.get(Company, supplier_company_id)
+        supplier_company.verification_status = "pending"
+        db.session.commit()
+
+    revoked_details = supplier_client.post(
+        f"/orders/{order_id}/deliveries/{delivery_id}/details",
+        data={"carrier": "Armada Supplier Revoked", "tracking_reference": "SJ-REVOKED",
+            "estimated_arrival": "", "note": "Perubahan setelah verifikasi dicabut."},
+    )
+    assert revoked_details.status_code == 404
+    revoked_status = supplier_client.post(
+        f"/orders/{order_id}/deliveries/{delivery_id}/status",
+        data={"status": "in_transit", "note": "Berangkat setelah verifikasi dicabut."},
+    )
+    assert revoked_status.status_code == 404
+    revoked_create = supplier_client.post(
+        f"/orders/{order_id}/deliveries",
+        data={"carrier": "Armada saat verifikasi dicabut", "tracking_reference": "SJ-REVOKED"},
+    )
+    assert revoked_create.status_code == 404
+    with app.app_context():
+        supplier_company = db.session.get(Company, supplier_company_id)
+        supplier_company.verification_status = "verified"
+        db.session.commit()
+        delivery = OrderDelivery.query.filter_by(id=delivery_id).one()
+        assert delivery.carrier == "Armada Supplier Regional"
+        assert delivery.status == "prepared"
 
     # A prepared shipment may be recorded before payment, but physical
     # dispatch must wait for admin verification of the buyer's funds.

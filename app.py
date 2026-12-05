@@ -3784,6 +3784,11 @@ def create_app(test_config=None):
         order = Order.query.filter_by(id=order_id).with_for_update().populate_existing().first_or_404()
         if current_user.company_id != order.supplier_company_id:
             abort(404)
+        supplier_company = Company.query.filter_by(
+            id=order.supplier_company_id
+        ).with_for_update().populate_existing().first_or_404()
+        if supplier_company.verification_status != "verified":
+            abort(404)
         if order.status not in ("supplier_confirmed", "in_progress"):
             abort(409, description="Supplier harus mengonfirmasi order sebelum membuat pengiriman.")
         carrier = request.form.get("carrier", "").strip()
@@ -3939,6 +3944,11 @@ def create_app(test_config=None):
             abort(404)
         if delivery is None:
             abort(404)
+        supplier_company = Company.query.filter_by(
+            id=order.supplier_company_id
+        ).with_for_update().populate_existing().first_or_404()
+        if supplier_company.verification_status != "verified":
+            abort(404)
         if delivery.status not in ("prepared", "in_transit") or GoodsReceipt.query.filter_by(delivery_id=delivery.id).first():
             abort(409, description="Data pengiriman tidak dapat diubah setelah barang tiba atau penerimaan dicatat.")
         carrier = request.form.get("carrier", "").strip()
@@ -3992,6 +4002,11 @@ def create_app(test_config=None):
         if current_user.company_id != order.supplier_company_id:
             abort(404)
         if delivery is None:
+            abort(404)
+        supplier_company = Company.query.filter_by(
+            id=order.supplier_company_id
+        ).with_for_update().populate_existing().first_or_404()
+        if supplier_company.verification_status != "verified":
             abort(404)
         if GoodsReceipt.query.filter_by(delivery_id=delivery.id).first():
             abort(409, description="Status pengiriman terkunci setelah penerimaan dicatat.")
