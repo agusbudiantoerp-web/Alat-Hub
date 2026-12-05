@@ -3161,8 +3161,17 @@ def create_app(test_config=None):
                     invitation.status = "quoted"
                     invitation.status_changed_at = utcnow()
                 db.session.add(AuditLog(actor_user_id=current_user.id, event=event_name, object_type="quote", object_id=quote.id))
-                notify_company(rfq.buyer_company_id, "Penawaran baru" if not existing_quote else "Revisi penawaran",
-                    f"Supplier mengirim penawaran untuk RFQ: {rfq.title}", url_for("buyer_rfq", rfq_id=rfq.id))
+                quote_notice_title = "Penawaran baru" if not existing_quote else "Revisi penawaran"
+                quote_notice_body = f"Supplier mengirim penawaran untuk RFQ: {rfq.title}"
+                notify_company(rfq.buyer_company_id, quote_notice_title,
+                    quote_notice_body, url_for("buyer_rfq", rfq_id=rfq.id))
+                enqueue_company_email(
+                    rfq.buyer_company_id,
+                    f"quote-submitted:{quote.id}:{quote.revision}",
+                    f"{quote_notice_title} · AlatHub",
+                    quote_notice_body,
+                    url_for("buyer_rfq", rfq_id=rfq.id),
+                )
                 db.session.commit()
                 flash(("Penawaran kedaluwarsa berhasil diperbarui di AlatHub." if expired_existing_quote else "Revisi penawaran tersimpan di AlatHub.") if existing_quote else "Penawaran terkirim melalui AlatHub.")
                 return redirect(url_for("dashboard"))

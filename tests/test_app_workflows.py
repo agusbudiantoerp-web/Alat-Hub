@@ -3150,6 +3150,13 @@ def test_supplier_can_renew_expired_quote_without_buyer_revision_request(client,
         assert Order.query.count() == 0
         renewal_audit = AuditLog.query.filter_by(event="QUOTE_RENEWED", object_type="quote", object_id=quote_id).first()
         assert renewal_audit is not None
+        renewal_email = EmailOutbox.query.filter_by(
+            recipient_email="renew-expired-buyer@company.test",
+            subject="Revisi penawaran · AlatHub",
+        ).one()
+        assert "RFQ renewal excavator" in renewal_email.body
+        assert "/buyer/rfq/" in renewal_email.body
+        assert renewal_email.status == "pending"
 
 
 def test_expired_quote_is_marked_and_cannot_be_accepted_or_decided(client, app):
