@@ -25,9 +25,13 @@ def site_visit_context():
             company_id=buyer_company.id)
         supplier = User(email="supplier-visit@test.invalid", role="supplier",
             company_id=supplier_company.id)
+        supplier_member = User(email="supplier-ops@test.invalid", role="supplier",
+            company_id=supplier_company.id)
+        inactive_supplier_member = User(email="supplier-former@test.invalid", role="supplier",
+            company_id=supplier_company.id, company_member_active=False)
         outsider = User(email="outsider-visit@test.invalid", role="supplier",
             company_id=outsider_company.id)
-        for user in (buyer, supplier, outsider):
+        for user in (buyer, supplier, supplier_member, inactive_supplier_member, outsider):
             user.set_password("test-password-long-enough")
         rfq = RFQ(buyer_company_id=buyer_company.id, title="Site visit RFQ",
             category="Excavator", description="Visit scope", quantity=1, unit="unit",
@@ -68,11 +72,19 @@ def test_buyer_can_request_and_invited_supplier_can_confirm_site_visit(site_visi
         visit_id = visit.id
         assert visit.status == "requested"
         assert visit.buyer_company_id == buyer_id
-        supplier_email = EmailOutbox.query.filter_by(
-            recipient_email="supplier-visit@test.invalid",
-            status="pending",
-        ).filter(EmailOutbox.subject.like("Permintaan kunjungan RFQ%")).one()
-        assert f"/rfq/{rfq_id}/site-visits" in supplier_email.body
+        supplier_emails = EmailOutbox.query.filter(
+            EmailOutbox.recipient_email.in_([
+                "supplier-visit@test.invalid",
+                "supplier-ops@test.invalid",
+                "supplier-former@test.invalid",
+            ]),
+            EmailOutbox.status == "pending",
+            EmailOutbox.subject.like("Permintaan kunjungan RFQ%"),
+        ).order_by(EmailOutbox.recipient_email).all()
+        assert [row.recipient_email for row in supplier_emails] == [
+            "supplier-ops@test.invalid", "supplier-visit@test.invalid"
+        ]
+        assert all(f"/rfq/{rfq_id}/site-visits" in row.body for row in supplier_emails)
     client.post("/logout")
     login(client, "supplier-visit@test.invalid")
     page = client.get(f"/rfq/{rfq_id}/site-visits")
