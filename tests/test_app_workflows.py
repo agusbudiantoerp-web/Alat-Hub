@@ -5564,6 +5564,24 @@ def test_midtrans_webhook_reconciles_settlement_and_is_idempotent(client, app, m
         ).count() == 0
         assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 2
 
+    # Admin can reconcile the late settlement through the existing audited
+    # refund workflow without reopening the cancelled order.
+    admin = app.test_client()
+    admin.post("/login", data={"email": "admin@alathub.test",
+        "password": "admin-password-very-long"})
+    refund_response = admin.post(f"/admin/payments/{payment_id}/refund", data={
+        "amount": "1000000.00",
+        "transaction_reference": "MIDTRANS-LATE-SETTLEMENT-REFUND",
+        "admin_note": "Dana settlement terlambat telah dikembalikan ke buyer"
+    })
+    assert refund_response.status_code == 302
+    with app.app_context():
+        refund = PaymentRefund.query.filter_by(payment_id=payment_id).one()
+        assert refund.amount == Decimal("1000000.00")
+        assert db.session.get(Order, order_id).status == "cancelled"
+        assert AuditLog.query.filter_by(event="PAYMENT_REFUND_RECORDED",
+            object_type="order", object_id=order_id).count() == 1
+
     duplicate = client.post("/payments/midtrans/notification", json=settled_notification)
     assert duplicate.status_code == 200
     assert duplicate.json["duplicate"] is True
