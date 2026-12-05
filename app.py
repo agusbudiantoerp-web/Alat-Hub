@@ -2897,12 +2897,22 @@ def create_app(test_config=None):
             invited_by_user_id=current_user.id, status="invited",
         )
         db.session.add(invitation)
+        db.session.flush()
         db.session.add(AuditLog(actor_user_id=current_user.id, event="RFQ_SUPPLIER_INVITED",
             object_type="rfq", object_id=rfq.id,
             details=f"Undangan RFQ dikirim kepada perusahaan supplier #{supplier.id}."))
+        invitation_path = url_for("supplier_rfq", rfq_id=rfq.id)
+        invitation_message = (
+            f"Buyer mengundang perusahaan Anda untuk meninjau RFQ "
+            f"{rfq.title} (kategori {rfq.category}). Masuk ke AlatHub untuk "
+            "melihat spesifikasi dan mengirim penawaran melalui platform."
+        )
         notify_company(supplier.id, "Undangan RFQ khusus",
-            f"Buyer mengundang perusahaan Anda untuk meninjau RFQ kategori {rfq.category}. Buka detail RFQ melalui AlatHub.",
-            url_for("supplier_rfq", rfq_id=rfq.id))
+            invitation_message, invitation_path)
+        enqueue_company_email(
+            supplier.id, f"rfq-invitation:{invitation.id}",
+            "Undangan RFQ khusus · AlatHub", invitation_message, invitation_path,
+        )
         try:
             db.session.commit()
         except IntegrityError:

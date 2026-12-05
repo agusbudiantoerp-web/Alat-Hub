@@ -360,6 +360,13 @@ def test_buyer_can_invite_only_eligible_supplier_to_rfq_inside_platform(client, 
             recipient_user_id=supplier_user_id, title="Undangan RFQ khusus"
         ).one()
         assert notification.target_url == f"/supplier/rfq/{rfq_id}"
+        invitation_email = EmailOutbox.query.filter_by(
+            recipient_email="invite-supplier@company.test"
+        ).one()
+        assert invitation_email.status == "pending"
+        assert invitation_email.subject == "Undangan RFQ khusus · AlatHub"
+        assert "Sewa Excavator 20 Ton" in invitation_email.body
+        assert f"/supplier/rfq/{rfq_id}" in invitation_email.body
 
     supplier_login = client.post("/logout")
     assert supplier_login.status_code == 302
