@@ -1,7 +1,7 @@
 from datetime import date, datetime, timedelta, timezone
 import pytest
 
-from app import Company, RFQ, RFQInvitation, RFQSiteVisit, User, create_app, db
+from app import Company, EmailOutbox, RFQ, RFQInvitation, RFQSiteVisit, User, create_app, db
 
 
 @pytest.fixture()
@@ -25,14 +25,18 @@ def site_visit_context():
             company_id=buyer_company.id)
         supplier = User(email="supplier-visit@test.invalid", role="supplier",
             company_id=supplier_company.id)
+        supplier_member = User(email="supplier-ops@test.invalid", role="supplier",
+            company_id=supplier_company.id)
+        inactive_supplier_member = User(email="supplier-former@test.invalid", role="supplier",
+            company_id=supplier_company.id, company_member_active=False)
         outsider = User(email="outsider-visit@test.invalid", role="supplier",
             company_id=outsider_company.id)
-        for user in (buyer, supplier, outsider):
+        for user in (buyer, supplier, supplier_member, inactive_supplier_member, outsider):
             user.set_password("test-password-long-enough")
         rfq = RFQ(buyer_company_id=buyer_company.id, title="Site visit RFQ",
             category="Excavator", description="Visit scope", quantity=1, unit="unit",
             province="DKI Jakarta", city="Jakarta", needed_date=date.today()+timedelta(days=14))
-        db.session.add_all([buyer, supplier, outsider, rfq])
+        db.session.add_all([buyer, supplier, supplier_member, inactive_supplier_member, outsider, rfq])
         db.session.flush()
         invitation = RFQInvitation(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
             invited_by_user_id=buyer.id, status="invited")
@@ -68,6 +72,19 @@ def test_buyer_can_request_and_invited_supplier_can_confirm_site_visit(site_visi
         visit_id = visit.id
         assert visit.status == "requested"
         assert visit.buyer_company_id == buyer_id
+        supplier_emails = EmailOutbox.query.filter(
+            EmailOutbox.recipient_email.in_([
+                "supplier-visit@test.invalid",
+                "supplier-ops@test.invalid",
+                "supplier-former@test.invalid",
+            ]),
+            EmailOutbox.status == "pending",
+            EmailOutbox.subject.like("Permintaan kunjungan RFQ%"),
+        ).order_by(EmailOutbox.recipient_email).all()
+        assert [row.recipient_email for row in supplier_emails] == [
+            "supplier-ops@test.invalid", "supplier-visit@test.invalid"
+        ]
+        assert all(f"/rfq/{rfq_id}/site-visits" in row.body for row in supplier_emails)
     client.post("/logout")
     login(client, "supplier-visit@test.invalid")
     page = client.get(f"/rfq/{rfq_id}/site-visits")
@@ -76,6 +93,12 @@ def test_buyer_can_request_and_invited_supplier_can_confirm_site_visit(site_visi
         "decision": "accepted", "response": "Confirmed by operations",
     })
     assert accepted.status_code == 302
+    with app.app_context():
+        buyer_email = EmailOutbox.query.filter_by(
+            recipient_email="buyer-visit@test.invalid",
+            status="pending",
+        ).filter(EmailOutbox.subject.like("Respons kunjungan RFQ%")).one()
+        assert f"/rfq/{rfq_id}/site-visits" in buyer_email.body
     # A processed request is terminal: a second, conflicting supplier
     # response must not overwrite the accepted decision.
     conflicting = client.post(f"/supplier/site-visits/{visit_id}/decision", data={
@@ -129,6 +152,11 @@ def test_buyer_can_cancel_future_site_visit_and_supplier_sees_status(site_visit_
     assert response.status_code == 302
     with app.app_context():
         assert db.session.get(RFQSiteVisit, visit_id).status == "cancelled"
+        supplier_email = EmailOutbox.query.filter_by(
+            recipient_email="supplier-visit@test.invalid",
+            status="pending",
+        ).filter(EmailOutbox.subject.like("Jadwal kunjungan dibatalkan%")).one()
+        assert f"/rfq/{rfq_id}/site-visits" in supplier_email.body
     client.post("/logout")
     login(client, "supplier-visit@test.invalid")
     page = client.get(f"/rfq/{rfq_id}/site-visits")

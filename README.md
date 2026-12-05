@@ -314,3 +314,22 @@ Pada halaman Pengiriman & Penerimaan, supplier dapat mengunggah bukti surat jala
 ## Account recovery
 
 The login page links to email-based password recovery. Reset links are random, stored as hashes, expire after 30 minutes, and can be used once; new requests invalidate previous links. Password reset revokes older login sessions using an account session version. Recovery email requires SMTP configuration and the transactional outbox worker. This feature remains subject to CI and staging acceptance before production use.
+
+## Transactional email delivery
+
+AlatHub writes transactional messages to the database-backed `email_outbox` table. Delivery is performed by the Flask CLI worker; web requests do not send transactional SMTP mail inline.
+
+Configure these environment variables in the web application **and** the scheduled worker process:
+
+- `SMTP_HOST` and `SMTP_FROM` are required to enable delivery.
+- `SMTP_PORT` defaults to `587` (STARTTLS). Set `SMTP_USE_SSL=true` when using implicit TLS, commonly on port `465`.
+- `SMTP_USERNAME` and `SMTP_PASSWORD` are optional and should be supplied when the SMTP provider requires authentication.
+- Set `PUBLIC_BASE_URL` to the canonical HTTPS AlatHub URL so email links point to the production website.
+
+Run the worker from the application directory using the same environment and database configuration as the web service:
+
+```bash
+flask --app wsgi process-mail-outbox --limit 50
+```
+
+Schedule this command periodically (for example, once per minute) using the hosting provider's cron/scheduled-task facility. The worker processes due `pending`/`retry` messages, marks successful deliveries as `sent`, retries SMTP failures with backoff, and moves messages to `dead` after eight failed attempts. If SMTP is not configured, it leaves queued messages unchanged. Review queue counts and failed messages at **Admin Control Center → Antrean email** (`/admin/email-outbox`); after fixing SMTP settings, an administrator can requeue a `dead` message from that page.
