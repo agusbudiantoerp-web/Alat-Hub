@@ -4639,35 +4639,14 @@ def create_app(test_config=None):
         return redirect(checkout["redirect_url"], code=303)
 
 
-    @app.post("/payments/midtrans/notification")
-    @csrf.exempt
-    @limiter.limit("120 per minute")
-    def midtrans_notification():
-        notification = request.get_json(silent=True)
-        if not isinstance(notification, dict) or not payment_gateway.verify_midtrans_notification(
-            notification, config=app.config
-        ):
-            abort(401, description="Notifikasi pembayaran tidak valid.")
-        provider_order_id = notification.get("order_id", "")
-        match = re.fullmatch(r"AH-([1-9][0-9]{0,11})-P([1-9][0-9]{0,11})", provider_order_id)
-        if not match:
-            abort(400, description="ID transaksi provider tidak valid.")
-        order_id, payment_id = int(match.group(1)), int(match.group(2))
-        try:
-            canonical = payment_gateway.fetch_midtrans_status(provider_order_id, config=app.config)
-        except payment_gateway.PaymentGatewayError:
-            abort(503, description="Status transaksi belum dapat direkonsiliasi; provider dapat mengirim notifikasi ulang.")
-        if not payment_gateway.notification_matches_provider(notification, canonical):
-            abort(409, description="Data notifikasi tidak cocok dengan status kanonis provider.")
+    def apply_midtrans_provider_status(payment_id, order_id, provider_order_id, canonical, event_key, *, source):
+        """Apply one canonical provider snapshot under the same order/payment locks."""
         try:
             canonical_amount = Decimal(str(canonical.get("gross_amount")))
         except (InvalidOperation, ValueError, TypeError):
             abort(409, description="Nominal transaksi provider tidak valid.")
         if not canonical_amount.is_finite() or canonical.get("currency") != "IDR":
             abort(409, description="Mata uang atau nominal transaksi provider tidak valid.")
-        event_key = hashlib.sha256(
-            json.dumps(notification, sort_keys=True, separators=(",", ":")).encode("utf-8")
-        ).hexdigest()
         order = Order.query.filter_by(id=order_id).with_for_update().populate_existing().first()
         if order is None:
             abort(404)
@@ -4677,7 +4656,7 @@ def create_app(test_config=None):
         if canonical_amount != Decimal(str(payment.amount)):
             abort(409, description="Nominal provider tidak sama dengan proforma invoice AlatHub.")
         if PaymentGatewayEvent.query.filter_by(event_key=event_key).first():
-            return {"ok": True, "duplicate": True}, 200
+            return {"ok": True, "duplicate": True, "paid": payment.status == "verified"}
         provider_transaction_status = str(canonical.get("transaction_status") or "unknown").lower()
         paid = payment_gateway.provider_status_is_paid(canonical)
         terminal_failure = provider_transaction_status in {"expire", "cancel", "deny", "failure"}
@@ -4744,7 +4723,35 @@ def create_app(test_config=None):
         elif payment.status != "submitted":
             event.processing_result = "ignored_terminal"
         db.session.commit()
-        return {"ok": True, "paid": bool(paid and payment.status == "verified")}, 200
+        return {"ok": True, "duplicate": False, "paid": bool(paid and payment.status == "verified")}
+
+    @app.post("/payments/midtrans/notification")
+    @csrf.exempt
+    @limiter.limit("120 per minute")
+    def midtrans_notification():
+        notification = request.get_json(silent=True)
+        if not isinstance(notification, dict) or not payment_gateway.verify_midtrans_notification(
+            notification, config=app.config
+        ):
+            abort(401, description="Notifikasi pembayaran tidak valid.")
+        provider_order_id = notification.get("order_id", "")
+        match = re.fullmatch(r"AH-([1-9][0-9]{0,11})-P([1-9][0-9]{0,11})", provider_order_id)
+        if not match:
+            abort(400, description="ID transaksi provider tidak valid.")
+        order_id, payment_id = int(match.group(1)), int(match.group(2))
+        try:
+            canonical = payment_gateway.fetch_midtrans_status(provider_order_id, config=app.config)
+        except payment_gateway.PaymentGatewayError:
+            abort(503, description="Status transaksi belum dapat direkonsiliasi; provider dapat mengirim notifikasi ulang.")
+        if not payment_gateway.notification_matches_provider(notification, canonical):
+            abort(409, description="Data notifikasi tidak cocok dengan status kanonis provider.")
+        event_key = hashlib.sha256(
+            json.dumps(notification, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+        result = apply_midtrans_provider_status(
+            payment_id, order_id, provider_order_id, canonical, event_key, source="webhook"
+        )
+        return result, 200
 
 
     @app.post("/orders/<int:order_id>/payments")
@@ -5095,6 +5102,64 @@ def create_app(test_config=None):
         return redirect(url_for("admin_email_outbox", status="pending"))
 
 
+    @app.post("/admin/payments/<int:payment_id>/midtrans/reconcile")
+    @role_required("admin")
+    def reconcile_midtrans_payment(payment_id):
+        payment = PaymentRecord.query.filter_by(id=payment_id).first_or_404()
+        if payment.method != "midtrans_snap" or payment.status != "submitted" or not payment.provider_order_id:
+            abort(409, description="Hanya payment attempt Midtrans yang masih submitted dapat direkonsiliasi.")
+        try:
+            canonical = payment_gateway.fetch_midtrans_status(payment.provider_order_id, config=app.config)
+        except payment_gateway.PaymentGatewayError as exc:
+            abort(503, description=f"Status Midtrans belum dapat diperiksa: {exc}")
+        canonical_key = hashlib.sha256(json.dumps({
+            "source": "admin_reconciliation", "payment_id": payment.id, "canonical": canonical,
+        }, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+        result = apply_midtrans_provider_status(
+            payment.id, payment.order_id, payment.provider_order_id, canonical,
+            canonical_key, source="admin_reconciliation",
+        )
+        if not result["duplicate"]:
+            db.session.add(AuditLog(actor_user_id=current_user.id,
+                event="MIDTRANS_PAYMENT_RECONCILED", object_type="order", object_id=payment.order_id,
+                details=f"Admin melakukan status inquiry kanonis Midtrans untuk payment #{payment.id}; status provider {canonical.get('transaction_status', 'unknown')}."))
+            db.session.commit()
+        flash("Status Midtrans diperiksa dari API provider. Status lokal diperbarui bila diperlukan.")
+        return redirect(url_for("admin_payments", status="all"))
+
+
+    @app.cli.command("reconcile-midtrans")
+    @click.option("--older-than-minutes", type=click.IntRange(min=1, max=10080), default=10, show_default=True)
+    @click.option("--limit", type=click.IntRange(min=1, max=1000), default=100, show_default=True)
+    def reconcile_midtrans_command(older_than_minutes, limit):
+        """Reconcile stale submitted Midtrans attempts against canonical provider status."""
+        cutoff = utcnow() - timedelta(minutes=older_than_minutes)
+        rows = PaymentRecord.query.filter(
+            PaymentRecord.method == "midtrans_snap", PaymentRecord.status == "submitted",
+            PaymentRecord.provider_order_id.isnot(None), PaymentRecord.created_at <= cutoff,
+        ).order_by(PaymentRecord.created_at.asc(), PaymentRecord.id.asc()).limit(limit).all()
+        click.echo(f"Found {len(rows)} stale Midtrans payment attempt(s).")
+        for candidate in rows:
+            try:
+                canonical = payment_gateway.fetch_midtrans_status(candidate.provider_order_id, config=app.config)
+                canonical_key = hashlib.sha256(json.dumps({
+                    "source": "scheduled_reconciliation", "payment_id": candidate.id, "canonical": canonical,
+                }, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+                result = apply_midtrans_provider_status(
+                    candidate.id, candidate.order_id, candidate.provider_order_id,
+                    canonical, canonical_key, source="scheduled_reconciliation",
+                )
+                if not result["duplicate"]:
+                    db.session.add(AuditLog(actor_user_id=None,
+                        event="MIDTRANS_PAYMENT_RECONCILED", object_type="order", object_id=candidate.order_id,
+                        details=f"Worker rekonsiliasi status kanonis Midtrans untuk payment #{candidate.id}; status provider {canonical.get('transaction_status', 'unknown')}."))
+                    db.session.commit()
+                click.echo(f"payment={candidate.id} status={canonical.get('transaction_status', 'unknown')} duplicate={result['duplicate']}")
+            except Exception as exc:
+                db.session.rollback()
+                click.echo(f"payment={candidate.id} error={type(exc).__name__}: {exc}", err=True)
+
+
     @app.get("/admin/payments")
     @role_required("admin")
     def admin_payments():
@@ -5159,6 +5224,7 @@ def create_app(test_config=None):
         <p>Refund tercatat: Rp {{ refund_balances[p.id].refunded }} · Sisa yang dapat direfund: Rp {{ refund_balances[p.id].remaining }}</p>
         {% if proof_documents.get(p.order_id) %}<p><a href="/orders/{{ p.order_id }}/documents/{{ proof_documents[p.order_id].id }}">Buka bukti transfer privat</a></p>{% else %}<p class="muted">Bukti transfer tidak ditemukan; jangan verifikasi.</p>{% endif %}
         <small>{{ p.created_at }}</small>
+        {% if p.status == 'submitted' and p.method == 'midtrans_snap' %}<form method="post" action="/admin/payments/{{ p.id }}/midtrans/reconcile" class="item"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Periksa ulang status dari Midtrans</button></form>{% endif %}
         {% if p.status == 'submitted' %}<form method="post" action="/admin/payments/{{ p.id }}/review">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input name="admin_note" maxlength="500" placeholder="Catatan verifikasi wajib diisi" required>
