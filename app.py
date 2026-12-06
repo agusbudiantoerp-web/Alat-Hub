@@ -5246,10 +5246,23 @@ def create_app(test_config=None):
         if not is_platform_admin:
             if target in ("supplier_confirmed", "in_progress"):
                 require_company_role("owner", "admin", "procurement", "staff")
+                # Lock the company row so a concurrent suspension/rejection
+                # cannot race a new supplier fulfillment commitment.
+                if is_supplier:
+                    supplier_company = Company.query.filter_by(
+                        id=order.supplier_company_id
+                    ).with_for_update().populate_existing().first_or_404()
+                    if supplier_company.verification_status != "verified":
+                        abort(409, description="Perusahaan supplier harus terverifikasi untuk mengonfirmasi atau menjalankan order.")
             elif target == "completed":
                 # Final commercial acceptance is reserved for accountable buyer
                 # management/procurement, not operational staff.
                 require_company_role("owner", "admin", "procurement")
+                buyer_company = Company.query.filter_by(
+                    id=order.buyer_company_id
+                ).with_for_update().populate_existing().first_or_404()
+                if buyer_company.verification_status != "verified":
+                    abort(409, description="Perusahaan buyer harus terverifikasi untuk menyelesaikan order.")
             elif target == "cancelled":
                 require_company_role("owner", "admin", "procurement")
         allowed = {
@@ -5507,13 +5520,27 @@ def create_app(test_config=None):
         if not (is_buyer or is_supplier):
             abort(404)
         require_company_role("owner", "admin", "procurement", "staff")
+        milestone = request.form.get("milestone", "").strip()
+        # Lock and refresh the tenant company row before accepting a milestone;
+        # this serializes fulfillment updates with verification-state changes.
+        if is_supplier:
+            supplier_company = Company.query.filter_by(
+                id=order.supplier_company_id
+            ).with_for_update().populate_existing().first_or_404()
+            if supplier_company.verification_status != "verified":
+                abort(409, description="Perusahaan supplier harus terverifikasi untuk mencatat progres order.")
+        elif milestone in {"received", "acceptance"}:
+            buyer_company = Company.query.filter_by(
+                id=order.buyer_company_id
+            ).with_for_update().populate_existing().first_or_404()
+            if buyer_company.verification_status != "verified":
+                abort(409, description="Perusahaan buyer harus terverifikasi untuk mencatat penerimaan atau penyelesaian order.")
         if order.status == "cancelled":
             abort(409, description="Order yang dibatalkan tidak menerima update.")
         if PaymentRefund.query.join(PaymentRecord).filter(
             PaymentRecord.order_id == order.id
         ).first() is not None:
             abort(409, description="Update pelaksanaan dibekukan setelah refund mulai dicatat. Gunakan percakapan dan sengketa AlatHub untuk menyelesaikan kasus.")
-        milestone = request.form.get("milestone", "").strip()
         supplier_milestones = {"mobilization", "dispatched", "arrived", "work_started", "handover"}
         buyer_milestones = {"received", "acceptance"}
         allowed = supplier_milestones if is_supplier else buyer_milestones
