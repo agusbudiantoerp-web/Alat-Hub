@@ -163,6 +163,11 @@ def test_legacy_contact_guard_uses_canonical_normalization():
     with pytest.raises(ValueError, match="kontak"):
         legacy.require_platform_safe_text(evasive_message)
 
+    unicode_domain = "Katalog tersedia di alatberat｡co｡id"
+    assert legacy.scan_contact_text(unicode_domain).blocked is True
+    with pytest.raises(ValueError, match="kontak"):
+        legacy.require_platform_safe_text(unicode_domain)
+
 
 def test_legacy_contact_guard_enforces_canonical_text_limit():
     legacy = _load_legacy_contact_guard()
