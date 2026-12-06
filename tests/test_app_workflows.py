@@ -9039,3 +9039,53 @@ def test_completed_order_rejects_further_buyer_and_supplier_milestone_updates(cl
         assert AuditLog.query.filter_by(
             event="ORDER_MILESTONE_RECORDED", object_type="order", object_id=order_id
         ).count() == 0
+
+
+
+def test_refund_aware_payment_state_is_consistent_on_order_and_csv(client, app):
+    register(client, "buyer", "payment-summary@company.test", "PT Payment Summary Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="payment-summary@company.test").one()
+        supplier = Company(name="PT Payment Summary Supplier", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Payment summary order",
+            category="Spare Part", description="Refund summary test", quantity=1,
+            unit="pcs", province="DKI Jakarta", city="Jakarta")
+        db.session.add_all([supplier, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.id,
+            unit_price=1000000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id, buyer_company_id=buyer.company_id,
+            supplier_company_id=supplier.id, status="created")
+        db.session.add(order)
+        db.session.flush()
+        payment = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=1000000, method="midtrans_snap", transaction_reference="MIDTRANS-SUMMARY-TEST",
+            status="verified", provider_order_id=f"AH-{order.id}-P1", provider_mode="sandbox",
+            paid_at=utcnow())
+        db.session.add(payment)
+        db.session.flush()
+        db.session.add(PaymentRefund(payment_id=payment.id, recorded_by_user_id=buyer.id,
+            amount=250000, transaction_reference="BANK-REFUND-SUMMARY-TEST",
+            admin_note="Partial refund already transferred"))
+        db.session.commit()
+        order_id = order.id
+
+    detail = client.get(f"/orders/{order_id}")
+    assert detail.status_code == 200
+    assert b"partially_refunded" in detail.data
+    assert b"750.00" in detail.data
+
+    admin = app.test_client()
+    admin.post("/login", data={"email": "admin@alathub.test",
+        "password": "admin-password-very-long"})
+    report = admin.get("/admin/reports/export.csv")
+    assert report.status_code == 200
+    assert b"gross_paid_idr" in report.data
+    assert b"refunded_idr" in report.data
+    assert b"net_retained_idr" in report.data
+    assert b"effective_payment_status" in report.data
+    assert b"partially_refunded" in report.data
+    assert b"750.00" in report.data
