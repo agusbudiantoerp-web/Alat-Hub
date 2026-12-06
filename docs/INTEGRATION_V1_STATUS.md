@@ -129,3 +129,11 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Exact-head workflow run `47595182698` completed with failure for Python 3.11, Python 3.12, and runner preflight; all three jobs returned `steps: null`.
 - No application test, migration, or schema-check step was created. The rental regression tests are committed but not executed; result is unknown, not pass/fail at the application level.
 - PR #48 remains draft and unmerged; `main` remains unchanged pending functioning CI and staging E2E validation.
+
+
+### Order completion finality — 6 December 2026
+- The source audit found that `/orders/<id>/updates` rejected cancelled orders but still accepted new buyer/supplier milestone updates after an order had reached `completed`.
+- The route now rejects updates for both cancelled and completed orders with HTTP 409; completed-order corrections must use the dispute/admin support path rather than altering the fulfillment timeline.
+- Added regression coverage for buyer and supplier attempts after completion and verifies no update or audit row is created.
+- Commits: `a0a842b` and `369d5c1`.
+- Tests have been added but not executed. GitHub Actions runner initialization remains the validation blocker; do not merge or deploy based on source review alone.
