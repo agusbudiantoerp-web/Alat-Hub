@@ -123,3 +123,9 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Buyer rental-request creation now locks and refreshes the listing first, then locks and refreshes buyer and supplier company rows before checking listing publication/type, stock bounds, and verification status. This aligns its lock order with supplier-side booking decisions and avoids trusting stale pre-lock ORM state.
 - Added regression coverage that pending supplier verification and an unpublished listing both prevent a rental request and leave no booking row.
 - The tests are committed but remain unexecuted because GitHub Actions runner jobs have been failing before step creation; no pass is claimed.
+
+
+### Latest workflow after rental request locking — 6 December 2026
+- Exact-head workflow run `47595182698` completed with failure for Python 3.11, Python 3.12, and runner preflight; all three jobs returned `steps: null`.
+- No application test, migration, or schema-check step was created. The rental regression tests are committed but not executed; result is unknown, not pass/fail at the application level.
+- PR #48 remains draft and unmerged; `main` remains unchanged pending functioning CI and staging E2E validation.
