@@ -305,3 +305,17 @@ def test_unverified_supplier_cannot_accept_site_visit(site_visit_context):
     assert response.status_code == 409
     with app.app_context():
         assert db.session.get(RFQSiteVisit, visit_id).status == "requested"
+
+
+def test_buyer_site_visit_supplier_picker_excludes_expired_invitations(site_visit_context):
+    app, client, ids = site_visit_context
+    _buyer_id, _supplier_id, _outsider_id, rfq_id = ids
+    with app.app_context():
+        invitation = RFQInvitation.query.filter_by(rfq_id=rfq_id).one()
+        invitation.status = "expired"
+        db.session.commit()
+    login(client, "buyer-visit@test.invalid")
+    page = client.get(f"/rfq/{rfq_id}/site-visits")
+    assert page.status_code == 200
+    assert b"Supplier Visit Co" not in page.data
+    assert b"Ajukan jadwal kunjungan" in page.data

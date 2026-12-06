@@ -3376,8 +3376,10 @@ def create_app(test_config=None):
         rows = visits.order_by(RFQSiteVisit.visit_at.asc()).limit(100).all()
         suppliers = []
         if is_buyer and rfq.status == "open":
-            supplier_ids = {row.supplier_company_id for row in RFQInvitation.query.filter_by(
-                rfq_id=rfq.id).all()}
+            supplier_ids = {row.supplier_company_id for row in RFQInvitation.query.filter(
+                RFQInvitation.rfq_id == rfq.id,
+                RFQInvitation.status.in_(("invited", "quoted")),
+            ).all()}
             supplier_ids.update(row.supplier_company_id for row in Quote.query.filter_by(rfq_id=rfq.id).all())
             suppliers = Company.query.filter(
                 Company.id.in_(supplier_ids), Company.verification_status == "verified"

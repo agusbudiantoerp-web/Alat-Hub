@@ -105,3 +105,9 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Site-visit creation now locks and refreshes the selected supplier company row before checking its verified status and invitation/quote relationship.
 - This serializes new visit requests with concurrent supplier verification changes, preventing a stale eligibility read from creating a visit for a supplier whose verification is being revoked.
 - This is a source-level concurrency hardening change. Runtime regression and PostgreSQL row-lock behavior remain subject to the blocked CI and staging acceptance gates.
+
+
+### RFQ site-visit supplier picker consistency — 6 December 2026
+- The buyer's supplier dropdown now includes only suppliers with an active invitation (`invited`/`quoted`) or an existing quote, matching the server-side eligibility rule.
+- Added a regression test confirming expired invitations are not presented as selectable suppliers.
+- Execution remains pending due to GitHub Actions runner initialization failures; no test pass is claimed.
