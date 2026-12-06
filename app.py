@@ -5621,12 +5621,14 @@ def create_app(test_config=None):
                     abort(404)
             require_company_role("owner", "admin", "procurement", "finance", "staff")
             try:
-                category = require_platform_safe_text(request.form.get("category", "").strip())
-                description = bounded_platform_text(request.form.get("description"), "Deskripsi", 5000)
-                if not category or not description:
-                    raise ValueError("Kategori dan uraian kendala wajib diisi.")
-                if len(description) > 5000:
-                    raise ValueError("Uraian maksimal 5.000 karakter.")
+                category = bounded_platform_text(
+                    request.form.get("category"), "Kategori", 80, required=True
+                )
+                if category not in {"delivery", "quality", "payment", "scope", "other"}:
+                    raise ValueError("Kategori kendala tidak valid.")
+                description = bounded_platform_text(
+                    request.form.get("description"), "Deskripsi", 5000, required=True
+                )
                 dispute = Dispute(order_id=order.id, opened_by_user_id=current_user.id,
                     category=category, description=description)
                 db.session.add(dispute)
@@ -5769,7 +5771,9 @@ def create_app(test_config=None):
         if dispute.status not in ("open", "under_review"):
             abort(409)
         try:
-            resolution = require_platform_safe_text(request.form.get("resolution_note", "").strip())
+            resolution = bounded_platform_text(
+                request.form.get("resolution_note"), "Catatan penyelesaian", 5000
+            )
             status = request.form.get("status", "")
             if status not in ("under_review", "resolved", "rejected"):
                 raise ValueError("Status penyelesaian tidak valid.")
