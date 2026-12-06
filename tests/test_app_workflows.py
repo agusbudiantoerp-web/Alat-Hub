@@ -9089,3 +9089,65 @@ def test_refund_aware_payment_state_is_consistent_on_order_and_csv(client, app):
     assert b"effective_payment_status" in report.data
     assert b"partially_refunded" in report.data
     assert b"750.00" in report.data
+
+
+
+def test_admin_midtrans_reconciliation_recovers_settlement_without_webhook(client, app, monkeypatch):
+    register(client, "buyer", "midtrans-reconcile@company.test", "PT Midtrans Reconcile Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="midtrans-reconcile@company.test").one()
+        supplier = Company(name="PT Midtrans Reconcile Supplier", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Midtrans reconciliation order",
+            category="Spare Part", description="Recover lost webhook", quantity=1,
+            unit="pcs", province="DKI Jakarta", city="Jakarta")
+        db.session.add_all([supplier, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.id,
+            unit_price=1000000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id, buyer_company_id=buyer.company_id,
+            supplier_company_id=supplier.id, status="created")
+        db.session.add(order)
+        db.session.flush()
+        payment = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=1000000, method="midtrans_snap", transaction_reference="MIDTRANS-RECONCILE-TEST",
+            status="submitted", provider_order_id=f"AH-{order.id}-P1", provider_mode="sandbox")
+        db.session.add(payment)
+        db.session.commit()
+        payment_id, order_id = payment.id, order.id
+        provider_order_id = payment.provider_order_id
+
+    canonical = {"order_id": provider_order_id, "gross_amount": "1000000.00",
+        "currency": "IDR", "status_code": "201", "transaction_status": "pending"}
+    monkeypatch.setattr(app_module.payment_gateway, "fetch_midtrans_status",
+        lambda *args, **kwargs: dict(canonical))
+    admin = app.test_client()
+    admin.post("/login", data={"email": "admin@alathub.test",
+        "password": "admin-password-very-long"})
+
+    first = admin.post(f"/admin/payments/{payment_id}/midtrans/reconcile")
+    assert first.status_code == 302
+    with app.app_context():
+        assert db.session.get(PaymentRecord, payment_id).status == "submitted"
+        assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 1
+
+    # A repeated identical inquiry is idempotent and does not create a second event.
+    repeated = admin.post(f"/admin/payments/{payment_id}/midtrans/reconcile")
+    assert repeated.status_code == 302
+    with app.app_context():
+        assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 1
+
+    # Settlement is recovered through the admin status inquiry; no webhook is sent.
+    canonical.update({"status_code": "200", "transaction_status": "settlement"})
+    settled = admin.post(f"/admin/payments/{payment_id}/midtrans/reconcile")
+    assert settled.status_code == 302
+    with app.app_context():
+        paid = db.session.get(PaymentRecord, payment_id)
+        assert paid.status == "verified"
+        assert paid.paid_at is not None
+        assert db.session.get(Order, order_id).status == "created"
+        assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 2
+        assert AuditLog.query.filter_by(event="MIDTRANS_PAYMENT_RECONCILED",
+            object_id=order_id).count() == 2
