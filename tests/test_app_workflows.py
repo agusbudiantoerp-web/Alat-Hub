@@ -5974,6 +5974,11 @@ def test_midtrans_webhook_reconciles_settlement_and_is_idempotent(client, app, m
     admin = app.test_client()
     admin.post("/login", data={"email": "admin@alathub.test",
         "password": "admin-password-very-long"})
+    reconciliation = admin.get("/admin/payments?status=verified")
+    assert reconciliation.status_code == 200
+    assert b"Metode: midtrans_snap" in reconciliation.data
+    assert f"Midtrans: mode sandbox".encode() in reconciliation.data
+    assert provider_order_id.encode() in reconciliation.data
     refund_response = admin.post(f"/admin/payments/{payment_id}/refund", data={
         "amount": "1000000.00",
         "transaction_reference": "MIDTRANS-LATE-SETTLEMENT-REFUND",
