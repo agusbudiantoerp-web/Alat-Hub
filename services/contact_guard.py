@@ -21,6 +21,13 @@ SPOKEN_NUMBER_PATTERN = re.compile(
     r")(?:[\s,;:/-]+(?:" + "|".join(SPOKEN_DIGITS) + r")){7,15}\b"
 )
 
+# Normalize common internationalized domains before ASCII contact rules run.
+IDN_DOMAIN_CANDIDATE = re.compile(
+    r"(?i)(?<![@\\w-])(?:[\\w-]{1,63}\\.)+"
+    r"(?:com|net|org|id|co\\.id|or\\.id|ac\\.id|go\\.id|biz|info|me|io|app|site|xyz)"
+    r"(?![\\w-])"
+)
+
 PATTERNS = (
     ("email", re.compile(r"(?i)(?<![\w.+-])[\w.+-]{1,64}@[\w-]+(?:\.[\w-]+)+(?![\w.-])")),
     ("phone", re.compile(r"(?<![A-Za-z0-9])(?:\+?\d[\d .()\-]{7,}\d)(?![A-Za-z0-9])")),
@@ -53,6 +60,18 @@ def _normalize_for_contact_scan(value: str | None) -> str:
         char for char in normalized
         if unicodedata.category(char) != "Cf"
     )
+    # Unicode full stops are valid IDN separators and must not bypass
+    # domain detection (for example, alatberat。co。id).
+    normalized = normalized.translate(str.maketrans({
+        "\\u3002": ".", "\\uff0e": ".", "\\uff61": ".",
+    }))
+    def to_ascii_domain(match):
+        candidate = match.group(0)
+        try:
+            return candidate.encode("idna").decode("ascii")
+        except UnicodeError:
+            return candidate
+    normalized = IDN_DOMAIN_CANDIDATE.sub(to_ascii_domain, normalized)
     normalized = re.sub(r"(?i)\s*(?:\[|\(|\{)\s*at\s*(?:\]|\)|\})\s*", "@", normalized)
     normalized = re.sub(r"(?i)\s*(?:\[|\(|\{)\s*dot\s*(?:\]|\)|\})\s*", ".", normalized)
     return normalized
