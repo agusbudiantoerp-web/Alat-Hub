@@ -3820,6 +3820,28 @@ def test_order_delivery_and_buyer_goods_receipt_are_tracked(client, app):
         receipt_evidence = DeliveryEvidence.query.filter_by(
             order_id=order_id, evidence_type="receipt").one()
         assert receipt_evidence.size_bytes == len(b"%PDF-1.7 goods receipt")
+        db.session.get(Order, order_id).status = "completed"
+        db.session.commit()
+
+    # Once the order is closed, neither party may append new delivery or
+    # receipt evidence to the finalized fulfillment record.
+    frozen_supplier_upload = supplier_client.post(
+        f"/orders/{order_id}/deliveries/{delivery_id}/evidence",
+        data={"evidence_type": "arrival",
+            "evidence": (BytesIO(b"%PDF-1.7 late supplier evidence"), "late-arrival.pdf")},
+        content_type="multipart/form-data",
+    )
+    assert frozen_supplier_upload.status_code == 409
+    frozen_buyer_upload = client.post(
+        f"/orders/{order_id}/deliveries/{delivery_id}/evidence",
+        data={"evidence_type": "receipt",
+            "evidence": (BytesIO(b"%PDF-1.7 late buyer evidence"), "late-receipt.pdf")},
+        content_type="multipart/form-data",
+    )
+    assert frozen_buyer_upload.status_code == 409
+    with app.app_context():
+        assert DeliveryEvidence.query.filter_by(order_id=order_id).count() == 2
+
     outsider = app.test_client()
     register(outsider, "buyer", "delivery-outsider@company.test", "PT Delivery Outsider")
     denied = outsider.get(f"/delivery-evidence/{evidence_id}")
