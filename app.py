@@ -6056,7 +6056,7 @@ def create_app(test_config=None):
             writer.writerow([safe_cell("order"), order.id, order.created_at.isoformat(), order.id,
                 safe_cell(buyer.name if buyer else ""), safe_cell(supplier.name if supplier else ""),
                 safe_cell(order.status), safe_cell(invoice.total_amount if invoice else ""),
-                "", ""])
+                "", "", "", "", "", "", ""])
         payments = within_range(PaymentRecord.query, PaymentRecord).order_by(PaymentRecord.created_at.asc(), PaymentRecord.id.asc()).limit(5001).all()
         truncated = truncated or len(payments) > 5000
         payments = payments[:5000]
@@ -6085,7 +6085,7 @@ def create_app(test_config=None):
             writer.writerow([safe_cell("commission"), ledger.id, ledger.created_at.isoformat(),
                 ledger.order_id, "", safe_cell(supplier.name if supplier else ""), safe_cell(ledger.status),
                 safe_cell(ledger.commission_amount), safe_cell(ledger.payment_reference),
-                safe_cell(ledger.admin_note)])
+                safe_cell(ledger.admin_note), "", "", "", "", "", "")]
         disputes = within_range(Dispute.query, Dispute).order_by(Dispute.created_at.asc(), Dispute.id.asc()).limit(5001).all()
         truncated = truncated or len(disputes) > 5000
         disputes = disputes[:5000]
@@ -6093,10 +6093,10 @@ def create_app(test_config=None):
             order = db.session.get(Order, dispute.order_id)
             writer.writerow([safe_cell("dispute"), dispute.id, dispute.created_at.isoformat(),
                 dispute.order_id, "", "", safe_cell(dispute.status), "",
-                safe_cell(dispute.category), safe_cell(dispute.resolution_note)])
+                safe_cell(dispute.category), safe_cell(dispute.resolution_note), "", "", "", "", "", "")]
         if truncated:
             writer.writerow(["export_notice", "", "", "", "", "", "", "", "",
-                "Hasil dibatasi maksimal 5000 baris untuk setiap jenis catatan; persempit rentang tanggal untuk data lebih lengkap."])
+                "Hasil dibatasi maksimal 5000 baris untuk setiap jenis catatan; persempit rentang tanggal untuk data lebih lengkap.", "", "", "", "", "", ""])
         filename = f"alathub-operational-report-{start_text or 'all'}-{end_text or 'all'}.csv"
         response = Response("\ufeff" + output.getvalue(), mimetype="text/csv; charset=utf-8")
         response.headers["Content-Disposition"] = f'attachment; filename="{filename}"'
