@@ -137,3 +137,10 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Added regression coverage for buyer and supplier attempts after completion and verifies no update or audit row is created.
 - Commits: `a0a842b` and `369d5c1`.
 - Tests have been added but not executed. GitHub Actions runner initialization remains the validation blocker; do not merge or deploy based on source review alone.
+
+
+### Delivery evidence finality — 6 December 2026
+- `/orders/<id>/deliveries/<delivery_id>/evidence` now rejects buyer and supplier evidence uploads after the parent order reaches `completed` or `cancelled` (HTTP 409), after tenant and supplier-verification authorization checks.
+- Regression coverage extends the end-to-end delivery/receipt workflow: after finalization, both supplier arrival evidence and buyer receipt evidence are rejected and the evidence row count remains unchanged.
+- Commits: `6b5d1d4` and `4335c36`.
+- Source-level review only; tests have not been executed because the repository's GitHub Actions runner initialization issue remains unresolved.
