@@ -8958,3 +8958,62 @@ def test_rental_booking_request_rechecks_locked_listing_and_supplier_eligibility
     assert blocked_listing.status_code == 404
     with app.app_context():
         assert RentalBooking.query.count() == 0
+
+
+def test_completed_order_rejects_further_buyer_and_supplier_milestone_updates(client, app):
+    register(client, "buyer", "closed-order-buyer@company.test", "PT Closed Order Buyer")
+    register(client, "supplier", "closed-order-supplier@company.test", "PT Closed Order Supplier")
+    with app.app_context():
+        buyer = User.query.filter_by(email="closed-order-buyer@company.test").one()
+        supplier = User.query.filter_by(email="closed-order-supplier@company.test").one()
+        buyer.company.verification_status = "verified"
+        supplier.company.verification_status = "verified"
+        rfq = RFQ(
+            buyer_company_id=buyer.company_id, title="Completed order update guard",
+            category="Excavator", description="Regression test", quantity=1, unit="unit",
+            province="Kalimantan Timur", city="Balikpapan",
+        )
+        db.session.add(rfq)
+        db.session.flush()
+        quote = Quote(
+            rfq_id=rfq.id, supplier_company_id=supplier.company_id,
+            unit_price=1500000, lead_time="3 hari",
+            valid_until=date.today() + timedelta(days=7),
+        )
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(
+            rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer.company_id, supplier_company_id=supplier.company_id,
+            status="completed",
+        )
+        db.session.add(order)
+        db.session.commit()
+        order_id = order.id
+
+    supplier_client = app.test_client()
+    supplier_client.post("/login", data={
+        "email": "closed-order-supplier@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    supplier_response = supplier_client.post(f"/orders/{order_id}/updates", data={
+        "milestone": "handover", "description": "Serah terima susulan setelah order selesai.",
+    })
+    assert supplier_response.status_code == 409
+
+    buyer_client = app.test_client()
+    buyer_client.post("/login", data={
+        "email": "closed-order-buyer@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    buyer_response = buyer_client.post(f"/orders/{order_id}/updates", data={
+        "milestone": "acceptance", "description": "Penerimaan susulan setelah order selesai.",
+    })
+    assert buyer_response.status_code == 409
+
+    with app.app_context():
+        assert db.session.get(Order, order_id).status == "completed"
+        assert OrderUpdate.query.filter_by(order_id=order_id).count() == 0
+        assert AuditLog.query.filter_by(
+            event="ORDER_MILESTONE_RECORDED", object_type="order", object_id=order_id
+        ).count() == 0
