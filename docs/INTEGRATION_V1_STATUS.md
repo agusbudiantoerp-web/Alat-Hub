@@ -49,10 +49,19 @@ The following PRs were merged into this integration branch only, after checking 
 | #34 | Supplier email for direct RFQ invitations | GitHub reports merge conflict |
 | #35 | Buyer email when supplier declines RFQ invitation | GitHub reports merge conflict |
 | #38 | Payment and fulfillment transactional emails | GitHub reports merge conflict |
-| #42 | Cross-tenant order financial snapshot consistency | GitHub reports merge conflict |
+| #42 | Cross-tenant order financial snapshot consistency | Superseded by PR #55, which targets this integration branch and is mergeable; awaiting exact-head CI |
 | #44 | Strict internal transactional email targets | GitHub reports merge conflict |
+| #55 | Commission and invoice cross-tenant consistency | Targets this integration branch and is mergeable; awaiting exact-head CI |
+| #56 | Verified-company order commitments and fulfillment updates | Targets this integration branch and is mergeable; awaiting exact-head CI |
 
 A PR marked conflicted is not considered integrated even if its original branch CI passed. Resolve it against the current integration head, then rerun CI.
+
+## Latest validation status — 6 December 2026
+- Integration validation PR: #48, head `0e003f0ae8005c2ebcadc9caaf983c4a937e7e7e`.
+- Exact-head workflow run `47584264691` failed for both Python matrix jobs before any job step was created; the job step lists are empty and downloadable logs are unavailable.
+- PR #55 exact-head run `47584924415` and PR #56 exact-head run `47584931204` showed the same pre-step failure pattern.
+- Failed jobs were requested to rerun. These outcomes are classified as CI runner/workflow initialization failures, not application test failures. No PR is approved for merge on this evidence.
+- Recheck the new attempts and require both Python 3.11 and 3.12 jobs to execute all steps and pass before merging #55 or #56.
 
 ## Integration rules
 1. Merge only into this branch, never directly into `main`, during the integration phase.
