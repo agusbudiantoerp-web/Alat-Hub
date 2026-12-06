@@ -74,6 +74,11 @@ def bounded_platform_text(value: str | None, field: str, maximum: int, *, requir
     return cleaned
 
 
+def safe_upload_filename(value: str | None, field: str = "Nama file") -> str:
+    """Strip client-supplied path components and screen filenames for contact leaks."""
+    filename = (value or "").replace("\\", "/").rsplit("/", 1)[-1].strip()
+    return bounded_platform_text(filename, field, 255, required=True)
+
 class Company(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(180), nullable=False)
@@ -1701,7 +1706,10 @@ def create_app(test_config=None):
         upload = request.files.get("evidence")
         if upload is None or not upload.filename:
             abort(400, description="Pilih file bukti terlebih dahulu.")
-        filename = upload.filename.replace("\\", "/").rsplit("/", 1)[-1].strip()
+        try:
+            filename = safe_upload_filename(upload.filename, "Nama file bukti")
+        except ValueError as exc:
+            abort(400, description=str(exc))
         extension = Path(filename).suffix.lower()
         raw = upload.stream.read(10 * 1024 * 1024 + 1)
         if not raw or len(raw) > 10 * 1024 * 1024:
@@ -2618,7 +2626,10 @@ def create_app(test_config=None):
             stored = []
             try:
                 for upload in uploads:
-                    filename = Path(upload.filename or "").name
+                    try:
+                        filename = safe_upload_filename(upload.filename, "Nama foto listing")
+                    except ValueError as exc:
+                        raise ValueError(str(exc)) from exc
                     extension = Path(filename).suffix.lower()
                     if extension not in (".jpg", ".jpeg", ".png"):
                         raise ValueError("Format foto harus JPG, JPEG, atau PNG.")
@@ -3964,7 +3975,10 @@ def create_app(test_config=None):
         upload = request.files.get("evidence")
         if upload is None or not upload.filename:
             abort(400, description="Pilih file bukti terlebih dahulu.")
-        filename = upload.filename.replace("\\", "/").rsplit("/", 1)[-1].strip()
+        try:
+            filename = safe_upload_filename(upload.filename, "Nama file bukti")
+        except ValueError as exc:
+            abort(400, description=str(exc))
         extension = Path(filename).suffix.lower()
         raw = upload.stream.read(10 * 1024 * 1024 + 1)
         if not raw or len(raw) > 10 * 1024 * 1024:
@@ -5414,15 +5428,11 @@ def create_app(test_config=None):
         uploaded = request.files.get("document")
         if uploaded is None or not uploaded.filename:
             abort(400, description="Pilih dokumen untuk diunggah.")
-        original_name = Path(uploaded.filename).name.replace("\\", "_").replace("/", "_")[:255]
         try:
-            # Filenames are rendered in order workspaces and exports; screen them just
-            # like message bodies so a renamed file cannot become a contact hand-off.
-            original_name = require_platform_safe_text(original_name)
+            # File names are screened like message bodies to prevent contact hand-offs.
+            original_name = safe_upload_filename(uploaded.filename, "Nama dokumen")
         except ValueError as exc:
             abort(400, description=str(exc))
-        if not original_name or len(original_name) > 255:
-            abort(400, description="Nama dokumen tidak valid (maksimal 255 karakter).")
         extension = Path(original_name).suffix.lower()
         raw = uploaded.read(8 * 1024 * 1024 + 1)
         if not raw or len(raw) > 8 * 1024 * 1024:
