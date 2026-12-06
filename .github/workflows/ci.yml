@@ -2,7 +2,7 @@ name: AlatHub checks
 
 on:
   push:
-    branches: [main]
+    branches: [main, integration/alathub-v1]
   pull_request:
     branches: [main, feature/rfq-site-visits, integration/alathub-v1]
   workflow_dispatch:
