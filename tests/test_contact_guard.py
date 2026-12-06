@@ -125,6 +125,7 @@ def test_contact_guard_keeps_ordinary_percent_and_html_text():
     "Lihat unit di 例え.com",
     "Katalog tersedia di alatberat。co。id",
     "Katalog tersedia di alatberat．co．id",
+    "Katalog tersedia di alatberat｡co｡id",
 ])
 def test_contact_guard_detects_internationalized_domains_and_unicode_dots(message):
     result = scan_contact_text(message)
