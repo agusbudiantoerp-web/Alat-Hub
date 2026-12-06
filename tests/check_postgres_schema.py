@@ -56,6 +56,7 @@ required_indexes = {
         "uq_company_invitation_pending_email",
     },
     "rental_booking": {"ix_rental_booking_listing_dates_status"},
+    "rfq_site_visit": {"ix_rfq_site_visit_rfq_id", "ix_rfq_site_visit_buyer_company_id", "ix_rfq_site_visit_supplier_company_id"},
     "commission_ledger": {"uq_commission_paid_reference_normalized"},
     "password_reset_token": {"ix_password_reset_token_user_id", "ix_password_reset_token_token_hash", "ix_password_reset_token_expires_at", "ix_password_reset_user_active"},
 }
@@ -159,7 +160,6 @@ with engine.connect() as connection:
     site_visit_checks = {item["name"] for item in inspector.get_check_constraints("rfq_site_visit")}
     if not {"ck_rfq_site_visit_status", "ck_rfq_site_visit_distinct_companies"}.issubset(site_visit_checks):
         raise SystemExit("Missing RFQ site visit integrity constraints.")
-    required_indexes["rfq_site_visit"] = {"ix_rfq_site_visit_rfq_id", "ix_rfq_site_visit_buyer_company_id", "ix_rfq_site_visit_supplier_company_id"}
 
     revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
     if revision != "0032_rfq_site_visits":
