@@ -86,3 +86,9 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Do not enable live online payments until merchant onboarding, production credentials, canonical webhook configuration, and sandbox/UAT are accepted.
 - Text-based contact scanning is heuristic; it is not OCR/QR or image-based moderation.
 - Production infrastructure, backups/restore, monitoring, and rollback must be verified before deployment.
+
+### Dispute input validation hardening — 6 December 2026
+- Dispute creation now accepts only the five UI-supported categories (delivery, quality, payment, scope, other) and enforces the 80-character category and 5,000-character description limits server-side.
+- Admin resolution notes are contact-screened and capped at 5,000 characters before any dispute state or audit mutation.
+- Regression coverage rejects unsupported categories and oversized resolution notes while asserting that the existing dispute remains open and no duplicate dispute is created.
+- These source and test changes are committed to the integration branch; execution remains pending because the current GitHub Actions runner issue prevents job steps from starting.
