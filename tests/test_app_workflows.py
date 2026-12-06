@@ -3432,6 +3432,11 @@ def test_admin_can_record_bounded_audited_refund_only_for_verified_payment(clien
         "admin_note": "Pengembalian sebagian telah ditransfer"
     })
     assert first.status_code == 302
+    reconciliation_page = admin.get("/admin/payments?status=verified")
+    assert reconciliation_page.status_code == 200
+    assert b"Refund tercatat: Rp 400000.00" in reconciliation_page.data
+    assert b'max="600000.00"' in reconciliation_page.data
+    assert b"Sisa yang dapat direfund: Rp 600000.00" in reconciliation_page.data
     assert admin.post(f"/admin/payments/{payment_id}/refund", data={
         "amount": "700000.00", "transaction_reference": "REFUND-PART-2",
         "admin_note": "Melebihi sisa nominal"
@@ -3454,6 +3459,11 @@ def test_admin_can_record_bounded_audited_refund_only_for_verified_payment(clien
         "admin_note": "Sisa pengembalian dana telah ditransfer"
     })
     assert second.status_code == 302
+    fully_refunded_page = admin.get("/admin/payments?status=verified")
+    assert fully_refunded_page.status_code == 200
+    assert b"Refund tercatat: Rp 1000000.00" in fully_refunded_page.data
+    assert b"Seluruh nominal pembayaran sudah tercatat direfund" in fully_refunded_page.data
+    assert f'action="/admin/payments/{payment_id}/refund"'.encode() not in fully_refunded_page.data
     cancelled = client.post(f"/orders/{order_id}/status", data={
         "status": "cancelled", "reason": "Seluruh dana telah dikembalikan"
     })
