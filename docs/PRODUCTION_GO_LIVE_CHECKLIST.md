@@ -36,7 +36,9 @@ Gunakan checklist ini bersama pemilik deployment dan operator. Jangan menandai i
 - [ ] Privacy policy, terms buyer/supplier, payment/refund terms, data retention, dan contact/support channel disetujui.
 - [ ] Admin bootstrap dilakukan dengan password kuat; tidak ada demo/admin default.
 - [ ] Uji smoke pada staging: register, verify company, publish listing, RFQ, quote, accept, order, upload/download, payment review, dispute, refund.
-- [ ] Periksa bahwa kontak tidak tampil di halaman publik, notifikasi, CSV, atau metadata dokumen.
+- [ ] Periksa bahwa kontak tidak tampil di halaman publik, notifikasi, CSV, metadata dokumen, maupun nama file upload (foto listing, bukti rental, bukti pengiriman, dan dokumen order).
+- [ ] Uji contact guard dengan email/telepon/URL yang di-obfuscate, percent/HTML encoded, IDN, Unicode full-stop, zero-width characters, dan variasi penulisan bahasa Indonesia.
+- [ ] Moderasi manual foto listing dan bukti visual untuk kartu nama, nomor telepon, alamat email, QR code, atau tautan eksternal; text guard tidak melakukan OCR/QR decoding.
 
 ## D. Release decision
 - [ ] Semua blocker keamanan dan data selesai.
