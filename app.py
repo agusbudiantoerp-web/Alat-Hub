@@ -5601,8 +5601,13 @@ def create_app(test_config=None):
             ).with_for_update().populate_existing().first_or_404()
             if buyer_company.verification_status != "verified":
                 abort(409, description="Perusahaan buyer harus terverifikasi untuk mencatat penerimaan atau penyelesaian order.")
-        if order.status == "cancelled":
-            abort(409, description="Order yang dibatalkan tidak menerima update.")
+        if order.status in {"cancelled", "completed"}:
+            lifecycle_message = (
+                "Order yang dibatalkan tidak menerima update."
+                if order.status == "cancelled"
+                else "Order yang telah selesai dikunci; gunakan sengketa atau dukungan admin untuk koreksi pascapenyelesaian."
+            )
+            abort(409, description=lifecycle_message)
         if PaymentRefund.query.join(PaymentRecord).filter(
             PaymentRecord.order_id == order.id
         ).first() is not None:
