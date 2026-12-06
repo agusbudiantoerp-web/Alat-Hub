@@ -1581,12 +1581,21 @@ def create_app(test_config=None):
     @company_role_required("owner", "admin", "procurement")
     @limiter.limit("20 per hour")
     def request_rental_booking(listing_id):
-        listing = Listing.query.filter_by(id=listing_id).first_or_404()
+        # Lock in the same Listing -> Company order used by supplier booking
+        # decisions. Re-read listing publication/stock and both company
+        # verification states only after their rows are locked.
+        listing = Listing.query.filter_by(id=listing_id).with_for_update().populate_existing().first_or_404()
         if listing.listing_type != "rental" or listing.status != "published":
             abort(404)
-        buyer = Company.query.filter_by(id=current_user.company_id).with_for_update().populate_existing().first()
-        supplier = Company.query.filter_by(id=listing.company_id).first()
-        if buyer is None or buyer.verification_status != "verified" or supplier is None or supplier.verification_status != "verified" or buyer.id == supplier.id:
+        buyer = Company.query.filter_by(
+            id=current_user.company_id
+        ).with_for_update().populate_existing().first()
+        supplier = Company.query.filter_by(
+            id=listing.company_id
+        ).with_for_update().populate_existing().first()
+        if (buyer is None or buyer.verification_status != "verified"
+                or supplier is None or supplier.verification_status != "verified"
+                or buyer.id == supplier.id):
             abort(403)
         try:
             start_date = date.fromisoformat(request.form.get("start_date", "").strip())

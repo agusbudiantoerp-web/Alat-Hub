@@ -8917,3 +8917,44 @@ def test_order_invoice_rejects_cross_tenant_quote_links(app):
     assert response.status_code == 404
     with app.app_context():
         assert OrderInvoice.query.filter_by(order_id=order_id).count() == 1
+
+
+
+def test_rental_booking_request_rechecks_locked_listing_and_supplier_eligibility(client, app):
+    register(client, "buyer", "rental-eligibility-buyer@company.test", "PT Rental Eligibility Buyer")
+    register(client, "supplier", "rental-eligibility-supplier@company.test", "PT Rental Eligibility Supplier")
+    with app.app_context():
+        buyer = User.query.filter_by(email="rental-eligibility-buyer@company.test").one()
+        supplier = User.query.filter_by(email="rental-eligibility-supplier@company.test").one()
+        buyer.company.verification_status = "verified"
+        supplier.company.verification_status = "verified"
+        listing = Listing(company_id=supplier.company_id, listing_type="rental",
+            title="Eligibility Excavator", category="Excavator", description="Rental unit",
+            province="Jawa Barat", city="Bekasi", stock_qty=2, status="published")
+        db.session.add(listing)
+        db.session.commit()
+        listing_id = listing.id
+        supplier_company_id = supplier.company_id
+
+    client.post("/logout")
+    client.post("/login", data={"email":"rental-eligibility-buyer@company.test",
+        "password":"correct-horse-battery-staple"})
+    payload = {"start_date": (date.today()+timedelta(days=10)).isoformat(),
+        "end_date": (date.today()+timedelta(days=12)).isoformat(),
+        "quantity":"1", "buyer_note":"Project rental request"}
+    with app.app_context():
+        db.session.get(Company, supplier_company_id).verification_status = "pending"
+        db.session.commit()
+    blocked_supplier = client.post(
+        f"/marketplace/listing/{listing_id}/rental-request", data=payload)
+    assert blocked_supplier.status_code == 403
+    with app.app_context():
+        assert RentalBooking.query.count() == 0
+        db.session.get(Company, supplier_company_id).verification_status = "verified"
+        db.session.get(Listing, listing_id).status = "draft"
+        db.session.commit()
+    blocked_listing = client.post(
+        f"/marketplace/listing/{listing_id}/rental-request", data=payload)
+    assert blocked_listing.status_code == 404
+    with app.app_context():
+        assert RentalBooking.query.count() == 0

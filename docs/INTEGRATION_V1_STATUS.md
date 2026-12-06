@@ -117,3 +117,9 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - RFQ site-visit creation now rejects a second active (`requested`/`accepted`) visit for the same supplier and RFQ. The already-acquired RFQ row lock serializes concurrent requests before the outstanding-visit check.
 - Added regression coverage confirming the second request returns HTTP 409 and does not create another visit.
 - Test execution remains blocked by GitHub Actions runner startup; this is not reported as passed.
+
+
+### Rental request eligibility locking — 6 December 2026
+- Buyer rental-request creation now locks and refreshes the listing first, then locks and refreshes buyer and supplier company rows before checking listing publication/type, stock bounds, and verification status. This aligns its lock order with supplier-side booking decisions and avoids trusting stale pre-lock ORM state.
+- Added regression coverage that pending supplier verification and an unpublished listing both prevent a rental request and leave no booking row.
+- The tests are committed but remain unexecuted because GitHub Actions runner jobs have been failing before step creation; no pass is claimed.
