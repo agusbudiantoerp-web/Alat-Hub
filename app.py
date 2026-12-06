@@ -4639,8 +4639,15 @@ def create_app(test_config=None):
         return redirect(checkout["redirect_url"], code=303)
 
 
-    def apply_midtrans_provider_status(payment_id, order_id, provider_order_id, canonical, event_key, *, source):
+    def apply_midtrans_provider_status(payment_id, order_id, provider_order_id, canonical, *, source):
         """Apply one canonical provider snapshot under the same order/payment locks."""
+        semantic_status = {key: canonical.get(key) for key in (
+            "order_id", "gross_amount", "currency", "status_code",
+            "transaction_status", "fraud_status",
+        )}
+        event_key = hashlib.sha256(json.dumps({
+            "payment_id": payment_id, "canonical_status": semantic_status,
+        }, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
         try:
             canonical_amount = Decimal(str(canonical.get("gross_amount")))
         except (InvalidOperation, ValueError, TypeError):
@@ -4745,11 +4752,8 @@ def create_app(test_config=None):
             abort(503, description="Status transaksi belum dapat direkonsiliasi; provider dapat mengirim notifikasi ulang.")
         if not payment_gateway.notification_matches_provider(notification, canonical):
             abort(409, description="Data notifikasi tidak cocok dengan status kanonis provider.")
-        event_key = hashlib.sha256(
-            json.dumps(notification, sort_keys=True, separators=(",", ":")).encode("utf-8")
-        ).hexdigest()
         result = apply_midtrans_provider_status(
-            payment_id, order_id, provider_order_id, canonical, event_key, source="webhook"
+            payment_id, order_id, provider_order_id, canonical, source="webhook"
         )
         return result, 200
 
@@ -5112,12 +5116,9 @@ def create_app(test_config=None):
             canonical = payment_gateway.fetch_midtrans_status(payment.provider_order_id, config=app.config)
         except payment_gateway.PaymentGatewayError as exc:
             abort(503, description=f"Status Midtrans belum dapat diperiksa: {exc}")
-        canonical_key = hashlib.sha256(json.dumps({
-            "source": "admin_reconciliation", "payment_id": payment.id, "canonical": canonical,
-        }, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
         result = apply_midtrans_provider_status(
             payment.id, payment.order_id, payment.provider_order_id, canonical,
-            canonical_key, source="admin_reconciliation",
+            source="admin_reconciliation",
         )
         if not result["duplicate"]:
             db.session.add(AuditLog(actor_user_id=current_user.id,
@@ -5142,12 +5143,9 @@ def create_app(test_config=None):
         for candidate in rows:
             try:
                 canonical = payment_gateway.fetch_midtrans_status(candidate.provider_order_id, config=app.config)
-                canonical_key = hashlib.sha256(json.dumps({
-                    "source": "scheduled_reconciliation", "payment_id": candidate.id, "canonical": canonical,
-                }, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
                 result = apply_midtrans_provider_status(
                     candidate.id, candidate.order_id, candidate.provider_order_id,
-                    canonical, canonical_key, source="scheduled_reconciliation",
+                    canonical, source="scheduled_reconciliation",
                 )
                 if not result["duplicate"]:
                     db.session.add(AuditLog(actor_user_id=None,
