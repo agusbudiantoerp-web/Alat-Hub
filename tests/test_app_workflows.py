@@ -9064,7 +9064,7 @@ def test_refund_aware_payment_state_is_consistent_on_order_and_csv(client, app):
         payment = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
             amount=1000000, method="midtrans_snap", transaction_reference="MIDTRANS-SUMMARY-TEST",
             status="verified", provider_order_id=f"AH-{order.id}-P1", provider_mode="sandbox",
-            paid_at=utcnow())
+            paid_at=datetime.now(timezone.utc))
         db.session.add(payment)
         db.session.flush()
         db.session.add(PaymentRefund(payment_id=payment.id, recorded_by_user_id=buyer.id,
