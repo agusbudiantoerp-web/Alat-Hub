@@ -153,3 +153,10 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Payment event idempotency is based on the semantic canonical status fields rather than the full webhook JSON, so repeated inquiries/notifications for the same provider state do not create duplicate ledger events or repeat payment side effects. The order/payment row-lock sequence is shared between webhook and reconciliation.
 - Added regression tests for partial/full refund state presentation and CSV reporting, and for pending -> repeated pending -> settlement recovery via admin reconciliation without sending a webhook.
 - **Validation status:** source changes are committed to the integration branch, but they are not yet accepted as tested. Exact-head Actions run `47619299674` for commit `731e5aa` failed in all three jobs before any steps were created (`steps: null)); this is not evidence that the new tests passed or failed. The latest commits after that run also need a fresh exact-head run. Keep PR #48 draft/unmerged; do not deploy until CI executes migrations and the full SQLite/PostgreSQL suites, then perform Midtrans Sandbox E2E.
+
+
+
+### Exact-head CI retry after reconciliation implementation — 6 December 2026
+- Latest source/test head at this checkpoint: `fc1b1d9f6f10d87d860b8d3a9a4fcc8302cca7c0`.
+- Exact-head workflow run `47619516659` was retried (attempt 2). Python 3.11, Python 3.12, and runner-preflight all again failed with `steps: null`; GitHub's job-log download returned `BlobNotFound`. No compile, migration, SQLite, or PostgreSQL test step ran.
+- This is an infrastructure validation blocker; it is not evidence that the implementation passes or fails application tests. Keep PR #48 draft/unmerged and do not deploy.
