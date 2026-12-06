@@ -52,18 +52,21 @@ The following PRs were merged into this integration branch only, after checking 
 | #42 | Cross-tenant order financial snapshot consistency | Superseded by PR #55, which targets this integration branch and is mergeable; awaiting exact-head CI |
 | #44 | Strict internal transactional email targets | GitHub reports merge conflict |
 | #55 | Commission and invoice cross-tenant consistency | Targets this integration branch and is mergeable; awaiting exact-head CI |
-| #56 | Verified-company order commitments and fulfillment updates | Targets this integration branch and is mergeable; awaiting exact-head CI |
+| #56 | Verified-company order commitments and fulfillment updates | Core implementation and regression test have been ported directly into this integration branch in commits `2c8ea3b` and `dc36409`; original PR remains separate and is not a promotion path |
 
 A PR marked conflicted is not considered integrated even if its original branch CI passed. Resolve it against the current integration head, then rerun CI.
 
 ## Latest validation status — 6 December 2026
-- Integration validation PR: #48, head `0e003f0ae8005c2ebcadc9caaf983c4a937e7e7e`.
+- Integration validation PR: #48, head `dc364097cf53e9d73374f95e1baa0aacf15f0c80` (167 commits ahead of the recorded `main` base).
 - Exact-head workflow run `47584264691` failed for both Python matrix jobs before any job step was created; the job step lists are empty and downloadable logs are unavailable.
 - PR #55 exact-head run `47584924415` and PR #56 exact-head run `47584931204` showed the same pre-step failure pattern.
 - Failed jobs were requested to rerun. These outcomes are classified as CI runner/workflow initialization failures, not application test failures. No PR is approved for merge on this evidence.
 - Added an isolated `GitHub runner preflight` job (no PostgreSQL service) to the CI workflow in commit `c77aa15b643203df5fb3436f3d4ed321d8eae4f8`.
 - The exact-head run `47587627858` failed the runner-preflight job as well as both Python matrix jobs; all three jobs report no step summaries and no downloadable logs. This isolates the current failure to GitHub Actions job/runner startup rather than the PostgreSQL service or application test steps.
-- Recheck after GitHub-hosted runner availability is restored. Require runner-preflight, both Python 3.11 and 3.12 jobs, migration/schema checks, and SQLite/PostgreSQL pytest suites to execute and pass before merging #55 or #56.
+- Latest integration commits `2c8ea3b` and `dc36409` add database row locks and verified-company gates to order status transitions and fulfillment milestones, plus a regression test proving pending companies cannot advance orders or create milestone side effects.
+- Exact-commit workflow runs `47589886216` (app change) and `47589894450` (regression test) again failed all jobs before any step summaries were created; runner-preflight and both Python matrix jobs have `steps: null`, with no downloadable job logs. Application test results therefore remain unknown, not failed or passed.
+- PR #55 remains separate and unmerged; its financial snapshot cross-tenant guard still needs integration/review. PR #56's core change is now present on the integration branch, but its original PR is not needed as a merge vehicle.
+- Recheck after GitHub-hosted runner availability is restored. Require runner-preflight, both Python 3.11 and 3.12 jobs, migration/schema checks, and SQLite/PostgreSQL pytest suites to execute and pass before promotion.
 
 ## Integration rules
 1. Merge only into this branch, never directly into `main`, during the integration phase.
