@@ -11,4 +11,6 @@ The canonical service owns:
 
 The legacy facade intentionally exports the same public symbols so older call sites cannot silently use a weaker duplicate implementation.
 
+Upload filenames for listing photos, rental evidence, delivery evidence, and order documents are also normalized to a basename, contact-screened, and limited to 255 characters before storage.
+
 The regression tests verify that the legacy facade shares the canonical normalization behavior and length limit. The guard remains heuristic text moderation; it does not provide OCR, QR decoding, or image-based moderation. Suppliers must not upload contact QR codes, business cards, or external contact details in listing photos; these require operational moderation because the text guard cannot inspect image pixels.
