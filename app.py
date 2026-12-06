@@ -5140,6 +5140,7 @@ def create_app(test_config=None):
             PaymentRecord.provider_order_id.isnot(None), PaymentRecord.created_at <= cutoff,
         ).order_by(PaymentRecord.created_at.asc(), PaymentRecord.id.asc()).limit(limit).all()
         click.echo(f"Found {len(rows)} stale Midtrans payment attempt(s).")
+        failures = 0
         for candidate in rows:
             try:
                 canonical = payment_gateway.fetch_midtrans_status(candidate.provider_order_id, config=app.config)
@@ -5154,8 +5155,11 @@ def create_app(test_config=None):
                     db.session.commit()
                 click.echo(f"payment={candidate.id} status={canonical.get('transaction_status', 'unknown')} duplicate={result['duplicate']}")
             except Exception as exc:
+                failures += 1
                 db.session.rollback()
                 click.echo(f"payment={candidate.id} error={type(exc).__name__}: {exc}", err=True)
+        if failures:
+            raise click.ClickException(f"{failures} Midtrans payment attempt(s) could not be reconciled; rerun after provider/database recovery.")
 
 
     @app.get("/admin/payments")
