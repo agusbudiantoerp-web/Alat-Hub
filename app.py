@@ -5094,9 +5094,20 @@ def create_app(test_config=None):
             ).order_by(PaymentRefund.created_at.desc()).all()
             for refund in refund_rows:
                 refunds.setdefault(refund.payment_id, []).append(refund)
+        refund_balances = {}
+        for payment in payments:
+            refunded = sum(
+                (Decimal(str(row.amount)) for row in refunds.get(payment.id, [])),
+                Decimal("0.00"),
+            )
+            paid_amount = Decimal(str(payment.amount))
+            refund_balances[payment.id] = {
+                "refunded": refunded,
+                "remaining": max(Decimal("0.00"), paid_amount - refunded),
+            }
         body = """
-        <section class="panel"><h1>Verifikasi pembayaran manual</h1>
-        <p>Admin wajib mencocokkan mutasi bank, nominal proforma, dan bukti transfer. Aplikasi belum memproses transfer atau escrow otomatis.</p>
+        <section class="panel"><h1>Rekonsiliasi pembayaran dan refund</h1>
+        <p>Admin wajib mencocokkan mutasi bank, nominal proforma, dan bukti transfer. Aplikasi belum memproses transfer atau escrow otomatis. Catatan refund hanya dibuat setelah transfer pengembalian dana benar-benar dilakukan di bank.</p>
         <form method="get"><label>Filter status pembayaran</label><select name="status">
         {% for value, label in [('submitted','Menunggu pemeriksaan'),('verified','Terverifikasi'),('rejected','Ditolak'),('all','Semua status')] %}
         <option value="{{ value }}" {% if status_filter == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
@@ -5107,7 +5118,10 @@ def create_app(test_config=None):
         {% if page_number < total_pages %}<a class="btn" href="{{ url_for('admin_payments', status=status_filter, page=page_number + 1) }}">Berikutnya</a>{% endif %}
         </nav>{% endif %}
         {% for p in payments %}<article class="item"><b><a href="/orders/{{ p.order_id }}">Order #{{ p.order_id }}</a> · Rp {{ p.amount }}</b>
-        <p>Referensi: {{ p.transaction_reference }} · Status: {{ p.status }}</p>
+        <p>Metode: {{ p.method }} · Status: {{ p.status }}</p>
+        <p>Referensi: {{ p.transaction_reference }}</p>
+        {% if p.method == 'midtrans_snap' %}<p>Midtrans: mode {{ p.provider_mode or 'belum tercatat' }} · ID transaksi {{ p.provider_order_id or 'belum tersedia' }}</p>{% endif %}
+        <p>Refund tercatat: Rp {{ refund_balances[p.id].refunded }} · Sisa yang dapat direfund: Rp {{ refund_balances[p.id].remaining }}</p>
         {% if proof_documents.get(p.order_id) %}<p><a href="/orders/{{ p.order_id }}/documents/{{ proof_documents[p.order_id].id }}">Buka bukti transfer privat</a></p>{% else %}<p class="muted">Bukti transfer tidak ditemukan; jangan verifikasi.</p>{% endif %}
         <small>{{ p.created_at }}</small>
         {% if p.status == 'submitted' %}<form method="post" action="/admin/payments/{{ p.id }}/review">
@@ -5117,14 +5131,16 @@ def create_app(test_config=None):
         <button name="decision" value="rejected">Tolak / tidak cocok</button></form>
         {% else %}<p>{{ p.admin_note }}</p>{% endif %}
         {% for refund in refunds.get(p.id, []) %}<p>Refund tercatat: Rp {{ refund.amount }} · Ref {{ refund.transaction_reference }} · {{ refund.created_at }} · {{ refund.admin_note }}</p>{% endfor %}
-        {% if p.status == 'verified' %}<form method="post" action="/admin/payments/{{ p.id }}/refund" class="item">
+        {% if p.status == 'verified' and refund_balances[p.id].remaining > 0 %}<form method="post" action="/admin/payments/{{ p.id }}/refund" class="item">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <label>Nominal refund yang sudah benar-benar ditransfer (Rp)</label><input name="amount" type="number" min="0.01" step="0.01" required>
+        <label>Nominal refund yang sudah benar-benar ditransfer (Rp)</label><input name="amount" type="number" min="0.01" max="{{ refund_balances[p.id].remaining }}" step="0.01" required>
         <label>Referensi transfer refund bank</label><input name="transaction_reference" maxlength="120" required>
         <label>Catatan / alasan refund</label><input name="admin_note" maxlength="500" required>
-        <button>Catat refund yang telah ditransfer</button></form>{% endif %}</article>{% else %}<p>Belum ada pengajuan pembayaran.</p>{% endfor %}</section>"""
-        return page("Verifikasi Pembayaran", body, payments=payments, proof_documents=proof_documents,
-            refunds=refunds, status_filter=status_filter, total_payments=total_payments,
+        <button>Catat refund yang telah ditransfer</button></form>
+        {% elif p.status == 'verified' %}<p class="muted">Seluruh nominal pembayaran sudah tercatat direfund.</p>{% endif %}</article>{% else %}<p>Belum ada pengajuan pembayaran.</p>{% endfor %}</section>"""
+        return page("Rekonsiliasi Pembayaran", body, payments=payments, proof_documents=proof_documents,
+            refunds=refunds, refund_balances=refund_balances,
+            status_filter=status_filter, total_payments=total_payments,
             page_number=page_number, total_pages=total_pages, page_size=page_size)
 
     @app.post("/admin/payments/<int:payment_id>/review")
