@@ -3988,6 +3988,8 @@ def create_app(test_config=None):
             id=order.supplier_company_id, verification_status="verified"
         ).first() is None:
             abort(404)
+        if order.status in {"completed", "cancelled"}:
+            abort(409, description="Bukti pengiriman/penerimaan tidak dapat ditambahkan setelah order selesai atau dibatalkan.")
         if current_user.company_role not in ("owner", "admin", "procurement", "staff"):
             abort(403)
         evidence_type = request.form.get("evidence_type", "").strip()
