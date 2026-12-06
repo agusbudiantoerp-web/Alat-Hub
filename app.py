@@ -849,12 +849,21 @@ def quote_items_subtotal(quote):
 
 
 def ensure_commission_snapshot(order, actor_user_id=None):
-    existing = CommissionLedger.query.filter_by(order_id=order.id).first()
-    if existing:
-        return existing
     quote = db.session.get(Quote, order.quote_id)
     if quote is None:
         return None
+    rfq = quote.rfq
+    # Validate all tenant relationships before exposing or creating a financial
+    # snapshot; legacy ledger rows must not bypass current order ownership.
+    if (quote.rfq_id != order.rfq_id
+            or rfq.buyer_company_id != order.buyer_company_id
+            or quote.supplier_company_id != order.supplier_company_id):
+        return None
+    existing = CommissionLedger.query.filter_by(order_id=order.id).first()
+    if existing:
+        if existing.supplier_company_id != order.supplier_company_id:
+            return None
+        return existing
     basis = quote_items_subtotal(quote)
     bps = current_commission_bps()
     amount = (basis * Decimal(bps) / Decimal(10000)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
@@ -870,13 +879,18 @@ def ensure_commission_snapshot(order, actor_user_id=None):
 
 
 def ensure_order_invoice(order, actor_user_id=None):
-    invoice = OrderInvoice.query.filter_by(order_id=order.id).first()
-    if invoice:
-        return invoice
     quote = db.session.get(Quote, order.quote_id)
     if quote is None:
         return None
     rfq = quote.rfq
+    # Validate live tenant links before returning even a legacy invoice snapshot.
+    if (quote.rfq_id != order.rfq_id
+            or rfq.buyer_company_id != order.buyer_company_id
+            or quote.supplier_company_id != order.supplier_company_id):
+        return None
+    invoice = OrderInvoice.query.filter_by(order_id=order.id).first()
+    if invoice:
+        return invoice
     subtotal = quote_items_subtotal(quote)
     invoice = OrderInvoice(order_id=order.id,
         invoice_number=f"AH-PRO-{datetime.now(timezone.utc):%Y%m%d}-{order.id:06d}",
