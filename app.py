@@ -3649,6 +3649,8 @@ def create_app(test_config=None):
         is_supplier = current_user.role == "supplier" and current_user.company_id == order.supplier_company_id
         if not (is_buyer or is_supplier):
             abort(404)
+        # Enforce active tenant membership before rendering private dispute
+        # history as well as before accepting mutations.
         require_active_company_membership()
         if is_supplier:
             supplier_company = Company.query.filter_by(id=order.supplier_company_id).first()
