@@ -3719,6 +3719,12 @@ def test_order_delivery_and_buyer_goods_receipt_are_tracked(client, app):
         content_type="multipart/form-data",
     )
     assert rejected_evidence.status_code == 400
+    contact_filename = supplier_client.post(
+        f"/orders/{order_id}/deliveries/{delivery_id}/evidence",
+        data={"evidence_type": "arrival", "evidence": (BytesIO(b"%PDF-1.7 shipment proof"), "procurement@example.com.pdf")},
+        content_type="multipart/form-data",
+    )
+    assert contact_filename.status_code == 400
     uploaded_evidence = supplier_client.post(
         f"/orders/{order_id}/deliveries/{delivery_id}/evidence",
         data={"evidence_type": "arrival", "evidence": (BytesIO(b"%PDF-1.7 shipment proof"), "bukti-tiba.pdf")},
@@ -6903,6 +6909,10 @@ def test_rental_handover_evidence_is_private_scanned_and_tenant_scoped(client, a
     invalid = client.post(f"/rental-bookings/{booking_id}/evidence", data={
         "evidence_type":"handover", "evidence":(BytesIO(b"not a pdf"), "spoof.pdf")})
     assert invalid.status_code == 400
+    contact_filename = client.post(f"/rental-bookings/{booking_id}/evidence", data={
+        "evidence_type":"handover",
+        "evidence":(BytesIO(b"%PDF-1.7 rental handover"), "supplier@example.com.pdf")})
+    assert contact_filename.status_code == 400
     uploaded = client.post(f"/rental-bookings/{booking_id}/evidence", data={
         "evidence_type":"handover", "evidence":(BytesIO(b"%PDF-1.7 rental handover"), "handover.pdf")})
     assert uploaded.status_code == 302
@@ -7562,6 +7572,28 @@ def test_listing_photo_upload_rejects_additional_photos_at_cap(client, app):
     assert response.status_code == 400
     with app.app_context():
         assert ListingPhoto.query.filter_by(listing_id=listing_id).count() == 5
+
+
+def test_listing_photo_upload_rejects_contact_details_in_filename(client, app, monkeypatch):
+    register(client, "supplier", "listing-photo-contact@company.test", "PT Listing Photo Contact")
+    with app.app_context():
+        supplier = User.query.filter_by(email="listing-photo-contact@company.test").one()
+        supplier.company.verification_status = "verified"
+        listing = Listing(company_id=supplier.company_id, listing_type="part",
+            title="Contact filename listing", category="Spare Part",
+            description="Contact filename screening", province="DKI Jakarta",
+            city="Jakarta", stock_qty=1, status="paused")
+        db.session.add(listing)
+        db.session.commit()
+        listing_id = listing.id
+    monkeypatch.setattr(app_module, "scan_upload", lambda raw, config: None)
+    monkeypatch.setattr(app_module, "save_private_file", lambda *args, **kwargs: None)
+    response = client.post(f"/supplier/listing/{listing_id}/photos", data={
+        "photos": (BytesIO(b"\\x89PNG\\r\\n\\x1a\\nvalid image bytes"), "sales@example.com.png"),
+    }, content_type="multipart/form-data")
+    assert response.status_code == 400
+    with app.app_context():
+        assert ListingPhoto.query.filter_by(listing_id=listing_id).count() == 0
 
 
 def test_unverified_supplier_cannot_upload_listing_photos(client, app):
