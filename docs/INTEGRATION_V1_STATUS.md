@@ -61,7 +61,9 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Exact-head workflow run `47584264691` failed for both Python matrix jobs before any job step was created; the job step lists are empty and downloadable logs are unavailable.
 - PR #55 exact-head run `47584924415` and PR #56 exact-head run `47584931204` showed the same pre-step failure pattern.
 - Failed jobs were requested to rerun. These outcomes are classified as CI runner/workflow initialization failures, not application test failures. No PR is approved for merge on this evidence.
-- Recheck the new attempts and require both Python 3.11 and 3.12 jobs to execute all steps and pass before merging #55 or #56.
+- Added an isolated `GitHub runner preflight` job (no PostgreSQL service) to the CI workflow in commit `c77aa15b643203df5fb3436f3d4ed321d8eae4f8`.
+- The exact-head run `47587627858` failed the runner-preflight job as well as both Python matrix jobs; all three jobs report no step summaries and no downloadable logs. This isolates the current failure to GitHub Actions job/runner startup rather than the PostgreSQL service or application test steps.
+- Recheck after GitHub-hosted runner availability is restored. Require runner-preflight, both Python 3.11 and 3.12 jobs, migration/schema checks, and SQLite/PostgreSQL pytest suites to execute and pass before merging #55 or #56.
 
 ## Integration rules
 1. Merge only into this branch, never directly into `main`, during the integration phase.
