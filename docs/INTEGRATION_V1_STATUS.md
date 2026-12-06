@@ -144,3 +144,12 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Regression coverage extends the end-to-end delivery/receipt workflow: after finalization, both supplier arrival evidence and buyer receipt evidence are rejected and the evidence row count remains unchanged.
 - Commits: `6b5d1d4` and `4335c36`.
 - Source-level review only; tests have not been executed because the repository's GitHub Actions runner initialization issue remains unresolved.
+
+
+
+### Midtrans reconciliation and refund-aware payment state — 6 December 2026
+- Commits `468582f`, `ede8967`, `1699b52`, `156323b`, `8c40717`, `0b3a2d9`, `3e977ab`, `731e5aa`, `a9339ae`, and `078811b` add a shared refund-aware payment summary and tests; order detail, admin payment queue, and operational CSV now distinguish gross payment, cumulative refunds, net retained funds, remaining refundable amount, and effective state (`paid`, `partially_refunded`, `refunded`, `pending`, `failed`, or `refund_overrun`).
+- Webhook and reconciliation now use one locked canonical-status transition function. Admins can request a provider status refresh for a submitted Midtrans attempt through the payment queue. A Flask CLI command (`flask --app wsgi reconcile-midtrans --older-than-minutes 10 --limit 100`) queries stale submitted attempts independently of webhooks. Provider timeouts are reported and leave the payment attempt available for a later retry.
+- Payment event idempotency is based on the semantic canonical status fields rather than the full webhook JSON, so repeated inquiries/notifications for the same provider state do not create duplicate ledger events or repeat payment side effects. The order/payment row-lock sequence is shared between webhook and reconciliation.
+- Added regression tests for partial/full refund state presentation and CSV reporting, and for pending -> repeated pending -> settlement recovery via admin reconciliation without sending a webhook.
+- **Validation status:** source changes are committed to the integration branch, but they are not yet accepted as tested. Exact-head Actions run `47619299674` for commit `731e5aa` failed in all three jobs before any steps were created (`steps: null)); this is not evidence that the new tests passed or failed. The latest commits after that run also need a fresh exact-head run. Keep PR #48 draft/unmerged; do not deploy until CI executes migrations and the full SQLite/PostgreSQL suites, then perform Midtrans Sandbox E2E.
