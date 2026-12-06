@@ -9046,6 +9046,7 @@ def test_refund_aware_payment_state_is_consistent_on_order_and_csv(client, app):
     register(client, "buyer", "payment-summary@company.test", "PT Payment Summary Buyer")
     with app.app_context():
         buyer = User.query.filter_by(email="payment-summary@company.test").one()
+        admin_user = User.query.filter_by(email="admin@alathub.test").one()
         supplier = Company(name="PT Payment Summary Supplier", province="DKI Jakarta",
             city="Jakarta", verification_status="verified")
         rfq = RFQ(buyer_company_id=buyer.company_id, title="Payment summary order",
@@ -9067,7 +9068,7 @@ def test_refund_aware_payment_state_is_consistent_on_order_and_csv(client, app):
             paid_at=datetime.now(timezone.utc))
         db.session.add(payment)
         db.session.flush()
-        db.session.add(PaymentRefund(payment_id=payment.id, recorded_by_user_id=buyer.id,
+        db.session.add(PaymentRefund(payment_id=payment.id, recorded_by_user_id=admin_user.id,
             amount=250000, transaction_reference="BANK-REFUND-SUMMARY-TEST",
             admin_note="Partial refund already transferred"))
         db.session.commit()
