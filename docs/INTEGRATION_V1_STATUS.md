@@ -99,3 +99,9 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Fully refunded payments no longer show another refund-entry form. The UI explicitly states that a refund entry is only recorded after the bank transfer has actually been made; AlatHub does not execute the bank transfer or escrow itself.
 - Regression coverage checks partial and fully refunded balances, remaining input limits, hidden refund form after full refund, and Midtrans provider metadata in the admin queue.
 - Private order documents, delivery evidence, and rental evidence remain stored through the private-storage adapter and are served through authenticated, tenant-scoped routes with `private, no-store` headers; public listing photos are exposed only for published listings of verified suppliers.
+
+
+### RFQ site-visit compliance serialization — 6 December 2026
+- Site-visit creation now locks and refreshes the selected supplier company row before checking its verified status and invitation/quote relationship.
+- This serializes new visit requests with concurrent supplier verification changes, preventing a stale eligibility read from creating a visit for a supplier whose verification is being revoked.
+- This is a source-level concurrency hardening change. Runtime regression and PostgreSQL row-lock behavior remain subject to the blocked CI and staging acceptance gates.

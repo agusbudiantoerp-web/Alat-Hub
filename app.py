@@ -3320,13 +3320,19 @@ def create_app(test_config=None):
             if rfq.status != "open" or buyer_company.verification_status != "verified":
                 abort(409, description="RFQ harus terbuka dan perusahaan buyer terverifikasi.")
             supplier_id = request.form.get("supplier_company_id", type=int)
-            supplier = Company.query.filter_by(id=supplier_id, verification_status="verified").first()
+            # Lock the supplier compliance row as well as the RFQ and buyer.
+            # This serializes visit creation with a concurrent verification
+            # suspension/revocation and prevents a stale eligibility read.
+            supplier = Company.query.filter_by(
+                id=supplier_id
+            ).with_for_update().populate_existing().first()
             linked = RFQInvitation.query.filter(
                 RFQInvitation.rfq_id == rfq.id,
                 RFQInvitation.supplier_company_id == supplier_id,
                 RFQInvitation.status.in_(("invited", "quoted")),
             ).first() or Quote.query.filter_by(rfq_id=rfq.id, supplier_company_id=supplier_id).first()
-            if supplier is None or supplier.id == buyer_company.id or linked is None:
+            if (supplier is None or supplier.verification_status != "verified"
+                    or supplier.id == buyer_company.id or linked is None):
                 abort(404)
             try:
                 visit_raw = request.form.get("visit_at", "").strip()
