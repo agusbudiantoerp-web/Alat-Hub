@@ -119,6 +119,26 @@ def test_contact_guard_keeps_ordinary_percent_and_html_text():
     assert result.blocked is False
     assert result.masked_text == message
 
+
+@pytest.mark.parametrize("message", [
+    "Katalog tersedia di café.com",
+    "Lihat unit di 例え.com",
+    "Katalog tersedia di alatberat。co。id",
+    "Katalog tersedia di alatberat．co．id",
+])
+def test_contact_guard_detects_internationalized_domains_and_unicode_dots(message):
+    result = scan_contact_text(message)
+    assert result.blocked is True
+    assert "external_domain" in result.categories
+    assert "[kontak disembunyikan]" in result.masked_text
+
+
+def test_contact_guard_does_not_block_company_abbreviations_as_domains():
+    message = "PT. AlatHub mengirimkan quotation melalui dashboard."
+    result = scan_contact_text(message)
+    assert result.blocked is False
+    assert result.masked_text == message
+
 def _load_legacy_contact_guard():
     # app.py is a module, not a Python package; load this compatibility module
     # by its repository path instead of importing the invalid app.services name.
