@@ -3348,6 +3348,15 @@ def create_app(test_config=None):
                     raise ValueError("Lokasi kunjungan wajib diisi.")
             except (ValueError, TypeError) as exc:
                 abort(400, description=str(exc))
+            # The RFQ row is already locked above, so concurrent requests for
+            # this RFQ serialize before checking for an outstanding visit.
+            outstanding_visit = RFQSiteVisit.query.filter(
+                RFQSiteVisit.rfq_id == rfq.id,
+                RFQSiteVisit.supplier_company_id == supplier.id,
+                RFQSiteVisit.status.in_(("requested", "accepted")),
+            ).first()
+            if outstanding_visit is not None:
+                abort(409, description="Masih ada permintaan kunjungan aktif untuk supplier ini. Batalkan atau selesaikan jadwal sebelumnya terlebih dahulu.")
             visit = RFQSiteVisit(rfq_id=rfq.id, buyer_company_id=buyer_company.id,
                 supplier_company_id=supplier.id, requested_by_user_id=current_user.id,
                 visit_at=visit_at, location=location, agenda=agenda, status="requested")

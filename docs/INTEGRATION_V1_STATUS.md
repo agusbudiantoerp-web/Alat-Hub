@@ -111,3 +111,9 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - The buyer's supplier dropdown now includes only suppliers with an active invitation (`invited`/`quoted`) or an existing quote, matching the server-side eligibility rule.
 - Added a regression test confirming expired invitations are not presented as selectable suppliers.
 - Execution remains pending due to GitHub Actions runner initialization failures; no test pass is claimed.
+
+
+### Duplicate RFQ site-visit request guard — 6 December 2026
+- RFQ site-visit creation now rejects a second active (`requested`/`accepted`) visit for the same supplier and RFQ. The already-acquired RFQ row lock serializes concurrent requests before the outstanding-visit check.
+- Added regression coverage confirming the second request returns HTTP 409 and does not create another visit.
+- Test execution remains blocked by GitHub Actions runner startup; this is not reported as passed.

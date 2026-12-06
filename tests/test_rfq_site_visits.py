@@ -319,3 +319,25 @@ def test_buyer_site_visit_supplier_picker_excludes_expired_invitations(site_visi
     assert page.status_code == 200
     assert b"Supplier Visit Co" not in page.data
     assert b"Ajukan jadwal kunjungan" in page.data
+
+
+def test_buyer_cannot_create_duplicate_active_site_visit_for_same_supplier(site_visit_context):
+    app, client, ids = site_visit_context
+    _buyer_id, supplier_id, _outsider_id, rfq_id = ids
+    login(client, "buyer-visit@test.invalid")
+    payload = {
+        "supplier_company_id": str(supplier_id),
+        "visit_at": (date.today() + timedelta(days=5)).isoformat() + "T10:00",
+        "location": "Project site",
+        "agenda": "Initial visit",
+    }
+    first = client.post(f"/rfq/{rfq_id}/site-visits", data=payload)
+    assert first.status_code == 302
+    second_payload = dict(payload, visit_at=(date.today() + timedelta(days=6)).isoformat() + "T10:00")
+    second = client.post(f"/rfq/{rfq_id}/site-visits", data=second_payload)
+    assert second.status_code == 409
+    with app.app_context():
+        assert RFQSiteVisit.query.filter_by(
+            rfq_id=rfq_id, supplier_company_id=supplier_id,
+            status="requested",
+        ).count() == 1
