@@ -92,3 +92,10 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Admin resolution notes are contact-screened and capped at 5,000 characters before any dispute state or audit mutation.
 - Regression coverage rejects unsupported categories and oversized resolution notes while asserting that the existing dispute remains open and no duplicate dispute is created.
 - These source and test changes are committed to the integration branch; execution remains pending because the current GitHub Actions runner issue prevents job steps from starting.
+
+### Payment and refund reconciliation visibility — 6 December 2026
+- The admin payment queue now identifies the payment method and, for Midtrans Snap, displays sandbox/production mode and the provider order ID needed for provider-side reconciliation.
+- The queue calculates the amount already refunded and remaining refundable balance per payment. The refund form's browser-side maximum is set to the remaining balance; server-side order locking, cumulative refund validation, normalized unique bank references, audit logging, and notification controls remain authoritative.
+- Fully refunded payments no longer show another refund-entry form. The UI explicitly states that a refund entry is only recorded after the bank transfer has actually been made; AlatHub does not execute the bank transfer or escrow itself.
+- Regression coverage checks partial and fully refunded balances, remaining input limits, hidden refund form after full refund, and Midtrans provider metadata in the admin queue.
+- Private order documents, delivery evidence, and rental evidence remain stored through the private-storage adapter and are served through authenticated, tenant-scoped routes with `private, no-store` headers; public listing photos are exposed only for published listings of verified suppliers.
