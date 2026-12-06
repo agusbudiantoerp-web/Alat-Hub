@@ -35,6 +35,7 @@ from services.private_storage import delete_private_file, read_private_file, sav
 from services.malware_scan import scan_upload
 from services.mail_delivery import send_company_invitation_email, send_transactional_email, MailDeliveryError
 import services.payment_gateway as payment_gateway
+from services.payment_state import summarize_payment_state
 
 db = SQLAlchemy()
 migrate = Migrate()
@@ -4271,6 +4272,9 @@ def create_app(test_config=None):
         documents = OrderDocument.query.filter_by(order_id=order.id).order_by(OrderDocument.created_at.desc()).all()
         messages = OrderMessage.query.filter_by(order_id=order.id).order_by(OrderMessage.created_at.asc()).all()
         refunds = PaymentRefund.query.join(PaymentRecord).filter(PaymentRecord.order_id == order.id).order_by(PaymentRefund.created_at.asc()).all()
+        payment = PaymentRecord.query.filter_by(order_id=order.id).order_by(PaymentRecord.created_at.desc()).first()
+        payment_refunded = sum((Decimal(str(row.amount)) for row in refunds if payment and row.payment_id == payment.id), Decimal("0.00"))
+        payment_summary = summarize_payment_state(payment.amount, payment_refunded, payment.status) if payment else None
         body = """
         <div class="panel"><h1>Order #{{ order.id }}</h1>
         <p>Status: {{ order.status }}</p><p>RFQ: {{ quote.rfq.title }}</p>
@@ -4282,7 +4286,9 @@ def create_app(test_config=None):
         <p><a class="btn" href="/orders/{{ order.id }}/deliveries">Kelola pengiriman & penerimaan barang</a></p>
         <p><a class="btn" href="/orders/{{ order.id }}/warranty">Kelola klaim garansi / purna jual</a></p>
         {% endif %}
-        {% if payment %}<p>Status pembayaran terakhir: <b>{{ payment.status }}</b> · Referensi {{ payment.transaction_reference }}</p>{% endif %}
+        {% if payment %}<p>Status pembayaran terakhir: <b>{{ payment_summary.effective_status }}</b> (catatan bruto: {{ payment.status }}) · Referensi {{ payment.transaction_reference }}</p>
+        <p>Nominal bruto: Rp {{ payment_summary.gross }} · Refund tercatat: Rp {{ payment_summary.refunded }} · Dana bersih: Rp {{ payment_summary.net }} · Sisa refund: Rp {{ payment_summary.remaining_refundable }}</p>
+        {% if payment_summary.refund_overrun %}<p class="warning">PERINGATAN: total refund melebihi nominal pembayaran. Perlu audit admin.</p>{% endif %}{% endif %}
         {% if inventory_reservations %}<h2>Reservasi stok spare part</h2>
         {% for reservation in inventory_reservations %}<article class="item"><b>{{ reservation.listing.title if reservation.listing else 'Listing #' ~ reservation.listing_id }}</b> · {{ reservation.quantity }} unit · {{ reservation.status }}{% if reservation.status == 'reserved' and reservation.expires_at %} · Batas pembayaran {{ reservation.expires_at }}{% endif %}</article>{% endfor %}
         <p class="muted">Stok dikurangi saat penawaran diterima menjadi order, dikembalikan jika order dibatalkan atau belum dibayar dalam 24 jam, dan difinalisasi saat order selesai. Reservasi tidak kedaluwarsa selama pembayaran sudah diajukan dan menunggu verifikasi.</p>{% endif %}
@@ -4341,7 +4347,7 @@ def create_app(test_config=None):
         {% if current_user.company_role in ['owner', 'admin', 'procurement'] and order.status in ['created','supplier_confirmed'] %}<button name="status" value="cancelled">Batalkan order</button>{% endif %}
         </form>{% endif %}</div>
         """
-        return page("Detail Order", body, order=order, quote=quote, timeline=timeline, updates=updates, documents=documents, messages=messages, commission=CommissionLedger.query.filter_by(order_id=order.id).first(), payment=PaymentRecord.query.filter_by(order_id=order.id).order_by(PaymentRecord.created_at.desc()).first(), payment_locked=PaymentRecord.query.filter(PaymentRecord.order_id == order.id, PaymentRecord.status.in_(("submitted", "verified"))).first(), midtrans_enabled=bool(app.config.get("MIDTRANS_SERVER_KEY")), refunds=refunds, inventory_reservations=OrderInventoryReservation.query.filter_by(order_id=order.id).order_by(OrderInventoryReservation.id.asc()).all())
+        return page("Detail Order", body, order=order, quote=quote, timeline=timeline, updates=updates, documents=documents, messages=messages, commission=CommissionLedger.query.filter_by(order_id=order.id).first(), payment=payment, payment_summary=payment_summary, payment_locked=PaymentRecord.query.filter(PaymentRecord.order_id == order.id, PaymentRecord.status.in_(("submitted", "verified"))).first(), midtrans_enabled=bool(app.config.get("MIDTRANS_SERVER_KEY")), refunds=refunds, inventory_reservations=OrderInventoryReservation.query.filter_by(order_id=order.id).order_by(OrderInventoryReservation.id.asc()).all())
 
     @app.post("/buyer/quote/<int:quote_id>/decision")
     @role_required("buyer")
@@ -5132,6 +5138,7 @@ def create_app(test_config=None):
             refund_balances[payment.id] = {
                 "refunded": refunded,
                 "remaining": max(Decimal("0.00"), paid_amount - refunded),
+                "summary": summarize_payment_state(paid_amount, refunded, payment.status),
             }
         body = """
         <section class="panel"><h1>Rekonsiliasi pembayaran dan refund</h1>
@@ -5146,7 +5153,7 @@ def create_app(test_config=None):
         {% if page_number < total_pages %}<a class="btn" href="{{ url_for('admin_payments', status=status_filter, page=page_number + 1) }}">Berikutnya</a>{% endif %}
         </nav>{% endif %}
         {% for p in payments %}<article class="item"><b><a href="/orders/{{ p.order_id }}">Order #{{ p.order_id }}</a> · Rp {{ p.amount }}</b>
-        <p>Metode: {{ p.method }} · Status: {{ p.status }}</p>
+        <p>Metode: {{ p.method }} · Status catatan bruto: {{ p.status }} · Status efektif: {{ refund_balances[p.id].summary.effective_status }}</p>
         <p>Referensi: {{ p.transaction_reference }}</p>
         {% if p.method == 'midtrans_snap' %}<p>Midtrans: mode {{ p.provider_mode or 'belum tercatat' }} · ID transaksi {{ p.provider_order_id or 'belum tersedia' }}</p>{% endif %}
         <p>Refund tercatat: Rp {{ refund_balances[p.id].refunded }} · Sisa yang dapat direfund: Rp {{ refund_balances[p.id].remaining }}</p>
@@ -5968,7 +5975,9 @@ def create_app(test_config=None):
         output = StringIO(newline="")
         writer = csv.writer(output)
         writer.writerow(["record_type", "record_id", "created_at_utc", "order_id", "buyer_company",
-            "supplier_company", "status", "amount_idr", "reference_or_category", "notes"])
+            "supplier_company", "status", "amount_idr", "reference_or_category", "notes",
+            "gross_paid_idr", "refunded_idr", "net_retained_idr", "effective_payment_status",
+            "provider_mode", "provider_order_id"])
         orders = within_range(Order.query, Order).order_by(Order.created_at.asc(), Order.id.asc()).limit(5001).all()
         truncated = len(orders) > 5000
         orders = orders[:5000]
@@ -5985,9 +5994,14 @@ def create_app(test_config=None):
         payments = payments[:5000]
         for payment in payments:
             order = db.session.get(Order, payment.order_id)
+            refunded_total = db.session.query(func.coalesce(func.sum(PaymentRefund.amount), 0)).filter_by(payment_id=payment.id).scalar()
+            summary = summarize_payment_state(payment.amount, refunded_total, payment.status)
             writer.writerow([safe_cell("payment"), payment.id, payment.created_at.isoformat(),
                 payment.order_id, "", "", safe_cell(payment.status), safe_cell(payment.amount),
-                safe_cell(payment.transaction_reference), safe_cell(payment.admin_note)])
+                safe_cell(payment.transaction_reference), safe_cell(payment.admin_note),
+                safe_cell(summary["gross"]), safe_cell(summary["refunded"]), safe_cell(summary["net"]),
+                safe_cell(summary["effective_status"]), safe_cell(payment.provider_mode or ""),
+                safe_cell(payment.provider_order_id or "")])
         commissions = within_range(CommissionLedger.query, CommissionLedger).order_by(CommissionLedger.created_at.asc(), CommissionLedger.id.asc()).limit(5001).all()
         truncated = truncated or len(commissions) > 5000
         commissions = commissions[:5000]
