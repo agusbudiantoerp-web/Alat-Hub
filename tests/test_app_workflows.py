@@ -1211,7 +1211,16 @@ def test_order_dispute_is_recorded_and_admin_can_resolve(client, app):
     buyer_thread = client.get(f"/orders/{order_id}/dispute")
     assert b"Supplier sedang menyiapkan unit pengganti" in buyer_thread.data
     assert b"Tim AlatHub meminta kedua pihak" in buyer_thread.data
+    # Revoked tenant membership must not retain read access to private dispute history.
     with app.app_context():
+        buyer = User.query.filter_by(email="buyer@company.test").one()
+        buyer.company_member_active = False
+        db.session.commit()
+    assert client.get(f"/orders/{order_id}/dispute").status_code == 403
+    with app.app_context():
+        buyer = User.query.filter_by(email="buyer@company.test").one()
+        buyer.company_member_active = True
+        db.session.commit()
         assert DisputeMessage.query.filter_by(dispute_id=dispute_id).count() == 2
         assert AuditLog.query.filter_by(event="DISPUTE_MESSAGE_ADDED",
             object_type="dispute", object_id=dispute_id).count() == 2
