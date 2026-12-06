@@ -5154,6 +5154,20 @@ def test_admin_dispute_resolution_updates_state_and_audit_trail(client, app):
     admin_client.post("/login", data={
         "email": "admin@alathub.test", "password": "admin-password-very-long",
     })
+    oversized_resolution = admin_client.post(f"/admin/dispute/{dispute_id}/resolve", data={
+        "status": "resolved", "resolution_note": "x" * 5001,
+    })
+    assert oversized_resolution.status_code == 400
+    with app.app_context():
+        assert db.session.get(Dispute, dispute_id).status == "open"
+
+    invalid_category = client.post(f"/orders/{order_id}/dispute", data={
+        "category": "unsupported-category", "description": "Kategori tidak diizinkan",
+    })
+    assert invalid_category.status_code == 200
+    with app.app_context():
+        assert Dispute.query.filter_by(order_id=order_id).count() == 1
+
     response = admin_client.post(f"/admin/dispute/{dispute_id}/resolve", data={
         "status": "resolved", "resolution_note": "Penyelesaian disepakati dan diverifikasi admin",
     })
