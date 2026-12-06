@@ -23,9 +23,9 @@ SPOKEN_NUMBER_PATTERN = re.compile(
 
 # Normalize common internationalized domains before ASCII contact rules run.
 IDN_DOMAIN_CANDIDATE = re.compile(
-    r"(?i)(?<![@\\w-])(?:[\\w-]{1,63}\\.)+"
-    r"(?:com|net|org|id|co\\.id|or\\.id|ac\\.id|go\\.id|biz|info|me|io|app|site|xyz)"
-    r"(?![\\w-])"
+    r"(?i)(?<![@\w-])(?:[\w-]{1,63}\.)+"
+    r"(?:com|net|org|id|co\.id|or\.id|ac\.id|go\.id|biz|info|me|io|app|site|xyz)"
+    r"(?![\w-])"
 )
 
 PATTERNS = (
