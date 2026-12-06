@@ -5992,9 +5992,16 @@ def create_app(test_config=None):
         payments = within_range(PaymentRecord.query, PaymentRecord).order_by(PaymentRecord.created_at.asc(), PaymentRecord.id.asc()).limit(5001).all()
         truncated = truncated or len(payments) > 5000
         payments = payments[:5000]
+        payment_refund_totals = {}
+        if payments:
+            payment_refund_totals = dict(
+                db.session.query(PaymentRefund.payment_id, func.coalesce(func.sum(PaymentRefund.amount), 0))
+                .filter(PaymentRefund.payment_id.in_([row.id for row in payments]))
+                .group_by(PaymentRefund.payment_id).all()
+            )
         for payment in payments:
             order = db.session.get(Order, payment.order_id)
-            refunded_total = db.session.query(func.coalesce(func.sum(PaymentRefund.amount), 0)).filter_by(payment_id=payment.id).scalar()
+            refunded_total = payment_refund_totals.get(payment.id, Decimal("0.00"))
             summary = summarize_payment_state(payment.amount, refunded_total, payment.status)
             writer.writerow([safe_cell("payment"), payment.id, payment.created_at.isoformat(),
                 payment.order_id, "", "", safe_cell(payment.status), safe_cell(payment.amount),
