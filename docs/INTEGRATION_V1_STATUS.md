@@ -69,6 +69,8 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Upload-control commits `0968033`, `a9626b7`, `dbb85d4`, and `5eb8244` apply the same contact guard to filenames for listing photos, rental evidence, delivery evidence, and order documents. Client-supplied path components are stripped and filenames are capped at 255 characters; regression tests reject email-bearing upload names.
 - Exact-commit workflow runs `47589886216` (app change) and `47589894450` (regression test) again failed all jobs before any step summaries were created; runner-preflight and both Python matrix jobs have `steps: null`, with no downloadable job logs. Application test results therefore remain unknown, not failed or passed.
 - PR #55 and #56 remain separate and unmerged; their relevant security changes are now ported to this integration branch. The original PRs are not promotion paths.
+- Exact-commit runs `47590759370` (filename validation code) and `47590804898` (filename regression tests) also failed before any steps were created across runner-preflight and both Python matrix jobs; no downloadable logs are available. This repeats the runner-startup failure pattern; the newly added test results remain unknown.
+- The production go-live checklist now explicitly includes IDN/Unicode contact-evasion tests, upload filename checks, and manual image/QR contact moderation.
 - Recheck after GitHub-hosted runner availability is restored. Require runner-preflight, both Python 3.11 and 3.12 jobs, migration/schema checks, and SQLite/PostgreSQL pytest suites to execute and pass before promotion.
 
 ## Integration rules
