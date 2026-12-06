@@ -63,7 +63,7 @@ def _normalize_for_contact_scan(value: str | None) -> str:
     # Unicode full stops are valid IDN separators and must not bypass
     # domain detection (for example, alatberat。co。id).
     normalized = normalized.translate(str.maketrans({
-        "\\u3002": ".", "\\uff0e": ".", "\\uff61": ".",
+        "。": ".", "．": ".", "｡": ".",
     }))
     def to_ascii_domain(match):
         candidate = match.group(0)
