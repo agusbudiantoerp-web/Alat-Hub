@@ -6054,6 +6054,15 @@ def test_midtrans_webhook_reconciles_settlement_and_is_idempotent(client, app, m
     assert b"Metode: midtrans_snap" in reconciliation.data
     assert f"Midtrans: mode sandbox".encode() in reconciliation.data
     assert provider_order_id.encode() in reconciliation.data
+    fractional_refund = admin.post(f"/admin/payments/{payment_id}/refund", data={
+        "amount": "0.50",
+        "transaction_reference": "MIDTRANS-FRACTIONAL-REFUND",
+        "admin_note": "Nilai pecahan IDR harus ditolak"
+    })
+    assert fractional_refund.status_code == 400
+    with app.app_context():
+        assert PaymentRefund.query.filter_by(payment_id=payment_id).count() == 0
+
     refund_response = admin.post(f"/admin/payments/{payment_id}/refund", data={
         "amount": "1000000.00",
         "transaction_reference": "MIDTRANS-LATE-SETTLEMENT-REFUND",
