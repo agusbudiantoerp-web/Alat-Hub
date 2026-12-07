@@ -197,3 +197,6 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Exact integration-head push run `47933749382` and pull-request run `47933763374` both failed before any job steps were created. Runner-preflight and both Python matrix jobs reported `steps: null`; no job logs were downloadable.
 - A retry of the failed pull-request jobs was requested and returned the same pre-step failure pattern. Python compilation, migrations, schema validation, SQLite tests, and PostgreSQL tests therefore remain unexecuted/unverified for this head.
 - This is classified as a GitHub Actions runner/job initialization blocker, not an application test failure or pass. Keep PR #48 draft/unmerged; do not promote to `main` or deploy.
+### Settlement CSV numeric-safety correction — 8 December 2026
+- The settlement export now emits calculated monetary fields as numeric strings directly, rather than passing negative balances through the spreadsheet-formula guard. This preserves negative outstanding balances as usable numeric values while free-text fields remain formula-escaped.
+- The new regression test now strips the UTF-8 BOM correctly before `csv.DictReader` parsing, checks all 26 settlement columns, and verifies the negative balance remains numeric text without a formula-escape apostrophe.
