@@ -3233,11 +3233,18 @@ def create_app(test_config=None):
                 ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
                 tax_amount = Decimal(request.form.get("tax_amount", "0") or "0")
                 delivery_charge = Decimal(request.form.get("delivery_charge", "0") or "0")
+                invoice_total = subtotal + tax_amount + delivery_charge
                 if (not tax_amount.is_finite() or not delivery_charge.is_finite()
                     or tax_amount < 0 or delivery_charge < 0
                     or max(tax_amount, delivery_charge) > Decimal("1000000000000")
-                    or subtotal + tax_amount + delivery_charge > Decimal("9999999999999999.99")):
+                    or invoice_total > Decimal("9999999999999999.99")):
                     raise ValueError("Pajak, pengiriman, atau total transaksi melampaui batas nilai yang diizinkan.")
+                # AlatHub's settlement rails and stored quote currency are IDR.
+                # Fractional rupiah can be accepted by manual transfer but cannot
+                # be represented by Midtrans Snap; reject it before a quote/order
+                # creates an invoice that one payment method cannot settle.
+                if invoice_total != invoice_total.to_integral_value():
+                    raise ValueError("Total penawaran IDR harus berupa rupiah bulat tanpa pecahan agar pembayaran manual dan Midtrans konsisten.")
                 notes = bounded_platform_text(request.form.get("notes"), "Catatan penawaran", 2000)
                 warranty_terms = bounded_platform_text(request.form.get("warranty_terms"), "Ketentuan garansi", 500, required=True)
                 if not warranty_terms or len(warranty_terms) > 500:
