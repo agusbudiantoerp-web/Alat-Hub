@@ -5143,7 +5143,7 @@ def create_app(test_config=None):
     @role_required("admin")
     def reconcile_midtrans_payment(payment_id):
         payment = PaymentRecord.query.filter_by(id=payment_id).first_or_404()
-        if payment.method != "midtrans_snap" or payment.status != "submitted" or not payment.provider_order_id:
+        if payment.method != "midtrans_snap" or payment.status not in ("submitted", "rejected") or not payment.provider_order_id:
             abort(409, description="Hanya payment attempt Midtrans yang masih submitted dapat direkonsiliasi.")
         try:
             canonical = payment_gateway.fetch_midtrans_status(payment.provider_order_id, config=app.config)
@@ -5169,7 +5169,7 @@ def create_app(test_config=None):
         """Reconcile stale submitted Midtrans attempts against canonical provider status."""
         cutoff = utcnow() - timedelta(minutes=older_than_minutes)
         rows = PaymentRecord.query.filter(
-            PaymentRecord.method == "midtrans_snap", PaymentRecord.status == "submitted",
+            PaymentRecord.method == "midtrans_snap", PaymentRecord.status.in_(("submitted", "rejected")),
             PaymentRecord.provider_order_id.isnot(None), PaymentRecord.created_at <= cutoff,
         ).order_by(PaymentRecord.created_at.asc(), PaymentRecord.id.asc()).limit(limit).all()
         click.echo(f"Found {len(rows)} stale Midtrans payment attempt(s).")
@@ -5259,7 +5259,7 @@ def create_app(test_config=None):
         <p>Refund tercatat: Rp {{ refund_balances[p.id].refunded }} · Sisa yang dapat direfund: Rp {{ refund_balances[p.id].remaining }}</p>
         {% if proof_documents.get(p.order_id) %}<p><a href="/orders/{{ p.order_id }}/documents/{{ proof_documents[p.order_id].id }}">Buka bukti transfer privat</a></p>{% else %}<p class="muted">Bukti transfer tidak ditemukan; jangan verifikasi.</p>{% endif %}
         <small>{{ p.created_at }}</small>
-        {% if p.status == 'submitted' and p.method == 'midtrans_snap' %}<form method="post" action="/admin/payments/{{ p.id }}/midtrans/reconcile" class="item"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Periksa ulang status dari Midtrans</button></form>{% endif %}
+        {% if p.status in ('submitted', 'rejected') and p.method == 'midtrans_snap' %}<form method="post" action="/admin/payments/{{ p.id }}/midtrans/reconcile" class="item"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Periksa ulang status dari Midtrans</button></form>{% endif %}
         {% if p.status == 'submitted' %}<form method="post" action="/admin/payments/{{ p.id }}/review">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input name="admin_note" maxlength="500" placeholder="Catatan verifikasi wajib diisi" required>
