@@ -9249,6 +9249,15 @@ def test_admin_midtrans_reconciliation_recovers_settlement_without_webhook(clien
     with app.app_context():
         assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 1
 
+    # A provider expiry first closes the local attempt. A later settlement
+    # must still be recoverable by admin inquiry when the webhook was missed.
+    canonical.update({"status_code": "202", "transaction_status": "expire"})
+    expired = admin.post(f"/admin/payments/{payment_id}/midtrans/reconcile")
+    assert expired.status_code == 302
+    with app.app_context():
+        assert db.session.get(PaymentRecord, payment_id).status == "rejected"
+        assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 2
+
     # Settlement is recovered through the admin status inquiry; no webhook is sent.
     canonical.update({"status_code": "200", "transaction_status": "settlement"})
     settled = admin.post(f"/admin/payments/{payment_id}/midtrans/reconcile")
@@ -9258,9 +9267,9 @@ def test_admin_midtrans_reconciliation_recovers_settlement_without_webhook(clien
         assert paid.status == "verified"
         assert paid.paid_at is not None
         assert db.session.get(Order, order_id).status == "created"
-        assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 2
+        assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 3
         assert AuditLog.query.filter_by(event="MIDTRANS_PAYMENT_RECONCILED",
-            object_id=order_id).count() == 2
+            object_id=order_id).count() == 3
 
 
 def test_multi_item_order_invoice_payment_and_commission_snapshots_reconcile(app):
