@@ -6168,7 +6168,7 @@ def create_app(test_config=None):
                 safe_cell(buyer.name if buyer else ""), safe_cell(supplier.name if supplier else ""),
                 safe_cell(order.status), safe_cell(invoice_total if invoice_total is not None else ""),
                 "", "Verified receipts less recorded refunds; pending receipts excluded",
-                "", "", "", "", "",
+                "", "", "", "", "", "",
                 safe_cell(invoice_total if invoice_total is not None else ""),
                 safe_cell(verified_gross), safe_cell(verified_refunded), safe_cell(verified_net),
                 safe_cell(pending_amount), safe_cell(outstanding), safe_cell(overpayment),
