@@ -6169,11 +6169,12 @@ def create_app(test_config=None):
                 safe_cell(order.status), safe_cell(invoice_total if invoice_total is not None else ""),
                 "", "Verified receipts less recorded refunds; pending receipts excluded",
                 "", "", "", "", "", "",
-                safe_cell(invoice_total if invoice_total is not None else ""),
-                safe_cell(verified_gross), safe_cell(verified_refunded), safe_cell(verified_net),
-                safe_cell(pending_amount), safe_cell(outstanding), safe_cell(overpayment),
-                safe_cell(commission.basis_amount if commission else ""),
-                safe_cell(commission.commission_amount if commission else ""),
+                str(invoice_total) if invoice_total is not None else "",
+                str(verified_gross), str(verified_refunded), str(verified_net),
+                str(pending_amount), str(outstanding) if outstanding != "" else "",
+                str(overpayment) if overpayment != "" else "",
+                str(commission.basis_amount) if commission else "",
+                str(commission.commission_amount) if commission else "",
                 safe_cell(commission.status if commission else "")])
         payments = within_range(PaymentRecord.query, PaymentRecord).order_by(PaymentRecord.created_at.asc(), PaymentRecord.id.asc()).limit(5001).all()
         truncated = truncated or len(payments) > 5000
