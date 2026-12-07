@@ -6059,8 +6059,24 @@ def test_midtrans_webhook_reconciles_settlement_and_is_idempotent(client, app, m
     duplicate = client.post("/payments/midtrans/notification", json=settled_notification)
     assert duplicate.status_code == 200
     assert duplicate.json["duplicate"] is True
+
+    # A delayed terminal failure arriving after settlement is recorded for
+    # audit, but must not downgrade the local payment or misreport its state.
+    canonical.update({"status_code": "202", "transaction_status": "expire"})
+    stale_failure = client.post(
+        "/payments/midtrans/notification",
+        json=signed_notification("202", "expire"),
+    )
+    assert stale_failure.status_code == 200
+    assert stale_failure.json["paid"] is True
     with app.app_context():
-        assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 2
+        assert db.session.get(PaymentRecord, payment_id).status == "verified"
+        ignored = PaymentGatewayEvent.query.filter_by(
+            payment_id=payment_id, provider_status="expire",
+            processing_result="ignored_terminal",
+        ).one()
+        assert ignored.payment_id == payment_id
+        assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 3
 
 
 def test_midtrans_checkout_persists_attempt_before_redirect(client, app, monkeypatch):
