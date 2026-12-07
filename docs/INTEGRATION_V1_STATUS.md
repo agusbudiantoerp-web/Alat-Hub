@@ -160,3 +160,12 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Latest source/test head at this checkpoint: `fc1b1d9f6f10d87d860b8d3a9a4fcc8302cca7c0`.
 - Exact-head workflow run `47619516659` was retried (attempt 2). Python 3.11, Python 3.12, and runner-preflight all again failed with `steps: null`; GitHub's job-log download returned `BlobNotFound`. No compile, migration, SQLite, or PostgreSQL test step ran.
 - This is an infrastructure validation blocker; it is not evidence that the implementation passes or fails application tests. Keep PR #48 draft/unmerged and do not deploy.
+
+
+### Midtrans retry and late-settlement concurrency — 7 December 2026
+- A second-payment edge case was found during source review: after one Midtrans attempt expires, the buyer may create a new submitted attempt. If the earlier attempt later settles, the previous partial unique index (submitted OR verified) rejected the settlement transition because the newer attempt was still submitted.
+- The payment guard now enforces only one submitted attempt per order. A previously rejected attempt can be reconciled to verified even when a newer attempt is pending; multiple verified rows are retained as separate real-money receipts so an accidental double payment can be refunded against the correct payment record.
+- Added Alembic revision 0033_payment_attempt_active_index, updated SQLAlchemy metadata, expanded the admin-reconciliation regression to create a newer submitted retry before the old attempt settles, and advanced the PostgreSQL schema gate to require revision 0033.
+- Commits: e673a60, 89df0ae, 25763a9, 9edac81, and 84faa55.
+- This is source-integrated only; tests and migration have not executed successfully in GitHub Actions. Latest retrievable run logs returned BlobNotFound; all jobs reported no step summaries. Do not infer an application test result from this runner/logging failure.
+- PR #48 remains draft/unmerged; no promotion to main or production deployment is authorized.
