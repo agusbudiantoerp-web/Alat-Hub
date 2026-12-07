@@ -149,6 +149,39 @@ def test_production_startup_rejects_insecure_object_storage_endpoint(monkeypatch
     with pytest.raises(RuntimeError, match="HTTPS"):
         create_app()
 
+def test_registration_handles_concurrent_duplicate_email_without_partial_company(client, app, monkeypatch):
+    # Simulate the race: the initial advisory lookup sees no account, but a
+    # competing registration commits the same email before our INSERT commits.
+    lookup_results = iter([False, True])
+    monkeypatch.setattr(app_module, "registration_email_exists", lambda email: next(lookup_results))
+
+    def raise_unique_conflict():
+        raise IntegrityError(
+            "INSERT INTO user (email) VALUES (?)",
+            {"email": "racing-registration@company.test"},
+            Exception("unique constraint violation"),
+        )
+
+    with app.app_context():
+        monkeypatch.setattr(db.session, "commit", raise_unique_conflict)
+
+    response = client.post("/register", data={
+        "company_name": "PT Registration Race",
+        "email": "racing-registration@company.test",
+        "password": "correct-horse-battery-staple",
+        "role": "buyer",
+        "province": "Kalimantan Timur",
+        "city": "Balikpapan",
+    }, follow_redirects=True)
+
+    assert response.status_code == 200
+    assert b"Email sudah terdaftar" in response.data
+    with app.app_context():
+        assert User.query.filter_by(email="racing-registration@company.test").count() == 0
+        assert Company.query.filter_by(name="PT Registration Race").count() == 0
+        assert AuditLog.query.filter_by(event="ACCOUNT_REGISTERED").count() == 0
+
+
 def test_registration_and_role_scoped_dashboard(client):
     response = register(client, "buyer", "buyer@company.test", "PT Buyer")
     assert response.status_code == 200
