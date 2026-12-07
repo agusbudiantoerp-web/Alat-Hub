@@ -9432,3 +9432,87 @@ def test_midtrans_checkout_is_blocked_when_late_verified_payment_coexists_with_r
     assert b"Riwayat pembayaran" in detail.data
     assert b"MIDTRANS-LATE-PAID" in detail.data
     assert b"MIDTRANS-NEW-RETRY" in detail.data
+
+def test_admin_operational_report_adds_order_level_settlement_reconciliation(client, app):
+    with app.app_context():
+        admin_user = User.query.filter_by(email="admin@alathub.test").one()
+        buyer_company = Company(name="PT Settlement Buyer", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        supplier_company = Company(name="PT Settlement Supplier", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        buyer = User(email="settlement-buyer@company.test", role="buyer",
+            company=buyer_company)
+        buyer.set_password("correct-horse-battery-staple")
+        rfq = RFQ(buyer_company=buyer_company, title="Settlement reconciliation RFQ",
+            category="Spare Part", description="Aggregate every receipt and refund",
+            quantity=1, unit="lot", province="DKI Jakarta", city="Jakarta")
+        db.session.add_all([buyer_company, supplier_company, buyer, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=800000, lead_time="3 hari",
+            valid_until=date.today() + timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer_company.id, supplier_company_id=supplier_company.id,
+            status="completed")
+        db.session.add(order)
+        db.session.flush()
+        invoice = OrderInvoice(order_id=order.id, invoice_number="AH-SETTLEMENT-TEST",
+            buyer_name=buyer_company.name, supplier_name=supplier_company.name,
+            description=rfq.title, quantity=1, unit="lot", unit_price=800000,
+            tax_amount=150000, delivery_charge=50000, subtotal=800000,
+            total_amount=1000000, currency="IDR")
+        first = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=600000, method="midtrans_snap", transaction_reference="SETTLE-MIDTRANS-1",
+            status="verified", provider_order_id=f"AH-{order.id}-SETTLE-1",
+            provider_mode="sandbox", paid_at=datetime.now(timezone.utc),
+            created_at=datetime.now(timezone.utc) - timedelta(days=30))
+        second = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=700000, method="bank_transfer_manual",
+            transaction_reference="SETTLE-BANK-2", status="verified",
+            paid_at=datetime.now(timezone.utc))
+        pending = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=150000, method="bank_transfer_manual",
+            transaction_reference="SETTLE-PENDING-3", status="submitted")
+        db.session.add_all([invoice, first, second, pending])
+        db.session.flush()
+        db.session.add_all([
+            PaymentRefund(payment_id=first.id, recorded_by_user_id=admin_user.id,
+                amount=100000, transaction_reference="SETTLE-REFUND-1",
+                admin_note="Refund pertama sudah ditransfer"),
+            PaymentRefund(payment_id=second.id, recorded_by_user_id=admin_user.id,
+                amount=100000, transaction_reference="SETTLE-REFUND-2",
+                admin_note="Refund kedua sudah ditransfer"),
+            CommissionLedger(order_id=order.id, supplier_company_id=supplier_company.id,
+                rate_bps=250, basis_amount=800000, commission_amount=20000,
+                status="due"),
+        ])
+        db.session.commit()
+        order_id = order.id
+
+    admin = app.test_client()
+    admin.post("/login", data={"email": "admin@alathub.test",
+        "password": "admin-password-very-long"})
+    response = admin.get(f"/admin/reports/export.csv?date_from={date.today().isoformat()}")
+    assert response.status_code == 200
+    rows = list(csv.DictReader(StringIO(response.get_data(as_text=True).lstrip("\\ufeff"))))
+    settlement = next(row for row in rows
+        if row["record_type"] == "order_settlement" and row["order_id"] == str(order_id))
+
+    assert settlement["invoice_total_idr"] == "1000000.00"
+    assert settlement["verified_gross_received_idr"] == "1300000.00"
+    assert settlement["verified_refunded_idr"] == "200000.00"
+    assert settlement["verified_net_retained_idr"] == "1100000.00"
+    assert settlement["pending_payment_idr"] == "150000.00"
+    assert settlement["outstanding_balance_idr"] == "-100000.00"
+    assert settlement["overpayment_idr"] == "100000.00"
+    assert settlement["commission_basis_idr"] == "800000.00"
+    assert settlement["commission_amount_idr"] == "20000.00"
+    assert settlement["commission_status"] == "due"
+    # The first receipt predates the selected report window but is still part
+    # of the full settlement history for an order created inside that window.
+    payment_rows = [row for row in rows if row["record_type"] == "payment"
+        and row["order_id"] == str(order_id)]
+    assert not any(row["reference_or_category"] == "SETTLE-MIDTRANS-1"
+        for row in payment_rows)
