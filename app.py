@@ -1178,6 +1178,9 @@ def create_app(test_config=None):
         {% else %}<p class="muted">Belum ada listing yang dipublikasikan.</p>{% endfor %}</div>"""
         return page("Beranda", body, listings=listings)
 
+    def registration_email_exists(email):
+        return User.query.filter_by(email=email).first() is not None
+
     @app.route("/register", methods=["GET", "POST"])
     @limiter.limit("5 per hour", methods=["POST"])
     def register():
@@ -1228,7 +1231,7 @@ def create_app(test_config=None):
                 flash("Password minimal 12 karakter.")
             elif len(password) > MAX_PASSWORD_LENGTH:
                 flash(f"Password maksimal {MAX_PASSWORD_LENGTH} karakter.")
-            elif User.query.filter_by(email=email).first():
+            elif registration_email_exists(email):
                 flash("Email sudah terdaftar.")
             else:
                 # Every self-service company registration must enter compliance review.
@@ -1243,9 +1246,25 @@ def create_app(test_config=None):
                 user = User(email=email, role=role, company=company, company_role="owner")
                 user.set_password(password)
                 db.session.add_all([company, user])
-                db.session.commit()
-                db.session.add(AuditLog(actor_user_id=user.id, event="ACCOUNT_REGISTERED", object_type="company", object_id=company.id))
-                db.session.commit()
+                # Flush assigns generated IDs while keeping the account,
+                # company, and registration audit event in one transaction.
+                db.session.flush()
+                db.session.add(AuditLog(
+                    actor_user_id=user.id,
+                    event="ACCOUNT_REGISTERED",
+                    object_type="company",
+                    object_id=company.id,
+                ))
+                try:
+                    db.session.commit()
+                except IntegrityError:
+                    # The pre-insert email check is advisory: another request
+                    # can register the same normalized address concurrently.
+                    db.session.rollback()
+                    if registration_email_exists(email):
+                        flash("Email sudah terdaftar. Silakan masuk atau gunakan email lain.")
+                        return redirect(url_for("register"))
+                    raise
                 login_user(user)
                 session["auth_version"] = user.auth_version
                 flash("Akun dibuat. Perusahaan menunggu verifikasi sebelum listing tampil publik.")
