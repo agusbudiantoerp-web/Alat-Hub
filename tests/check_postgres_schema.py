@@ -162,10 +162,10 @@ with engine.connect() as connection:
         raise SystemExit("Missing RFQ site visit integrity constraints.")
 
     revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    if revision != "0032_rfq_site_visits":
+    if revision != "0033_payment_attempt_active_index":
         raise SystemExit(f"Unexpected Alembic revision: {revision!r}")
 
 print("PostgreSQL migration schema check: PASS")
 print(f"Alembic revision: {revision}")
 print(f"Verified tables: {', '.join(sorted(required_tables - {'alembic_version'}))}")
-print("Verified company-member, rental contract/handover, pricing periods and confirmed-rate integrity, Midtrans payment/webhook, transactional email outbox, single-use password recovery tokens and session versioning, positive payment/refund amount constraints, spare-part reservations, stock-adjustment ledger, dispute discussion, private delivery and rental evidence, and unique paid commission receipt references, plus required indexes.")
+print("Verified company-member, rental contract/handover, pricing periods and confirmed-rate integrity, Midtrans payment/webhook, transactional email outbox, single-use password recovery tokens and session versioning, positive payment/refund amount constraints, spare-part reservations, stock-adjustment ledger, dispute discussion, private delivery and rental evidence, and unique paid commission receipt references, plus required indexes, including the single-submitted-attempt-per-order payment guard.")
