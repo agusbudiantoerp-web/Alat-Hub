@@ -4335,7 +4335,7 @@ def create_app(test_config=None):
         {% for reservation in inventory_reservations %}<article class="item"><b>{{ reservation.listing.title if reservation.listing else 'Listing #' ~ reservation.listing_id }}</b> · {{ reservation.quantity }} unit · {{ reservation.status }}{% if reservation.status == 'reserved' and reservation.expires_at %} · Batas pembayaran {{ reservation.expires_at }}{% endif %}</article>{% endfor %}
         <p class="muted">Stok dikurangi saat penawaran diterima menjadi order, dikembalikan jika order dibatalkan atau belum dibayar dalam 24 jam, dan difinalisasi saat order selesai. Reservasi tidak kedaluwarsa selama pembayaran sudah diajukan dan menunggu verifikasi.</p>{% endif %}
         {% if refunds %}<h2>Riwayat refund tercatat</h2>
-        {% for refund in refunds %}<article class="item"><b>Rp {{ refund.amount }}</b> · Referensi transfer {{ refund.transaction_reference }} · {{ refund.created_at }}<p>{{ refund.admin_note }}</p></article>{% endfor %}
+        {% for refund in refunds %}<article class="item"><b>Refund pembayaran #{{ refund.payment_id }} · Rp {{ refund.amount }}</b> · Referensi transfer {{ refund.transaction_reference }} · {{ refund.created_at }}<p>{{ refund.admin_note }}</p></article>{% endfor %}
         {% endif %}
         {% if current_user.role == 'buyer' and current_user.company_role in ['owner', 'admin', 'finance'] and not payment_locked and order.status != 'cancelled' %}
         {% if midtrans_enabled %}<form method="post" action="/orders/{{ order.id }}/payments/midtrans" class="item">
