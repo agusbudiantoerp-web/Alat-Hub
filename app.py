@@ -6099,18 +6099,82 @@ def create_app(test_config=None):
         writer.writerow(["record_type", "record_id", "created_at_utc", "order_id", "buyer_company",
             "supplier_company", "status", "amount_idr", "reference_or_category", "notes",
             "gross_paid_idr", "refunded_idr", "net_retained_idr", "effective_payment_status",
-            "provider_mode", "provider_order_id"])
+            "provider_mode", "provider_order_id", "invoice_total_idr",
+            "verified_gross_received_idr", "verified_refunded_idr",
+            "verified_net_retained_idr", "pending_payment_idr", "outstanding_balance_idr",
+            "overpayment_idr", "commission_basis_idr", "commission_amount_idr",
+            "commission_status"])
         orders = within_range(Order.query, Order).order_by(Order.created_at.asc(), Order.id.asc()).limit(5001).all()
         truncated = len(orders) > 5000
         orders = orders[:5000]
+        order_ids = [row.id for row in orders]
+        invoices_by_order = {
+            row.order_id: row for row in OrderInvoice.query.filter(
+                OrderInvoice.order_id.in_(order_ids)
+            ).all()
+        } if order_ids else {}
+        companies_by_id = {
+            row.id: row for row in Company.query.filter(
+                Company.id.in_({value for order in orders for value in
+                    (order.buyer_company_id, order.supplier_company_id)})
+            ).all()
+        } if orders else {}
+        # Settlement rows reconcile the complete payment history of each order
+        # selected by the order date range, not only payment attempts created
+        # inside that same range. Pending receipts are kept separate from cash.
+        settlement_payments = PaymentRecord.query.filter(
+            PaymentRecord.order_id.in_(order_ids)
+        ).order_by(PaymentRecord.order_id.asc(), PaymentRecord.id.asc()).all() if order_ids else []
+        settlement_payment_ids = [row.id for row in settlement_payments]
+        settlement_refunds = dict(
+            db.session.query(PaymentRefund.payment_id,
+                func.coalesce(func.sum(PaymentRefund.amount), 0))
+            .filter(PaymentRefund.payment_id.in_(settlement_payment_ids))
+            .group_by(PaymentRefund.payment_id).all()
+        ) if settlement_payment_ids else {}
+        payments_by_order = {}
+        for payment_row in settlement_payments:
+            payments_by_order.setdefault(payment_row.order_id, []).append(payment_row)
+        commissions_by_order = {
+            row.order_id: row for row in CommissionLedger.query.filter(
+                CommissionLedger.order_id.in_(order_ids)
+            ).all()
+        } if order_ids else {}
         for order in orders:
-            invoice = OrderInvoice.query.filter_by(order_id=order.id).first()
-            buyer = db.session.get(Company, order.buyer_company_id)
-            supplier = db.session.get(Company, order.supplier_company_id)
+            invoice = invoices_by_order.get(order.id)
+            buyer = companies_by_id.get(order.buyer_company_id)
+            supplier = companies_by_id.get(order.supplier_company_id)
             writer.writerow([safe_cell("order"), order.id, order.created_at.isoformat(), order.id,
                 safe_cell(buyer.name if buyer else ""), safe_cell(supplier.name if supplier else ""),
                 safe_cell(order.status), safe_cell(invoice.total_amount if invoice else ""),
                 "", "", "", "", "", "", ""])
+            verified_gross = Decimal("0.00")
+            verified_refunded = Decimal("0.00")
+            pending_amount = Decimal("0.00")
+            for payment_row in payments_by_order.get(order.id, []):
+                if payment_row.status == "verified":
+                    verified_gross += Decimal(str(payment_row.amount))
+                    verified_refunded += Decimal(str(settlement_refunds.get(
+                        payment_row.id, Decimal("0.00"))))
+                elif payment_row.status == "submitted":
+                    pending_amount += Decimal(str(payment_row.amount))
+            verified_net = verified_gross - verified_refunded
+            invoice_total = Decimal(str(invoice.total_amount)) if invoice else None
+            outstanding = invoice_total - verified_net if invoice_total is not None else ""
+            overpayment = max(Decimal("0.00"), verified_net - invoice_total) if invoice_total is not None else ""
+            commission = commissions_by_order.get(order.id)
+            writer.writerow([safe_cell("order_settlement"), order.id,
+                order.created_at.isoformat(), order.id,
+                safe_cell(buyer.name if buyer else ""), safe_cell(supplier.name if supplier else ""),
+                safe_cell(order.status), safe_cell(invoice_total if invoice_total is not None else ""),
+                "", "Verified receipts less recorded refunds; pending receipts excluded",
+                "", "", "", "", "",
+                safe_cell(invoice_total if invoice_total is not None else ""),
+                safe_cell(verified_gross), safe_cell(verified_refunded), safe_cell(verified_net),
+                safe_cell(pending_amount), safe_cell(outstanding), safe_cell(overpayment),
+                safe_cell(commission.basis_amount if commission else ""),
+                safe_cell(commission.commission_amount if commission else ""),
+                safe_cell(commission.status if commission else "")])
         payments = within_range(PaymentRecord.query, PaymentRecord).order_by(PaymentRecord.created_at.asc(), PaymentRecord.id.asc()).limit(5001).all()
         truncated = truncated or len(payments) > 5000
         payments = payments[:5000]
