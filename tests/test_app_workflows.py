@@ -9508,11 +9508,15 @@ def test_admin_operational_report_adds_order_level_settlement_reconciliation(cli
     assert settlement["pending_payment_idr"] == "150000.00"
     assert settlement["outstanding_balance_idr"] == "-100000.00"
     assert settlement["overpayment_idr"] == "100000.00"
-    assert len(settlement) == 26
+    assert len(settlement) == 30
     assert settlement["outstanding_balance_idr"].replace(".", "", 1).lstrip("-").isdigit()
     assert settlement["commission_basis_idr"] == "800000.00"
+    assert settlement["commission_rate_bps"] == "250"
     assert settlement["commission_amount_idr"] == "20000.00"
     assert settlement["commission_status"] == "due"
+    assert settlement["commission_payment_reference"] == ""
+    assert settlement["commission_paid_at"] == ""
+    assert settlement["commission_waived_at"] == ""
     # The first receipt predates the selected report window but is still part
     # of the full settlement history for an order created inside that window.
     payment_rows = [row for row in rows if row["record_type"] == "payment"
