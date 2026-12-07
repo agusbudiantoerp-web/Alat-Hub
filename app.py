@@ -4753,7 +4753,10 @@ def create_app(test_config=None):
         elif payment.status != "submitted":
             event.processing_result = "ignored_terminal"
         db.session.commit()
-        return {"ok": True, "duplicate": False, "paid": bool(paid and payment.status == "verified")}
+        # Report the effective local payment state, not merely whether this
+        # particular snapshot was a successful provider status. A stale failure
+        # event must not contradict an already verified payment.
+        return {"ok": True, "duplicate": False, "paid": payment.status == "verified"}
 
     @app.post("/payments/midtrans/notification")
     @csrf.exempt
