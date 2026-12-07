@@ -169,3 +169,11 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Commits: e673a60, 89df0ae, 25763a9, 9edac81, and 84faa55.
 - This is source-integrated only; tests and migration have not executed successfully in GitHub Actions. Latest retrievable run logs returned BlobNotFound; all jobs reported no step summaries. Do not infer an application test result from this runner/logging failure.
 - PR #48 remains draft/unmerged; no promotion to main or production deployment is authorized.
+
+
+### Multiple Midtrans receipts and checkout lockout — 7 December 2026
+- Follow-up review found that a late verified settlement can coexist with a newer submitted retry. Selecting an arbitrary first active row could pick the retry and allow a further checkout even though the order already has a verified receipt.
+- Checkout now explicitly checks for any verified payment before reusing/creating a submitted attempt and returns HTTP 409 when a verified receipt exists.
+- Order detail now lists every payment attempt/receipt separately, with refund totals and net retained amount calculated per payment record. This avoids presenting only the newest attempt as if it represented the entire order's payment history.
+- Added a regression test for a verified late settlement plus a newer submitted retry; it asserts checkout is blocked before contacting Midtrans and no additional payment row is created.
+- Source/test changes are committed but not executed; GitHub Actions runner initialization remains an acceptance blocker. Keep PR #48 draft/unmerged.
