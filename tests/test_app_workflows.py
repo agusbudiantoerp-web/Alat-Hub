@@ -9181,7 +9181,7 @@ def test_refund_aware_payment_state_is_consistent_on_order_and_csv(client, app):
             amount=250000, transaction_reference="BANK-REFUND-SUMMARY-TEST",
             admin_note="Partial refund already transferred"))
         second_payment = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
-            amount=500000, method="bank_transfer", transaction_reference="BANK-SECOND-RECEIPT",
+            amount=500000, method="bank_transfer_manual", transaction_reference="BANK-SECOND-RECEIPT",
             status="verified", paid_at=datetime.now(timezone.utc))
         db.session.add(second_payment)
         db.session.flush()
