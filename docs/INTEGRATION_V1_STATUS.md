@@ -200,3 +200,6 @@ A PR marked conflicted is not considered integrated even if its original branch 
 ### Settlement CSV numeric-safety correction — 8 December 2026
 - The settlement export now emits calculated monetary fields as numeric strings directly, rather than passing negative balances through the spreadsheet-formula guard. This preserves negative outstanding balances as usable numeric values while free-text fields remain formula-escaped.
 - The new regression test now strips the UTF-8 BOM correctly before `csv.DictReader` parsing, checks all 26 settlement columns, and verifies the negative balance remains numeric text without a formula-escape apostrophe.
+### Commission settlement evidence in order reconciliation — 8 December 2026
+- The order-level settlement row additionally exposes the commission rate in basis points, payment reference, paid timestamp, and waiver timestamp. This makes a commission ledger's current state and its recorded settlement/waiver evidence visible beside the order's receipt/refund reconciliation.
+- The settlement regression now validates all 30 CSV columns and checks the commission rate and empty paid/waiver evidence for a commission that is currently due.
