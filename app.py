@@ -4302,9 +4302,17 @@ def create_app(test_config=None):
         documents = OrderDocument.query.filter_by(order_id=order.id).order_by(OrderDocument.created_at.desc()).all()
         messages = OrderMessage.query.filter_by(order_id=order.id).order_by(OrderMessage.created_at.asc()).all()
         refunds = PaymentRefund.query.join(PaymentRecord).filter(PaymentRecord.order_id == order.id).order_by(PaymentRefund.created_at.asc()).all()
-        payment = PaymentRecord.query.filter_by(order_id=order.id).order_by(PaymentRecord.created_at.desc()).first()
-        payment_refunded = sum((Decimal(str(row.amount)) for row in refunds if payment and row.payment_id == payment.id), Decimal("0.00"))
-        payment_summary = summarize_payment_state(payment.amount, payment_refunded, payment.status) if payment else None
+        payments = PaymentRecord.query.filter_by(order_id=order.id).order_by(
+            PaymentRecord.created_at.desc(), PaymentRecord.id.desc()).all()
+        payment_summaries = {}
+        for payment_row in payments:
+            refunded_for_payment = sum(
+                (Decimal(str(row.amount)) for row in refunds if row.payment_id == payment_row.id),
+                Decimal("0.00"),
+            )
+            payment_summaries[payment_row.id] = summarize_payment_state(
+                payment_row.amount, refunded_for_payment, payment_row.status
+            )
         body = """
         <div class="panel"><h1>Order #{{ order.id }}</h1>
         <p>Status: {{ order.status }}</p><p>RFQ: {{ quote.rfq.title }}</p>
@@ -4316,9 +4324,13 @@ def create_app(test_config=None):
         <p><a class="btn" href="/orders/{{ order.id }}/deliveries">Kelola pengiriman & penerimaan barang</a></p>
         <p><a class="btn" href="/orders/{{ order.id }}/warranty">Kelola klaim garansi / purna jual</a></p>
         {% endif %}
-        {% if payment %}<p>Status pembayaran terakhir: <b>{{ payment_summary.effective_status }}</b> (catatan bruto: {{ payment.status }}) · Referensi {{ payment.transaction_reference }}</p>
-        <p>Nominal bruto: Rp {{ payment_summary.gross }} · Refund tercatat: Rp {{ payment_summary.refunded }} · Dana bersih: Rp {{ payment_summary.net }} · Sisa refund: Rp {{ payment_summary.remaining_refundable }}</p>
-        {% if payment_summary.refund_overrun %}<p class="warning">PERINGATAN: total refund melebihi nominal pembayaran. Perlu audit admin.</p>{% endif %}{% endif %}
+        {% if payments %}<h2>Riwayat pembayaran</h2>
+        {% for payment_row in payments %}{% set summary = payment_summaries[payment_row.id] %}
+        <article class="item"><b>Pembayaran #{{ payment_row.id }} · {{ summary.effective_status }}</b>
+        <p>Catatan bruto: {{ payment_row.status }} · Metode: {{ payment_row.method }} · Referensi: {{ payment_row.transaction_reference }}</p>
+        <p>Nominal bruto: Rp {{ summary.gross }} · Refund tercatat: Rp {{ summary.refunded }} · Dana bersih: Rp {{ summary.net }} · Sisa refund: Rp {{ summary.remaining_refundable }}</p>
+        {% if summary.refund_overrun %}<p class="warning">PERINGATAN: total refund melebihi nominal pembayaran. Perlu audit admin.</p>{% endif %}
+        </article>{% endfor %}{% endif %}
         {% if inventory_reservations %}<h2>Reservasi stok spare part</h2>
         {% for reservation in inventory_reservations %}<article class="item"><b>{{ reservation.listing.title if reservation.listing else 'Listing #' ~ reservation.listing_id }}</b> · {{ reservation.quantity }} unit · {{ reservation.status }}{% if reservation.status == 'reserved' and reservation.expires_at %} · Batas pembayaran {{ reservation.expires_at }}{% endif %}</article>{% endfor %}
         <p class="muted">Stok dikurangi saat penawaran diterima menjadi order, dikembalikan jika order dibatalkan atau belum dibayar dalam 24 jam, dan difinalisasi saat order selesai. Reservasi tidak kedaluwarsa selama pembayaran sudah diajukan dan menunggu verifikasi.</p>{% endif %}
@@ -4611,10 +4623,18 @@ def create_app(test_config=None):
         invoice = ensure_order_invoice(order, current_user.id)
         if invoice is None:
             abort(409, description="Proforma invoice belum tersedia.")
+        # A late settlement can coexist with a newer submitted retry. Any verified
+        # receipt must block another checkout, regardless of which row the database
+        # would otherwise return first from the active-attempt query.
+        verified_payment = PaymentRecord.query.filter_by(
+            order_id=order.id, status="verified"
+        ).with_for_update().first()
+        if verified_payment is not None:
+            abort(409, description="Order sudah memiliki pembayaran terverifikasi. Checkout baru diblokir; admin harus merekonsiliasi kemungkinan pembayaran ganda terlebih dahulu.")
         payment = PaymentRecord.query.filter(
             PaymentRecord.order_id == order.id,
-            PaymentRecord.status.in_(("submitted", "verified"))
-        ).with_for_update().first()
+            PaymentRecord.status == "submitted"
+        ).with_for_update().order_by(PaymentRecord.created_at.desc(), PaymentRecord.id.desc()).first()
         if payment is not None:
             if payment.method != "midtrans_snap" or payment.status != "submitted":
                 abort(409, description="Order sudah memiliki pembayaran aktif. Selesaikan atau minta admin meninjau pembayaran tersebut.")
