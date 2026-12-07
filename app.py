@@ -152,6 +152,11 @@ class User(UserMixin, db.Model):
         return check_password_hash(self.password_hash, password)
 
 
+def registration_email_exists(email):
+    """Check normalized account email; database uniqueness remains authoritative."""
+    return User.query.filter_by(email=email).first() is not None
+
+
 class CompanyInvitation(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     company_id = db.Column(db.Integer, db.ForeignKey("company.id"), nullable=False, index=True)
@@ -1177,9 +1182,6 @@ def create_app(test_config=None):
         <p>{{ x.category }} · {{ x.city }}, {{ x.province }}</p><small>{{ x.company.name }}</small></article>
         {% else %}<p class="muted">Belum ada listing yang dipublikasikan.</p>{% endfor %}</div>"""
         return page("Beranda", body, listings=listings)
-
-    def registration_email_exists(email):
-        return User.query.filter_by(email=email).first() is not None
 
     @app.route("/register", methods=["GET", "POST"])
     @limiter.limit("5 per hour", methods=["POST"])
