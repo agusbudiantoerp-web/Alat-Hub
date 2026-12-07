@@ -9239,3 +9239,77 @@ def test_admin_midtrans_reconciliation_recovers_settlement_without_webhook(clien
         assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 2
         assert AuditLog.query.filter_by(event="MIDTRANS_PAYMENT_RECONCILED",
             object_id=order_id).count() == 2
+
+
+def test_multi_item_order_invoice_payment_and_commission_snapshots_reconcile(app):
+    with app.app_context():
+        buyer_company = Company(name="PT Multi Item Buyer", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        supplier_company = Company(name="PT Multi Item Supplier", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        db.session.add_all([buyer_company, supplier_company])
+        db.session.flush()
+
+        rfq = RFQ(buyer_company_id=buyer_company.id, title="Multi item procurement",
+            category="Spare Part", description="Two line items", quantity=5, unit="pcs",
+            province="DKI Jakarta", city="Jakarta")
+        db.session.add(rfq)
+        db.session.flush()
+        first_rfq_item = RFQItem(rfq_id=rfq.id, position=1,
+            description="Hydraulic filter", quantity=2, unit="pcs")
+        second_rfq_item = RFQItem(rfq_id=rfq.id, position=2,
+            description="Fuel filter", quantity=3, unit="pcs")
+        db.session.add_all([first_rfq_item, second_rfq_item])
+        db.session.flush()
+
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=800, tax_amount=80, delivery_charge=20,
+            lead_time="5 hari", valid_until=date.today() + timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        db.session.add_all([
+            QuoteItem(quote_id=quote.id, rfq_item_id=first_rfq_item.id, position=1,
+                description="Hydraulic filter", quantity=2, unit="pcs",
+                unit_price=100, line_total=200),
+            QuoteItem(quote_id=quote.id, rfq_item_id=second_rfq_item.id, position=2,
+                description="Fuel filter", quantity=3, unit="pcs",
+                unit_price=200, line_total=600),
+        ])
+        db.session.add(PlatformSetting(key="commission_rate_bps", value="250"))
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer_company.id, supplier_company_id=supplier_company.id)
+        db.session.add(order)
+        db.session.flush()
+
+        invoice = app_module.ensure_order_invoice(order)
+        commission = app_module.ensure_commission_snapshot(order)
+        assert invoice is not None
+        assert commission is not None
+        assert Decimal(str(invoice.subtotal)) == Decimal("800.00")
+        assert Decimal(str(invoice.tax_amount)) == Decimal("80.00")
+        assert Decimal(str(invoice.delivery_charge)) == Decimal("20.00")
+        assert Decimal(str(invoice.total_amount)) == Decimal("900.00")
+        assert invoice.currency == "IDR"
+
+        order_lines = OrderItem.query.filter_by(order_id=order.id).order_by(
+            OrderItem.position.asc()).all()
+        assert [Decimal(str(line.line_total)) for line in order_lines] == [
+            Decimal("200.00"), Decimal("600.00")]
+        assert sum((Decimal(str(line.line_total)) for line in order_lines),
+            Decimal("0.00")) == Decimal(str(invoice.subtotal))
+
+        assert Decimal(str(commission.basis_amount)) == Decimal("800.00")
+        assert commission.rate_bps == 250
+        assert Decimal(str(commission.commission_amount)) == Decimal("20.00")
+        assert commission.supplier_company_id == order.supplier_company_id
+
+        # Later platform-rate changes must not rewrite the financial snapshot
+        # already attached to this accepted order.
+        setting = PlatformSetting.query.filter_by(key="commission_rate_bps").one()
+        setting.value = "500"
+        db.session.flush()
+        assert app_module.ensure_commission_snapshot(order).rate_bps == 250
+        assert Decimal(str(app_module.ensure_commission_snapshot(order).commission_amount)) == Decimal("20.00")
+        assert Decimal(str(app_module.ensure_order_invoice(order).total_amount)) == Decimal("900.00")
+
