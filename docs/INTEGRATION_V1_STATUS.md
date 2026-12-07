@@ -177,3 +177,11 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Order detail now lists every payment attempt/receipt separately, with refund totals and net retained amount calculated per payment record. This avoids presenting only the newest attempt as if it represented the entire order's payment history.
 - Added a regression test for a verified late settlement plus a newer submitted retry; it asserts checkout is blocked before contacting Midtrans and no additional payment row is created.
 - Source/test changes are committed but not executed; GitHub Actions runner initialization remains an acceptance blocker. Keep PR #48 draft/unmerged.
+
+
+### Multi-receipt refund allocation and report consistency — 8 December 2026
+- Extended order-detail refund history to identify the originating payment record for every refund, so refunds against separate verified receipts cannot be mistaken as one pooled transfer.
+- Expanded the refund-aware order/CSV regression to model two verified receipts (Midtrans Rp1,000,000 and manual bank transfer Rp500,000) with independent partial refunds (Rp250,000 and Rp100,000). The expected retained amounts are Rp750,000 and Rp400,000 respectively, shown separately for each receipt and its own refund reference.
+- The operational CSV remains a payment-level ledger: each payment row is keyed by `order_id` and carries its own gross/refund/net/effective status. It is not a single consolidated order-balance statement; order-level settlement accounting and accounting-system reconciliation remain a separate acceptance item.
+- Commits: `e8df36e`, `4674992`, and `94e8a2f`.
+- Source/test changes are integrated but have not been executed. Keep PR #48 draft/unmerged until exact-head CI, migration/schema checks, and Midtrans Sandbox E2E pass.
