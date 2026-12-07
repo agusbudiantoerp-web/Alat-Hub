@@ -4438,6 +4438,17 @@ def test_multi_item_rfq_quote_award_preserves_line_totals_in_order_and_invoice(a
     })
     rfq_page = supplier_client.get(f"/supplier/rfq/{rfq_id}")
     assert rfq_page.status_code == 200
+    fractional_total = supplier_client.post(f"/supplier/rfq/{rfq_id}", data={
+        "item_price_1": "100", "item_price_2": "50",
+        "tax_amount": "35.50", "delivery_charge": "20",
+        "lead_time": "5 hari", "valid_until": (date.today()+timedelta(days=7)).isoformat(),
+        "warranty_terms": "Garansi 30 hari",
+    })
+    assert fractional_total.status_code == 200
+    assert "Total penawaran IDR harus berupa rupiah bulat".encode() in fractional_total.data
+    with app.app_context():
+        assert Quote.query.filter_by(rfq_id=rfq_id).count() == 0
+
     submitted = supplier_client.post(f"/supplier/rfq/{rfq_id}", data={
         "item_price_1": "100", "item_price_2": "50",
         "tax_amount": "35", "delivery_charge": "20",
