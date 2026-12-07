@@ -9258,6 +9258,20 @@ def test_admin_midtrans_reconciliation_recovers_settlement_without_webhook(clien
         assert db.session.get(PaymentRecord, payment_id).status == "rejected"
         assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 2
 
+    # A fresh retry may already exist after the earlier attempt expired.
+    # The late settlement must still be recorded as a second real payment rather
+    # than failing the old "one submitted OR verified" partial unique index.
+    with app.app_context():
+        retry = PaymentRecord(order_id=order_id,
+            submitted_by_user_id=User.query.filter_by(email="buyer@company.test").first().id,
+            amount=1000000, method="midtrans_snap",
+            transaction_reference="MIDTRANS-RETRY-AFTER-EXPIRE",
+            status="submitted", provider_order_id=f"AH-{order_id}-P99999",
+            provider_mode="sandbox")
+        db.session.add(retry)
+        db.session.commit()
+        retry_payment_id = retry.id
+
     # Settlement is recovered through the admin status inquiry; no webhook is sent.
     canonical.update({"status_code": "200", "transaction_status": "settlement"})
     settled = admin.post(f"/admin/payments/{payment_id}/midtrans/reconcile")
@@ -9266,6 +9280,7 @@ def test_admin_midtrans_reconciliation_recovers_settlement_without_webhook(clien
         paid = db.session.get(PaymentRecord, payment_id)
         assert paid.status == "verified"
         assert paid.paid_at is not None
+        assert db.session.get(PaymentRecord, retry_payment_id).status == "submitted"
         assert db.session.get(Order, order_id).status == "created"
         assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 3
         assert AuditLog.query.filter_by(event="MIDTRANS_PAYMENT_RECONCILED",
