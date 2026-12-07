@@ -163,7 +163,7 @@ def test_registration_handles_concurrent_duplicate_email_without_partial_company
         )
 
     with app.app_context():
-        monkeypatch.setattr(db.session, "commit", raise_unique_conflict)
+        monkeypatch.setattr(db.session, "flush", raise_unique_conflict)
 
     response = client.post("/register", data={
         "company_name": "PT Registration Race",
