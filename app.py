@@ -6058,7 +6058,7 @@ def create_app(test_config=None):
     def admin_reports():
         return page("Laporan Operasional", """
         <section class="panel"><h1>Laporan Operasional AlatHub</h1>
-        <p>Unduh rekap order, pembayaran, komisi, dan sengketa untuk rekonsiliasi internal. File CSV tidak memuat isi pesan privat atau dokumen.</p>
+        <p>Unduh rekap order, rekonsiliasi settlement per order, pembayaran per receipt, komisi, dan sengketa untuk rekonsiliasi internal. Baris settlement menggabungkan seluruh receipt terverifikasi dan refund yang tercatat untuk order dalam rentang tanggal order; pembayaran submitted ditampilkan terpisah dan tidak dihitung sebagai dana diterima. File CSV tidak memuat isi pesan privat atau dokumen.</p>
         <form method="get" action="/admin/reports/export.csv">
         <label>Tanggal mulai (UTC)</label><input type="date" name="date_from">
         <label>Tanggal akhir (UTC)</label><input type="date" name="date_to">
