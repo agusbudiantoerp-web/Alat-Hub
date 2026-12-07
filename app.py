@@ -5373,8 +5373,9 @@ def create_app(test_config=None):
             normalized_amount = amount.quantize(Decimal("0.01"))
         except InvalidOperation:
             abort(400, description="Nominal refund terlalu besar atau formatnya tidak valid.")
-        if not amount.is_finite() or amount <= 0 or normalized_amount != amount:
-            abort(400, description="Nominal refund harus lebih besar dari nol dan maksimal dua angka desimal.")
+        if (not amount.is_finite() or amount <= 0 or normalized_amount != amount
+                or amount != amount.to_integral_value()):
+            abort(400, description="Nominal refund IDR harus berupa rupiah bulat tanpa pecahan.")
         reference = " ".join(reference.split())
         if not reference or len(reference) > 120 or not note or len(note) > 500:
             abort(400, description="Referensi dan catatan refund wajib diisi.")
