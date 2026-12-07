@@ -5269,7 +5269,7 @@ def create_app(test_config=None):
         {% for refund in refunds.get(p.id, []) %}<p>Refund tercatat: Rp {{ refund.amount }} · Ref {{ refund.transaction_reference }} · {{ refund.created_at }} · {{ refund.admin_note }}</p>{% endfor %}
         {% if p.status == 'verified' and refund_balances[p.id].remaining > 0 %}<form method="post" action="/admin/payments/{{ p.id }}/refund" class="item">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <label>Nominal refund yang sudah benar-benar ditransfer (Rp)</label><input name="amount" type="number" min="0.01" max="{{ refund_balances[p.id].remaining }}" step="0.01" required>
+        <label>Nominal refund yang sudah benar-benar ditransfer (Rp)</label><input name="amount" type="number" min="1" max="{{ refund_balances[p.id].remaining }}" step="1" required>
         <label>Referensi transfer refund bank</label><input name="transaction_reference" maxlength="120" required>
         <label>Catatan / alasan refund</label><input name="admin_note" maxlength="500" required>
         <button>Catat refund yang telah ditransfer</button></form>
