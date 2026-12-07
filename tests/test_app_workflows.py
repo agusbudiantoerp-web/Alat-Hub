@@ -6101,11 +6101,24 @@ def test_midtrans_checkout_persists_attempt_before_redirect(client, app, monkeyp
         order_id = order.id
 
     app.config["MIDTRANS_SERVER_KEY"] = "checkout-test-secret"
-    monkeypatch.setattr(app_module.payment_gateway, "create_snap_checkout", lambda **kwargs: {
-        "provider_order_id": f"AH-{order_id}-P1",
-        "redirect_url": "https://app.sandbox.midtrans.com/snap/v2/vtweb/test-token",
-        "mode": "sandbox", "token": "test-token",
-    })
+    provider_calls = []
+
+    def create_checkout_with_transient_failure(**kwargs):
+        provider_calls.append(kwargs["payment_id"])
+        if len(provider_calls) == 1:
+            raise app_module.payment_gateway.PaymentGatewayError(
+                "Simulated temporary Midtrans timeout."
+            )
+        return {
+            "provider_order_id": f"AH-{order_id}-P{kwargs['payment_id']}",
+            "redirect_url": "https://app.sandbox.midtrans.com/snap/v2/vtweb/test-token",
+            "mode": "sandbox", "token": "test-token",
+        }
+
+    monkeypatch.setattr(
+        app_module.payment_gateway, "create_snap_checkout",
+        create_checkout_with_transient_failure,
+    )
     with app.app_context():
         buyer_company = Company.query.filter_by(name="PT Midtrans Checkout Buyer").one()
         buyer_company.verification_status = "pending"
@@ -6117,14 +6130,30 @@ def test_midtrans_checkout_persists_attempt_before_redirect(client, app, monkeyp
         buyer_company.verification_status = "verified"
         db.session.commit()
 
-    response = client.post(f"/orders/{order_id}/payments/midtrans")
-    assert response.status_code == 303
-    assert response.headers["Location"].startswith("https://app.sandbox.midtrans.com/")
+    failed_attempt = client.post(f"/orders/{order_id}/payments/midtrans")
+    assert failed_attempt.status_code == 503
     with app.app_context():
         payment = PaymentRecord.query.filter_by(order_id=order_id).one()
         assert payment.method == "midtrans_snap"
         assert payment.status == "submitted"
-        assert payment.provider_order_id == f"AH-{order_id}-P1"
+        assert payment.provider_order_id == f"AH-{order_id}-P{payment.id}"
+        assert payment.provider_redirect_url is None
+        first_payment_id = payment.id
+
+    # Retry after a provider timeout must reuse the persisted attempt and its
+    # deterministic provider order ID rather than creating another charge.
+    response = client.post(f"/orders/{order_id}/payments/midtrans")
+    assert response.status_code == 303
+    assert response.headers["Location"].startswith("https://app.sandbox.midtrans.com/")
+    assert provider_calls == [first_payment_id, first_payment_id]
+    with app.app_context():
+        payments = PaymentRecord.query.filter_by(order_id=order_id).all()
+        assert len(payments) == 1
+        payment = payments[0]
+        assert payment.id == first_payment_id
+        assert payment.method == "midtrans_snap"
+        assert payment.status == "submitted"
+        assert payment.provider_order_id == f"AH-{order_id}-P{payment.id}"
         assert payment.provider_redirect_url.startswith("https://app.sandbox.midtrans.com/")
 
 
