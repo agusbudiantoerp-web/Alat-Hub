@@ -1248,16 +1248,16 @@ def create_app(test_config=None):
                 user = User(email=email, role=role, company=company, company_role="owner")
                 user.set_password(password)
                 db.session.add_all([company, user])
-                # Flush assigns generated IDs while keeping the account,
-                # company, and registration audit event in one transaction.
-                db.session.flush()
-                db.session.add(AuditLog(
-                    actor_user_id=user.id,
-                    event="ACCOUNT_REGISTERED",
-                    object_type="company",
-                    object_id=company.id,
-                ))
                 try:
+                    # Flush assigns generated IDs. The account, company, and
+                    # audit event still commit or roll back as one transaction.
+                    db.session.flush()
+                    db.session.add(AuditLog(
+                        actor_user_id=user.id,
+                        event="ACCOUNT_REGISTERED",
+                        object_type="company",
+                        object_id=company.id,
+                    ))
                     db.session.commit()
                 except IntegrityError:
                     # The pre-insert email check is advisory: another request
