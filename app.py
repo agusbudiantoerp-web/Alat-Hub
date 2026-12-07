@@ -604,8 +604,8 @@ class PaymentRecord(db.Model):
             "uq_payment_record_active_order",
             "order_id",
             unique=True,
-            sqlite_where=text("status IN ('submitted', 'verified')"),
-            postgresql_where=text("status IN ('submitted', 'verified')"),
+            sqlite_where=text("status = 'submitted'"),
+            postgresql_where=text("status = 'submitted'"),
         ),
     )
 
