@@ -6102,8 +6102,9 @@ def create_app(test_config=None):
             "provider_mode", "provider_order_id", "invoice_total_idr",
             "verified_gross_received_idr", "verified_refunded_idr",
             "verified_net_retained_idr", "pending_payment_idr", "outstanding_balance_idr",
-            "overpayment_idr", "commission_basis_idr", "commission_amount_idr",
-            "commission_status"])
+            "overpayment_idr", "commission_basis_idr", "commission_rate_bps",
+            "commission_amount_idr", "commission_status", "commission_payment_reference",
+            "commission_paid_at", "commission_waived_at"])
         orders = within_range(Order.query, Order).order_by(Order.created_at.asc(), Order.id.asc()).limit(5001).all()
         truncated = len(orders) > 5000
         orders = orders[:5000]
@@ -6174,8 +6175,12 @@ def create_app(test_config=None):
                 str(pending_amount), str(outstanding) if outstanding != "" else "",
                 str(overpayment) if overpayment != "" else "",
                 str(commission.basis_amount) if commission else "",
+                str(commission.rate_bps) if commission else "",
                 str(commission.commission_amount) if commission else "",
-                safe_cell(commission.status if commission else "")])
+                safe_cell(commission.status if commission else ""),
+                safe_cell(commission.payment_reference if commission else ""),
+                safe_cell(commission.paid_at.isoformat() if commission and commission.paid_at else ""),
+                safe_cell(commission.waived_at.isoformat() if commission and commission.waived_at else "")])
         payments = within_range(PaymentRecord.query, PaymentRecord).order_by(PaymentRecord.created_at.asc(), PaymentRecord.id.asc()).limit(5001).all()
         truncated = truncated or len(payments) > 5000
         payments = payments[:5000]
