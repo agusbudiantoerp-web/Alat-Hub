@@ -9406,3 +9406,11 @@ def test_midtrans_checkout_is_blocked_when_late_verified_payment_coexists_with_r
     assert provider_calls == []
     with app.app_context():
         assert PaymentRecord.query.filter_by(order_id=order_id).count() == 2
+
+    # The order detail must show both the late verified receipt and the newer
+    # pending retry independently, rather than presenting only the newest row.
+    detail = client.get(f"/orders/{order_id}")
+    assert detail.status_code == 200
+    assert b"Riwayat pembayaran" in detail.data
+    assert b"MIDTRANS-LATE-PAID" in detail.data
+    assert b"MIDTRANS-NEW-RETRY" in detail.data
