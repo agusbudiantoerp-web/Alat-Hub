@@ -9180,13 +9180,28 @@ def test_refund_aware_payment_state_is_consistent_on_order_and_csv(client, app):
         db.session.add(PaymentRefund(payment_id=payment.id, recorded_by_user_id=admin_user.id,
             amount=250000, transaction_reference="BANK-REFUND-SUMMARY-TEST",
             admin_note="Partial refund already transferred"))
+        second_payment = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=500000, method="bank_transfer", transaction_reference="BANK-SECOND-RECEIPT",
+            status="verified", paid_at=datetime.now(timezone.utc))
+        db.session.add(second_payment)
+        db.session.flush()
+        db.session.add(PaymentRefund(payment_id=second_payment.id,
+            recorded_by_user_id=admin_user.id, amount=100000,
+            transaction_reference="BANK-SECOND-REFUND",
+            admin_note="Second receipt partially refunded"))
         db.session.commit()
         order_id = order.id
 
     detail = client.get(f"/orders/{order_id}")
     assert detail.status_code == 200
-    assert b"partially_refunded" in detail.data
+    assert detail.data.count(b"partially_refunded") == 2
+    assert b"MIDTRANS-SUMMARY-TEST" in detail.data
+    assert b"BANK-SECOND-RECEIPT" in detail.data
     assert b"750.00" in detail.data
+    assert b"400.00" in detail.data
+    assert b"Refund pembayaran #" in detail.data
+    assert b"BANK-REFUND-SUMMARY-TEST" in detail.data
+    assert b"BANK-SECOND-REFUND" in detail.data
 
     admin = app.test_client()
     admin.post("/login", data={"email": "admin@alathub.test",
@@ -9197,8 +9212,11 @@ def test_refund_aware_payment_state_is_consistent_on_order_and_csv(client, app):
     assert b"refunded_idr" in report.data
     assert b"net_retained_idr" in report.data
     assert b"effective_payment_status" in report.data
-    assert b"partially_refunded" in report.data
+    assert report.data.count(b"partially_refunded") >= 2
+    assert b"MIDTRANS-SUMMARY-TEST" in report.data
+    assert b"BANK-SECOND-RECEIPT" in report.data
     assert b"750.00" in report.data
+    assert b"400.00" in report.data
 
 
 
