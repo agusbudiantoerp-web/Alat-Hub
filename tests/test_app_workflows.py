@@ -9263,7 +9263,7 @@ def test_admin_midtrans_reconciliation_recovers_settlement_without_webhook(clien
     # than failing the old "one submitted OR verified" partial unique index.
     with app.app_context():
         retry = PaymentRecord(order_id=order_id,
-            submitted_by_user_id=User.query.filter_by(email="buyer@company.test").first().id,
+            submitted_by_user_id=User.query.filter_by(email="midtrans-reconcile@company.test").one().id,
             amount=1000000, method="midtrans_snap",
             transaction_reference="MIDTRANS-RETRY-AFTER-EXPIRE",
             status="submitted", provider_order_id=f"AH-{order_id}-P99999",
