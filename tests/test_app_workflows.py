@@ -9359,3 +9359,50 @@ def test_multi_item_order_invoice_payment_and_commission_snapshots_reconcile(app
         assert Decimal(str(app_module.ensure_commission_snapshot(order).commission_amount)) == Decimal("20.00")
         assert Decimal(str(app_module.ensure_order_invoice(order).total_amount)) == Decimal("900.00")
 
+
+
+def test_midtrans_checkout_is_blocked_when_late_verified_payment_coexists_with_retry(client, app, monkeypatch):
+    register(client, "buyer", "midtrans-double-receipt@company.test",
+        "PT Midtrans Double Receipt Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="midtrans-double-receipt@company.test").one()
+        supplier = Company(name="PT Midtrans Double Receipt Supplier",
+            province="DKI Jakarta", city="Jakarta", verification_status="verified")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Late settlement duplicate guard",
+            category="Spare Part", description="Prevent another checkout", quantity=1,
+            unit="pcs", province="DKI Jakarta", city="Jakarta")
+        db.session.add_all([supplier, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.id,
+            unit_price=1000000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id, buyer_company_id=buyer.company_id,
+            supplier_company_id=supplier.id, status="created")
+        db.session.add(order)
+        db.session.flush()
+        paid = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=1000000, method="midtrans_snap", transaction_reference="MIDTRANS-LATE-PAID",
+            status="verified", provider_order_id=f"AH-{order.id}-P1", provider_mode="sandbox",
+            paid_at=datetime.now(timezone.utc))
+        retry = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=1000000, method="midtrans_snap", transaction_reference="MIDTRANS-NEW-RETRY",
+            status="submitted", provider_order_id=f"AH-{order.id}-P2", provider_mode="sandbox")
+        db.session.add_all([paid, retry])
+        db.session.commit()
+        order_id = order.id
+
+    app.config["MIDTRANS_SERVER_KEY"] = "checkout-test-secret"
+    provider_calls = []
+    monkeypatch.setattr(app_module.payment_gateway, "create_snap_checkout",
+        lambda **kwargs: provider_calls.append(kwargs) or {
+            "provider_order_id": kwargs["order_id"], "redirect_url":
+            "https://app.sandbox.midtrans.com/snap/v2/vtweb/should-not-run",
+            "mode": "sandbox", "token": "unused",
+        })
+    response = client.post(f"/orders/{order_id}/payments/midtrans")
+    assert response.status_code == 409
+    assert b"pembayaran terverifikasi" in response.data.lower()
+    assert provider_calls == []
+    with app.app_context():
+        assert PaymentRecord.query.filter_by(order_id=order_id).count() == 2
