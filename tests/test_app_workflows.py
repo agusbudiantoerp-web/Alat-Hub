@@ -9497,7 +9497,7 @@ def test_admin_operational_report_adds_order_level_settlement_reconciliation(cli
         "password": "admin-password-very-long"})
     response = admin.get(f"/admin/reports/export.csv?date_from={date.today().isoformat()}")
     assert response.status_code == 200
-    rows = list(csv.DictReader(StringIO(response.get_data(as_text=True).lstrip("\\ufeff"))))
+    rows = list(csv.DictReader(StringIO(response.get_data(as_text=True).lstrip("\ufeff"))))
     settlement = next(row for row in rows
         if row["record_type"] == "order_settlement" and row["order_id"] == str(order_id))
 
@@ -9508,6 +9508,8 @@ def test_admin_operational_report_adds_order_level_settlement_reconciliation(cli
     assert settlement["pending_payment_idr"] == "150000.00"
     assert settlement["outstanding_balance_idr"] == "-100000.00"
     assert settlement["overpayment_idr"] == "100000.00"
+    assert len(settlement) == 26
+    assert settlement["outstanding_balance_idr"].replace(".", "", 1).lstrip("-").isdigit()
     assert settlement["commission_basis_idr"] == "800000.00"
     assert settlement["commission_amount_idr"] == "20000.00"
     assert settlement["commission_status"] == "due"
