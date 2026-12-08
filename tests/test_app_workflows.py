@@ -6179,6 +6179,17 @@ def test_late_midtrans_settlement_after_another_verified_receipt_alerts_admin(cl
             Notification.title.in_(("Pembayaran berhasil", "Pembayaran order terkonfirmasi"))
         ).count() == 0
 
+    admin_login = client.post("/login", data={
+        "email": "admin@alathub.test",
+        "password": "admin-password-very-long",
+    }, follow_redirects=False)
+    assert admin_login.status_code in (302, 303)
+    queue = client.get("/admin/payments?status=all")
+    assert queue.status_code == 200
+    assert b"PERLU TINDAK LANJ" in queue.data
+    assert b"Kemungkinan pembayaran ganda" in queue.data
+    assert f"#{first_payment_id}".encode() in queue.data
+
 def test_midtrans_checkout_persists_attempt_before_redirect(client, app, monkeypatch):
     register(client, "buyer", "midtrans-checkout@company.test", "PT Midtrans Checkout Buyer")
     with app.app_context():
