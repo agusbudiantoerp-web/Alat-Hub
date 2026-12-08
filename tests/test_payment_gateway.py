@@ -163,6 +163,7 @@ def test_notification_status_must_match_canonical_provider_state():
 def test_status_lookup_uses_api_host_and_auth_and_checks_order_id(monkeypatch):
     captured = {}
     class Response:
+        status = 200
         def __enter__(self): return self
         def __exit__(self, *args): return False
         def read(self, size): return b'{"order_id":"AH-17-P4","gross_amount":"10000.00","transaction_status":"settlement"}'
