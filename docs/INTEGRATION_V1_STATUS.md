@@ -240,3 +240,9 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Duplicate receipt classification now takes precedence while retaining the cancelled-order warning/note. The handler emits both cancellation and duplicate-settlement audit/notification records; the admin queue shows the duplicate warning and explicitly says not to restart fulfilment.
 - Regression coverage now exercises a second Midtrans settlement when the order is already cancelled and another receipt is verified, asserting both exception records and combined admin visibility.
 - Source and regression coverage are integrated on `integration/alathub-v1`; execution remains pending because GitHub Actions jobs still fail before step creation. No test pass is claimed.
+
+
+### Duplicate receipt queue cross-reference visibility — 8 December 2026
+- Follow-up review found that the admin queue built the list of sibling verified receipts but rendered it only in the manual-payment-after-cancellation branch. The duplicate-Midtrans warning therefore instructed admins to inspect the other receipt without displaying its payment ID and amount.
+- The sibling receipt list now renders directly under the duplicate-settlement warning, including when the order is cancelled. Regression assertions require the cross-reference label and the other verified payment ID to appear in the queue.
+- This remains source-level integration until GitHub Actions can allocate runners and execute the test suite; no test pass is claimed.
