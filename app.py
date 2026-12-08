@@ -5333,7 +5333,11 @@ def create_app(test_config=None):
         <p class="alert"><strong>PERLU TINDAK LANJ:</strong> Dana Midtrans diterima setelah order dibatalkan. Order tetap dibatalkan; admin harus merekonsiliasi penerimaan dan refund.</p>
         {% endif %}
         <p>Refund tercatat: Rp {{ refund_balances[p.id].refunded }} · Sisa yang dapat direfund: Rp {{ refund_balances[p.id].remaining }}</p>
-        {% if proof_documents.get(p.order_id) %}<p><a href="/orders/{{ p.order_id }}/documents/{{ proof_documents[p.order_id].id }}">Buka bukti transfer privat</a></p>{% else %}<p class="muted">Bukti transfer tidak ditemukan; jangan verifikasi.</p>{% endif %}
+        {% if p.method == 'bank_transfer_manual' %}
+        {% if proof_documents.get(p.order_id) %}<p><a href="/orders/{{ p.order_id }}/documents/{{ proof_documents[p.order_id].id }}">Buka bukti transfer privat</a></p>{% else %}<p class="alert">Bukti transfer manual tidak ditemukan; jangan verifikasi pembayaran ini.</p>{% endif %}
+        {% elif p.method == 'midtrans_snap' %}
+        <p class="muted">Bukti transfer manual tidak berlaku untuk Midtrans. Cocokkan status transaksi melalui API provider dan rekonsiliasi Midtrans.</p>
+        {% endif %}
         <small>{{ p.created_at }}</small>
         {% if p.status in ('submitted', 'rejected') and p.method == 'midtrans_snap' %}<form method="post" action="/admin/payments/{{ p.id }}/midtrans/reconcile" class="item"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Periksa ulang status dari Midtrans</button></form>{% endif %}
         {% if p.status == 'submitted' %}<form method="post" action="/admin/payments/{{ p.id }}/review">
