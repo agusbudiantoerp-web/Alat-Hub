@@ -253,3 +253,10 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - The guard against reusing the same already-verified transaction reference remains. A second distinct manual receipt can now be recorded as verified, while the order lifecycle remains unchanged; the record is marked as a duplicate and triggers a dedicated audit event, admin notification, and email. Ordinary buyer/supplier payment-success notifications are suppressed for the duplicate receipt.
 - The admin payment queue now surfaces manual duplicate receipts alongside Midtrans duplicate settlements and lists the other verified payment IDs for reconciliation. Regression coverage asserts receipt preservation, audit/notification/email, queue visibility, and no ordinary success notification.
 - Source/test integration only; execution remains pending until GitHub Actions allocates runners and runs SQLite/PostgreSQL validation.
+
+
+### Payment-attempt index downgrade safety — 8 December 2026
+- Source review found that migration 0033 intentionally permits multiple verified receipts per order, while its downgrade restores the older unique index across submitted and verified rows. A normal rollback could therefore fail when legitimate or duplicate receipts already exist.
+- The downgrade now checks for conflicting rows before dropping the current index and raises an actionable error listing affected order IDs. The current index and payment rows remain untouched until the ledger is reconciled.
+- Added a regression test that creates two verified receipts for one order, invokes the downgrade, and verifies that it refuses safely while preserving the active index and both receipts.
+- Integrated on `integration/alathub-v1`; execution remains unverified because GitHub Actions runner jobs are failing before step creation. Do not treat the regression as passing or merge/deploy on source review alone.
