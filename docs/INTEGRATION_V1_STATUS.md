@@ -312,3 +312,10 @@ A PR marked conflicted is not considered integrated even if its original branch 
 
 - Follow-up hardening: the HTTP status guard now treats a missing response status as invalid without leaking an AttributeError; the successful-response fixture explicitly returns HTTP 200, and a separate regression test verifies that a settlement-shaped body without an HTTP status is rejected.
 - Follow-up commits: `105b455`, `156a006`, and `bb23e35`. These remain source-level changes; no runtime test pass is claimed.
+
+
+### Midtrans Get Status API result-code validation — 9 December 2026
+- Follow-up source audit found that the adapter checked transport HTTP 200 and matched the returned order ID, but did not independently validate Midtrans `status_code`. Midtrans documents `status_code` as the result of the Get Status API action (distinct from `transaction_status`); a not-found response can carry API `status_code: 404`. The adapter now requires `status_code == "200"` before returning canonical status data.
+- Added a regression case where transport HTTP 200 wraps a settlement-shaped payload but the provider API result code is 404; the adapter must reject it. The success fixture now includes the documented successful API result code and IDR currency.
+- Source: Midtrans Get Status API documentation and technical FAQ: https://docs.midtrans.com/docs/get-status-api-requests and https://docs.midtrans.com/docs/technical-faq.
+- Commits: `e8d567f` and `7b838ae`. This is source/test integration only; runtime tests have not been executed. PR #48 remains draft/unmerged pending executable CI and full acceptance.
