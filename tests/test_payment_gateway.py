@@ -196,6 +196,22 @@ def test_status_lookup_rejects_non_200_even_if_body_claims_settlement(monkeypatc
         )
 
 
+
+def test_status_lookup_rejects_response_without_http_status(monkeypatch):
+    class Response:
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def read(self, size):
+            return b'{"order_id":"AH-17-P4","gross_amount":"10000.00","transaction_status":"settlement","currency":"IDR"}'
+
+    patch_provider_opener(monkeypatch, lambda *a, **k: Response())
+    from services.payment_gateway import fetch_midtrans_status
+    with pytest.raises(PaymentGatewayError, match="HTTP 200"):
+        fetch_midtrans_status(
+            "AH-17-P4",
+            config={"MIDTRANS_SERVER_KEY":"secret","MIDTRANS_MODE":"sandbox"},
+        )
+
 def test_only_final_provider_settlement_or_accepted_capture_is_paid():
     from services.payment_gateway import provider_status_is_paid
     assert provider_status_is_paid({"transaction_status":"settlement","currency":"IDR"})
