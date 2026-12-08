@@ -5341,9 +5341,11 @@ def create_app(test_config=None):
         {% if payment_alerts.get(p.id) == 'duplicate_paid_receipt' %}
         <p class="alert"><strong>PERLU TINDAK LANJ:</strong> Kemungkinan pembayaran ganda. Periksa penerimaan lain pada order ini dan proses refund bila diperlukan.
         {% if p.admin_note and p.admin_note.startswith('DANA DITERIMA SETELAH ORDER DIBATALKAN') %} Order juga sudah dibatalkan; jangan aktifkan kembali pemenuhan order.{% endif %}</p>
+        <p>Pembayaran terverifikasi lain pada order ini:
+        {% for sibling in duplicate_siblings.get(p.order_id, []) %}{% if sibling.id != p.id %}
+        <a href="/orders/{{ p.order_id }}">Pembayaran #{{ sibling.id }} (Rp {{ sibling.amount }})</a>{% endif %}{% endfor %}</p>
         {% elif p.status == 'verified' and p.admin_note and p.admin_note.startswith('DANA DITERIMA SETELAH ORDER DIBATALKAN') %}
          <p class="alert"><strong>PERLU TINDAK LANJ:</strong> Transfer manual diverifikasi setelah order dibatalkan. Order tetap dibatalkan; admin harus memastikan dana dikembalikan dan mencatat bukti refund.</p>
-        <p>Pembayaran terverifikasi lain: {% for sibling in duplicate_siblings.get(p.order_id, []) %}{% if sibling.id != p.id %}<a href="/orders/{{ p.order_id }}">#{{ sibling.id }} (Rp {{ sibling.amount }})</a>{% endif %}{% endfor %}</p>
         {% elif payment_alerts.get(p.id) == 'paid_after_cancelled_order' %}
         <p class="alert"><strong>PERLU TINDAK LANJ:</strong> Dana Midtrans diterima setelah order dibatalkan. Order tetap dibatalkan; admin harus merekonsiliasi penerimaan dan refund.</p>
         {% endif %}
