@@ -5273,6 +5273,29 @@ def create_app(test_config=None):
             ).order_by(PaymentRefund.created_at.desc()).all()
             for refund in refund_rows:
                 refunds.setdefault(refund.payment_id, []).append(refund)
+        payment_alerts = {}
+        duplicate_siblings = {}
+        if payments:
+            page_payment_ids = [payment.id for payment in payments]
+            gateway_alerts = PaymentGatewayEvent.query.filter(
+                PaymentGatewayEvent.payment_id.in_(page_payment_ids),
+                PaymentGatewayEvent.processing_result.in_(
+                    ("duplicate_paid_receipt", "paid_after_cancelled_order")
+                ),
+            ).all()
+            for gateway_alert in gateway_alerts:
+                payment_alerts[gateway_alert.payment_id] = gateway_alert.processing_result
+            duplicate_order_ids = {
+                payment.order_id for payment in payments
+                if payment_alerts.get(payment.id) == "duplicate_paid_receipt"
+            }
+            if duplicate_order_ids:
+                sibling_rows = PaymentRecord.query.filter(
+                    PaymentRecord.order_id.in_(duplicate_order_ids),
+                    PaymentRecord.status == "verified",
+                ).order_by(PaymentRecord.id.asc()).all()
+                for sibling in sibling_rows:
+                    duplicate_siblings.setdefault(sibling.order_id, []).append(sibling)
         refund_balances = {}
         for payment in payments:
             refunded = sum(
@@ -5301,6 +5324,12 @@ def create_app(test_config=None):
         <p>Metode: {{ p.method }} · Status catatan bruto: {{ p.status }} · Status efektif: {{ refund_balances[p.id].summary.effective_status }}</p>
         <p>Referensi: {{ p.transaction_reference }}</p>
         {% if p.method == 'midtrans_snap' %}<p>Midtrans: mode {{ p.provider_mode or 'belum tercatat' }} · ID transaksi {{ p.provider_order_id or 'belum tersedia' }}</p>{% endif %}
+        {% if payment_alerts.get(p.id) == 'duplicate_paid_receipt' %}
+        <p class="alert"><strong>PERLU TINDAK LANJ:</strong> Kemungkinan pembayaran ganda. Periksa penerimaan lain pada order ini dan proses refund bila diperlukan.</p>
+        <p>Pembayaran terverifikasi lain: {% for sibling in duplicate_siblings.get(p.order_id, []) %}{% if sibling.id != p.id %}<a href="/orders/{{ p.order_id }}">#{{ sibling.id }} (Rp {{ sibling.amount }})</a>{% endif %}{% endfor %}</p>
+        {% elif payment_alerts.get(p.id) == 'paid_after_cancelled_order' %}
+        <p class="alert"><strong>PERLU TINDAK LANJ:</strong> Dana Midtrans diterima setelah order dibatalkan. Order tetap dibatalkan; admin harus merekonsiliasi penerimaan dan refund.</p>
+        {% endif %}
         <p>Refund tercatat: Rp {{ refund_balances[p.id].refunded }} · Sisa yang dapat direfund: Rp {{ refund_balances[p.id].remaining }}</p>
         {% if proof_documents.get(p.order_id) %}<p><a href="/orders/{{ p.order_id }}/documents/{{ proof_documents[p.order_id].id }}">Buka bukti transfer privat</a></p>{% else %}<p class="muted">Bukti transfer tidak ditemukan; jangan verifikasi.</p>{% endif %}
         <small>{{ p.created_at }}</small>
@@ -5321,6 +5350,7 @@ def create_app(test_config=None):
         {% elif p.status == 'verified' %}<p class="muted">Seluruh nominal pembayaran sudah tercatat direfund.</p>{% endif %}</article>{% else %}<p>Belum ada pengajuan pembayaran.</p>{% endfor %}</section>"""
         return page("Rekonsiliasi Pembayaran", body, payments=payments, proof_documents=proof_documents,
             refunds=refunds, refund_balances=refund_balances,
+            payment_alerts=payment_alerts, duplicate_siblings=duplicate_siblings,
             status_filter=status_filter, total_payments=total_payments,
             page_number=page_number, total_pages=total_pages, page_size=page_size)
 
