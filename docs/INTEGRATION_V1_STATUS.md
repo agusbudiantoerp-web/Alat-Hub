@@ -303,3 +303,9 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Updated the admin reconciliation queue to use the shared `remaining_refundable` value instead of recalculating a balance locally. Added parameterized regression coverage for submitted, rejected, and unknown states.
 - Commits: `fd31b2d`, `e5c0f17`, `01df7af`, `fe8a9b1`, and `f673c9b`.
 - **Validation:** source and test changes are committed to `integration/alathub-v1`; no test pass is claimed. Wait for exact-head CI jobs to start and execute before acceptance. PR #48 remains draft/unmerged; `main` and production are unchanged.
+
+
+### Midtrans canonical status HTTP response guard — 9 December 2026
+- Source review found that `fetch_midtrans_status` validated the returned JSON and provider order ID but did not explicitly require HTTP 200 before accepting the response body. The adapter now rejects every non-200 response before parsing it, so an error response cannot be treated as canonical transaction state even if its body contains settlement-like fields.
+- Added a gateway regression test where an HTTP 503 response contains a syntactically valid settlement payload; the lookup must raise `PaymentGatewayError`.
+- Commits: `acc819e` and `fef712b` on `integration/alathub-v1`. Source and test are integrated; runtime execution remains unverified until GitHub Actions creates runner steps and executes the test suite. Keep PR #48 draft/unmerged and do not deploy.
