@@ -203,3 +203,11 @@ A PR marked conflicted is not considered integrated even if its original branch 
 ### Commission settlement evidence in order reconciliation — 8 December 2026
 - The order-level settlement row additionally exposes the commission rate in basis points, payment reference, paid timestamp, and waiver timestamp. This makes a commission ledger's current state and its recorded settlement/waiver evidence visible beside the order's receipt/refund reconciliation.
 - The settlement regression now validates all 30 CSV columns and checks the commission rate and empty paid/waiver evidence for a commission that is currently due.
+
+## Midtrans late duplicate settlement alert — 8 December 2026
+
+- A late settlement for a previously rejected Midtrans attempt can arrive after another payment attempt for the same order has already been verified.
+- The reconciliation handler now preserves the newly confirmed receipt as a verified payment fact, records the gateway event as `duplicate_paid_receipt`, and sends an admin notification/email plus an audit event requiring duplicate-receipt review and refund handling.
+- The duplicate receipt is not presented as an ordinary single-payment success to the buyer/supplier. The original verified payment remains unchanged.
+- Regression coverage: `test_late_midtrans_settlement_after_another_verified_receipt_alerts_admin`.
+- This is source-level integration only until GitHub Actions executes the test suite and the PostgreSQL/SQLite matrix successfully.
