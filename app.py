@@ -5324,7 +5324,9 @@ def create_app(test_config=None):
         <p>Metode: {{ p.method }} · Status catatan bruto: {{ p.status }} · Status efektif: {{ refund_balances[p.id].summary.effective_status }}</p>
         <p>Referensi: {{ p.transaction_reference }}</p>
         {% if p.method == 'midtrans_snap' %}<p>Midtrans: mode {{ p.provider_mode or 'belum tercatat' }} · ID transaksi {{ p.provider_order_id or 'belum tersedia' }}</p>{% endif %}
-        {% if payment_alerts.get(p.id) == 'duplicate_paid_receipt' %}
+        {% if p.status == 'verified' and p.admin_note.startswith('DANA DITERIMA SETELAH ORDER DIBATALKAN') %}
+         <p class="alert"><strong>PERLU TINDAK LANJ:</strong> Transfer manual diverifikasi setelah order dibatalkan. Order tetap dibatalkan; admin harus memastikan dana dikembalikan dan mencatat bukti refund.</p>
+         {% elif payment_alerts.get(p.id) == 'duplicate_paid_receipt' %}
         <p class="alert"><strong>PERLU TINDAK LANJ:</strong> Kemungkinan pembayaran ganda. Periksa penerimaan lain pada order ini dan proses refund bila diperlukan.</p>
         <p>Pembayaran terverifikasi lain: {% for sibling in duplicate_siblings.get(p.order_id, []) %}{% if sibling.id != p.id %}<a href="/orders/{{ p.order_id }}">#{{ sibling.id }} (Rp {{ sibling.amount }})</a>{% endif %}{% endfor %}</p>
         {% elif payment_alerts.get(p.id) == 'paid_after_cancelled_order' %}
@@ -5405,21 +5407,35 @@ def create_app(test_config=None):
                 PaymentRecord.id != payment.id,
             ).first():
                 abort(409, description="Order sudah memiliki pembayaran terverifikasi.")
+        late_manual_receipt = decision == "verified" and order.status == "cancelled"
         payment.status = decision
-        payment.admin_note = note
+        payment.admin_note = (
+            f"DANA DITERIMA SETELAH ORDER DIBATALKAN — {note}"[:500]
+            if late_manual_receipt else note
+        )
         payment.reviewed_by_user_id = current_user.id
         payment.reviewed_at = utcnow()
         db.session.add(AuditLog(actor_user_id=current_user.id,
-            event="PAYMENT_VERIFIED" if decision == "verified" else "PAYMENT_REJECTED",
+            event=("MANUAL_PAYMENT_RECEIVED_AFTER_ORDER_CANCELLATION" if late_manual_receipt
+                else ("PAYMENT_VERIFIED" if decision == "verified" else "PAYMENT_REJECTED")),
             object_type="order", object_id=payment.order_id,
-            details=f"Pembayaran #{payment.id}: {decision}; {note}"[:500]))
-        notify_company(order.buyer_company_id, "Hasil verifikasi pembayaran",
-            f"Pembayaran order #{order.id}: {decision}. Catatan: {note}", url_for("order_detail", order_id=order.id))
-        notify_company(order.supplier_company_id, "Hasil verifikasi pembayaran",
-            f"Pembayaran order #{order.id}: {decision}.", url_for("order_detail", order_id=order.id))
+            details=f"Pembayaran #{payment.id}: {decision}; {payment.admin_note}"[:500]))
+        if late_manual_receipt:
+            notify_admins("Transfer diterima setelah order dibatalkan",
+                f"Admin memverifikasi transfer manual pembayaran #{payment.id} untuk order #{order.id} yang sudah dibatalkan. Order tetap dibatalkan; pastikan dana dikembalikan dan catat bukti refund.",
+                url_for("admin_payments", status="all"))
+            enqueue_admin_email(f"manual-payment-late-cancelled:{payment.id}",
+                f"Perlu rekonsiliasi transfer · AlatHub #{order.id}",
+                f"Transfer manual pembayaran #{payment.id} untuk order #{order.id} terverifikasi setelah order dibatalkan. Order tetap dibatalkan; admin harus memastikan dana dikembalikan dan mencatat bukti refund.",
+                url_for("admin_payments", status="all"))
+        else:
+            notify_company(order.buyer_company_id, "Hasil verifikasi pembayaran",
+                f"Pembayaran order #{order.id}: {decision}. Catatan: {note}", url_for("order_detail", order_id=order.id))
+            notify_company(order.supplier_company_id, "Hasil verifikasi pembayaran",
+                f"Pembayaran order #{order.id}: {decision}.", url_for("order_detail", order_id=order.id))
         db.session.commit()
         flash("Hasil pemeriksaan pembayaran tersimpan.")
-        return redirect(url_for("admin_payments"))
+        return redirect(url_for("admin_payments", status="all") if late_manual_receipt else url_for("admin_payments"))
 
 
     @app.post("/admin/payments/<int:payment_id>/refund")
