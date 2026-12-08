@@ -246,3 +246,10 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Follow-up review found that the admin queue built the list of sibling verified receipts but rendered it only in the manual-payment-after-cancellation branch. The duplicate-Midtrans warning therefore instructed admins to inspect the other receipt without displaying its payment ID and amount.
 - The sibling receipt list now renders directly under the duplicate-settlement warning, including when the order is cancelled. Regression assertions require the cross-reference label and the other verified payment ID to appear in the queue.
 - This remains source-level integration until GitHub Actions can allocate runners and execute the test suite; no test pass is claimed.
+
+
+### Manual transfer duplicate-receipt reconciliation — 8 December 2026
+- Source audit found that manual bank-transfer verification rejected a second distinct receipt whenever another payment on the same order was already verified. That prevented the platform from recording a genuine second bank receipt and reconciling the funds.
+- The guard against reusing the same already-verified transaction reference remains. A second distinct manual receipt can now be recorded as verified, while the order lifecycle remains unchanged; the record is marked as a duplicate and triggers a dedicated audit event, admin notification, and email. Ordinary buyer/supplier payment-success notifications are suppressed for the duplicate receipt.
+- The admin payment queue now surfaces manual duplicate receipts alongside Midtrans duplicate settlements and lists the other verified payment IDs for reconciliation. Regression coverage asserts receipt preservation, audit/notification/email, queue visibility, and no ordinary success notification.
+- Source/test integration only; execution remains pending until GitHub Actions allocates runners and runs SQLite/PostgreSQL validation.
