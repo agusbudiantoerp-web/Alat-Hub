@@ -5203,7 +5203,7 @@ def create_app(test_config=None):
     def reconcile_midtrans_payment(payment_id):
         payment = PaymentRecord.query.filter_by(id=payment_id).first_or_404()
         if payment.method != "midtrans_snap" or payment.status not in ("submitted", "rejected") or not payment.provider_order_id:
-            abort(409, description="Hanya payment attempt Midtrans yang masih submitted dapat direkonsiliasi.")
+            abort(409, description="Hanya payment attempt Midtrans berstatus submitted atau rejected yang dapat direkonsiliasi.")
         try:
             canonical = payment_gateway.fetch_midtrans_status(payment.provider_order_id, config=app.config)
         except payment_gateway.PaymentGatewayError as exc:
@@ -5225,7 +5225,7 @@ def create_app(test_config=None):
     @click.option("--older-than-minutes", type=click.IntRange(min=1, max=10080), default=10, show_default=True)
     @click.option("--limit", type=click.IntRange(min=1, max=1000), default=100, show_default=True)
     def reconcile_midtrans_command(older_than_minutes, limit):
-        """Reconcile stale submitted Midtrans attempts against canonical provider status."""
+        """Reconcile stale submitted/rejected Midtrans attempts against canonical provider status."""
         cutoff = utcnow() - timedelta(minutes=older_than_minutes)
         rows = PaymentRecord.query.filter(
             PaymentRecord.method == "midtrans_snap", PaymentRecord.status.in_(("submitted", "rejected")),
