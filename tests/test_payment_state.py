@@ -46,6 +46,13 @@ def test_non_paid_lifecycle_states(gross, refunded, status, effective):
     assert summarize_payment_state(gross, refunded, status)["effective_status"] == effective
 
 
+@pytest.mark.parametrize("status", ["submitted", "rejected", "unknown-status"])
+def test_unverified_receipts_never_expose_refundable_balance(status):
+    state = summarize_payment_state("1000", "250", status)
+    assert state["remaining_refundable"] == Decimal("0.00")
+    assert state["net"] == Decimal("750.00")
+
+
 @pytest.mark.parametrize("gross,refunded", [
     ("NaN", "0"), ("Infinity", "0"), ("-1", "0"), ("100", "-1"),
 ])
