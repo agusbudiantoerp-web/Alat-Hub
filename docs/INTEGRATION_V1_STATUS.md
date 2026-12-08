@@ -211,3 +211,5 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - The duplicate receipt is not presented as an ordinary single-payment success to the buyer/supplier. The original verified payment remains unchanged.
 - Regression coverage: `test_late_midtrans_settlement_after_another_verified_receipt_alerts_admin`.
 - This is source-level integration only until GitHub Actions executes the test suite and the PostgreSQL/SQLite matrix successfully.
+
+- Admin operations visibility: the payment reconciliation queue now highlights gateway events classified as `duplicate_paid_receipt` and `paid_after_cancelled_order`, and lists other verified receipts on the same order for review. Regression coverage also checks that the duplicate-settlement warning is visible in the admin queue.
