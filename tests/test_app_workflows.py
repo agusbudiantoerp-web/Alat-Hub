@@ -6074,6 +6074,7 @@ def test_midtrans_webhook_reconciles_settlement_and_is_idempotent(client, app, m
         "admin_note": "Dana settlement terlambat telah dikembalikan ke buyer"
     })
     assert refund_response.status_code == 302
+    assert refund_response.headers["Location"].endswith("/admin/payments?status=all")
     with app.app_context():
         refund = PaymentRefund.query.filter_by(payment_id=payment_id).one()
         assert refund.amount == Decimal("1000000.00")
