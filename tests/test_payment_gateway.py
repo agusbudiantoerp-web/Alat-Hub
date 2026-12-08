@@ -166,7 +166,7 @@ def test_status_lookup_uses_api_host_and_auth_and_checks_order_id(monkeypatch):
         status = 200
         def __enter__(self): return self
         def __exit__(self, *args): return False
-        def read(self, size): return b'{"order_id":"AH-17-P4","gross_amount":"10000.00","transaction_status":"settlement"}'
+        def read(self, size): return b'{"order_id":"AH-17-P4","gross_amount":"10000.00","status_code":"200","transaction_status":"settlement","currency":"IDR"}'
     def fake_urlopen(request, timeout):
         captured["url"] = request.full_url
         captured["auth"] = request.get_header("Authorization")
@@ -195,6 +195,24 @@ def test_status_lookup_rejects_non_200_even_if_body_claims_settlement(monkeypatc
             config={"MIDTRANS_SERVER_KEY":"secret","MIDTRANS_MODE":"sandbox"},
         )
 
+
+
+
+def test_status_lookup_rejects_api_error_code_even_with_settlement_fields(monkeypatch):
+    class Response:
+        status = 200
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def read(self, size):
+            return b'{"order_id":"AH-17-P4","gross_amount":"10000.00","status_code":"404","transaction_status":"settlement","currency":"IDR"}'
+
+    patch_provider_opener(monkeypatch, lambda *a, **k: Response())
+    from services.payment_gateway import fetch_midtrans_status
+    with pytest.raises(PaymentGatewayError, match="status_code bukan 200"):
+        fetch_midtrans_status(
+            "AH-17-P4",
+            config={"MIDTRANS_SERVER_KEY":"secret","MIDTRANS_MODE":"sandbox"},
+        )
 
 
 def test_status_lookup_rejects_response_without_http_status(monkeypatch):
