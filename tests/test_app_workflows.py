@@ -6167,7 +6167,7 @@ def test_late_midtrans_settlement_after_another_verified_receipt_alerts_admin(cl
         assert event.processing_result == "duplicate_paid_receipt"
         assert db.session.get(Order, order_id).status == "cancelled"
         assert db.session.get(PaymentRecord, payment_id).admin_note.startswith(
-            "DANA DITERIMA SETELAH ORDER DIBATALKAN"
+            "Dana Midtrans terkonfirmasi setelah order dibatalkan."
         )
         assert AuditLog.query.filter_by(
             event="MIDTRANS_PAYMENT_RECEIVED_AFTER_ORDER_CANCELLATION",
