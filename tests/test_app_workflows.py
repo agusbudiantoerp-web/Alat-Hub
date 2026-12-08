@@ -6202,7 +6202,8 @@ def test_late_midtrans_settlement_after_another_verified_receipt_alerts_admin(cl
     assert b"PERLU TINDAK LANJ" in queue.data
     assert b"Kemungkinan pembayaran ganda" in queue.data
     assert b"Order juga sudah dibatalkan" in queue.data
-    assert f"#{first_payment_id}".encode() in queue.data
+    assert b"Pembayaran terverifikasi lain pada order ini" in queue.data
+    assert f"Pembayaran #{first_payment_id}".encode() in queue.data
 
 def test_midtrans_checkout_persists_attempt_before_redirect(client, app, monkeypatch):
     register(client, "buyer", "midtrans-checkout@company.test", "PT Midtrans Checkout Buyer")
