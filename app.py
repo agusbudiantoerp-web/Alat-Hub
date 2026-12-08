@@ -5299,6 +5299,9 @@ def create_app(test_config=None):
             ).all()
             for gateway_alert in gateway_alerts:
                 payment_alerts[gateway_alert.payment_id] = gateway_alert.processing_result
+            for payment in payments:
+                if payment.status == "verified" and "DUPLIKAT PEMBAYARAN" in (payment.admin_note or ""):
+                    payment_alerts[payment.id] = "duplicate_paid_receipt"
             duplicate_order_ids = {
                 payment.order_id for payment in payments
                 if payment_alerts.get(payment.id) == "duplicate_paid_receipt"
@@ -5422,24 +5425,34 @@ def create_app(test_config=None):
             ).first()
             if duplicate_reference:
                 abort(409, description="Referensi transfer yang sama sudah diverifikasi pada pembayaran lain.")
-            if PaymentRecord.query.filter(
+            duplicate_order_receipt = PaymentRecord.query.filter(
                 PaymentRecord.order_id == payment.order_id,
                 PaymentRecord.status == "verified",
                 PaymentRecord.id != payment.id,
-            ).first():
-                abort(409, description="Order sudah memiliki pembayaran terverifikasi.")
+            ).with_for_update().first() is not None
+        else:
+            duplicate_order_receipt = False
         late_manual_receipt = decision == "verified" and order.status == "cancelled"
         payment.status = decision
-        payment.admin_note = (
-            f"DANA DITERIMA SETELAH ORDER DIBATALKAN — {note}"[:500]
-            if late_manual_receipt else note
-        )
+        if late_manual_receipt:
+            payment.admin_note = (
+                "DANA DITERIMA SETELAH ORDER DIBATALKAN"
+                + (" — DUPLIKAT PEMBAYARAN" if duplicate_order_receipt else "")
+                + f" — {note}"
+            )[:500]
+        elif duplicate_order_receipt:
+            payment.admin_note = f"DUPLIKAT PEMBAYARAN — {note}"[:500]
+        else:
+            payment.admin_note = note
         payment.reviewed_by_user_id = current_user.id
         payment.reviewed_at = utcnow()
+        audit_event = (
+            "MANUAL_PAYMENT_RECEIVED_AFTER_ORDER_CANCELLATION" if late_manual_receipt
+            else ("MANUAL_DUPLICATE_PAYMENT_REQUIRES_REFUND" if duplicate_order_receipt
+                else ("PAYMENT_VERIFIED" if decision == "verified" else "PAYMENT_REJECTED"))
+        )
         db.session.add(AuditLog(actor_user_id=current_user.id,
-            event=("MANUAL_PAYMENT_RECEIVED_AFTER_ORDER_CANCELLATION" if late_manual_receipt
-                else ("PAYMENT_VERIFIED" if decision == "verified" else "PAYMENT_REJECTED")),
-            object_type="order", object_id=payment.order_id,
+            event=audit_event, object_type="order", object_id=payment.order_id,
             details=f"Pembayaran #{payment.id}: {decision}; {payment.admin_note}"[:500]))
         if late_manual_receipt:
             notify_admins("Transfer diterima setelah order dibatalkan",
@@ -5449,7 +5462,24 @@ def create_app(test_config=None):
                 f"Perlu rekonsiliasi transfer · AlatHub #{order.id}",
                 f"Transfer manual pembayaran #{payment.id} untuk order #{order.id} terverifikasi setelah order dibatalkan. Order tetap dibatalkan; admin harus memastikan dana dikembalikan dan mencatat bukti refund.",
                 url_for("admin_payments", status="all"))
-        else:
+        if duplicate_order_receipt:
+            sibling = PaymentRecord.query.filter(
+                PaymentRecord.order_id == order.id,
+                PaymentRecord.status == "verified",
+                PaymentRecord.id != payment.id,
+            ).order_by(PaymentRecord.id.asc()).first()
+            db.session.add(AuditLog(actor_user_id=current_user.id,
+                event="MANUAL_DUPLICATE_PAYMENT_REQUIRES_REFUND",
+                object_type="order", object_id=order.id,
+                details=f"Transfer manual #{payment.id} terverifikasi setelah pembayaran #{sibling.id if sibling else 'lain'} pada order yang sama; admin wajib merekonsiliasi kedua penerimaan dan refund."))
+            notify_admins("Kemungkinan pembayaran ganda transfer manual",
+                f"Transfer manual pembayaran #{payment.id} untuk order #{order.id} terverifikasi, sementara pembayaran #{sibling.id if sibling else 'lain'} juga sudah terverifikasi. Tinjau kedua penerimaan dan proses refund bila diperlukan.",
+                url_for("admin_payments", status="all"))
+            enqueue_admin_email(f"manual-duplicate-paid:{payment.id}",
+                f"Perlu pemeriksaan pembayaran ganda · AlatHub #{order.id}",
+                f"Transfer manual pembayaran #{payment.id} untuk order #{order.id} terverifikasi setelah pembayaran #{sibling.id if sibling else 'lain'}. Admin wajib memeriksa kedua penerimaan dan memproses refund bila diperlukan.",
+                url_for("admin_payments", status="all"))
+        if not late_manual_receipt and not duplicate_order_receipt:
             notify_company(order.buyer_company_id, "Hasil verifikasi pembayaran",
                 f"Pembayaran order #{order.id}: {decision}. Catatan: {note}", url_for("order_detail", order_id=order.id))
             notify_company(order.supplier_company_id, "Hasil verifikasi pembayaran",
