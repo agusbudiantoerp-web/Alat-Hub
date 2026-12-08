@@ -5982,7 +5982,7 @@ def test_midtrans_webhook_reconciles_settlement_and_is_idempotent(client, app, m
     app.config["MIDTRANS_SERVER_KEY"] = "webhook-test-secret"
     app.config["MIDTRANS_MODE"] = "sandbox"
     canonical = {"order_id": provider_order_id, "gross_amount": "1000000.00",
-        "currency": "IDR", "status_code": "202", "transaction_status": "expire"}
+        "currency": "IDR", "status_code": "200", "transaction_status": "expire"}
     monkeypatch.setattr(app_module.payment_gateway, "fetch_midtrans_status", lambda *a, **k: canonical)
 
     def signed_notification(status_code, transaction_status):
@@ -6088,7 +6088,7 @@ def test_midtrans_webhook_reconciles_settlement_and_is_idempotent(client, app, m
 
     # A delayed terminal failure arriving after settlement is recorded for
     # audit, but must not downgrade the local payment or misreport its state.
-    canonical.update({"status_code": "202", "transaction_status": "expire"})
+    canonical.update({"status_code": "200", "transaction_status": "expire"})
     stale_failure = client.post(
         "/payments/midtrans/notification",
         json=signed_notification("202", "expire"),
@@ -9352,7 +9352,7 @@ def test_admin_midtrans_reconciliation_recovers_settlement_without_webhook(clien
         provider_order_id = payment.provider_order_id
 
     canonical = {"order_id": provider_order_id, "gross_amount": "1000000.00",
-        "currency": "IDR", "status_code": "201", "transaction_status": "pending"}
+        "currency": "IDR", "status_code": "200", "transaction_status": "pending"}
     monkeypatch.setattr(app_module.payment_gateway, "fetch_midtrans_status",
         lambda *args, **kwargs: dict(canonical))
     admin = app.test_client()
@@ -9373,7 +9373,7 @@ def test_admin_midtrans_reconciliation_recovers_settlement_without_webhook(clien
 
     # A provider expiry first closes the local attempt. A later settlement
     # must still be recoverable by admin inquiry when the webhook was missed.
-    canonical.update({"status_code": "202", "transaction_status": "expire"})
+    canonical.update({"status_code": "200", "transaction_status": "expire"})
     expired = admin.post(f"/admin/payments/{payment_id}/midtrans/reconcile")
     assert expired.status_code == 302
     with app.app_context():
