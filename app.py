@@ -4753,11 +4753,11 @@ def create_app(test_config=None):
                     details=f"Dana pembayaran Midtrans #{payment.id} terkonfirmasi setelah order dibatalkan; perlu rekonsiliasi/refund admin."))
                 notify_admins("Dana diterima setelah order dibatalkan",
                     f"Midtrans mengonfirmasi dana untuk order #{order.id} setelah order dibatalkan. Tinjau pembayaran #{payment.id} dan proses rekonsiliasi/refund.",
-                    url_for("admin_payments"))
+                    url_for("admin_payments", status="all"))
                 enqueue_admin_email(f"midtrans-late-paid-cancelled:{payment.id}",
                     f"Perlu rekonsiliasi pembayaran · AlatHub #{order.id}",
                     f"Midtrans mengonfirmasi dana pembayaran #{payment.id} untuk order #{order.id} setelah order dibatalkan. Order tetap dibatalkan; admin perlu meninjau dan memproses rekonsiliasi/refund.",
-                    url_for("admin_payments"))
+                    url_for("admin_payments", status="all"))
             elif duplicate_paid_receipt:
                 db.session.add(AuditLog(actor_user_id=None,
                     event="MIDTRANS_DUPLICATE_SETTLEMENT_REQUIRES_REFUND",
@@ -4765,11 +4765,11 @@ def create_app(test_config=None):
                     details=f"Pembayaran Midtrans #{payment.id} terkonfirmasi setelah pembayaran #{other_verified_payment.id} pada order yang sama; admin wajib merekonsiliasi kemungkinan pembayaran ganda/refund."))
                 notify_admins("Kemungkinan pembayaran ganda Midtrans",
                     f"Midtrans mengonfirmasi pembayaran #{payment.id} untuk order #{order.id}, tetapi pembayaran #{other_verified_payment.id} sudah terverifikasi. Tinjau kedua penerimaan dan proses refund bila diperlukan.",
-                    url_for("admin_payments"))
+                    url_for("admin_payments", status="all"))
                 enqueue_admin_email(f"midtrans-duplicate-paid:{payment.id}",
                     f"Perlu pemeriksaan pembayaran ganda · AlatHub #{order.id}",
                     f"Pembayaran Midtrans #{payment.id} untuk order #{order.id} terkonfirmasi setelah pembayaran #{other_verified_payment.id} sudah terverifikasi. Admin wajib memeriksa kedua penerimaan dan memproses refund bila diperlukan.",
-                    url_for("admin_payments"))
+                    url_for("admin_payments", status="all"))
             else:
                 db.session.add(AuditLog(actor_user_id=None, event="MIDTRANS_PAYMENT_VERIFIED",
                     object_type="order", object_id=order.id,
