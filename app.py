@@ -5320,10 +5320,11 @@ def create_app(test_config=None):
                 Decimal("0.00"),
             )
             paid_amount = Decimal(str(payment.amount))
+            summary = summarize_payment_state(paid_amount, refunded, payment.status)
             refund_balances[payment.id] = {
                 "refunded": refunded,
-                "remaining": max(Decimal("0.00"), paid_amount - refunded),
-                "summary": summarize_payment_state(paid_amount, refunded, payment.status),
+                "remaining": summary["remaining_refundable"],
+                "summary": summary,
             }
         body = """
         <section class="panel"><h1>Rekonsiliasi pembayaran dan refund</h1>
