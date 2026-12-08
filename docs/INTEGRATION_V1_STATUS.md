@@ -221,3 +221,9 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Manual verification on a cancelled order now adds an explicit warning to the payment record, writes a dedicated audit event, and sends an admin notification/email linking to the all-status payment queue. The order remains cancelled and ordinary buyer/supplier payment-success notifications are suppressed.
 - The payment queue surfaces this warning for follow-up and refund evidence. A regression test covers the cancelled order, private transfer proof, verified receipt, audit, admin outbox/notification, queue visibility, and absence of ordinary success notices.
 - Source/test changes are committed only; GitHub Actions still fails before runner steps are created, so this regression is not yet executed. Keep PR #48 draft/unmerged.
+
+
+### Payment-method-specific proof guidance in admin queue — 8 December 2026
+- Source review found the admin payment queue unconditionally displayed the missing manual bank-transfer proof warning for every payment method, including Midtrans Snap. This could confuse admins because Midtrans must be reconciled against the provider API and does not use an uploaded bank-transfer document.
+- The queue now requests private transfer proof only for `bank_transfer_manual`; Midtrans displays explicit provider-status reconciliation guidance instead. Regression assertions verify that the Midtrans row no longer displays the manual-proof warning.
+- The change is integrated on `integration/alathub-v1`. It is source/test coverage only until GitHub Actions creates runnable steps; no test pass is claimed.
