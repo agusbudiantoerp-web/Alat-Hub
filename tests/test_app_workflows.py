@@ -6124,7 +6124,7 @@ def test_late_midtrans_settlement_after_another_verified_receipt_alerts_admin(cl
         db.session.flush()
         order = Order(rfq_id=rfq.id, quote_id=quote.id,
             buyer_company_id=buyer.company_id, supplier_company_id=supplier.id,
-            status="supplier_confirmed")
+            status="cancelled")
         db.session.add(order)
         db.session.flush()
         first_paid = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
@@ -6164,6 +6164,15 @@ def test_late_midtrans_settlement_after_another_verified_receipt_alerts_admin(cl
             payment_id=payment_id, processing_result="duplicate_paid_receipt"
         ).one()
         assert event.provider_status == "settlement"
+        assert event.processing_result == "duplicate_paid_receipt"
+        assert db.session.get(Order, order_id).status == "cancelled"
+        assert db.session.get(PaymentRecord, payment_id).admin_note.startswith(
+            "DANA DITERIMA SETELAH ORDER DIBATALKAN"
+        )
+        assert AuditLog.query.filter_by(
+            event="MIDTRANS_PAYMENT_RECEIVED_AFTER_ORDER_CANCELLATION",
+            object_type="order", object_id=order_id,
+        ).count() == 1
         assert AuditLog.query.filter_by(
             event="MIDTRANS_DUPLICATE_SETTLEMENT_REQUIRES_REFUND",
             object_type="order", object_id=order_id,
@@ -6192,6 +6201,7 @@ def test_late_midtrans_settlement_after_another_verified_receipt_alerts_admin(cl
     assert queue.status_code == 200
     assert b"PERLU TINDAK LANJ" in queue.data
     assert b"Kemungkinan pembayaran ganda" in queue.data
+    assert b"Order juga sudah dibatalkan" in queue.data
     assert f"#{first_payment_id}".encode() in queue.data
 
 def test_midtrans_checkout_persists_attempt_before_redirect(client, app, monkeypatch):
