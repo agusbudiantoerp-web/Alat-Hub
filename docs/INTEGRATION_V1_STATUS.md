@@ -295,3 +295,11 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - This means the documented merge gate is currently procedural, not enforced by branch protection. Keep PR #48 draft and do not merge while the exact-head validation workflow cannot create runner steps.
 - Before any future promotion, a repository administrator should enable a `main` branch rule requiring pull requests and the successful CI status checks, disallow force pushes/deletions, and restrict direct pushes as appropriate. Select the exact required check names only after a successful workflow run exposes them; do not guess check identifiers.
 - Re-read branch protection after configuration and verify that the required checks are enforced. This documentation records the observed configuration gap; it does not change repository settings.
+
+
+### Refund balance and retained-cash semantics — 9 December 2026
+- Source review found that the shared payment summary derived `remaining_refundable` from gross minus refunds even when the payment attempt was still `submitted` or had been `rejected`. The admin queue also independently displayed that gross-minus-refunds amount as the refundable balance.
+- Corrected the shared summary so only `verified` receipts contribute to `net` retained cash and `remaining_refundable`. Submitted/rejected/unknown attempts now contribute zero confirmed retained cash and zero refundable balance; the gross amount and original lifecycle status remain separately visible.
+- Updated the admin reconciliation queue to use the shared `remaining_refundable` value instead of recalculating a balance locally. Added parameterized regression coverage for submitted, rejected, and unknown states.
+- Commits: `fd31b2d`, `e5c0f17`, `01df7af`, `fe8a9b1`, and `f673c9b`.
+- **Validation:** source and test changes are committed to `integration/alathub-v1`; no test pass is claimed. Wait for exact-head CI jobs to start and execute before acceptance. PR #48 remains draft/unmerged; `main` and production are unchanged.
