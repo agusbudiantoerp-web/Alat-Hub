@@ -214,3 +214,10 @@ A PR marked conflicted is not considered integrated even if its original branch 
 
 - Admin operations visibility: the payment reconciliation queue now highlights gateway events classified as `duplicate_paid_receipt` and `paid_after_cancelled_order`, and lists other verified receipts on the same order for review. Regression coverage also checks that the duplicate-settlement warning is visible in the admin queue.
 - Admin notification links for late duplicate settlements and payments received after order cancellation now open the payment queue with `status=all`, so verified exception receipts are visible immediately rather than hidden by the default submitted-only filter.
+
+
+### Manual bank-transfer receipt after order cancellation — 8 December 2026
+- Source review found that an admin could verify a submitted manual bank transfer after its order had already been cancelled. The receipt must remain recorded as a real verified payment fact, but it must not look like an ordinary payment that can restart fulfilment.
+- Manual verification on a cancelled order now adds an explicit warning to the payment record, writes a dedicated audit event, and sends an admin notification/email linking to the all-status payment queue. The order remains cancelled and ordinary buyer/supplier payment-success notifications are suppressed.
+- The payment queue surfaces this warning for follow-up and refund evidence. A regression test covers the cancelled order, private transfer proof, verified receipt, audit, admin outbox/notification, queue visibility, and absence of ordinary success notices.
+- Source/test changes are committed only; GitHub Actions still fails before runner steps are created, so this regression is not yet executed. Keep PR #48 draft/unmerged.
