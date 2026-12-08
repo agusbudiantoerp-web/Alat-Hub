@@ -146,6 +146,11 @@ def fetch_midtrans_status(provider_order_id: str, *, config=None, timeout: float
         raise PaymentGatewayError("Rekonsiliasi status transaksi provider gagal.") from exc
     if not isinstance(result, dict) or result.get("order_id") != provider_order_id:
         raise PaymentGatewayError("Provider status tidak cocok dengan ID transaksi.")
+    # HTTP 200 only confirms transport success. Midtrans status_code describes
+    # the Get Status API action and must independently confirm that the lookup
+    # found the transaction before its transaction_status can be trusted.
+    if str(result.get("status_code") or "") != "200":
+        raise PaymentGatewayError("Midtrans tidak mengonfirmasi keberhasilan status inquiry (status_code bukan 200).")
     return result
 
 
