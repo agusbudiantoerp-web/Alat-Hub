@@ -31,10 +31,10 @@ def summarize_payment_state(gross_amount, refunded_amount, payment_status):
     refunded = _money(refunded_amount, "Nominal refund")
     original = str(payment_status or "unknown").strip().lower()
     overrun = refunded > gross
-    net = max(ZERO, gross - refunded)
-    # Refunds may only be recorded against verified receipts. A submitted or
-    # rejected attempt must never advertise refundable funds to admin UI/API.
-    remaining = max(ZERO, gross - refunded) if original == "verified" else ZERO
+    # Submitted attempts are claims/requests, not confirmed cash receipts.
+    # Only verified receipts contribute to retained funds or refundable balance.
+    net = max(ZERO, gross - refunded) if original == "verified" else ZERO
+    remaining = net
 
     if overrun:
         effective = "refund_overrun"
