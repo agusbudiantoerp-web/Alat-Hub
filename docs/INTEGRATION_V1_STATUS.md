@@ -267,3 +267,11 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Decimal values beyond the supported quantization precision now raise a clear validation error instead of leaking a Decimal `InvalidOperation`.
 - Added regression coverage for sub-cent gross/refund values and oversized decimal precision in `tests/test_payment_state.py`.
 - These tests are committed but remain unexecuted until GitHub Actions can initialize a runner; no CI pass is claimed.
+
+
+### Exact-head CI recheck — 8 December 2026, 16:14 UTC+8
+- Rechecked PR #48 head `906edb8f2b1adff8b5d91d7078f32160db3983b8` against push workflow run `48015982004`.
+- GitHub reports all three jobs completed with failure: Python 3.12 migration + tests, GitHub runner preflight, and Python 3.11 migration + tests. Each job record has `steps: null`; downloadable job logs are unavailable.
+- Because even the runner-only preflight did not create a step, no application code, migration, schema check, compile step, or pytest suite was executed. Application test status remains unknown (not passed and not demonstrated to fail).
+- The CI workflow file is present on the integration branch and GitHub reports the workflow active. The available evidence does not identify the precise runner-startup cause; repository owner should inspect Actions usage/billing, organization/repository Actions policies, and hosted-runner availability.
+- No speculative application change was made in response to an infrastructure-only failure. PR #48 remains draft/unmerged; `main` is unchanged and no production deployment is authorized.
