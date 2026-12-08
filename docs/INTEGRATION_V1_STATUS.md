@@ -233,3 +233,10 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Source review found that recording a refund redirected the admin to the default submitted-only payment queue. Since refunded payments are already `verified`, the admin could land on a queue that hid the payment/refund just recorded.
 - The refund action now redirects to `/admin/payments?status=all`, keeping the payment and its cumulative refund state visible for immediate reconciliation. The existing late-settlement/refund regression now asserts the redirect target.
 - This is source-level integration only until GitHub Actions allocates runners and executes the test matrix; no test pass is claimed.
+
+
+### Combined duplicate settlement after order cancellation — 8 December 2026
+- Source audit found that a late Midtrans settlement on an already-cancelled order took the cancellation exception branch before duplicate-receipt classification. If another payment was already verified, the second receipt was flagged only as late-after-cancellation, hiding the separate duplicate-receipt condition in the admin queue.
+- Duplicate receipt classification now takes precedence while retaining the cancelled-order warning/note. The handler emits both cancellation and duplicate-settlement audit/notification records; the admin queue shows the duplicate warning and explicitly says not to restart fulfilment.
+- Regression coverage now exercises a second Midtrans settlement when the order is already cancelled and another receipt is verified, asserting both exception records and combined admin visibility.
+- Source and regression coverage are integrated on `integration/alathub-v1`; execution remains pending because GitHub Actions jobs still fail before step creation. No test pass is claimed.
