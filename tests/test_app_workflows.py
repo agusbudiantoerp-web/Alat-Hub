@@ -6102,6 +6102,83 @@ def test_midtrans_webhook_reconciles_settlement_and_is_idempotent(client, app, m
         assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 3
 
 
+
+def test_late_midtrans_settlement_after_another_verified_receipt_alerts_admin(client, app, monkeypatch):
+    register(client, "buyer", "midtrans-duplicate-settlement@company.test",
+        "PT Midtrans Duplicate Settlement Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="midtrans-duplicate-settlement@company.test").one()
+        supplier = Company(name="PT Midtrans Duplicate Settlement Supplier",
+            province="DKI Jakarta", city="Jakarta", verification_status="verified")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Duplicate settlement review",
+            category="Spare Part", description="Late Midtrans settlement after newer receipt",
+            quantity=1, unit="pcs", province="DKI Jakarta", city="Jakarta")
+        db.session.add_all([supplier, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.id,
+            unit_price=1000000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer.company_id, supplier_company_id=supplier.id,
+            status="supplier_confirmed")
+        db.session.add(order)
+        db.session.flush()
+        first_paid = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=1000000, method="midtrans_snap", transaction_reference="MIDTRANS-FIRST-PAID",
+            status="verified", provider_order_id=f"AH-{order.id}-P1",
+            provider_mode="sandbox", paid_at=datetime.now(timezone.utc))
+        late_attempt = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=1000000, method="midtrans_snap", transaction_reference="MIDTRANS-LATE-ATTEMPT",
+            status="rejected", provider_order_id=f"AH-{order.id}-P2",
+            provider_mode="sandbox")
+        db.session.add_all([first_paid, late_attempt])
+        db.session.commit()
+        order_id, payment_id = order.id, late_attempt.id
+        provider_order_id = late_attempt.provider_order_id
+        first_payment_id = first_paid.id
+
+    app.config["MIDTRANS_SERVER_KEY"] = "duplicate-settlement-test-secret"
+    app.config["MIDTRANS_MODE"] = "sandbox"
+    canonical = {"order_id": provider_order_id, "gross_amount": "1000000.00",
+        "currency": "IDR", "status_code": "200", "transaction_status": "settlement"}
+    monkeypatch.setattr(app_module.payment_gateway, "fetch_midtrans_status",
+        lambda *args, **kwargs: canonical)
+    payload = {"order_id": provider_order_id, "status_code": "200",
+        "gross_amount": "1000000.00", "transaction_status": "settlement"}
+    payload["signature_key"] = app_module.hashlib.sha512(
+        (provider_order_id + "200" + "1000000.00" +
+         "duplicate-settlement-test-secret").encode()
+    ).hexdigest()
+
+    response = client.post("/payments/midtrans/notification", json=payload)
+    assert response.status_code == 200
+    assert response.json["paid"] is True
+    with app.app_context():
+        assert db.session.get(PaymentRecord, payment_id).status == "verified"
+        assert db.session.get(PaymentRecord, first_payment_id).status == "verified"
+        event = PaymentGatewayEvent.query.filter_by(
+            payment_id=payment_id, processing_result="duplicate_paid_receipt"
+        ).one()
+        assert event.provider_status == "settlement"
+        assert AuditLog.query.filter_by(
+            event="MIDTRANS_DUPLICATE_SETTLEMENT_REQUIRES_REFUND",
+            object_type="order", object_id=order_id,
+        ).count() == 1
+        admin = User.query.filter_by(role="admin").one()
+        notice = Notification.query.filter_by(
+            recipient_user_id=admin.id,
+            title="Kemungkinan pembayaran ganda Midtrans",
+        ).one()
+        assert f"pembayaran #{first_payment_id}" in notice.body
+        email = EmailOutbox.query.filter_by(
+            idempotency_key=f"midtrans-duplicate-paid:{payment_id}"
+        ).one()
+        assert f"pembayaran #{first_payment_id}" in email.body
+        assert Notification.query.filter(
+            Notification.title.in_(("Pembayaran berhasil", "Pembayaran order terkonfirmasi"))
+        ).count() == 0
+
 def test_midtrans_checkout_persists_attempt_before_redirect(client, app, monkeypatch):
     register(client, "buyer", "midtrans-checkout@company.test", "PT Midtrans Checkout Buyer")
     with app.app_context():
