@@ -42,7 +42,7 @@ required_rental_columns = {"daily_rate", "pricing_period", "cancellation_reason"
 required_dispute_message_columns = {"dispute_id", "author_user_id", "author_company_id", "body", "created_at"}
 required_indexes = {
     "payment_refund": {"uq_payment_refund_transaction_reference_normalized"},
-    "payment_record": {"ix_payment_record_provider_order_id"},
+    "payment_record": {"ix_payment_record_provider_order_id", "uq_payment_record_active_order"},
     "email_outbox": {"ix_email_outbox_idempotency_key", "ix_email_outbox_due"},
     "quote_item": {"ix_quote_item_listing_id"},
     "order_inventory_reservation": {"ix_order_inventory_reservation_order_id", "ix_order_inventory_reservation_quote_item_id", "ix_order_inventory_reservation_listing_id", "ix_order_inventory_reservation_expires_at"},
@@ -81,6 +81,32 @@ with engine.connect() as connection:
     payment_record_checks = {item["name"] for item in inspector.get_check_constraints("payment_record")}
     if "ck_payment_record_amount_positive" not in payment_record_checks:
         raise SystemExit("Missing positive payment amount constraint.")
+
+    # Verify the guard semantics, not just its name: historical verified
+    # receipts must coexist with a newer submitted retry after late settlement.
+    active_attempt_index = connection.execute(
+        text("""
+            SELECT indexdef
+            FROM pg_indexes
+            WHERE schemaname = current_schema()
+              AND tablename = 'payment_record'
+              AND indexname = 'uq_payment_record_active_order'
+        """)
+    ).scalar_one_or_none()
+    normalized_active_index = " ".join((active_attempt_index or "").lower().split())
+    if (
+        not normalized_active_index.startswith("create unique index ")
+        or " on " not in normalized_active_index
+        or "(order_id)" not in normalized_active_index
+        or " where " not in normalized_active_index
+        or "status" not in normalized_active_index
+        or "submitted" not in normalized_active_index
+    ):
+        raise SystemExit(
+            "Payment attempt guard must be a UNIQUE partial index on "
+            "payment_record(order_id) WHERE status = 'submitted'; "
+            f"actual definition: {active_attempt_index!r}"
+        )
 
     payment_refund_checks = {item["name"] for item in inspector.get_check_constraints("payment_refund")}
     if "ck_payment_refund_amount_positive" not in payment_refund_checks:
