@@ -142,19 +142,21 @@ def test_notification_status_must_match_canonical_provider_state():
     from services.payment_gateway import notification_matches_provider
     webhook = {
         "order_id": "AH-17-P4", "gross_amount": "10000.00",
-        "status_code": "200", "transaction_status": "settlement",
+        "status_code": "202", "transaction_status": "expire",
     }
     canonical = {
         "order_id": "AH-17-P4", "gross_amount": "10000.00",
-        "status_code": "201", "transaction_status": "pending", "currency": "IDR",
+        "status_code": "200", "transaction_status": "pending", "currency": "IDR",
     }
+    # A differing transaction state must fail even though both API codes are
+    # individually valid in their respective webhook/Get Status contexts.
     assert not notification_matches_provider(webhook, canonical)
     missing_state = dict(webhook)
     missing_state.pop("transaction_status")
-    canonical["status_code"] = "200"
+    canonical["transaction_status"] = "expire"
     assert not notification_matches_provider(missing_state, canonical)
-    assert not notification_matches_provider(webhook, canonical)
-    canonical["transaction_status"] = "settlement"
+    # Webhook status_code 202 is not compared with Get Status API status_code
+    # 200: the transaction state and amount are the authoritative comparison.
     assert notification_matches_provider(webhook, canonical)
     canonical["currency"] = "USD"
     assert not notification_matches_provider(webhook, canonical)
