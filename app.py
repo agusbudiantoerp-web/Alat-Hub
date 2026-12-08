@@ -4727,8 +4727,8 @@ def create_app(test_config=None):
             PaymentRecord.status == "verified",
         ).with_for_update().first()
         duplicate_paid_receipt = paid and other_verified_payment is not None
-        result = ("paid_after_cancelled_order" if paid and order.status == "cancelled"
-            else ("duplicate_paid_receipt" if duplicate_paid_receipt
+        result = ("duplicate_paid_receipt" if duplicate_paid_receipt
+            else ("paid_after_cancelled_order" if paid and order.status == "cancelled"
             else ("paid" if paid else ("terminal_failure" if terminal_failure else "not_paid"))))
         event = PaymentGatewayEvent(event_key=event_key, payment_id=payment.id,
             provider_order_id=provider_order_id,
@@ -4740,7 +4740,9 @@ def create_app(test_config=None):
             payment.paid_at = utcnow()
             payment.reviewed_at = payment.paid_at
             payment.admin_note = (
-                "Dana Midtrans terkonfirmasi setelah order dibatalkan. Order tetap dibatalkan; admin wajib meninjau dan memproses rekonsiliasi/refund."
+                ("Dana Midtrans terkonfirmasi sebagai penerimaan kedua setelah order dibatalkan. Order tetap dibatalkan; admin wajib meninjau kedua penerimaan dan memproses rekonsiliasi/refund."
+                 if duplicate_paid_receipt else
+                 "Dana Midtrans terkonfirmasi setelah order dibatalkan. Order tetap dibatalkan; admin wajib meninjau dan memproses rekonsiliasi/refund.")
                 if order.status == "cancelled"
                 else ("Dana Midtrans terkonfirmasi sebagai penerimaan kedua untuk order ini. Admin wajib meninjau kemungkinan pembayaran ganda dan memproses refund bila diperlukan."
                 if duplicate_paid_receipt
@@ -4758,6 +4760,18 @@ def create_app(test_config=None):
                     f"Perlu rekonsiliasi pembayaran · AlatHub #{order.id}",
                     f"Midtrans mengonfirmasi dana pembayaran #{payment.id} untuk order #{order.id} setelah order dibatalkan. Order tetap dibatalkan; admin perlu meninjau dan memproses rekonsiliasi/refund.",
                     url_for("admin_payments", status="all"))
+                if duplicate_paid_receipt:
+                    db.session.add(AuditLog(actor_user_id=None,
+                        event="MIDTRANS_DUPLICATE_SETTLEMENT_REQUIRES_REFUND",
+                        object_type="order", object_id=order.id,
+                        details=f"Pembayaran Midtrans #{payment.id} terkonfirmasi setelah pembayaran #{other_verified_payment.id} pada order yang dibatalkan; admin wajib merekonsiliasi kedua penerimaan dan refund."))
+                    notify_admins("Kemungkinan pembayaran ganda Midtrans",
+                        f"Midtrans mengonfirmasi pembayaran #{payment.id} untuk order #{order.id} yang sudah dibatalkan, sementara pembayaran #{other_verified_payment.id} juga terverifikasi. Tinjau kedua penerimaan dan proses refund bila diperlukan.",
+                        url_for("admin_payments", status="all"))
+                    enqueue_admin_email(f"midtrans-duplicate-paid:{payment.id}",
+                        f"Perlu pemeriksaan pembayaran ganda · AlatHub #{order.id}",
+                        f"Pembayaran Midtrans #{payment.id} untuk order #{order.id} yang sudah dibatalkan terkonfirmasi setelah pembayaran #{other_verified_payment.id}. Admin wajib memeriksa kedua penerimaan dan memproses refund bila diperlukan.",
+                        url_for("admin_payments", status="all"))
             elif duplicate_paid_receipt:
                 db.session.add(AuditLog(actor_user_id=None,
                     event="MIDTRANS_DUPLICATE_SETTLEMENT_REQUIRES_REFUND",
@@ -5324,10 +5338,11 @@ def create_app(test_config=None):
         <p>Metode: {{ p.method }} · Status catatan bruto: {{ p.status }} · Status efektif: {{ refund_balances[p.id].summary.effective_status }}</p>
         <p>Referensi: {{ p.transaction_reference }}</p>
         {% if p.method == 'midtrans_snap' %}<p>Midtrans: mode {{ p.provider_mode or 'belum tercatat' }} · ID transaksi {{ p.provider_order_id or 'belum tersedia' }}</p>{% endif %}
-        {% if p.status == 'verified' and p.admin_note and p.admin_note.startswith('DANA DITERIMA SETELAH ORDER DIBATALKAN') %}
+        {% if payment_alerts.get(p.id) == 'duplicate_paid_receipt' %}
+        <p class="alert"><strong>PERLU TINDAK LANJ:</strong> Kemungkinan pembayaran ganda. Periksa penerimaan lain pada order ini dan proses refund bila diperlukan.
+        {% if p.admin_note and p.admin_note.startswith('DANA DITERIMA SETELAH ORDER DIBATALKAN') %} Order juga sudah dibatalkan; jangan aktifkan kembali pemenuhan order.{% endif %}</p>
+        {% elif p.status == 'verified' and p.admin_note and p.admin_note.startswith('DANA DITERIMA SETELAH ORDER DIBATALKAN') %}
          <p class="alert"><strong>PERLU TINDAK LANJ:</strong> Transfer manual diverifikasi setelah order dibatalkan. Order tetap dibatalkan; admin harus memastikan dana dikembalikan dan mencatat bukti refund.</p>
-         {% elif payment_alerts.get(p.id) == 'duplicate_paid_receipt' %}
-        <p class="alert"><strong>PERLU TINDAK LANJ:</strong> Kemungkinan pembayaran ganda. Periksa penerimaan lain pada order ini dan proses refund bila diperlukan.</p>
         <p>Pembayaran terverifikasi lain: {% for sibling in duplicate_siblings.get(p.order_id, []) %}{% if sibling.id != p.id %}<a href="/orders/{{ p.order_id }}">#{{ sibling.id }} (Rp {{ sibling.amount }})</a>{% endif %}{% endfor %}</p>
         {% elif payment_alerts.get(p.id) == 'paid_after_cancelled_order' %}
         <p class="alert"><strong>PERLU TINDAK LANJ:</strong> Dana Midtrans diterima setelah order dibatalkan. Order tetap dibatalkan; admin harus merekonsiliasi penerimaan dan refund.</p>
