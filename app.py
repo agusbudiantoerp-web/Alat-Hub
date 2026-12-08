@@ -4717,8 +4717,19 @@ def create_app(test_config=None):
         provider_transaction_status = str(canonical.get("transaction_status") or "unknown").lower()
         paid = payment_gateway.provider_status_is_paid(canonical)
         terminal_failure = provider_transaction_status in {"expire", "cancel", "deny", "failure"}
+        # A rejected attempt can settle after a newer attempt has already been
+        # verified. Preserve both provider-confirmed receipts, but route the
+        # second receipt to admin reconciliation instead of silently presenting
+        # it as an ordinary single-payment success.
+        other_verified_payment = PaymentRecord.query.filter(
+            PaymentRecord.order_id == order.id,
+            PaymentRecord.id != payment.id,
+            PaymentRecord.status == "verified",
+        ).with_for_update().first()
+        duplicate_paid_receipt = paid and other_verified_payment is not None
         result = ("paid_after_cancelled_order" if paid and order.status == "cancelled"
-            else ("paid" if paid else ("terminal_failure" if terminal_failure else "not_paid")))
+            else ("duplicate_paid_receipt" if duplicate_paid_receipt
+            else ("paid" if paid else ("terminal_failure" if terminal_failure else "not_paid"))))
         event = PaymentGatewayEvent(event_key=event_key, payment_id=payment.id,
             provider_order_id=provider_order_id,
             provider_status=provider_transaction_status[:40],
@@ -4731,7 +4742,9 @@ def create_app(test_config=None):
             payment.admin_note = (
                 "Dana Midtrans terkonfirmasi setelah order dibatalkan. Order tetap dibatalkan; admin wajib meninjau dan memproses rekonsiliasi/refund."
                 if order.status == "cancelled"
-                else "Dikonfirmasi otomatis melalui notifikasi Midtrans dan rekonsiliasi status provider."
+                else ("Dana Midtrans terkonfirmasi sebagai penerimaan kedua untuk order ini. Admin wajib meninjau kemungkinan pembayaran ganda dan memproses refund bila diperlukan."
+                if duplicate_paid_receipt
+                else "Dikonfirmasi otomatis melalui notifikasi Midtrans dan rekonsiliasi status provider.")
             )
             if order.status == "cancelled":
                 db.session.add(AuditLog(actor_user_id=None,
@@ -4744,6 +4757,18 @@ def create_app(test_config=None):
                 enqueue_admin_email(f"midtrans-late-paid-cancelled:{payment.id}",
                     f"Perlu rekonsiliasi pembayaran · AlatHub #{order.id}",
                     f"Midtrans mengonfirmasi dana pembayaran #{payment.id} untuk order #{order.id} setelah order dibatalkan. Order tetap dibatalkan; admin perlu meninjau dan memproses rekonsiliasi/refund.",
+                    url_for("admin_payments"))
+            elif duplicate_paid_receipt:
+                db.session.add(AuditLog(actor_user_id=None,
+                    event="MIDTRANS_DUPLICATE_SETTLEMENT_REQUIRES_REFUND",
+                    object_type="order", object_id=order.id,
+                    details=f"Pembayaran Midtrans #{payment.id} terkonfirmasi setelah pembayaran #{other_verified_payment.id} pada order yang sama; admin wajib merekonsiliasi kemungkinan pembayaran ganda/refund."))
+                notify_admins("Kemungkinan pembayaran ganda Midtrans",
+                    f"Midtrans mengonfirmasi pembayaran #{payment.id} untuk order #{order.id}, tetapi pembayaran #{other_verified_payment.id} sudah terverifikasi. Tinjau kedua penerimaan dan proses refund bila diperlukan.",
+                    url_for("admin_payments"))
+                enqueue_admin_email(f"midtrans-duplicate-paid:{payment.id}",
+                    f"Perlu pemeriksaan pembayaran ganda · AlatHub #{order.id}",
+                    f"Pembayaran Midtrans #{payment.id} untuk order #{order.id} terkonfirmasi setelah pembayaran #{other_verified_payment.id} sudah terverifikasi. Admin wajib memeriksa kedua penerimaan dan memproses refund bila diperlukan.",
                     url_for("admin_payments"))
             else:
                 db.session.add(AuditLog(actor_user_id=None, event="MIDTRANS_PAYMENT_VERIFIED",
@@ -4760,7 +4785,7 @@ def create_app(test_config=None):
                     f"Midtrans telah mengonfirmasi pembayaran order #{order.id}.",
                     url_for("order_detail", order_id=order.id))
                 enqueue_company_email(order.supplier_company_id, f"midtrans-paid:{payment.id}:supplier",
-                    f"Pembayaran diterima · AlatHub #{order.id}",
+                    f"Pembayaran order #{order.id} telah dikonfirmasi oleh Midtrans.",
                     f"Pembayaran order #{order.id} telah dikonfirmasi oleh Midtrans.",
                     url_for("order_detail", order_id=order.id))
         elif terminal_failure and payment.status == "submitted":
