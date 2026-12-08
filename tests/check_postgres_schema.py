@@ -18,6 +18,7 @@ required_tables = {
     "company",
     "user",
     "rfq",
+    "payment_record",
     "payment_refund",
     "payment_gateway_event",
     "email_outbox",
