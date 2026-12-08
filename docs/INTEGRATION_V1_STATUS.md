@@ -281,3 +281,10 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - The documentation-only commit `ce1ef517f0aa8c9515dda6eeed09a51f79b6eec0` triggered exact-head workflow run `48017781615`.
 - All three jobs again completed as failures before step creation; Python 3.11, Python 3.12, and runner preflight each report `steps: null`. No job logs are available.
 - This confirms the runner startup blocker persists even for a documentation-only commit. It does not provide an application test result. No application source was changed in this follow-up.
+
+
+### GitHub Actions runner assignment evidence — 8 December 2026
+- Inspected the individual job records for run `48017781615` through the GitHub Actions Jobs API.
+- All three jobs were assigned label `ubuntu-latest` but report `runner_id: 0`, empty `runner_name`, empty runner group, and `steps: []`. Their start/completion timestamps are only about one to two seconds apart.
+- This is direct evidence that GitHub did not assign a hosted runner to these jobs. It does not identify whether the cause is account spending limits, exhausted included minutes, repository/organization Actions policy, or a GitHub-hosted runner incident; those settings are not readable through the connected repository integration.
+- Next owner-side checks: repository Settings → Actions → General (allowed actions and workflow permissions); account billing/usage and spending limits for Actions; organization policy if applicable; GitHub Status for Actions runner incidents. Do not change payment code or weaken CI gates to mask this infrastructure blocker.
