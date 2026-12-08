@@ -227,3 +227,9 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Source review found the admin payment queue unconditionally displayed the missing manual bank-transfer proof warning for every payment method, including Midtrans Snap. This could confuse admins because Midtrans must be reconciled against the provider API and does not use an uploaded bank-transfer document.
 - The queue now requests private transfer proof only for `bank_transfer_manual`; Midtrans displays explicit provider-status reconciliation guidance instead. Regression assertions verify that the Midtrans row no longer displays the manual-proof warning.
 - The change is integrated on `integration/alathub-v1`. It is source/test coverage only until GitHub Actions creates runnable steps; no test pass is claimed.
+
+
+### Refund review queue visibility — 8 December 2026
+- Source review found that recording a refund redirected the admin to the default submitted-only payment queue. Since refunded payments are already `verified`, the admin could land on a queue that hid the payment/refund just recorded.
+- The refund action now redirects to `/admin/payments?status=all`, keeping the payment and its cumulative refund state visible for immediate reconciliation. The existing late-settlement/refund regression now asserts the redirect target.
+- This is source-level integration only until GitHub Actions allocates runners and executes the test matrix; no test pass is claimed.
