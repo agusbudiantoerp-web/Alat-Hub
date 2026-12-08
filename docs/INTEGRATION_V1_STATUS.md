@@ -213,3 +213,4 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - This is source-level integration only until GitHub Actions executes the test suite and the PostgreSQL/SQLite matrix successfully.
 
 - Admin operations visibility: the payment reconciliation queue now highlights gateway events classified as `duplicate_paid_receipt` and `paid_after_cancelled_order`, and lists other verified receipts on the same order for review. Regression coverage also checks that the duplicate-settlement warning is visible in the admin queue.
+- Admin notification links for late duplicate settlements and payments received after order cancellation now open the payment queue with `status=all`, so verified exception receipts are visible immediately rather than hidden by the default submitted-only filter.
