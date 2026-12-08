@@ -54,6 +54,27 @@ def downgrade():
     inspector = sa.inspect(bind)
     if not inspector.has_table("payment_record"):
         return
+
+    # Revision 0033 deliberately permits multiple verified receipts per order.
+    # The previous index cannot be restored safely while such receipts exist.
+    # Fail before dropping the current guard so rollback is non-destructive and
+    # the operator can reconcile the ledger explicitly before retrying.
+    duplicates = bind.execute(sa.text("""
+        SELECT order_id, count(*) AS row_count
+        FROM payment_record
+        WHERE status IN ('submitted', 'verified')
+        GROUP BY order_id
+        HAVING count(*) > 1
+        LIMIT 10
+    """)).fetchall()
+    if duplicates:
+        examples = ", ".join(str(row[0]) for row in duplicates)
+        raise RuntimeError(
+            "Cannot downgrade payment-attempt index: multiple submitted/verified "
+            "receipts exist for order IDs " + examples +
+            ". Reconcile the payment ledger before retrying; the current index was preserved."
+        )
+
     existing = {item["name"] for item in inspector.get_indexes("payment_record")}
     if INDEX_NAME in existing:
         op.drop_index(INDEX_NAME, table_name="payment_record")
