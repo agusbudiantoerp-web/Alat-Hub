@@ -16,7 +16,13 @@ def _money(value, field):
         raise ValueError(f"{field} bukan nominal yang valid.") from exc
     if not amount.is_finite() or amount < ZERO:
         raise ValueError(f"{field} harus berupa nominal finite non-negatif.")
-    return amount.quantize(Decimal("0.01"))
+    try:
+        cents = amount.quantize(Decimal("0.01"))
+    except InvalidOperation as exc:
+        raise ValueError(f"{field} melebihi presisi nominal yang didukung.") from exc
+    if amount != cents:
+        raise ValueError(f"{field} tidak boleh memiliki pecahan di bawah satu sen.")
+    return cents
 
 
 def summarize_payment_state(gross_amount, refunded_amount, payment_status):
