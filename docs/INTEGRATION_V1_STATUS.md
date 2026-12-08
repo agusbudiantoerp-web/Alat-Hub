@@ -288,3 +288,10 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - All three jobs were assigned label `ubuntu-latest` but report `runner_id: 0`, empty `runner_name`, empty runner group, and `steps: []`. Their start/completion timestamps are only about one to two seconds apart.
 - This is direct evidence that GitHub did not assign a hosted runner to these jobs. It does not identify whether the cause is account spending limits, exhausted included minutes, repository/organization Actions policy, or a GitHub-hosted runner incident; those settings are not readable through the connected repository integration.
 - Next owner-side checks: repository Settings → Actions → General (allowed actions and workflow permissions); account billing/usage and spending limits for Actions; organization policy if applicable; GitHub Status for Actions runner incidents. Do not change payment code or weaken CI gates to mask this infrastructure blocker.
+
+
+## GitHub branch protection audit — 9 December 2026
+- A live GitHub REST read of `main` reports `protected: false`, `protection.enabled: false`, and required status-check enforcement `off` with no required contexts. The repository rulesets endpoint returned HTTP 403 (GitHub reports that this feature requires GitHub Pro or a public repository); no ruleset state is inferred from that blocked endpoint.
+- This means the documented merge gate is currently procedural, not enforced by branch protection. Keep PR #48 draft and do not merge while the exact-head validation workflow cannot create runner steps.
+- Before any future promotion, a repository administrator should enable a `main` branch rule requiring pull requests and the successful CI status checks, disallow force pushes/deletions, and restrict direct pushes as appropriate. Select the exact required check names only after a successful workflow run exposes them; do not guess check identifiers.
+- Re-read branch protection after configuration and verify that the required checks are enforced. This documentation records the observed configuration gap; it does not change repository settings.
