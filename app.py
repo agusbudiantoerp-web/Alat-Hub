@@ -5324,7 +5324,7 @@ def create_app(test_config=None):
         <p>Metode: {{ p.method }} · Status catatan bruto: {{ p.status }} · Status efektif: {{ refund_balances[p.id].summary.effective_status }}</p>
         <p>Referensi: {{ p.transaction_reference }}</p>
         {% if p.method == 'midtrans_snap' %}<p>Midtrans: mode {{ p.provider_mode or 'belum tercatat' }} · ID transaksi {{ p.provider_order_id or 'belum tersedia' }}</p>{% endif %}
-        {% if p.status == 'verified' and p.admin_note.startswith('DANA DITERIMA SETELAH ORDER DIBATALKAN') %}
+        {% if p.status == 'verified' and p.admin_note and p.admin_note.startswith('DANA DITERIMA SETELAH ORDER DIBATALKAN') %}
          <p class="alert"><strong>PERLU TINDAK LANJ:</strong> Transfer manual diverifikasi setelah order dibatalkan. Order tetap dibatalkan; admin harus memastikan dana dikembalikan dan mencatat bukti refund.</p>
          {% elif payment_alerts.get(p.id) == 'duplicate_paid_receipt' %}
         <p class="alert"><strong>PERLU TINDAK LANJ:</strong> Kemungkinan pembayaran ganda. Periksa penerimaan lain pada order ini dan proses refund bila diperlukan.</p>
