@@ -260,3 +260,10 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - The downgrade now checks for conflicting rows before dropping the current index and raises an actionable error listing affected order IDs. The current index and payment rows remain untouched until the ledger is reconciled.
 - Added a regression test that creates two verified receipts for one order, invokes the downgrade, and verifies that it refuses safely while preserving the active index and both receipts.
 - Integrated on `integration/alathub-v1`; execution remains unverified because GitHub Actions runner jobs are failing before step creation. Do not treat the regression as passing or merge/deploy on source review alone.
+
+
+## Payment reporting precision guard — 8 December 2026
+- Tightened `services/payment_state.py` so payment and refund amounts with fractions smaller than one cent are rejected rather than silently rounded during reporting.
+- Decimal values beyond the supported quantization precision now raise a clear validation error instead of leaking a Decimal `InvalidOperation`.
+- Added regression coverage for sub-cent gross/refund values and oversized decimal precision in `tests/test_payment_state.py`.
+- These tests are committed but remain unexecuted until GitHub Actions can initialize a runner; no CI pass is claimed.
