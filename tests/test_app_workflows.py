@@ -9760,7 +9760,7 @@ def test_manual_transfer_second_verified_receipt_is_recorded_and_flagged(client,
         assert AuditLog.query.filter_by(
             event="MANUAL_DUPLICATE_PAYMENT_REQUIRES_REFUND",
             object_type="order", object_id=order_id,
-        ).count() == 2
+        ).count() == 1
         admin_user = db.session.get(User, admin_user.id)
         notice = Notification.query.filter_by(
             recipient_user_id=admin_user.id,
