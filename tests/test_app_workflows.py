@@ -9612,3 +9612,75 @@ def test_admin_operational_report_adds_order_level_settlement_reconciliation(cli
         and row["order_id"] == str(order_id)]
     assert not any(row["reference_or_category"] == "SETTLE-MIDTRANS-1"
         for row in payment_rows)
+
+
+
+def test_manual_transfer_verified_after_order_cancellation_is_flagged_for_refund(client, app):
+    register(client, "buyer", "manual-late-cancel@company.test", "PT Manual Late Cancel Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="manual-late-cancel@company.test").one()
+        supplier = Company(name="PT Manual Late Cancel Supplier", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Manual transfer after cancellation",
+            category="Spare Part", description="Late manual bank transfer review",
+            quantity=1, unit="pcs", province="DKI Jakarta", city="Jakarta")
+        db.session.add_all([supplier, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.id,
+            unit_price=250000, lead_time="1 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer.company_id, supplier_company_id=supplier.id,
+            status="cancelled")
+        db.session.add(order)
+        db.session.flush()
+        invoice = OrderInvoice(order_id=order.id, invoice_number="AH-MANUAL-LATE-001",
+            buyer_name=buyer.company.name, supplier_name=supplier.name,
+            description=rfq.title, quantity=1, unit="pcs", unit_price=250000,
+            tax_amount=0, delivery_charge=0, subtotal=250000, total_amount=250000,
+            currency="IDR")
+        payment = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=250000, method="bank_transfer_manual",
+            transaction_reference="MANUAL-LATE-CANCEL-001", status="submitted")
+        proof = OrderDocument(order_id=order.id, uploaded_by_user_id=buyer.id,
+            uploaded_by_company_id=buyer.company_id, original_name="bukti-transfer.pdf",
+            storage_name="manual-late-cancel-proof", document_type="Bukti transfer",
+            size_bytes=100)
+        db.session.add_all([invoice, payment, proof])
+        db.session.commit()
+        order_id, payment_id = order.id, payment.id
+
+    admin = app.test_client()
+    admin.post("/login", data={"email": "admin@alathub.test",
+        "password": "admin-password-very-long"})
+    response = admin.post(f"/admin/payments/{payment_id}/review", data={
+        "decision": "verified", "admin_note": "Mutasi bank telah dicocokkan"
+    })
+    assert response.status_code == 302
+    assert "status=all" in response.headers["Location"]
+    queue = admin.get("/admin/payments?status=all")
+    assert queue.status_code == 200
+    assert b"Transfer manual diverifikasi setelah order dibatalkan" in queue.data
+    with app.app_context():
+        payment = db.session.get(PaymentRecord, payment_id)
+        assert payment.status == "verified"
+        assert payment.admin_note.startswith("DANA DITERIMA SETELAH ORDER DIBATALKAN")
+        assert db.session.get(Order, order_id).status == "cancelled"
+        assert AuditLog.query.filter_by(
+            event="MANUAL_PAYMENT_RECEIVED_AFTER_ORDER_CANCELLATION",
+            object_type="order", object_id=order_id,
+        ).count() == 1
+        admin_user = User.query.filter_by(role="admin").one()
+        notice = Notification.query.filter_by(
+            recipient_user_id=admin_user.id,
+            title="Transfer diterima setelah order dibatalkan",
+        ).one()
+        assert "status=all" in notice.target_url
+        email = EmailOutbox.query.filter_by(
+            idempotency_key=f"manual-payment-late-cancelled:{payment_id}"
+        ).one()
+        assert "Order tetap dibatalkan" in email.body
+        assert Notification.query.filter(
+            Notification.title == "Hasil verifikasi pembayaran"
+        ).count() == 0
