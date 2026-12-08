@@ -309,3 +309,6 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Source review found that `fetch_midtrans_status` validated the returned JSON and provider order ID but did not explicitly require HTTP 200 before accepting the response body. The adapter now rejects every non-200 response before parsing it, so an error response cannot be treated as canonical transaction state even if its body contains settlement-like fields.
 - Added a gateway regression test where an HTTP 503 response contains a syntactically valid settlement payload; the lookup must raise `PaymentGatewayError`.
 - Commits: `acc819e` and `fef712b` on `integration/alathub-v1`. Source and test are integrated; runtime execution remains unverified until GitHub Actions creates runner steps and executes the test suite. Keep PR #48 draft/unmerged and do not deploy.
+
+- Follow-up hardening: the HTTP status guard now treats a missing response status as invalid without leaking an AttributeError; the successful-response fixture explicitly returns HTTP 200, and a separate regression test verifies that a settlement-shaped body without an HTTP status is rejected.
+- Follow-up commits: `105b455`, `156a006`, and `bb23e35`. These remain source-level changes; no runtime test pass is claimed.
