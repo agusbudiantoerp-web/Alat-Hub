@@ -9698,3 +9698,85 @@ def test_manual_transfer_verified_after_order_cancellation_is_flagged_for_refund
         assert Notification.query.filter(
             Notification.title == "Hasil verifikasi pembayaran"
         ).count() == 0
+
+
+
+def test_manual_transfer_second_verified_receipt_is_recorded_and_flagged(client, app):
+    register(client, "buyer", "manual-duplicate-receipt@company.test",
+        "PT Manual Duplicate Receipt Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="manual-duplicate-receipt@company.test").one()
+        admin_user = User.query.filter_by(role="admin").one()
+        supplier = Company(name="PT Manual Duplicate Receipt Supplier",
+            province="DKI Jakarta", city="Jakarta", verification_status="verified")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Manual duplicate payment",
+            category="Spare Part", description="Two separate bank receipts",
+            quantity=1, unit="pcs", province="DKI Jakarta", city="Jakarta")
+        db.session.add_all([supplier, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.id,
+            unit_price=250000, lead_time="1 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer.company_id, supplier_company_id=supplier.id,
+            status="created")
+        db.session.add(order)
+        db.session.flush()
+        invoice = OrderInvoice(order_id=order.id, invoice_number="AH-MANUAL-DUP-001",
+            buyer_name=buyer.company.name, supplier_name=supplier.name,
+            description=rfq.title, quantity=1, unit="pcs", unit_price=250000,
+            tax_amount=0, delivery_charge=0, subtotal=250000, total_amount=250000,
+            currency="IDR")
+        first = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=250000, method="bank_transfer_manual",
+            transaction_reference="MANUAL-DUP-FIRST-001", status="verified",
+            paid_at=datetime.now(timezone.utc))
+        second = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=250000, method="bank_transfer_manual",
+            transaction_reference="MANUAL-DUP-SECOND-002", status="submitted")
+        proof = OrderDocument(order_id=order.id, uploaded_by_user_id=buyer.id,
+            uploaded_by_company_id=buyer.company_id, original_name="bukti-transfer-kedua.pdf",
+            storage_name="manual-duplicate-proof", document_type="Bukti transfer",
+            size_bytes=100)
+        db.session.add_all([invoice, first, second, proof])
+        db.session.commit()
+        order_id, first_id, second_id = order.id, first.id, second.id
+
+    admin = app.test_client()
+    admin.post("/login", data={"email": "admin@alathub.test",
+        "password": "admin-password-very-long"})
+    response = admin.post(f"/admin/payments/{second_id}/review", data={
+        "decision": "verified", "admin_note": "Mutasi kedua benar-benar diterima"
+    })
+    assert response.status_code == 302
+    assert "status=all" in response.headers["Location"]
+    with app.app_context():
+        second = db.session.get(PaymentRecord, second_id)
+        assert second.status == "verified"
+        assert second.admin_note.startswith("DUPLIKAT PEMBAYARAN")
+        assert db.session.get(PaymentRecord, first_id).status == "verified"
+        assert db.session.get(Order, order_id).status == "created"
+        assert AuditLog.query.filter_by(
+            event="MANUAL_DUPLICATE_PAYMENT_REQUIRES_REFUND",
+            object_type="order", object_id=order_id,
+        ).count() == 2
+        admin_user = db.session.get(User, admin_user.id)
+        notice = Notification.query.filter_by(
+            recipient_user_id=admin_user.id,
+            title="Kemungkinan pembayaran ganda transfer manual",
+        ).one()
+        assert f"pembayaran #{first_id}" in notice.body
+        email = EmailOutbox.query.filter_by(
+            idempotency_key=f"manual-duplicate-paid:{second_id}"
+        ).one()
+        assert f"pembayaran #{first_id}" in email.body
+        assert Notification.query.filter(
+            Notification.title == "Hasil verifikasi pembayaran"
+        ).count() == 0
+
+    queue = admin.get("/admin/payments?status=all")
+    assert queue.status_code == 200
+    assert b"Kemungkinan pembayaran ganda" in queue.data
+    assert b"Pembayaran terverifikasi lain pada order ini" in queue.data
+    assert f"Pembayaran #{first_id}".encode() in queue.data
