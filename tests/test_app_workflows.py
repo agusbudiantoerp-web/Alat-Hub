@@ -6171,6 +6171,7 @@ def test_late_midtrans_settlement_after_another_verified_receipt_alerts_admin(cl
             title="Kemungkinan pembayaran ganda Midtrans",
         ).one()
         assert f"pembayaran #{first_payment_id}" in notice.body
+        assert "status=all" in notice.target_url
         email = EmailOutbox.query.filter_by(
             idempotency_key=f"midtrans-duplicate-paid:{payment_id}"
         ).one()
