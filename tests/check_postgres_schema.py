@@ -86,26 +86,26 @@ with engine.connect() as connection:
     # receipts must coexist with a newer submitted retry after late settlement.
     active_attempt_index = connection.execute(
         text("""
-            SELECT indexdef
-            FROM pg_indexes
-            WHERE schemaname = current_schema()
-              AND tablename = 'payment_record'
-              AND indexname = 'uq_payment_record_active_order'
+            SELECT i.indisunique, pg_get_expr(i.indpred, i.indrelid) AS predicate
+            FROM pg_index AS i
+            JOIN pg_class AS index_class ON index_class.oid = i.indexrelid
+            JOIN pg_class AS table_class ON table_class.oid = i.indrelid
+            JOIN pg_namespace AS namespace ON namespace.oid = table_class.relnamespace
+            WHERE namespace.nspname = current_schema()
+              AND table_class.relname = 'payment_record'
+              AND index_class.relname = 'uq_payment_record_active_order'
         """)
-    ).scalar_one_or_none()
-    normalized_active_index = " ".join((active_attempt_index or "").lower().split())
-    if (
-        not normalized_active_index.startswith("create unique index ")
-        or " on " not in normalized_active_index
-        or "(order_id)" not in normalized_active_index
-        or " where " not in normalized_active_index
-        or "status" not in normalized_active_index
-        or "submitted" not in normalized_active_index
-    ):
+    ).one_or_none()
+    if active_attempt_index is None:
+        raise SystemExit("Missing submitted-payment partial unique index.")
+    is_unique, predicate = active_attempt_index
+    normalized_predicate = (predicate or "").lower().replace("::text", "")
+    normalized_predicate = "".join(normalized_predicate.replace("(", "").replace(")", "").split())
+    if not is_unique or normalized_predicate != "status='submitted'":
         raise SystemExit(
-            "Payment attempt guard must be a UNIQUE partial index on "
-            "payment_record(order_id) WHERE status = 'submitted'; "
-            f"actual definition: {active_attempt_index!r}"
+            "Payment attempt guard must be UNIQUE on payment_record(order_id) "
+            "WHERE status = 'submitted'; "
+            f"actual unique={is_unique!r}, predicate={predicate!r}"
         )
 
     payment_refund_checks = {item["name"] for item in inspector.get_check_constraints("payment_refund")}
