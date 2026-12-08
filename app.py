@@ -5468,10 +5468,11 @@ def create_app(test_config=None):
                 PaymentRecord.status == "verified",
                 PaymentRecord.id != payment.id,
             ).order_by(PaymentRecord.id.asc()).first()
-            db.session.add(AuditLog(actor_user_id=current_user.id,
-                event="MANUAL_DUPLICATE_PAYMENT_REQUIRES_REFUND",
-                object_type="order", object_id=order.id,
-                details=f"Transfer manual #{payment.id} terverifikasi setelah pembayaran #{sibling.id if sibling else 'lain'} pada order yang sama; admin wajib merekonsiliasi kedua penerimaan dan refund."))
+            if late_manual_receipt:
+                db.session.add(AuditLog(actor_user_id=current_user.id,
+                    event="MANUAL_DUPLICATE_PAYMENT_REQUIRES_REFUND",
+                    object_type="order", object_id=order.id,
+                    details=f"Transfer manual #{payment.id} terverifikasi setelah pembayaran #{sibling.id if sibling else 'lain'} pada order yang dibatalkan; admin wajib merekonsiliasi kedua penerimaan dan refund."))
             notify_admins("Kemungkinan pembayaran ganda transfer manual",
                 f"Transfer manual pembayaran #{payment.id} untuk order #{order.id} terverifikasi, sementara pembayaran #{sibling.id if sibling else 'lain'} juga sudah terverifikasi. Tinjau kedua penerimaan dan proses refund bila diperlukan.",
                 url_for("admin_payments", status="all"))
@@ -5486,7 +5487,7 @@ def create_app(test_config=None):
                 f"Pembayaran order #{order.id}: {decision}.", url_for("order_detail", order_id=order.id))
         db.session.commit()
         flash("Hasil pemeriksaan pembayaran tersimpan.")
-        return redirect(url_for("admin_payments", status="all") if late_manual_receipt else url_for("admin_payments"))
+        return redirect(url_for("admin_payments", status="all") if (late_manual_receipt or duplicate_order_receipt) else url_for("admin_payments"))
 
 
     @app.post("/admin/payments/<int:payment_id>/refund")
