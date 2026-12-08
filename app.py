@@ -5500,7 +5500,7 @@ def create_app(test_config=None):
             f"Admin mencatat refund Rp {amount} untuk order #{order.id}.", url_for("order_detail", order_id=order.id))
         db.session.commit()
         flash("Catatan refund tersimpan. Pastikan dana benar-benar telah dikirim melalui bank.")
-        return redirect(url_for("admin_payments"))
+        return redirect(url_for("admin_payments", status="all"))
 
     @app.post("/orders/<int:order_id>/status")
     @login_required
