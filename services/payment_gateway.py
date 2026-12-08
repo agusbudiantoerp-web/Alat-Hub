@@ -167,11 +167,9 @@ def notification_matches_provider(notification: dict, provider_status: dict) -> 
         return False
     if not webhook_amount.is_finite() or not canonical_amount.is_finite() or webhook_amount != canonical_amount:
         return False
-    # Ensure the signed webhook and canonical lookup describe the same state.
-    webhook_status_code = notification.get("status_code")
-    canonical_status_code = provider_status.get("status_code")
-    if webhook_status_code is not None and str(webhook_status_code) != str(canonical_status_code):
-        return False
+    # Webhook status_code is part of the signed notification payload; the
+    # Get Status API status_code describes the lookup action itself. They are
+    # different API contexts and must not be compared. Match transaction_status.
     webhook_transaction_status = notification.get("transaction_status")
     canonical_transaction_status = provider_status.get("transaction_status")
     if (not isinstance(webhook_transaction_status, str) or not webhook_transaction_status
