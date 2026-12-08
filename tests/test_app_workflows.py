@@ -6054,6 +6054,8 @@ def test_midtrans_webhook_reconciles_settlement_and_is_idempotent(client, app, m
     assert reconciliation.status_code == 200
     assert b"Metode: midtrans_snap" in reconciliation.data
     assert f"Midtrans: mode sandbox".encode() in reconciliation.data
+    assert b"Bukti transfer manual tidak berlaku untuk Midtrans" in reconciliation.data
+    assert b"Bukti transfer tidak ditemukan; jangan verifikasi." not in reconciliation.data
     assert provider_order_id.encode() in reconciliation.data
     assert b'name="amount" type="number" min="1"' in reconciliation.data
     assert b'step="1"' in reconciliation.data
