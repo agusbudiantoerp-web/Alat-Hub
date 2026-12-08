@@ -319,3 +319,11 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Added a regression case where transport HTTP 200 wraps a settlement-shaped payload but the provider API result code is 404; the adapter must reject it. The success fixture now includes the documented successful API result code and IDR currency.
 - Source: Midtrans Get Status API documentation and technical FAQ: https://docs.midtrans.com/docs/get-status-api-requests and https://docs.midtrans.com/docs/technical-faq.
 - Commits: `e8d567f` and `7b838ae`. This is source/test integration only; runtime tests have not been executed. PR #48 remains draft/unmerged pending executable CI and full acceptance.
+
+
+### Webhook status-code context correction — 9 December 2026
+- Corrected a semantic mismatch in webhook cross-checking: the signed notification's `status_code` is not directly comparable to the Get Status API response's `status_code`. Midtrans documents the latter as the result of the Get Status API action (200 means the transaction was found, regardless of transaction state); transaction state must be compared through `transaction_status`.
+- `notification_matches_provider` now compares order ID, amount, transaction status, currency, and fraud status, while signature verification independently authenticates the webhook payload. It no longer compares the two context-specific `status_code` values.
+- Updated end-to-end fixtures so canonical Get Status API responses use `status_code: 200` for pending/expire/settlement states, while the signed expiry webhook retains its own notification status code. Added a regression assertion for webhook `status_code: 202` matching canonical API `status_code: 200` when both describe `transaction_status: expire`.
+- Official Midtrans references: https://docs.midtrans.com/docs/get-status-api-requests and https://docs.midtrans.com/docs/technical-faq.
+- Commits: `aa918c0` (gateway), `86c7472` (gateway tests), `ab5309c` (workflow tests). Source/test integration only; runtime tests and CI have not passed or been executed. PR #48 remains draft/unmerged.
