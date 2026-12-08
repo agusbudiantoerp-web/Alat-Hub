@@ -9780,3 +9780,56 @@ def test_manual_transfer_second_verified_receipt_is_recorded_and_flagged(client,
     assert b"Kemungkinan pembayaran ganda" in queue.data
     assert b"Pembayaran terverifikasi lain pada order ini" in queue.data
     assert f"Pembayaran #{first_id}".encode() in queue.data
+
+
+def test_payment_attempt_index_downgrade_refuses_multiple_verified_receipts_without_dropping_guard():
+    import importlib.util
+    from pathlib import Path
+    from sqlalchemy import create_engine, inspect, text
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    migration_path = (
+        Path(__file__).resolve().parents[1]
+        / "migrations"
+        / "versions"
+        / "0033_payment_attempt_active_index.py"
+    )
+    spec = importlib.util.spec_from_file_location(
+        "alathub_migration_0033_payment_attempt_active_index_downgrade",
+        migration_path,
+    )
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+
+    engine = create_engine("sqlite://")
+    with engine.begin() as connection:
+        connection.execute(text("""
+            CREATE TABLE payment_record (
+                id INTEGER PRIMARY KEY,
+                order_id INTEGER NOT NULL,
+                status VARCHAR(20) NOT NULL
+            )
+        """))
+        connection.execute(text("""
+            CREATE UNIQUE INDEX uq_payment_record_active_order
+            ON payment_record (order_id)
+            WHERE status = 'submitted'
+        """))
+        connection.execute(text("""
+            INSERT INTO payment_record (id, order_id, status) VALUES
+            (1, 77, 'verified'),
+            (2, 77, 'verified')
+        """))
+        migration.op = Operations(MigrationContext.configure(connection))
+
+        with pytest.raises(RuntimeError, match="multiple submitted/verified receipts"):
+            migration.downgrade()
+
+        assert migration.INDEX_NAME in {
+            index["name"] for index in inspect(connection).get_indexes("payment_record")
+        }
+        assert connection.execute(text(
+            "SELECT count(*) FROM payment_record WHERE order_id = 77"
+        )).scalar_one() == 2
+    engine.dispose()
