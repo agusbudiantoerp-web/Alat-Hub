@@ -9833,3 +9833,97 @@ def test_payment_attempt_index_downgrade_refuses_multiple_verified_receipts_with
             "SELECT count(*) FROM payment_record WHERE order_id = 77"
         )).scalar_one() == 2
     engine.dispose()
+
+
+def test_payment_attempt_index_upgrade_allows_verified_history_and_one_submitted_retry():
+    import importlib.util
+    from pathlib import Path
+    from sqlalchemy import create_engine, inspect, text
+    from sqlalchemy.exc import IntegrityError
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    migration_path = (
+        Path(__file__).resolve().parents[1]
+        / "migrations" / "versions" / "0033_payment_attempt_active_index.py"
+    )
+    spec = importlib.util.spec_from_file_location("alathub_migration_0033_upgrade", migration_path)
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+
+    engine = create_engine("sqlite://")
+    with engine.begin() as connection:
+        connection.execute(text("""
+            CREATE TABLE payment_record (
+                id INTEGER PRIMARY KEY,
+                order_id INTEGER NOT NULL,
+                status VARCHAR(20) NOT NULL
+            )
+        """))
+        connection.execute(text(
+            "INSERT INTO payment_record (id, order_id, status) VALUES (1, 77, 'verified')"
+        ))
+        migration.op = Operations(MigrationContext.configure(connection))
+        migration.upgrade()
+
+        indexes = {item["name"]: item for item in inspect(connection).get_indexes("payment_record")}
+        assert migration.INDEX_NAME in indexes
+        assert indexes[migration.INDEX_NAME]["unique"] is True
+        assert "submitted" in str(indexes[migration.INDEX_NAME].get("dialect_options", {})).lower()
+
+        # Multiple historical verified receipts are retained; only one new
+        # submitted attempt is allowed for the same order.
+        connection.execute(text(
+            "INSERT INTO payment_record (id, order_id, status) VALUES (2, 77, 'verified')"
+        ))
+        connection.execute(text(
+            "INSERT INTO payment_record (id, order_id, status) VALUES (3, 77, 'submitted')"
+        ))
+        with pytest.raises(IntegrityError):
+            with connection.begin_nested():
+                connection.execute(text(
+                    "INSERT INTO payment_record (id, order_id, status) VALUES (4, 77, 'submitted')"
+                ))
+    engine.dispose()
+
+
+def test_payment_attempt_index_upgrade_refuses_duplicate_submitted_attempts():
+    import importlib.util
+    from pathlib import Path
+    from sqlalchemy import create_engine, inspect, text
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    migration_path = (
+        Path(__file__).resolve().parents[1]
+        / "migrations" / "versions" / "0033_payment_attempt_active_index.py"
+    )
+    spec = importlib.util.spec_from_file_location("alathub_migration_0033_upgrade_duplicates", migration_path)
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+
+    engine = create_engine("sqlite://")
+    with engine.begin() as connection:
+        connection.execute(text("""
+            CREATE TABLE payment_record (
+                id INTEGER PRIMARY KEY,
+                order_id INTEGER NOT NULL,
+                status VARCHAR(20) NOT NULL
+            )
+        """))
+        connection.execute(text("""
+            INSERT INTO payment_record (id, order_id, status) VALUES
+            (1, 77, 'submitted'),
+            (2, 77, 'submitted')
+        """))
+        migration.op = Operations(MigrationContext.configure(connection))
+
+        with pytest.raises(RuntimeError, match="duplicate rows exist for order IDs 77"):
+            migration.upgrade()
+        assert migration.INDEX_NAME not in {
+            item["name"] for item in inspect(connection).get_indexes("payment_record")
+        }
+        assert connection.execute(text(
+            "SELECT count(*) FROM payment_record WHERE order_id = 77"
+        )).scalar_one() == 2
+    engine.dispose()
