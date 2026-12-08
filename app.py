@@ -4785,7 +4785,7 @@ def create_app(test_config=None):
                     f"Midtrans telah mengonfirmasi pembayaran order #{order.id}.",
                     url_for("order_detail", order_id=order.id))
                 enqueue_company_email(order.supplier_company_id, f"midtrans-paid:{payment.id}:supplier",
-                    f"Pembayaran order #{order.id} telah dikonfirmasi oleh Midtrans.",
+                    f"Pembayaran diterima · AlatHub #{order.id}",
                     f"Pembayaran order #{order.id} telah dikonfirmasi oleh Midtrans.",
                     url_for("order_detail", order_id=order.id))
         elif terminal_failure and payment.status == "submitted":
