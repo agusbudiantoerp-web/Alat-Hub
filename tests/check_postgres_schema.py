@@ -42,7 +42,7 @@ required_rental_columns = {"daily_rate", "pricing_period", "cancellation_reason"
 required_dispute_message_columns = {"dispute_id", "author_user_id", "author_company_id", "body", "created_at"}
 required_indexes = {
     "payment_refund": {"uq_payment_refund_transaction_reference_normalized"},
-    "payment_record": {"ix_payment_record_provider_order_id", "uq_payment_record_active_order"},
+    "payment_record": {"ix_payment_record_provider_order_id", "uq_payment_record_active_order", "uq_payment_record_transaction_reference_normalized"},
     "email_outbox": {"ix_email_outbox_idempotency_key", "ix_email_outbox_due"},
     "quote_item": {"ix_quote_item_listing_id"},
     "order_inventory_reservation": {"ix_order_inventory_reservation_order_id", "ix_order_inventory_reservation_quote_item_id", "ix_order_inventory_reservation_listing_id", "ix_order_inventory_reservation_expires_at"},
@@ -156,6 +156,60 @@ with engine.connect() as connection:
         missing = sorted(expected - actual)
         if missing:
             raise SystemExit(f"Missing indexes on {table}: {missing}")
+    # Financial idempotency guards must be unique indexes with the intended
+    # columns/expressions, not merely objects carrying the expected names.
+    def index_catalog_row(table_name, index_name):
+        return connection.execute(
+            text("""
+                SELECT i.indisunique, pg_get_indexdef(i.indexrelid)
+                FROM pg_index AS i
+                JOIN pg_class AS index_class ON index_class.oid = i.indexrelid
+                JOIN pg_class AS table_class ON table_class.oid = i.indrelid
+                JOIN pg_namespace AS namespace ON namespace.oid = table_class.relnamespace
+                WHERE namespace.nspname = current_schema()
+                  AND table_class.relname = :table_name
+                  AND index_class.relname = :index_name
+            """),
+            {"table_name": table_name, "index_name": index_name},
+        ).one_or_none()
+
+    for table_name, index_name in (
+        ("payment_record", "uq_payment_record_transaction_reference_normalized"),
+        ("payment_record", "ix_payment_record_provider_order_id"),
+        ("payment_refund", "uq_payment_refund_transaction_reference_normalized"),
+        ("payment_gateway_event", "ix_payment_gateway_event_event_key"),
+        ("commission_ledger", "uq_commission_paid_reference_normalized"),
+    ):
+        row = index_catalog_row(table_name, index_name)
+        if row is None or not row[0]:
+            raise SystemExit(f"Missing or non-unique financial idempotency index: {table_name}.{index_name}")
+
+    for table_name, index_name, column_name in (
+        ("payment_record", "ix_payment_record_provider_order_id", "provider_order_id"),
+        ("payment_gateway_event", "ix_payment_gateway_event_event_key", "event_key"),
+    ):
+        definition = index_catalog_row(table_name, index_name)[1].lower()
+        if column_name not in definition:
+            raise SystemExit(f"{table_name}.{index_name} does not index {column_name}.")
+
+    for table_name, index_name, column_name in (
+        ("payment_record", "uq_payment_record_transaction_reference_normalized", "transaction_reference"),
+        ("payment_refund", "uq_payment_refund_transaction_reference_normalized", "transaction_reference"),
+    ):
+        definition = index_catalog_row(table_name, index_name)[1].lower()
+        if "lower" not in definition or "trim" not in definition or column_name not in definition:
+            raise SystemExit(f"{table_name}.{index_name} must enforce case/whitespace-normalized uniqueness.")
+
+    commission_definition = index_catalog_row(
+        "commission_ledger", "uq_commission_paid_reference_normalized"
+    )[1].lower()
+    if (
+        "lower" not in commission_definition
+        or "trim" not in commission_definition
+        or "payment_reference" not in commission_definition
+        or "paid" not in commission_definition
+    ):
+        raise SystemExit("Paid commission receipt index is missing its normalized paid-only predicate.")
 
     evidence_columns = {column["name"] for column in inspector.get_columns("delivery_evidence")}
     required_evidence_columns = {"delivery_id", "order_id", "uploaded_by_user_id", "evidence_type", "storage_name", "original_name", "content_type", "size_bytes", "created_at"}
