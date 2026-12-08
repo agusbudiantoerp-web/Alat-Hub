@@ -52,3 +52,17 @@ def test_non_paid_lifecycle_states(gross, refunded, status, effective):
 def test_invalid_money_is_rejected(gross, refunded):
     with pytest.raises(ValueError):
         summarize_payment_state(gross, refunded, "verified")
+
+
+@pytest.mark.parametrize("gross,refunded", [
+    ("100.001", "0"),
+    ("100", "0.009"),
+])
+def test_sub_cent_money_is_rejected_instead_of_silently_rounded(gross, refunded):
+    with pytest.raises(ValueError, match="pecahan di bawah satu sen"):
+        summarize_payment_state(gross, refunded, "verified")
+
+
+def test_money_exceeding_decimal_precision_is_rejected_cleanly():
+    with pytest.raises(ValueError, match="presisi nominal"):
+        summarize_payment_state("9" * 40, "0", "verified")
