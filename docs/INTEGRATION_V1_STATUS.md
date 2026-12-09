@@ -381,3 +381,12 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Both runs again returned three failed jobs (runner preflight and Python 3.11/3.12) with `steps: null`; the preflight job also returned no step summaries. No runner execution, migration, schema check, or pytest execution is evidenced.
 - The workflow file was reviewed directly at this branch head: all jobs use `ubuntu-latest`; preflight is runner-only and does not depend on PostgreSQL. This confirms the workflow explicitly attempts a basic runner job, but does not identify the external reason jobs are not initialized.
 - No CI result is claimed as an application test failure or pass. Keep PR #48 draft/unmerged and continue to require real execution of the complete matrix and Midtrans Sandbox E2E before promotion.
+
+
+### Exact-head CI recheck — 9 December 2026 (integration head dd96f02)
+- Re-read PR #48 and confirmed the exact integration head is `dd96f029501a0936420172d2e7309d4e95044fd4`; PR remains open, draft, and unmerged.
+- Exact-head push run `48243903262` and pull-request run `48243912298` both completed with failure.
+- Each run returned the three expected jobs (GitHub runner preflight, Python 3.11 migration + tests, and Python 3.12 migration + tests). All six job records have `steps: null`; the preflight job log endpoint returned 404 because no downloadable job log exists.
+- No runner step, migration, PostgreSQL schema check, compile step, SQLite pytest, or PostgreSQL pytest is evidenced as having executed. Application test outcomes remain unknown—not passed and not demonstrated to fail.
+- Re-reviewed the Midtrans canonical-status adapter, webhook cross-check, shared payment transition, scheduled reconciliation CLI, and Hostinger worker integration. No additional unambiguous source defect was established in this pass; no speculative application change was made.
+- Keep PR #48 draft/unmerged. Promotion still requires actual runner execution, passing migration/schema checks and both Python/database test suites, followed by Midtrans Sandbox E2E and remaining V1 acceptance gates. Do not deploy this branch to production.
