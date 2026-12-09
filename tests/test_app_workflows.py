@@ -9991,3 +9991,59 @@ def test_scheduled_midtrans_cli_reconciles_only_stale_attempts(app, monkeypatch)
         assert PaymentGatewayEvent.query.filter_by(payment_id=stale_id).count() == 1
         assert AuditLog.query.filter_by(event="MIDTRANS_PAYMENT_RECONCILED",
             object_id=db.session.get(PaymentRecord, stale_id).order_id).count() == 1
+
+
+def test_scheduled_midtrans_cli_fails_closed_when_provider_lookup_fails(app, monkeypatch):
+    with app.app_context():
+        buyer_company = Company(name="PT Reconcile Failure Buyer",
+            province="DKI Jakarta", city="Jakarta", verification_status="verified")
+        supplier_company = Company(name="PT Reconcile Failure Supplier",
+            province="DKI Jakarta", city="Jakarta", verification_status="verified")
+        buyer = User(email="reconcile-failure@company.test", role="buyer",
+            company=buyer_company)
+        buyer.set_password("correct-horse-battery-staple")
+        db.session.add_all([buyer_company, supplier_company, buyer])
+        db.session.flush()
+        rfq = RFQ(buyer_company_id=buyer_company.id,
+            title="Midtrans provider failure", category="Spare Part",
+            description="Ensure failed inquiry remains retryable", quantity=1,
+            unit="pcs", province="DKI Jakarta", city="Jakarta")
+        db.session.add(rfq)
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=175000, lead_time="2 hari",
+            valid_until=date.today() + timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer_company.id, supplier_company_id=supplier_company.id,
+            status="created")
+        db.session.add(order)
+        db.session.flush()
+        payment = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=175000, method="midtrans_snap",
+            transaction_reference="SCHEDULED-MIDTRANS-LOOKUP-FAILURE",
+            status="submitted", provider_order_id=f"AH-{order.id}-LOOKUP-FAIL",
+            provider_mode="sandbox",
+            created_at=datetime.now(timezone.utc) - timedelta(minutes=30))
+        db.session.add(payment)
+        db.session.commit()
+        payment_id, order_id = payment.id, order.id
+
+    def fail_status_lookup(*args, **kwargs):
+        raise RuntimeError("simulated provider timeout")
+
+    monkeypatch.setattr(app_module.payment_gateway, "fetch_midtrans_status",
+        fail_status_lookup)
+    result = app.test_cli_runner().invoke(args=[
+        "reconcile-midtrans", "--older-than-minutes", "10", "--limit", "25"
+    ])
+    assert result.exit_code != 0
+    assert "could not be reconciled" in result.output
+    assert "simulated provider timeout" in result.output
+    with app.app_context():
+        payment = db.session.get(PaymentRecord, payment_id)
+        assert payment.status == "submitted"
+        assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 0
+        assert AuditLog.query.filter_by(event="MIDTRANS_PAYMENT_RECONCILED",
+            object_id=order_id).count() == 0
