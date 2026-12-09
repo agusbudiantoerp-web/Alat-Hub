@@ -406,3 +406,10 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - No new unambiguous application defect was established in this source review, so no speculative payment-source change was made.
 - Exact-head PR workflow run `48252653295` completed with failure for Python 3.11, Python 3.12, and runner preflight. All three job summaries have an empty step list; all three log downloads return `BlobNotFound` (404). No checkout, migration, schema validation, compile, or pytest execution is evidenced.
 - PR #48 remains draft/unmerged. This source review is not runtime validation. Keep `main` unchanged and do not deploy; require successful runner initialization, migrations/schema validation, both SQLite/PostgreSQL test suites, and Midtrans Sandbox E2E before promotion.
+
+## Latest payment audit and CI retry — 9 December 2026
+- Re-reviewed Midtrans checkout creation, persisted provider order IDs/idempotency, signed webhook verification, canonical status inquiry, notification/status matching, payment-state derivation, refund uniqueness constraints, and the current CI workflow at integration head `0d44d01f0cfaaac4b4285cef3f7cf6d9214b6259`.
+- No new confirmed application defect was found in this source-level pass; no speculative payment-source change was made.
+- Exact-head Actions run `48260275934` failed on attempt 1 before job steps were created. A retry was accepted by GitHub (attempt 2), but all three jobs (runner preflight, Python 3.11, Python 3.12) again completed as failed with `steps: null`.
+- Downloading each job log returned `BlobNotFound`; no runner output, migration result, schema result, or pytest result is available. The workflow file is active and includes an isolated runner preflight plus PostgreSQL migration/schema and SQLite/PostgreSQL test steps, but none are evidenced as executed in this run.
+- PR #48 remains draft and unmerged. Do not merge or deploy until the runner can create steps and the required database/test/E2E gates actually pass.
