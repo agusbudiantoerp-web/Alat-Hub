@@ -4713,6 +4713,10 @@ def create_app(test_config=None):
         if canonical_amount != Decimal(str(payment.amount)):
             abort(409, description="Nominal provider tidak sama dengan proforma invoice AlatHub.")
         if PaymentGatewayEvent.query.filter_by(event_key=event_key).first():
+            # This helper is also called repeatedly by the scheduled CLI worker.
+            # Commit the read-only duplicate check to release the order/payment
+            # row locks before the worker performs its next provider network call.
+            db.session.commit()
             return {"ok": True, "duplicate": True, "paid": payment.status == "verified"}
         provider_transaction_status = str(canonical.get("transaction_status") or "unknown").lower()
         paid = payment_gateway.provider_status_is_paid(canonical)
