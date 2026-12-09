@@ -390,3 +390,10 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - No runner step, migration, PostgreSQL schema check, compile step, SQLite pytest, or PostgreSQL pytest is evidenced as having executed. Application test outcomes remain unknown—not passed and not demonstrated to fail.
 - Re-reviewed the Midtrans canonical-status adapter, webhook cross-check, shared payment transition, scheduled reconciliation CLI, and Hostinger worker integration. No additional unambiguous source defect was established in this pass; no speculative application change was made.
 - Keep PR #48 draft/unmerged. Promotion still requires actual runner execution, passing migration/schema checks and both Python/database test suites, followed by Midtrans Sandbox E2E and remaining V1 acceptance gates. Do not deploy this branch to production.
+
+## Midtrans duplicate reconciliation lock release — 9 December 2026
+
+- Source audit found that the idempotent duplicate-snapshot branch in `apply_midtrans_provider_status` returned while its parent-order/payment row-lock transaction remained open. The scheduled CLI reuses the scoped database session across a batch, so repeated `pending` snapshots could retain prior row locks while the next provider inquiry was in flight.
+- Commit `dcdc3dc` commits the read-only duplicate check before returning, releasing the transaction locks immediately.
+- Commit `e6353c2` adds a regression test that seeds an already-recorded pending snapshot, invokes the scheduled reconciliation command, and asserts the duplicate path commits exactly once while leaving the payment submitted and creating no second gateway event.
+- This is a source change plus committed regression coverage. It is **not yet runtime-validated**; wait for exact-head GitHub Actions execution and full migration/SQLite/PostgreSQL tests. Keep PR #48 draft and do not merge or deploy.
