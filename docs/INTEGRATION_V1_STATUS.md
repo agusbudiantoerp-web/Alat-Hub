@@ -397,3 +397,12 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Commit `dcdc3dc` commits the read-only duplicate check before returning, releasing the transaction locks immediately.
 - Commit `e6353c2` adds a regression test for an already-recorded pending snapshot. Follow-up commits `e36ab93`, `ab093ce`, and `518626a` strengthen it to process a second historical rejected attempt in the same batch, verify both provider inquiries run, confirm the duplicate branch closes its transaction before the next item, and respect the one-active-submitted-attempt partial unique index. The test is committed but not yet executed.
 - This is a source change plus committed regression coverage. It is **not yet runtime-validated**; wait for exact-head GitHub Actions execution and full migration/SQLite/PostgreSQL tests. Keep PR #48 draft and do not merge or deploy.
+
+
+### Midtrans source review and CI recheck — 9 December 2026 (head f82aadd)
+- Re-read the Midtrans Snap adapter, shared payment-state derivation, checkout retry path, webhook handler, canonical status transition, scheduled reconciliation command, worker schedule, and migration `0033_payment_attempt_active_index`.
+- The review reconfirmed that checkout attempts/provider order IDs are persisted before network I/O; redirects are restricted to the selected Midtrans HTTPS host; webhook signatures are checked before canonical status inquiry; canonical status requires HTTP 200 and API `status_code=200`; only IDR settlement or accepted capture is treated as paid; and the scheduled worker reconciles stale submitted/rejected attempts.
+- The active-attempt migration checks for duplicate submitted attempts before creating its partial unique index. Its downgrade explicitly refuses to remove the guard if multiple submitted/verified receipts would make the old index unsafe.
+- No new unambiguous application defect was established in this source review, so no speculative payment-source change was made.
+- Exact-head PR workflow run `48252653295` completed with failure for Python 3.11, Python 3.12, and runner preflight. All three job summaries have an empty step list; all three log downloads return `BlobNotFound` (404). No checkout, migration, schema validation, compile, or pytest execution is evidenced.
+- PR #48 remains draft/unmerged. This source review is not runtime validation. Keep `main` unchanged and do not deploy; require successful runner initialization, migrations/schema validation, both SQLite/PostgreSQL test suites, and Midtrans Sandbox E2E before promotion.
