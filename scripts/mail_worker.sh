@@ -1,11 +1,19 @@
 #!/usr/bin/env sh
-# Run the AlatHub background jobs and publish a heartbeat only after a healthy cycle.
-# Docker's healthcheck marks this container unhealthy if either job repeatedly fails.
+# Run AlatHub background jobs and publish a heartbeat only after a healthy cycle.
+# Docker's healthcheck marks this container unhealthy if a scheduled job repeatedly fails.
 set -u
 
 HEARTBEAT_FILE="${WORKER_HEARTBEAT_FILE:-/tmp/alathub-worker-heartbeat}"
 HEARTBEAT_TMP="${HEARTBEAT_FILE}.tmp"
 INTERVAL_SECONDS="${WORKER_INTERVAL_SECONDS:-60}"
+MIDTRANS_RECONCILE_EVERY_CYCLES="${MIDTRANS_RECONCILE_EVERY_CYCLES:-5}"
+case "${MIDTRANS_RECONCILE_EVERY_CYCLES}" in
+  ''|*[!0-9]*) MIDTRANS_RECONCILE_EVERY_CYCLES=5 ;;
+esac
+if [ "${MIDTRANS_RECONCILE_EVERY_CYCLES}" -lt 1 ]; then
+  MIDTRANS_RECONCILE_EVERY_CYCLES=5
+fi
+cycle_count=0
 
 while true; do
   cycle_ok=1
@@ -25,6 +33,23 @@ while true; do
       status=$?
       echo "[mail-worker] ERROR process-mail-outbox exited with status ${status}" >&2
       cycle_ok=0
+    fi
+  fi
+
+  # Reconcile stale Midtrans attempts periodically, even when a webhook was
+  # delayed or lost. Five 60-second cycles is the default cadence; deployments
+  # can tune it without changing the application image.
+  if [ -n "${MIDTRANS_SERVER_KEY:-}" ]; then
+    cycle_count=$((cycle_count + 1))
+    if [ "${cycle_count}" -ge "${MIDTRANS_RECONCILE_EVERY_CYCLES}" ]; then
+      cycle_count=0
+      if flask --app wsgi reconcile-midtrans --older-than-minutes 10 --limit 25; then
+        :
+      else
+        status=$?
+        echo "[mail-worker] ERROR reconcile-midtrans exited with status ${status}" >&2
+        cycle_ok=0
+      fi
     fi
   fi
 
