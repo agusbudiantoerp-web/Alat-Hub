@@ -1,4 +1,4 @@
-"""Regression tests for the Hostinger background worker heartbeat."""
+"""Regression tests for the Hostinger background worker heartbeat and schedules."""
 import os
 import subprocess
 import time
@@ -23,12 +23,45 @@ def _start_worker(tmp_path, flask_exit):
     env["WORKER_INTERVAL_SECONDS"] = "30"
     env.pop("SMTP_HOST", None)
     env.pop("SMTP_FROM", None)
+    env.pop("MIDTRANS_SERVER_KEY", None)
     output = log.open("w")
     process = subprocess.Popen(
         ["sh", str(WORKER)], cwd=ROOT, env=env,
         stdout=output, stderr=subprocess.STDOUT,
     )
     return process, heartbeat, log, output
+
+
+def _start_reconcile_worker(tmp_path, reconcile_exit=0):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    calls = tmp_path / "flask-calls.log"
+    flask = bin_dir / "flask"
+    flask.write_text(
+        "#!/bin/sh\n"
+        'echo "$*" >> "$FLASK_CALL_LOG"\n'
+        'case "$*" in *reconcile-midtrans*) exit "$FAKE_RECONCILE_EXIT" ;; esac\n'
+        "exit 0\n"
+    )
+    flask.chmod(0o755)
+    heartbeat = tmp_path / "heartbeat"
+    log = tmp_path / "worker.log"
+    env = os.environ.copy()
+    env["PATH"] = str(bin_dir) + os.pathsep + env.get("PATH", "")
+    env["WORKER_HEARTBEAT_FILE"] = str(heartbeat)
+    env["WORKER_INTERVAL_SECONDS"] = "30"
+    env["MIDTRANS_SERVER_KEY"] = "worker-test-server-key"
+    env["MIDTRANS_RECONCILE_EVERY_CYCLES"] = "1"
+    env["FLASK_CALL_LOG"] = str(calls)
+    env["FAKE_RECONCILE_EXIT"] = str(reconcile_exit)
+    env.pop("SMTP_HOST", None)
+    env.pop("SMTP_FROM", None)
+    output = log.open("w")
+    process = subprocess.Popen(
+        ["sh", str(WORKER)], cwd=ROOT, env=env,
+        stdout=output, stderr=subprocess.STDOUT,
+    )
+    return process, heartbeat, log, calls, output
 
 
 def _wait_for(path, timeout=5):
@@ -61,6 +94,42 @@ def test_worker_does_not_refresh_heartbeat_after_job_failure(tmp_path):
             time.sleep(0.05)
         assert not heartbeat.exists()
         assert "expire-part-stock-reservations exited with status 17" in log.read_text()
+        assert "cycle failed; heartbeat deliberately not refreshed" in log.read_text()
+    finally:
+        process.terminate()
+        process.wait(timeout=5)
+        output.close()
+
+
+def test_worker_runs_midtrans_reconciliation_when_configured(tmp_path):
+    process, heartbeat, log, calls, output = _start_reconcile_worker(tmp_path)
+    try:
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            if calls.exists() and "reconcile-midtrans" in calls.read_text():
+                break
+            time.sleep(0.05)
+        assert calls.exists(), log.read_text()
+        assert "reconcile-midtrans --older-than-minutes 10 --limit 25" in calls.read_text()
+        assert _wait_for(heartbeat), log.read_text()
+    finally:
+        process.terminate()
+        process.wait(timeout=5)
+        output.close()
+
+
+def test_worker_marks_cycle_unhealthy_when_midtrans_reconciliation_fails(tmp_path):
+    process, heartbeat, log, calls, output = _start_reconcile_worker(tmp_path, reconcile_exit=23)
+    try:
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            if "reconcile-midtrans exited with status 23" in log.read_text():
+                break
+            time.sleep(0.05)
+        assert calls.exists()
+        assert "reconcile-midtrans" in calls.read_text()
+        assert not heartbeat.exists()
+        assert "reconcile-midtrans exited with status 23" in log.read_text()
         assert "cycle failed; heartbeat deliberately not refreshed" in log.read_text()
     finally:
         process.terminate()
