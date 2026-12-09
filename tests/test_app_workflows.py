@@ -10083,7 +10083,9 @@ def test_scheduled_midtrans_duplicate_snapshot_releases_database_transaction(app
     assert provider_calls == [first_provider_id, second_provider_id]
     # The duplicate fast path commits/releases its locks before the next item is
     # queried and processed in the same scheduled reconciliation batch.
-    assert len(commit_calls) == 2
+    # Duplicate fast path (one), next snapshot transition (one), then
+    # its CLI audit record (one).
+    assert len(commit_calls) == 3
     with app.app_context():
         assert db.session.get(PaymentRecord, first_id).status == "submitted"
         assert db.session.get(PaymentRecord, second_id).status == "rejected"
