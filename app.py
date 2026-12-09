@@ -5626,9 +5626,13 @@ def create_app(test_config=None):
                     if delivery.status != "delivered" or receipt is None or receipt.receipt_status != "accepted":
                         abort(409, description="Order dengan pengiriman fisik hanya dapat diselesaikan setelah seluruh pengiriman tiba dan hasil penerimaan buyer berstatus diterima.")
         if target in ("in_progress", "completed"):
-            verified_payment = PaymentRecord.query.filter_by(order_id=order.id, status="verified").first()
-            if verified_payment is None:
+            verified_payment_count = PaymentRecord.query.filter_by(
+                order_id=order.id, status="verified"
+            ).count()
+            if verified_payment_count == 0:
                 abort(409, description="Pelaksanaan dan penyelesaian order memerlukan pembayaran terverifikasi admin terlebih dahulu. Hak admin tidak menggantikan verifikasi dana.")
+            if verified_payment_count > 1:
+                abort(409, description="Order diblokir karena terdapat lebih dari satu pembayaran terverifikasi. Admin wajib menyelesaikan rekonsiliasi pembayaran ganda dan refund sebelum order dapat dilanjutkan.")
             any_refund = PaymentRefund.query.join(PaymentRecord).filter(
                 PaymentRecord.order_id == order.id
             ).first()
