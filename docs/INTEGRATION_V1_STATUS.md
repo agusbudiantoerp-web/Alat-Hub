@@ -357,3 +357,11 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - The regression test asserts a provider timeout makes `reconcile-midtrans` exit non-zero, leaves the payment attempt in `submitted` so it remains retryable, and creates neither a gateway event nor a reconciliation audit event for the failed lookup.
 - This complements the existing stale-vs-fresh successful CLI reconciliation test and the worker heartbeat failure tests.
 - The test is committed but not executed. The latest observed exact-head Actions run for the previous head failed before runner allocation (`runner_id: 0`, empty steps for all three jobs). Do not infer a test result. Keep PR #48 draft/unmerged until CI runs the migration/schema and both database test suites, then perform Midtrans Sandbox E2E.
+
+
+### Exact-head CI evidence — 9 December 2026 (integration head ebfcd02)
+- Re-read PR #48 and confirmed the exact integration head is `ebfcd02dfb47411fcdc523f2cc708cb65a198ecb`; PR remains open, draft, and unmerged.
+- Exact-head push run `48242474094` and pull-request run `48242478510` both completed with failure. For each run, GitHub returned three jobs (runner preflight, Python 3.11, Python 3.12), each with `steps: null`; no downloadable job logs were provided.
+- No runner execution, Compose validation, dependency installation, migration, PostgreSQL schema check, compile step, SQLite pytest, or PostgreSQL pytest is evidenced by these runs. Application test outcomes remain unknown.
+- The workflow definition still declares `ubuntu-latest` for all three jobs. The observed job metadata does not establish the cause of runner startup failure; do not attribute it to billing, permissions, quota, workflow syntax, or application code without additional evidence.
+- No application source change was made based solely on this infrastructure evidence. Keep PR #48 draft/unmerged; do not merge or deploy until runner jobs execute, both database test suites and migration/schema checks pass, and Midtrans Sandbox E2E is completed.
