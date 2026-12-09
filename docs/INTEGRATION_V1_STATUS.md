@@ -365,3 +365,12 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - No runner execution, Compose validation, dependency installation, migration, PostgreSQL schema check, compile step, SQLite pytest, or PostgreSQL pytest is evidenced by these runs. Application test outcomes remain unknown.
 - The workflow definition still declares `ubuntu-latest` for all three jobs. The observed job metadata does not establish the cause of runner startup failure; do not attribute it to billing, permissions, quota, workflow syntax, or application code without additional evidence.
 - No application source change was made based solely on this infrastructure evidence. Keep PR #48 draft/unmerged; do not merge or deploy until runner jobs execute, both database test suites and migration/schema checks pass, and Midtrans Sandbox E2E is completed.
+
+
+### Exact-head CI evidence — 9 December 2026 (integration head 7b91b13)
+- Re-read PR #48; current head is `7b91b13ae5ca2493e22d0d01a29746b57c4efbbe`. PR remains open, draft, and unmerged.
+- Exact-head push run `48242669096` and pull-request run `48242680796` both completed with failure.
+- Each run returned three failed jobs: GitHub runner preflight, Python 3.11 migration + tests, and Python 3.12 migration + tests. The job summaries returned `steps: null`; the preflight step list is empty. No job execution is evidenced.
+- The current workflow file still specifies `ubuntu-latest` for all three jobs and includes a runner-only preflight. Since GitHub exposes no runner allocation or step execution in these job records, the underlying startup cause remains undetermined. Do not attribute it to application code, billing, quota, permissions, or workflow syntax without evidence.
+- No migrations, PostgreSQL schema checks, compile checks, SQLite tests, or PostgreSQL tests can be claimed as executed or passed from these runs.
+- Keep PR #48 draft/unmerged. Continue only with source-level review and reproducible fixes; promotion requires an actual runner execution, passing migration/schema checks and both database test suites, then Midtrans Sandbox E2E and the remaining V1 acceptance gates.
