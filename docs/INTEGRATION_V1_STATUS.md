@@ -374,3 +374,10 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - The current workflow file still specifies `ubuntu-latest` for all three jobs and includes a runner-only preflight. Since GitHub exposes no runner allocation or step execution in these job records, the underlying startup cause remains undetermined. Do not attribute it to application code, billing, quota, permissions, or workflow syntax without evidence.
 - No migrations, PostgreSQL schema checks, compile checks, SQLite tests, or PostgreSQL tests can be claimed as executed or passed from these runs.
 - Keep PR #48 draft/unmerged. Continue only with source-level review and reproducible fixes; promotion requires an actual runner execution, passing migration/schema checks and both database test suites, then Midtrans Sandbox E2E and the remaining V1 acceptance gates.
+
+
+### Exact-head CI evidence — 9 December 2026 (integration head 33980db)
+- The documentation-only evidence commit `33980db1939a1039eb8da79ca062e4b68c0c9dd3` triggered exact-head push run `48242958446` and pull-request run `48242964947`; both completed with failure.
+- Both runs again returned three failed jobs (runner preflight and Python 3.11/3.12) with `steps: null`; the preflight job also returned no step summaries. No runner execution, migration, schema check, or pytest execution is evidenced.
+- The workflow file was reviewed directly at this branch head: all jobs use `ubuntu-latest`; preflight is runner-only and does not depend on PostgreSQL. This confirms the workflow explicitly attempts a basic runner job, but does not identify the external reason jobs are not initialized.
+- No CI result is claimed as an application test failure or pass. Keep PR #48 draft/unmerged and continue to require real execution of the complete matrix and Midtrans Sandbox E2E before promotion.
