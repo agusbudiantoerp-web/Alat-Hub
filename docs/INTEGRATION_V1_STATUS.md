@@ -343,3 +343,10 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Commits: `96d6ce1` and `e83a0d7`. These changes are integrated into `integration/alathub-v1`; execution is pending an Actions runner that actually starts job steps. Do not merge or deploy until shell/Python tests, the complete CI matrix, database migration/schema checks, and Midtrans Sandbox E2E pass.
 
 - Follow-up commit `49c28cd` adds an application-level regression test for the scheduled `reconcile-midtrans` CLI: it proves that only attempts older than the configured cutoff are queried, a canonical settlement is applied, and the gateway event/audit record are created. This test is committed but remains unexecuted until CI runners initialize.
+
+
+### Exact-head CI evidence — 9 December 2026 (integration head 52b59a3)
+- Re-read PR #48 and the exact branch head: `52b59a3dc11fc57baabe8aeb7b99100c3dd086f2`; PR remains open, draft, and unmerged.
+- Exact-head push workflow run `48221666334` completed with failure. The three jobs (GitHub runner preflight, Python 3.12 migration + tests, Python 3.11 migration + tests) all have `steps: null`; GitHub did not expose any executed job steps. Therefore this run provides no evidence that shell checks, migrations, schema validation, or pytest started, and no application test result can be called pass or fail.
+- Source review of the refund path confirms it locks the parent order before the payment row, accepts refunds only against verified receipts, caps cumulative refunds at the verified payment amount, and relies on a normalized unique reference index as the final duplicate guard. Commission remains a separate snapshot ledger; no automatic commission reversal or recalculation is introduced because post-completion refund accounting treatment has not been approved as a business policy.
+- No source behavior was changed in this review. PR #48 remains the validation gate; keep it draft/unmerged and do not deploy until exact-head runner jobs execute and pass the full migration/schema and application test matrix, followed by Midtrans Sandbox E2E.
