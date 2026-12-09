@@ -350,3 +350,10 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Exact-head push workflow run `48221666334` completed with failure. The three jobs (GitHub runner preflight, Python 3.12 migration + tests, Python 3.11 migration + tests) all have `steps: null`; GitHub did not expose any executed job steps. Therefore this run provides no evidence that shell checks, migrations, schema validation, or pytest started, and no application test result can be called pass or fail.
 - Source review of the refund path confirms it locks the parent order before the payment row, accepts refunds only against verified receipts, caps cumulative refunds at the verified payment amount, and relies on a normalized unique reference index as the final duplicate guard. Commission remains a separate snapshot ledger; no automatic commission reversal or recalculation is introduced because post-completion refund accounting treatment has not been approved as a business policy.
 - No source behavior was changed in this review. PR #48 remains the validation gate; keep it draft/unmerged and do not deploy until exact-head runner jobs execute and pass the full migration/schema and application test matrix, followed by Midtrans Sandbox E2E.
+
+
+### Scheduled Midtrans CLI failure-path coverage — 9 December 2026
+- Commit `b651439a5234217474f90be0f721223c11c55402` adds `test_scheduled_midtrans_cli_fails_closed_when_provider_lookup_fails`.
+- The regression test asserts a provider timeout makes `reconcile-midtrans` exit non-zero, leaves the payment attempt in `submitted` so it remains retryable, and creates neither a gateway event nor a reconciliation audit event for the failed lookup.
+- This complements the existing stale-vs-fresh successful CLI reconciliation test and the worker heartbeat failure tests.
+- The test is committed but not executed. The latest observed exact-head Actions run for the previous head failed before runner allocation (`runner_id: 0`, empty steps for all three jobs). Do not infer a test result. Keep PR #48 draft/unmerged until CI runs the migration/schema and both database test suites, then perform Midtrans Sandbox E2E.
