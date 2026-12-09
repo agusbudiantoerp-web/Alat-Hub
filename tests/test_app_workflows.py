@@ -927,6 +927,58 @@ def test_admin_cannot_bypass_verified_payment_gate(client, app):
         assert db.session.get(Order, order_id).status == "in_progress"
 
 
+def test_duplicate_verified_receipts_block_order_start_and_completion(client, app):
+    register(client, "buyer", "duplicate-receipt-order-gate@company.test",
+        "PT Duplicate Receipt Order Gate Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="duplicate-receipt-order-gate@company.test").one()
+        buyer.company.verification_status = "verified"
+        supplier = Company(name="PT Duplicate Receipt Order Gate Supplier",
+            province="DKI Jakarta", city="Jakarta", verification_status="verified")
+        db.session.add(supplier)
+        db.session.flush()
+        order_ids = []
+        for index, initial_status in enumerate(("supplier_confirmed", "in_progress"), start=1):
+            rfq = RFQ(buyer_company_id=buyer.company_id,
+                title=f"Duplicate receipt gate {index}", category="Spare Part",
+                description="Duplicate receipt must be reconciled", quantity=1, unit="pcs",
+                province="DKI Jakarta", city="Jakarta")
+            db.session.add(rfq)
+            db.session.flush()
+            quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.id,
+                unit_price=1000000, lead_time="2 hari",
+                valid_until=date.today()+timedelta(days=7))
+            db.session.add(quote)
+            db.session.flush()
+            order = Order(rfq_id=rfq.id, quote_id=quote.id,
+                buyer_company_id=buyer.company_id, supplier_company_id=supplier.id,
+                status=initial_status)
+            db.session.add(order)
+            db.session.flush()
+            for receipt_number in (1, 2):
+                db.session.add(PaymentRecord(order_id=order.id,
+                    submitted_by_user_id=buyer.id, amount=1000000,
+                    method="midtrans_snap",
+                    transaction_reference=f"DUPLICATE-RECEIPT-{index}-{receipt_number}",
+                    status="verified",
+                    provider_order_id=f"AH-{order.id}-P{receipt_number}",
+                    provider_mode="sandbox", paid_at=datetime.now(timezone.utc)))
+            order_ids.append(order.id)
+        db.session.commit()
+
+    for order_id, target, expected_status in (
+        (order_ids[0], "in_progress", "supplier_confirmed"),
+        (order_ids[1], "completed", "in_progress"),
+    ):
+        response = client.post(f"/orders/{order_id}/status", data={
+            "status": target, "reason": "Duplicate receipts still require admin reconciliation"
+        })
+        assert response.status_code == 409
+        assert b"lebih dari satu pembayaran terverifikasi" in response.data.lower()
+        with app.app_context():
+            assert db.session.get(Order, order_id).status == expected_status
+
+
 def test_order_cannot_be_completed_while_dispute_is_open_or_under_review(client, app):
     register(client, "buyer", "dispute-gate-buyer@company.test", "PT Dispute Gate Buyer")
     with app.app_context():
