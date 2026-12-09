@@ -10032,7 +10032,9 @@ def test_scheduled_midtrans_duplicate_snapshot_releases_database_transaction(app
         second = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
             amount=175000, method="midtrans_snap",
             transaction_reference="NEXT-SNAPSHOT-PAYMENT",
-            status="submitted", provider_order_id=f"AH-{order.id}-P2",
+            # A rejected historical attempt can coexist with the one active
+            # submitted attempt under the database's partial unique index.
+            status="rejected", provider_order_id=f"AH-{order.id}-P2",
             provider_mode="sandbox",
             created_at=datetime.now(timezone.utc) - timedelta(minutes=30))
         db.session.add_all([first, second])
@@ -10084,7 +10086,7 @@ def test_scheduled_midtrans_duplicate_snapshot_releases_database_transaction(app
     assert len(commit_calls) == 2
     with app.app_context():
         assert db.session.get(PaymentRecord, first_id).status == "submitted"
-        assert db.session.get(PaymentRecord, second_id).status == "submitted"
+        assert db.session.get(PaymentRecord, second_id).status == "rejected"
         assert PaymentGatewayEvent.query.filter_by(payment_id=first_id).count() == 1
         assert PaymentGatewayEvent.query.filter_by(payment_id=second_id).count() == 1
 
