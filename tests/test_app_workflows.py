@@ -9993,6 +9993,84 @@ def test_scheduled_midtrans_cli_reconciles_only_stale_attempts(app, monkeypatch)
             object_id=db.session.get(PaymentRecord, stale_id).order_id).count() == 1
 
 
+def test_scheduled_midtrans_duplicate_snapshot_releases_database_transaction(app, monkeypatch):
+    import json
+    from sqlalchemy.orm import Session
+
+    with app.app_context():
+        buyer_company = Company(name="PT Duplicate Snapshot Buyer",
+            province="DKI Jakarta", city="Jakarta", verification_status="verified")
+        supplier_company = Company(name="PT Duplicate Snapshot Supplier",
+            province="DKI Jakarta", city="Jakarta", verification_status="verified")
+        buyer = User(email="duplicate-snapshot@company.test", role="buyer",
+            company=buyer_company)
+        buyer.set_password("correct-horse-battery-staple")
+        db.session.add_all([buyer_company, supplier_company, buyer])
+        db.session.flush()
+        rfq = RFQ(buyer_company_id=buyer_company.id,
+            title="Duplicate Midtrans snapshot", category="Spare Part",
+            description="Ensure duplicate polling releases row locks", quantity=1,
+            unit="pcs", province="DKI Jakarta", city="Jakarta")
+        db.session.add(rfq)
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=175000, lead_time="2 hari",
+            valid_until=date.today() + timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer_company.id, supplier_company_id=supplier_company.id,
+            status="created")
+        db.session.add(order)
+        db.session.flush()
+        payment = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=175000, method="midtrans_snap",
+            transaction_reference="DUPLICATE-SNAPSHOT-PAYMENT",
+            status="submitted", provider_order_id=f"AH-{order.id}-DUPLICATE",
+            provider_mode="sandbox",
+            created_at=datetime.now(timezone.utc) - timedelta(minutes=30))
+        db.session.add(payment)
+        db.session.flush()
+        canonical = {"order_id": payment.provider_order_id,
+            "gross_amount": "175000.00", "currency": "IDR",
+            "status_code": "200", "transaction_status": "pending",
+            "fraud_status": None}
+        semantic_status = {key: canonical.get(key) for key in (
+            "order_id", "gross_amount", "currency", "status_code",
+            "transaction_status", "fraud_status",
+        )}
+        event_key = hashlib.sha256(json.dumps({
+            "payment_id": payment.id, "canonical_status": semantic_status,
+        }, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+        db.session.add(PaymentGatewayEvent(event_key=event_key,
+            payment_id=payment.id, provider_order_id=payment.provider_order_id,
+            provider_status="pending", processing_result="not_paid"))
+        payment_id = payment.id
+        db.session.commit()
+
+    monkeypatch.setattr(app_module.payment_gateway, "fetch_midtrans_status",
+        lambda order_id, config=None: dict(canonical))
+    commit_calls = []
+    original_commit = Session.commit
+
+    def tracked_commit(session):
+        commit_calls.append(True)
+        return original_commit(session)
+
+    monkeypatch.setattr(Session, "commit", tracked_commit)
+    result = app.test_cli_runner().invoke(args=[
+        "reconcile-midtrans", "--older-than-minutes", "10", "--limit", "25"
+    ])
+    assert result.exit_code == 0, result.output
+    assert "duplicate=True" in result.output
+    # The duplicate fast path must end its read/lock transaction immediately;
+    # otherwise the scheduled batch retains locks across later provider calls.
+    assert len(commit_calls) == 1
+    with app.app_context():
+        assert db.session.get(PaymentRecord, payment_id).status == "submitted"
+        assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 1
+
+
 def test_scheduled_midtrans_cli_fails_closed_when_provider_lookup_fails(app, monkeypatch):
     with app.app_context():
         buyer_company = Company(name="PT Reconcile Failure Buyer",
