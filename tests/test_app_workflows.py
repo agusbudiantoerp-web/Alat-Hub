@@ -10023,33 +10023,47 @@ def test_scheduled_midtrans_duplicate_snapshot_releases_database_transaction(app
             status="created")
         db.session.add(order)
         db.session.flush()
-        payment = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+        first = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
             amount=175000, method="midtrans_snap",
             transaction_reference="DUPLICATE-SNAPSHOT-PAYMENT",
-            status="submitted", provider_order_id=f"AH-{order.id}-DUPLICATE",
+            status="submitted", provider_order_id=f"AH-{order.id}-P1",
+            provider_mode="sandbox",
+            created_at=datetime.now(timezone.utc) - timedelta(minutes=31))
+        second = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=175000, method="midtrans_snap",
+            transaction_reference="NEXT-SNAPSHOT-PAYMENT",
+            status="submitted", provider_order_id=f"AH-{order.id}-P2",
             provider_mode="sandbox",
             created_at=datetime.now(timezone.utc) - timedelta(minutes=30))
-        db.session.add(payment)
+        db.session.add_all([first, second])
         db.session.flush()
-        canonical = {"order_id": payment.provider_order_id,
+        canonical_first = {"order_id": first.provider_order_id,
             "gross_amount": "175000.00", "currency": "IDR",
             "status_code": "200", "transaction_status": "pending",
             "fraud_status": None}
-        semantic_status = {key: canonical.get(key) for key in (
+        semantic_status = {key: canonical_first.get(key) for key in (
             "order_id", "gross_amount", "currency", "status_code",
             "transaction_status", "fraud_status",
         )}
         event_key = hashlib.sha256(json.dumps({
-            "payment_id": payment.id, "canonical_status": semantic_status,
+            "payment_id": first.id, "canonical_status": semantic_status,
         }, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
         db.session.add(PaymentGatewayEvent(event_key=event_key,
-            payment_id=payment.id, provider_order_id=payment.provider_order_id,
+            payment_id=first.id, provider_order_id=first.provider_order_id,
             provider_status="pending", processing_result="not_paid"))
-        payment_id = payment.id
+        first_id, second_id = first.id, second.id
+        first_provider_id, second_provider_id = first.provider_order_id, second.provider_order_id
         db.session.commit()
 
-    monkeypatch.setattr(app_module.payment_gateway, "fetch_midtrans_status",
-        lambda order_id, config=None: dict(canonical))
+    provider_calls = []
+
+    def fake_status(order_id, config=None):
+        provider_calls.append(order_id)
+        return {"order_id": order_id, "gross_amount": "175000.00",
+            "currency": "IDR", "status_code": "200",
+            "transaction_status": "pending", "fraud_status": None}
+
+    monkeypatch.setattr(app_module.payment_gateway, "fetch_midtrans_status", fake_status)
     commit_calls = []
     original_commit = Session.commit
 
@@ -10063,12 +10077,16 @@ def test_scheduled_midtrans_duplicate_snapshot_releases_database_transaction(app
     ])
     assert result.exit_code == 0, result.output
     assert "duplicate=True" in result.output
-    # The duplicate fast path must end its read/lock transaction immediately;
-    # otherwise the scheduled batch retains locks across later provider calls.
-    assert len(commit_calls) == 1
+    assert "duplicate=False" in result.output
+    assert provider_calls == [first_provider_id, second_provider_id]
+    # The duplicate fast path commits/releases its locks before the next item is
+    # queried and processed in the same scheduled reconciliation batch.
+    assert len(commit_calls) == 2
     with app.app_context():
-        assert db.session.get(PaymentRecord, payment_id).status == "submitted"
-        assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 1
+        assert db.session.get(PaymentRecord, first_id).status == "submitted"
+        assert db.session.get(PaymentRecord, second_id).status == "submitted"
+        assert PaymentGatewayEvent.query.filter_by(payment_id=first_id).count() == 1
+        assert PaymentGatewayEvent.query.filter_by(payment_id=second_id).count() == 1
 
 
 def test_scheduled_midtrans_cli_fails_closed_when_provider_lookup_fails(app, monkeypatch):
