@@ -6136,8 +6136,29 @@ def test_midtrans_webhook_reconciles_settlement_and_is_idempotent(client, app, m
     admin = app.test_client()
     admin.post("/login", data={"email": "admin@alathub.test",
         "password": "admin-password-very-long"})
+    # Exercise the duplicate-paid alert variant for a late settlement. The
+    # note uses sentence case ("Dana ..."), while legacy queue logic compared
+    # only an all-uppercase prefix and silently omitted the cancelled-order
+    # warning on this branch.
+    with app.app_context():
+        late_payment = db.session.get(PaymentRecord, payment_id)
+        late_payment.admin_note = (
+            "Dana Midtrans terkonfirmasi sebagai penerimaan kedua setelah order dibatalkan. "
+            "Order tetap dibatalkan; admin wajib meninjau kedua penerimaan dan memproses rekonsiliasi/refund."
+        )
+        db.session.add(PaymentGatewayEvent(
+            event_key="test-duplicate-late-cancelled-receipt",
+            payment_id=payment_id,
+            provider_order_id=provider_order_id,
+            provider_status="settlement",
+            processing_result="duplicate_paid_receipt",
+        ))
+        db.session.commit()
+
     reconciliation = admin.get("/admin/payments?status=verified")
     assert reconciliation.status_code == 200
+    assert b"PERLU TINDAK LANJ" in reconciliation.data
+    assert b"Order juga sudah dibatalkan; jangan aktifkan kembali pemenuhan order." in reconciliation.data
     assert b"Metode: midtrans_snap" in reconciliation.data
     assert f"Midtrans: mode sandbox".encode() in reconciliation.data
     assert b"Bukti transfer manual tidak berlaku untuk Midtrans" in reconciliation.data
