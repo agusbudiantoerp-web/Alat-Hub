@@ -6255,7 +6255,7 @@ def create_app(test_config=None):
             "supplier_company", "status", "amount_idr", "reference_or_category", "notes",
             "gross_paid_idr", "refunded_idr", "net_retained_idr", "effective_payment_status",
             "provider_mode", "provider_order_id", "invoice_total_idr",
-            "verified_gross_received_idr", "verified_refunded_idr",
+            "verified_gross_received_idr", "verified_refunded_idr", "verified_refund_overrun_idr",
             "verified_net_retained_idr", "pending_payment_idr", "outstanding_balance_idr",
             "overpayment_idr", "commission_basis_idr", "commission_rate_bps",
             "commission_amount_idr", "commission_status", "commission_payment_reference",
@@ -6306,15 +6306,23 @@ def create_app(test_config=None):
                 "", "", "", "", "", "", ""])
             verified_gross = Decimal("0.00")
             verified_refunded = Decimal("0.00")
+            verified_refund_overrun = Decimal("0.00")
+            verified_net = Decimal("0.00")
             pending_amount = Decimal("0.00")
             for payment_row in payments_by_order.get(order.id, []):
                 if payment_row.status == "verified":
-                    verified_gross += Decimal(str(payment_row.amount))
-                    verified_refunded += Decimal(str(settlement_refunds.get(
+                    refunded_for_receipt = Decimal(str(settlement_refunds.get(
                         payment_row.id, Decimal("0.00"))))
+                    receipt_state = summarize_payment_state(
+                        payment_row.amount, refunded_for_receipt, payment_row.status
+                    )
+                    verified_gross += receipt_state["gross"]
+                    verified_refunded += receipt_state["refunded"]
+                    verified_net += receipt_state["net"]
+                    if receipt_state["refund_overrun"]:
+                        verified_refund_overrun += refunded_for_receipt - receipt_state["gross"]
                 elif payment_row.status == "submitted":
                     pending_amount += Decimal(str(payment_row.amount))
-            verified_net = verified_gross - verified_refunded
             invoice_total = Decimal(str(invoice.total_amount)) if invoice else None
             outstanding = invoice_total - verified_net if invoice_total is not None else ""
             overpayment = max(Decimal("0.00"), verified_net - invoice_total) if invoice_total is not None else ""
