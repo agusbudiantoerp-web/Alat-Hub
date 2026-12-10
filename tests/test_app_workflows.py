@@ -9689,9 +9689,11 @@ def test_admin_operational_report_adds_order_level_settlement_reconciliation(cli
         db.session.add_all([invoice, first, second, pending])
         db.session.flush()
         db.session.add_all([
+            # Simulate a legacy/imported refund overrun: receipt-level net
+            # must floor at zero and the excess must remain visible separately.
             PaymentRefund(payment_id=first.id, recorded_by_user_id=admin_user.id,
-                amount=100000, transaction_reference="SETTLE-REFUND-1",
-                admin_note="Refund pertama sudah ditransfer"),
+                amount=700000, transaction_reference="SETTLE-REFUND-1",
+                admin_note="Refund historis melebihi nilai receipt"),
             PaymentRefund(payment_id=second.id, recorded_by_user_id=admin_user.id,
                 amount=100000, transaction_reference="SETTLE-REFUND-2",
                 admin_note="Refund kedua sudah ditransfer"),
@@ -9713,12 +9715,13 @@ def test_admin_operational_report_adds_order_level_settlement_reconciliation(cli
 
     assert settlement["invoice_total_idr"] == "1000000.00"
     assert settlement["verified_gross_received_idr"] == "1300000.00"
-    assert settlement["verified_refunded_idr"] == "200000.00"
-    assert settlement["verified_net_retained_idr"] == "1100000.00"
+    assert settlement["verified_refunded_idr"] == "800000.00"
+    assert settlement["verified_refund_overrun_idr"] == "100000.00"
+    assert settlement["verified_net_retained_idr"] == "600000.00"
     assert settlement["pending_payment_idr"] == "150000.00"
-    assert settlement["outstanding_balance_idr"] == "-100000.00"
-    assert settlement["overpayment_idr"] == "100000.00"
-    assert len(settlement) == 30
+    assert settlement["outstanding_balance_idr"] == "400000.00"
+    assert settlement["overpayment_idr"] == "0.00"
+    assert len(settlement) == 31
     assert settlement["outstanding_balance_idr"].replace(".", "", 1).lstrip("-").isdigit()
     assert settlement["commission_basis_idr"] == "800000.00"
     assert settlement["commission_rate_bps"] == "250"
