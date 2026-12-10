@@ -966,6 +966,11 @@ def test_duplicate_verified_receipts_block_order_start_and_completion(client, ap
             order_ids.append(order.id)
         db.session.commit()
 
+    # Use the platform admin so these assertions reach the payment gate
+    # rather than being rejected earlier by the supplier-only start rule.
+    client.post("/login", data={
+        "email": "admin@alathub.test", "password": "admin-password-very-long"
+    })
     for order_id, target, expected_status in (
         (order_ids[0], "in_progress", "supplier_confirmed"),
         (order_ids[1], "completed", "in_progress"),
@@ -977,6 +982,35 @@ def test_duplicate_verified_receipts_block_order_start_and_completion(client, ap
         assert b"lebih dari satu pembayaran terverifikasi" in response.data.lower()
         with app.app_context():
             assert db.session.get(Order, order_id).status == expected_status
+
+    # A full, bank-confirmed refund of the duplicate receipt resolves the
+    # excess retained payment. The historical receipt stays verified, but
+    # it must no longer block the order when exactly one paid balance remains.
+    with app.app_context():
+        admin = User.query.filter_by(email="admin@alathub.test").one()
+        for index, order_id in enumerate(order_ids, start=1):
+            duplicate = PaymentRecord.query.filter_by(order_id=order_id).order_by(
+                PaymentRecord.id.desc()
+            ).first()
+            db.session.add(PaymentRefund(
+                payment_id=duplicate.id,
+                recorded_by_user_id=admin.id,
+                amount=duplicate.amount,
+                transaction_reference=f"DUPLICATE-REFUND-RESOLVED-{index}",
+                admin_note="Full refund of duplicate Midtrans receipt confirmed in bank",
+            ))
+        db.session.commit()
+
+    for order_id, target, final_status in (
+        (order_ids[0], "in_progress", "in_progress"),
+        (order_ids[1], "completed", "completed"),
+    ):
+        response = client.post(f"/orders/{order_id}/status", data={
+            "status": target, "reason": "Duplicate receipt fully refunded and reconciled"
+        })
+        assert response.status_code == 302
+        with app.app_context():
+            assert db.session.get(Order, order_id).status == final_status
 
 
 def test_order_cannot_be_completed_while_dispute_is_open_or_under_review(client, app):
