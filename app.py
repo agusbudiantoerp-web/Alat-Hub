@@ -5626,18 +5626,41 @@ def create_app(test_config=None):
                     if delivery.status != "delivered" or receipt is None or receipt.receipt_status != "accepted":
                         abort(409, description="Order dengan pengiriman fisik hanya dapat diselesaikan setelah seluruh pengiriman tiba dan hasil penerimaan buyer berstatus diterima.")
         if target in ("in_progress", "completed"):
-            verified_payment_count = PaymentRecord.query.filter_by(
+            verified_payments = PaymentRecord.query.filter_by(
                 order_id=order.id, status="verified"
-            ).count()
-            if verified_payment_count == 0:
-                abort(409, description="Pelaksanaan dan penyelesaian order memerlukan pembayaran terverifikasi admin terlebih dahulu. Hak admin tidak menggantikan verifikasi dana.")
-            if verified_payment_count > 1:
-                abort(409, description="Order diblokir karena terdapat lebih dari satu pembayaran terverifikasi. Admin wajib menyelesaikan rekonsiliasi pembayaran ganda dan refund sebelum order dapat dilanjutkan.")
+            ).order_by(PaymentRecord.id.asc()).all()
+            active_verified_payment_count = 0
+            for verified_payment in verified_payments:
+                refunded_total = db.session.query(
+                    func.coalesce(func.sum(PaymentRefund.amount), 0)
+                ).filter_by(payment_id=verified_payment.id).scalar()
+                # A provider-confirmed receipt remains historically verified,
+                # but a fully refunded duplicate is no longer retained cash.
+                # Only receipts with a positive unreversed balance count toward
+                # the one-payment order gate.
+                if Decimal(str(refunded_total)) < Decimal(str(verified_payment.amount)):
+                    active_verified_payment_count += 1
+            if active_verified_payment_count == 0:
+                abort(409, description="Pelaksanaan dan penyelesaian order memerlukan satu pembayaran terverifikasi dengan saldo dana yang belum direfund. Hak admin tidak menggantikan verifikasi dana.")
+            if active_verified_payment_count > 1:
+                abort(409, description="Order diblokir karena terdapat lebih dari satu pembayaran terverifikasi dengan saldo dana yang belum direfund. Admin wajib menyelesaikan rekonsiliasi pembayaran ganda dan refund penuh atas penerimaan berlebih sebelum order dapat dilanjutkan.")
             any_refund = PaymentRefund.query.join(PaymentRecord).filter(
                 PaymentRecord.order_id == order.id
             ).first()
             if any_refund is not None:
-                abort(409, description="Order tidak dapat dilanjutkan setelah refund mulai dicatat. Admin harus menyelesaikan penanganan sengketa dan status pembayaran terlebih dahulu.")
+                # A refund against the sole retained receipt still requires
+                # manual resolution; a fully refunded duplicate receipt does not.
+                refunded_active_receipt = False
+                for verified_payment in verified_payments:
+                    refunded_total = db.session.query(
+                        func.coalesce(func.sum(PaymentRefund.amount), 0)
+                    ).filter_by(payment_id=verified_payment.id).scalar()
+                    if (Decimal(str(refunded_total)) > 0
+                            and Decimal(str(refunded_total)) < Decimal(str(verified_payment.amount))):
+                        refunded_active_receipt = True
+                        break
+                if refunded_active_receipt:
+                    abort(409, description="Order tidak dapat dilanjutkan setelah refund sebagian dicatat pada pembayaran yang masih memiliki saldo. Admin harus menyelesaikan penanganan sengketa dan status pembayaran terlebih dahulu.")
         if target == "cancelled" and order.status == "in_progress" and current_user.role != "admin":
             abort(403, description="Order yang sudah berjalan harus melalui proses sengketa/admin.")
         if target == "cancelled":
