@@ -6336,7 +6336,7 @@ def create_app(test_config=None):
                 elif payment_row.status == "submitted":
                     pending_amount += Decimal(str(payment_row.amount))
             invoice_total = Decimal(str(invoice.total_amount)) if invoice else None
-            outstanding = invoice_total - verified_net if invoice_total is not None else ""
+            outstanding = max(Decimal("0.00"), invoice_total - verified_net) if invoice_total is not None else ""
             overpayment = max(Decimal("0.00"), verified_net - invoice_total) if invoice_total is not None else ""
             commission = commissions_by_order.get(order.id)
             writer.writerow([safe_cell("order_settlement"), order.id,
