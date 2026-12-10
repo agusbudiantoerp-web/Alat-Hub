@@ -9727,8 +9727,27 @@ def test_admin_operational_report_adds_order_level_settlement_reconciliation(cli
                 rate_bps=250, basis_amount=800000, commission_amount=20000,
                 status="due"),
         ])
+        # A separate overpaid order verifies that receivable and excess cash
+        # are reported in separate non-overlapping columns.
+        overpaid_order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer_company.id, supplier_company_id=supplier_company.id,
+            status="completed")
+        db.session.add(overpaid_order)
+        db.session.flush()
+        overpaid_invoice = OrderInvoice(order_id=overpaid_order.id,
+            invoice_number="AH-SETTLEMENT-OVERPAID-TEST",
+            buyer_name=buyer_company.name, supplier_name=supplier_company.name,
+            description=rfq.title, quantity=1, unit="lot", unit_price=800000,
+            tax_amount=150000, delivery_charge=50000, subtotal=800000,
+            total_amount=1000000, currency="IDR")
+        overpaid_payment = PaymentRecord(order_id=overpaid_order.id,
+            submitted_by_user_id=buyer.id, amount=1100000,
+            method="bank_transfer_manual", transaction_reference="SETTLE-OVERPAID-1",
+            status="verified", paid_at=datetime.now(timezone.utc))
+        db.session.add_all([overpaid_invoice, overpaid_payment])
         db.session.commit()
         order_id = order.id
+        overpaid_order_id = overpaid_order.id
 
     admin = app.test_client()
     admin.post("/login", data={"email": "admin@alathub.test",
@@ -9756,6 +9775,13 @@ def test_admin_operational_report_adds_order_level_settlement_reconciliation(cli
     assert settlement["commission_payment_reference"] == ""
     assert settlement["commission_paid_at"] == ""
     assert settlement["commission_waived_at"] == ""
+    overpaid_settlement = next(row for row in rows
+        if row["record_type"] == "order_settlement"
+        and row["order_id"] == str(overpaid_order_id))
+    assert overpaid_settlement["invoice_total_idr"] == "1000000.00"
+    assert overpaid_settlement["verified_net_retained_idr"] == "1100000.00"
+    assert overpaid_settlement["outstanding_balance_idr"] == "0.00"
+    assert overpaid_settlement["overpayment_idr"] == "100000.00"
     # The first receipt predates the selected report window but is still part
     # of the full settlement history for an order created inside that window.
     payment_rows = [row for row in rows if row["record_type"] == "payment"
