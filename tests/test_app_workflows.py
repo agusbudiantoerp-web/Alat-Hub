@@ -935,8 +935,12 @@ def test_duplicate_verified_receipts_block_order_start_and_completion(client, ap
         buyer.company.verification_status = "verified"
         supplier = Company(name="PT Duplicate Receipt Order Gate Supplier",
             province="DKI Jakarta", city="Jakarta", verification_status="verified")
-        db.session.add(supplier)
+        supplier_user = User(email="duplicate-receipt-supplier@company.test",
+            role="supplier", company=supplier)
+        supplier_user.set_password("correct-horse-battery-staple")
+        db.session.add_all([supplier, supplier_user])
         db.session.flush()
+        supplier_user_id = supplier_user.id
         order_ids = []
         for index, initial_status in enumerate(("supplier_confirmed", "in_progress"), start=1):
             rfq = RFQ(buyer_company_id=buyer.company_id,
@@ -1011,6 +1015,28 @@ def test_duplicate_verified_receipts_block_order_start_and_completion(client, ap
         assert response.status_code == 302
         with app.app_context():
             assert db.session.get(Order, order_id).status == final_status
+
+    # The same fully refunded duplicate must also be accepted by the delivery
+    # gate; otherwise the order lifecycle would advance but fulfillment deadlock.
+    with app.app_context():
+        delivery = OrderDelivery(order_id=order_ids[0], carrier="Ekspedisi Demo",
+            tracking_reference="TRACK-DUPLICATE-REFUND",
+            created_by_user_id=supplier_user_id)
+        db.session.add(delivery)
+        db.session.commit()
+        delivery_id = delivery.id
+    supplier_client = app.test_client()
+    supplier_client.post("/login", data={
+        "email": "duplicate-receipt-supplier@company.test",
+        "password": "correct-horse-battery-staple"
+    })
+    delivery_response = supplier_client.post(
+        f"/orders/{order_ids[0]}/deliveries/{delivery_id}/status",
+        data={"status": "in_transit", "note": "Duplicate receipt fully refunded"}
+    )
+    assert delivery_response.status_code == 302
+    with app.app_context():
+        assert db.session.get(OrderDelivery, delivery_id).status == "in_transit"
 
 
 def test_order_cannot_be_completed_while_dispute_is_open_or_under_review(client, app):
