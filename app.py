@@ -5348,7 +5348,7 @@ def create_app(test_config=None):
         {% if p.method == 'midtrans_snap' %}<p>Midtrans: mode {{ p.provider_mode or 'belum tercatat' }} · ID transaksi {{ p.provider_order_id or 'belum tersedia' }}</p>{% endif %}
         {% if payment_alerts.get(p.id) == 'duplicate_paid_receipt' %}
         <p class="alert"><strong>PERLU TINDAK LANJ:</strong> Kemungkinan pembayaran ganda. Periksa penerimaan lain pada order ini dan proses refund bila diperlukan.
-        {% if p.admin_note and p.admin_note.startswith('DANA DITERIMA SETELAH ORDER DIBATALKAN') %} Order juga sudah dibatalkan; jangan aktifkan kembali pemenuhan order.{% endif %}</p>
+        {% if p.admin_note and p.admin_note.upper().startswith('DANA MIDTRANS TERKONFIRMASI SETELAH ORDER DIBATALKAN') or (p.admin_note and p.admin_note.upper().startswith('DANA DITERIMA SETELAH ORDER DIBATALKAN')) %} Order juga sudah dibatalkan; jangan aktifkan kembali pemenuhan order.{% endif %}</p>
         <p>Pembayaran terverifikasi lain pada order ini:
         {% for sibling in duplicate_siblings.get(p.order_id, []) %}{% if sibling.id != p.id %}
         <a href="/orders/{{ p.order_id }}">Pembayaran #{{ sibling.id }} (Rp {{ sibling.amount }})</a>{% endif %}{% endfor %}</p>
