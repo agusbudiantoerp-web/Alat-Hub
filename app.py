@@ -4198,15 +4198,27 @@ def create_app(test_config=None):
         if transitions.get(delivery.status) != requested:
             abort(409, description="Perubahan status pengiriman tidak valid.")
         if requested in ("in_transit", "delivered"):
-            verified_payment = PaymentRecord.query.filter_by(
-                order_id=order.id, status="verified").first()
-            if verified_payment is None:
-                abort(409, description="Pengiriman tidak dapat diberangkatkan atau ditandai tiba sebelum pembayaran order diverifikasi admin.")
-            any_refund = PaymentRefund.query.join(PaymentRecord).filter(
-                PaymentRecord.order_id == order.id
-            ).first()
-            if any_refund is not None:
-                abort(409, description="Pengiriman tidak dapat dilanjutkan setelah refund mulai dicatat. Admin harus menyelesaikan status pembayaran dan sengketa terlebih dahulu.")
+            verified_payments = PaymentRecord.query.filter_by(
+                order_id=order.id, status="verified"
+            ).order_by(PaymentRecord.id.asc()).all()
+            active_verified_payments = []
+            partial_refund_on_active_receipt = False
+            for verified_payment in verified_payments:
+                refunded_total = db.session.query(
+                    func.coalesce(func.sum(PaymentRefund.amount), 0)
+                ).filter_by(payment_id=verified_payment.id).scalar()
+                refunded_total = Decimal(str(refunded_total))
+                payment_total = Decimal(str(verified_payment.amount))
+                if refunded_total < payment_total:
+                    active_verified_payments.append(verified_payment)
+                    if refunded_total > 0:
+                        partial_refund_on_active_receipt = True
+            if not active_verified_payments:
+                abort(409, description="Pengiriman memerlukan satu pembayaran terverifikasi dengan saldo dana yang belum direfund.")
+            if len(active_verified_payments) > 1:
+                abort(409, description="Pengiriman diblokir karena masih ada lebih dari satu penerimaan terverifikasi dengan saldo dana. Admin harus menyelesaikan rekonsiliasi pembayaran ganda.")
+            if partial_refund_on_active_receipt:
+                abort(409, description="Pengiriman tidak dapat dilanjutkan setelah refund sebagian dicatat pada pembayaran yang masih memiliki saldo. Admin harus menyelesaikan penanganan sengketa dan status pembayaran terlebih dahulu.")
         note = request.form.get("note", "").strip()
         try:
             note = bounded_platform_text(note, "Catatan pengiriman", 1000) if note else ""
