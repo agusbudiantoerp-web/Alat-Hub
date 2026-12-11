@@ -10889,6 +10889,22 @@ def test_buyer_rental_booking_history_is_paginated_and_tenant_scoped(client, app
     assert b"history-page-02" not in second.data
     assert b"page=1" in second.data
 
+    # Supplier-side booking management has the same bounded pagination.
+    client.post("/logout")
+    client.post("/login", data={"email": "rental-history-supplier@company.test",
+        "password": "correct-horse-battery-staple"})
+    supplier_first = client.get("/supplier/rentals")
+    assert supplier_first.status_code == 200
+    assert b"27 booking" in supplier_first.data
+    assert b"Halaman 1 dari 2" in supplier_first.data
+    assert b"history-page-26" in supplier_first.data
+    assert b"history-page-01" not in supplier_first.data
+    supplier_second = client.get("/supplier/rentals?page=2")
+    assert supplier_second.status_code == 200
+    assert b"Halaman 2 dari 2" in supplier_second.data
+    assert b"history-page-01" in supplier_second.data
+    assert b"history-page-00" in supplier_second.data
+
     # A different buyer must never see another tenant's booking history.
     register(client, "buyer", "rental-history-other@company.test",
         "PT Other Rental History Buyer")
