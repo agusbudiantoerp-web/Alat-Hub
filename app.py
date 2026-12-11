@@ -5891,6 +5891,8 @@ def create_app(test_config=None):
                 id=order.supplier_company_id, verification_status="verified"
             ).first() is None:
                 abort(404)
+            # Match the document upload permission set for both parties.
+            require_company_role("owner", "admin", "procurement", "finance", "staff")
         # Scope the document lookup to the already-authorized parent order;
         # unrelated document IDs are indistinguishable from missing documents.
         doc = OrderDocument.query.filter_by(id=document_id, order_id=order.id).first_or_404()
