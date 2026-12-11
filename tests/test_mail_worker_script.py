@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKER = ROOT / "scripts" / "mail_worker.sh"
 
 
-def _start_worker(tmp_path, flask_exit):
+def _start_worker(tmp_path, flask_exit, interval="30"):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     flask = bin_dir / "flask"
@@ -20,7 +20,7 @@ def _start_worker(tmp_path, flask_exit):
     env = os.environ.copy()
     env["PATH"] = str(bin_dir) + os.pathsep + env.get("PATH", "")
     env["WORKER_HEARTBEAT_FILE"] = str(heartbeat)
-    env["WORKER_INTERVAL_SECONDS"] = "30"
+    env["WORKER_INTERVAL_SECONDS"] = interval
     env.pop("SMTP_HOST", None)
     env.pop("SMTP_FROM", None)
     env.pop("MIDTRANS_SERVER_KEY", None)
@@ -72,6 +72,17 @@ def _wait_for(path, timeout=5):
         time.sleep(0.05)
     return path.exists()
 
+
+
+def test_worker_replaces_invalid_poll_interval_with_safe_default(tmp_path):
+    process, heartbeat, log, output = _start_worker(tmp_path, 0, interval="not-a-number")
+    try:
+        assert _wait_for(heartbeat), log.read_text()
+        assert "invalid WORKER_INTERVAL_SECONDS; using 60" in log.read_text()
+    finally:
+        process.terminate()
+        process.wait(timeout=5)
+        output.close()
 
 def test_worker_updates_heartbeat_after_successful_cycle(tmp_path):
     process, heartbeat, log, output = _start_worker(tmp_path, 0)
