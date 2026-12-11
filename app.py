@@ -2134,9 +2134,17 @@ def create_app(test_config=None):
     @login_required
     def notifications():
         require_active_company_membership()
-        records = Notification.query.filter_by(
-            recipient_user_id=current_user.id
-        ).order_by(Notification.created_at.desc()).limit(100).all()
+        query = Notification.query.filter_by(recipient_user_id=current_user.id)
+        try:
+            page_number = max(1, int(request.args.get("page", "1")))
+        except (TypeError, ValueError):
+            page_number = 1
+        page_size = 25
+        total_notifications = query.count()
+        total_pages = max(1, (total_notifications + page_size - 1) // page_size)
+        page_number = min(page_number, total_pages)
+        records = (query.order_by(Notification.created_at.desc(), Notification.id.desc())
+            .offset((page_number - 1) * page_size).limit(page_size).all())
         # Re-validate persisted rows at the display boundary as well as when
         # creating them. This protects users from legacy or manually inserted
         # unsafe target URLs that predate the current payload validator.
@@ -2160,8 +2168,14 @@ def create_app(test_config=None):
         <p>{{ n.body }}</p><small>{{ n.created_at }}</small>
         <a href="{{ n.target_url }}">Buka detail</a>
         {% if not n.is_read %}<form method="post" action="/notifications/{{ n.id }}/read"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Tandai dibaca</button></form>{% endif %}
-        </article>{% else %}<p>Belum ada notifikasi.</p>{% endfor %}</div>
-        """, items=items)
+        </article>{% else %}<p>Belum ada notifikasi.</p>{% endfor %}
+        <p>{{ total_notifications }} notifikasi · Halaman {{ page_number }} dari {{ total_pages }}.</p>
+        {% if total_pages > 1 %}<nav aria-label="Navigasi notifikasi">
+        {% if page_number > 1 %}<a class="btn secondary" href="{{ url_for('notifications', page=page_number - 1) }}">Sebelumnya</a>{% endif %}
+        {% if page_number < total_pages %}<a class="btn" href="{{ url_for('notifications', page=page_number + 1) }}">Berikutnya</a>{% endif %}
+        </nav>{% endif %}</div>
+        """, items=items, total_notifications=total_notifications,
+            page_number=page_number, total_pages=total_pages)
 
     @app.post("/notifications/read-all")
     @login_required
