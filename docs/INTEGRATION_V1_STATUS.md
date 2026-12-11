@@ -462,3 +462,10 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - All three jobs in both runs again have no step records (`steps: null`). GitHub workflow definition remains `active`; workflow configuration is not disabled.
 - GitHub's job-log download endpoint returned BlobNotFound for all jobs in the earlier retry, consistent with no runner-produced logs being available. There is still no evidence that checkout, migrations, or tests started.
 - Do not modify application assertions, skip gates, or weaken the workflow to make these checks appear green. The blocker requires GitHub Actions runner/service investigation or a successful rerun with actual step logs.
+
+### Latest exact-head Actions retry — 11 December 2026
+- Integration head `4990f72b55434b65a1360b80ad50dcec69292ce0` triggered push run `48747322485` and PR run `48747329693`; both completed as failures before any job step was created.
+- Retried the failed jobs on push run `48747322485` (attempt 2). All three jobs (runner preflight, Python 3.11, Python 3.12) again completed with failure, `runner_id: 0`, blank runner names, and empty step lists. The retry does not provide a checkout, migration, schema, compile, or pytest result.
+- The failure reproduces on the runner-only preflight job as well as both database test jobs. This is evidence of an Actions job/runner startup failure, not an application test failure or pass. No CI assertions, test coverage, or merge gates were weakened.
+- Source review in this batch rechecked the Midtrans checkout path (order lock, persisted deterministic payment ID before provider I/O, idempotent retry, active-attempt uniqueness), signed webhook plus canonical provider inquiry, shared locked status transition, and refund ledger controls. This remains a source review; no live Midtrans Sandbox transaction or application test suite was executed in this batch.
+- PR #48 remains draft/unmerged; `main` remains unchanged. Do not promote or deploy until GitHub Actions executes and passes the migration/schema and SQLite/PostgreSQL suites, then complete buyer/supplier/admin E2E and Midtrans Sandbox acceptance.
