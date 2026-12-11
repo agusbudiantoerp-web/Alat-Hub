@@ -62,7 +62,7 @@ docker compose --env-file .env -f docker-compose.hostinger.yml up -d --build
 docker compose --env-file .env -f docker-compose.hostinger.yml ps
 ```
 
-Jangan melakukan pull/deploy commit yang belum lolos quality gate. Pantau `docker compose ... logs` untuk web, Caddy, dan mail-worker; pastikan healthcheck web sehat dan URL publik menggunakan HTTPS. Worker mail dan reservasi stok berjalan di service `mail-worker`; SMTP yang belum dikonfigurasi berarti email tetap tidak terkirim dan harus dipantau sebagai antrean tertunda.
+Jangan melakukan pull/deploy commit yang belum lolos quality gate. Pantau `docker compose ... logs` untuk web, Caddy, dan mail-worker; pastikan healthcheck web sehat dan URL publik menggunakan HTTPS. Worker mail dan reservasi stok berjalan di service `mail-worker` pada jaringan backend privat. Worker menunggu migrasi selesai serta PostgreSQL dan Redis sehat, tetapi tidak bergantung pada web process dan tidak terhubung ke jaringan edge publik; kegagalan web tidak menghentikan job background. SMTP yang belum dikonfigurasi berarti email tetap tidak terkirim dan harus dipantau sebagai antrean tertunda.
 
 Backup database harian harus dienkripsi dan dikirim langsung ke mesin/lokasi backup **di luar VPS**. Jangan menganggap file yang hanya berada di folder VPS sebagai backup yang memadai. Contoh berikut dijalankan dari mesin backup/operator (bukan dari VPS); siapkan SSH key terbatas, instal `age`, dan verifikasi recipient public key terlebih dahulu:
 
