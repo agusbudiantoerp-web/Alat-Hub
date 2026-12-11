@@ -10541,3 +10541,55 @@ def test_supplier_listing_rejects_invalid_or_fractional_idr_price(
     assert expected_message.encode() in response.data
     with app.app_context():
         assert Listing.query.filter_by(title="Listing dengan harga tidak valid").count() == 0
+
+
+@pytest.mark.parametrize(("fractional_field", "fractional_value", "other_amounts"), [
+    ("item_price_1", "100.50", {"tax_amount": "0", "delivery_charge": "0"}),
+    ("tax_amount", "0.50", {"item_price_1": "100", "delivery_charge": "0.50"}),
+    ("delivery_charge", "0.50", {"item_price_1": "100", "tax_amount": "0.50"}),
+])
+def test_rfq_quote_rejects_fractional_component_even_when_invoice_total_is_whole(
+    client, app, fractional_field, fractional_value, other_amounts
+):
+    register(client, "supplier", "rfq-fractional-idr@company.test", "PT RFQ Fractional IDR")
+    with app.app_context():
+        supplier = User.query.filter_by(email="rfq-fractional-idr@company.test").one()
+        supplier.company.verification_status = "verified"
+        supplier_company_id = supplier.company_id
+        buyer_company = Company(name="PT RFQ Fractional Buyer",
+            province="Kalimantan Timur", city="Balikpapan", verification_status="verified")
+        db.session.add(buyer_company)
+        db.session.flush()
+        listing = Listing(company_id=supplier_company_id, listing_type="part",
+            title="Filter untuk RFQ fractional", category="Sparepart",
+            description="Listing untuk pengujian nominal rupiah",
+            province="Kalimantan Timur", city="Balikpapan", status="published")
+        rfq = RFQ(buyer_company_id=buyer_company.id, title="RFQ harga rupiah bulat",
+            category="Sparepart", description="Pengujian setiap komponen harga",
+            quantity=2, unit="pcs", province="Kalimantan Timur", city="Balikpapan")
+        db.session.add_all([listing, rfq])
+        db.session.flush()
+        db.session.add(RFQItem(rfq_id=rfq.id, position=1,
+            description="Filter hydraulic", quantity=2, unit="pcs"))
+        rfq_id = rfq.id
+        db.session.commit()
+
+    supplier_client = app.test_client()
+    login = supplier_client.post("/login", data={
+        "email": "rfq-fractional-idr@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    assert login.status_code == 302
+    form = {
+        "item_price_1": "100", "tax_amount": "0", "delivery_charge": "0",
+        "lead_time": "3 hari",
+        "valid_until": (date.today() + timedelta(days=7)).isoformat(),
+        "warranty_terms": "Garansi 30 hari",
+    }
+    form.update(other_amounts)
+    form[fractional_field] = fractional_value
+    response = supplier_client.post(f"/supplier/rfq/{rfq_id}", data=form)
+    assert response.status_code == 200
+    assert b"Total penawaran IDR harus berupa rupiah bulat" in response.data
+    with app.app_context():
+        assert Quote.query.filter_by(rfq_id=rfq_id).count() == 0
