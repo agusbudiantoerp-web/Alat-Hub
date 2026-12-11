@@ -542,3 +542,7 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Added parameterized gateway tests proving a signed webhook's optional `fraud_status` must match the canonical Get Status response when supplied.
 - The cases cover matching accepted/denied states and mismatched challenge/accepted states. This protects the existing fail-closed comparison used before the canonical status transition.
 - Runtime test execution is still pending a functioning GitHub Actions runner; this commit does not claim the new tests passed.
+
+### Midtrans notification amount fail-closed coverage — 11 December 2026
+- Added parameterized cases proving the webhook/canonical status comparison rejects non-finite gross amounts (NaN, positive infinity, and negative infinity) on either side.
+- This locks in the existing Decimal finite-value guard against malformed provider payloads; no runtime pass is claimed until CI can execute.
