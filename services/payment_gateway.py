@@ -37,7 +37,7 @@ def _open_provider_request(request, *, timeout):
 
 
 def _settings(config=None):
-    config = config or os.environ
+    config = os.environ if config is None else config
     server_key = (config.get("MIDTRANS_SERVER_KEY") or "").strip()
     mode = (config.get("MIDTRANS_MODE") or "sandbox").strip().lower()
     if not server_key:
@@ -120,7 +120,7 @@ def verify_midtrans_notification(notification: dict, *, server_key: str | None =
     """Verify Midtrans SHA512 signature; caller must separately query/reconcile status."""
     if not isinstance(notification, dict):
         return False
-    key = (server_key or (config or os.environ).get("MIDTRANS_SERVER_KEY") or "").strip()
+    key = (server_key or (os.environ if config is None else config).get("MIDTRANS_SERVER_KEY") or "").strip()
     fields = [notification.get(name) for name in ("order_id", "status_code", "gross_amount", "signature_key")]
     if not key or any(not isinstance(value, str) or not value for value in fields):
         return False
