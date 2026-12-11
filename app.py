@@ -6710,7 +6710,15 @@ def create_app(test_config=None):
         {% if listing_pages > 1 %}<nav aria-label="Navigasi halaman listing">
         {% if listing_page > 1 %}<a class="btn secondary" href="{{ url_for('admin_dashboard', q=search_text, company_status=company_status, listing_status=listing_status, company_page=company_page, listing_page=listing_page - 1) }}">Sebelumnya</a>{% endif %}
         {% if listing_page < listing_pages %}<a class="btn" href="{{ url_for('admin_dashboard', q=search_text, company_status=company_status, listing_status=listing_status, company_page=company_page, listing_page=listing_page + 1) }}">Berikutnya</a>{% endif %}
-        </nav>{% endif %}{% for x in listings %}<article class="item">{{ x.title }} — {{ x.status }} · {{ x.city }}, {{ x.province }}
+        </nav>{% endif %}{% for x in listings %}<article class="item">
+        <h3>{{ x.title }} — {{ x.status }}</h3>
+        <p><b>Supplier:</b> {{ x.company.name }} · {{ x.city }}, {{ x.province }}</p>
+        <p><b>Jenis / kategori:</b> {{ x.listing_type }} · {{ x.category }}</p>
+        <p><b>Brand / model / kapasitas:</b> {{ x.brand or '—' }} · {{ x.model or '—' }} · {{ x.capacity or '—' }}</p>
+        <p><b>Kondisi:</b> {{ x.condition or '—' }} · <b>Stok/unit:</b> {{ x.stock_qty }}</p>
+        <p><b>Harga indikatif:</b> {% if x.price_amount is not none %}Rp {{ '{:,.0f}'.format(x.price_amount).replace(',', '.') }}{% if x.price_unit %} / {{ x.price_unit }}{% endif %}{% else %}Belum dicantumkan{% endif %}</p>
+        <p><b>Deskripsi:</b> {{ x.description or 'Tidak ada deskripsi.' }}</p>
+        {% if x.photos %}<div class="grid">{% for photo in x.photos %}<a href="{{ url_for('view_listing_photo', photo_id=photo.id) }}"><img src="{{ url_for('view_listing_photo', photo_id=photo.id) }}" alt="Foto {{ x.title }} {{ loop.index }}" loading="lazy" style="width:100%;max-height:180px;object-fit:contain;border-radius:8px"></a>{% endfor %}</div>{% else %}<p class="muted">Belum ada foto listing.</p>{% endif %}
         {% if x.status == 'pending_review' %}<form method="post" action="/admin/listing/{{ x.id }}/publish"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Setujui</button></form>
         <form method="post" action="/admin/listing/{{ x.id }}/reject"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input name="reason" maxlength="400" placeholder="Alasan penolakan" required><button>Tolak listing</button></form>{% endif %}</article>{% else %}<p>Tidak ada listing yang cocok dengan filter.</p>{% endfor %}
         <h2>Kendala / Sengketa (maksimal 100 terbaru)</h2>{% for d in disputes %}<article class="item"><b>Order #{{ d.order_id }}</b> · {{ d.category }} · {{ d.status }}<p>{{ d.description }}</p>
