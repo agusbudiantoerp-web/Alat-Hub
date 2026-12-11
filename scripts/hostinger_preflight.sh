@@ -6,6 +6,12 @@ test -f deploy/Caddyfile || { echo "ERROR: deploy/Caddyfile missing"; exit 1; }
 for key in SECRET_KEY ALATHUB_DOMAIN PUBLIC_BASE_URL ACME_EMAIL POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD DATABASE_URL REDIS_PASSWORD OBJECT_STORAGE_BUCKET OBJECT_STORAGE_ACCESS_KEY OBJECT_STORAGE_SECRET_KEY SMTP_HOST SMTP_FROM SMTP_PORT; do
   grep -Eq "^[[:space:]]*$key=.+[^[:space:]]" .env || { echo "ERROR: $key missing/empty; configure SMTP because transactional email delivery is a V1 production requirement"; exit 1; }
 done
+public_base_url=$(sed -n 's/^[[:space:]]*PUBLIC_BASE_URL=//p' .env | tail -n 1)
+alathub_domain=$(sed -n 's/^[[:space:]]*ALATHUB_DOMAIN=//p' .env | tail -n 1)
+case "$public_base_url" in
+  "https://$alathub_domain"|"https://$alathub_domain/"*) ;;
+  *) echo "ERROR: PUBLIC_BASE_URL must use HTTPS and match ALATHUB_DOMAIN"; exit 1 ;;
+esac
 smtp_port=$(sed -n 's/^[[:space:]]*SMTP_PORT=//p' .env | tail -n 1)
 case "$smtp_port" in
   *[!0-9]*|"") echo "ERROR: SMTP_PORT must be an integer from 1 to 65535"; exit 1 ;;
