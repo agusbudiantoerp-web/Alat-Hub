@@ -579,3 +579,10 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Commit `e21363a` applies the same role allowlist to private listing-photo reads. Public photos on published listings remain publicly accessible; admin access is unchanged.
 - Commit `fe8cd77` extends the private-photo regression test to prove a finance-only member receives HTTP 403 while an authorized supplier member can view the photo.
 - Runtime execution remains unverified pending executable exact-head CI. Keep PR #48 draft/unmerged and `main` unchanged until migrations and full test suites execute and pass.
+
+
+### Private order-document role authorization — 11 December 2026
+- Source audit found the order-document download route checked tenant membership and supplier verification but did not apply the company-role allowlist already enforced for uploads (`owner/admin/procurement/finance/staff`). An active member with an unapproved role could read documents without upload permission.
+- Commit `c9d6a0c` applies the same allowlist to non-admin downloads for both buyer and supplier participants; admin access and existing tenant/supplier-verification checks remain unchanged.
+- Commit `d7311cc` adds regression coverage that an active `observer` membership is denied HTTP 403.
+- Runtime execution remains unverified pending exact-head CI. Keep PR #48 draft/unmerged and `main` unchanged until migration and full test jobs execute and pass.
