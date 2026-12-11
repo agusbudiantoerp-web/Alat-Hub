@@ -1127,7 +1127,7 @@ def create_app(test_config=None):
     if app.config.get("FLASK_ENV") == "production" and not app.config.get("TESTING"):
         database_uri = (app.config.get("SQLALCHEMY_DATABASE_URI") or "").lower()
         if not database_uri.startswith(("postgresql://", "postgresql+", "postgres://")):
-            raise RuntimeError("Production wajib memakai PostgreSQL terkelola; SQLite tidak didukung untuk deployment multi-worker.")
+            raise RuntimeError("Production wajib memakai PostgreSQL; SQLite tidak didukung untuk deployment multi-worker.")
         endpoint = (app.config.get("OBJECT_STORAGE_ENDPOINT_URL") or "").strip()
         if endpoint and not endpoint.lower().startswith("https://"):
             raise RuntimeError("Endpoint object storage production wajib menggunakan HTTPS.")
