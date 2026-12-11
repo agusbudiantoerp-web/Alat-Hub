@@ -4130,6 +4130,9 @@ def create_app(test_config=None):
                 id=order.supplier_company_id, verification_status="verified"
             ).first() is None:
                 abort(404)
+            # Delivery evidence follows the upload policy: operational files
+            # are limited to owner/admin/procurement/staff, not finance-only.
+            require_company_role("owner", "admin", "procurement", "staff")
         try:
             raw = read_private_file(evidence.storage_name, app.config)
         except FileNotFoundError:
