@@ -552,3 +552,9 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Tightened webhook/canonical comparison so that when either payload includes a fraud decision, both must include the same non-empty decision. A missing or empty webhook field can no longer bypass comparison against a canonical fraud state (and vice versa).
 - Added regression cases for missing and empty fraud-status values alongside matching/mismatching decisions.
 - This is source-level hardening; CI runner startup remains blocked and no test pass is claimed.
+
+### Rental pricing form precision alignment — 11 December 2026
+- The supplier rental confirmation form still advertised fractional increments (0.01) for the daily/period rate, mobilization, demobilization, and overtime fields, while the server correctly rejects fractional-rupiah amounts.
+- Updated all four browser input increments to whole rupiah (1) and added a regression test that checks the rendered supplier form matches the backend precision rule.
+- Commits: c80d3ca (form), 5340630 (regression test).
+- Runtime test execution remains unverified until GitHub Actions can initialize runners; no test pass is claimed.
