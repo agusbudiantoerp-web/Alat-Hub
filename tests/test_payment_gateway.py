@@ -54,6 +54,11 @@ def test_idr_amount_requires_exact_positive_whole_rupiah():
         with pytest.raises(ValueError):
             rupiah_integer(invalid)
 
+    # Binary floats are rejected even when their current decimal rendering is
+    # integral; money must enter the provider adapter exactly.
+    with pytest.raises(ValueError, match="representasi desimal eksak"):
+        rupiah_integer(1000.0)
+
 
 def test_checkout_uses_server_auth_idempotency_and_validates_provider_url(monkeypatch):
     captured = {}
@@ -117,6 +122,15 @@ def test_checkout_rejects_crlf_in_customer_email_before_network_call(monkeypatch
                 item_name="test", customer_email=email,
                 config={"MIDTRANS_SERVER_KEY": "secret", "MIDTRANS_MODE": "sandbox"},
             )
+
+
+def test_checkout_rejects_boolean_payment_id():
+    with pytest.raises(ValueError, match="ID pembayaran tidak valid"):
+        create_snap_checkout(
+            order_id="123", payment_id=True, amount=1000,
+            item_name="test", customer_email="a@b.test",
+            config={"MIDTRANS_SERVER_KEY": "secret", "MIDTRANS_MODE": "sandbox"},
+        )
 
 
 def test_checkout_rejects_invalid_order_and_missing_provider_secret():
