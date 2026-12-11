@@ -1804,6 +1804,11 @@ def create_app(test_config=None):
                 id=listing.company_id, verification_status="verified"
             ).first() is None:
                 abort(404)
+            # Rental evidence is operationally sensitive. Match the same
+            # company-role allowlist used by the upload route; finance-only
+            # and inactive/observer memberships must not download evidence.
+            require_active_company_membership()
+            require_company_role("owner", "admin", "procurement", "staff")
         try:
             raw = read_private_file(evidence.storage_name, app.config)
         except FileNotFoundError:
