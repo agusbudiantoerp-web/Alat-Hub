@@ -10593,3 +10593,35 @@ def test_rfq_quote_rejects_fractional_component_even_when_invoice_total_is_whole
     assert b"Total penawaran IDR harus berupa rupiah bulat" in response.data
     with app.app_context():
         assert Quote.query.filter_by(rfq_id=rfq_id).count() == 0
+
+
+def test_pending_buyer_company_cannot_award_existing_quote(client, app):
+    register(client, "buyer", "pending-award-buyer@company.test", "PT Pending Award Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="pending-award-buyer@company.test").one()
+        supplier = Company(name="PT Verified Award Supplier",
+            province="Kalimantan Timur", city="Balikpapan", verification_status="verified")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="RFQ buyer pending verification",
+            category="Excavator", description="Buyer must remain verified to award",
+            quantity=1, unit="unit", province="Kalimantan Timur", city="Balikpapan")
+        db.session.add_all([supplier, rfq])
+        db.session.flush()
+        listing = Listing(company_id=supplier.id, listing_type="equipment",
+            title="Excavator verified supplier", category="Excavator",
+            description="Listing aktif supplier terverifikasi",
+            province="Kalimantan Timur", city="Balikpapan", status="published")
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.id,
+            unit_price=1000000, lead_time="3 hari",
+            valid_until=date.today() + timedelta(days=7))
+        db.session.add_all([listing, quote])
+        db.session.commit()
+        quote_id, rfq_id = quote.id, rfq.id
+        buyer.company.verification_status = "pending"
+        db.session.commit()
+
+    response = client.post(f"/buyer/quote/{quote_id}/accept")
+    assert response.status_code == 409
+    with app.app_context():
+        assert Order.query.filter_by(rfq_id=rfq_id).count() == 0
+        assert db.session.get(RFQ, rfq_id).status == "open"
+        assert db.session.get(Quote, quote_id).status == "submitted"
