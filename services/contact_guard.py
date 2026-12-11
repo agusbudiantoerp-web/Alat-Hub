@@ -39,7 +39,7 @@ IDN_DOMAIN_CANDIDATE = re.compile(
 
 PATTERNS = (
     ("email", re.compile(r"(?i)(?<![\w.+-])[\w.+-]{1,64}@[\w-]+(?:\.[\w-]+)+(?![\w.-])")),
-    ("phone", re.compile(r"(?<![A-Za-z0-9])(?:\+?\d[\d .()\-]{7,}\d)(?![A-Za-z0-9])")),
+    ("phone", re.compile(r"(?<![A-Za-z0-9])(?:\+?\d[\d .()/\-]{7,}\d)(?![A-Za-z0-9])")),
     ("external_url", re.compile(r"(?i)\b(?:(?:https?|hxxps?|ftp)\s*:\s*/\s*/|www\.)\S+")),
     ("external_domain", re.compile(
         r"(?i)(?<![@\w-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+"
@@ -77,6 +77,11 @@ def _normalize_for_contact_scan(value: str | None) -> str:
     normalized = normalized.translate(str.maketrans({
         "。": ".", "．": ".", "｡": ".",
     }))
+    # Treat common spoken separators between digits as formatting, not obfuscation.
+    normalized = re.sub(
+        r"(?i)(?<=\d)\s*(?:titik|dot|slash|garis\s+miring|strip|dash)\s*(?=\d)",
+        " ", normalized,
+    )
     def to_ascii_domain(match):
         candidate = match.group(0)
         try:
