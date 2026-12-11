@@ -7389,6 +7389,17 @@ def test_rental_handover_evidence_is_private_scanned_and_tenant_scoped(client, a
     assert private_download.status_code == 200
     assert private_download.headers.get("Cache-Control") == "private, no-store"
     assert private_download.headers.get("X-Content-Type-Options") == "nosniff"
+    # A finance-only company member may view financial records but cannot
+    # download operational handover/return evidence, matching upload policy.
+    with app.app_context():
+        buyer = User.query.filter_by(email="rental-evidence-buyer@company.test").one()
+        buyer.company_role = "finance"
+        db.session.commit()
+    assert client.get(f"/rental-evidence/{evidence_id}").status_code == 403
+    with app.app_context():
+        buyer = User.query.filter_by(email="rental-evidence-buyer@company.test").one()
+        buyer.company_role = "owner"
+        db.session.commit()
     buyer_condition = client.post(f"/rental-bookings/{booking_id}/evidence", data={
         "evidence_type":"condition", "evidence":(BytesIO(b"%PDF-1.7 buyer condition"), "condition.pdf")})
     assert buyer_condition.status_code == 302
