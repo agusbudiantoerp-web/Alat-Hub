@@ -456,3 +456,9 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Commit `26a74cda04e3e233847804bc228ae0e48d6a9c7c` records the coverage. A source review confirms the test uses the existing application/admin fixtures, valid RFQ/quote/order/payment model fields, independent Flask test clients, and the same parent-order lock used by the refund endpoint. This is a static review only; it is not a test execution result.
 - Exact-head push run `48743963120` (attempt 2) and pull-request run `48743968872` both completed as failures. Runner-preflight and Python 3.11/3.12 jobs all report `steps: null`; no checkout, migration, schema check, or pytest step ran. Treat this as a GitHub Actions job/runner initialization blocker, not an application test failure or pass.
 - PR #48 remains draft and unmerged. The integration branch remains 405 commits ahead and 0 behind `main`. Do not merge or deploy until exact-head CI executes and passes the full migration, schema, SQLite, and PostgreSQL validation suite, followed by buyer/supplier/admin E2E acceptance.
+
+### Follow-up exact-head Actions retry — 11 December 2026
+- Documentation-only head `bdce86557760fe98e1dc55f8e821576c8b92a362` automatically triggered push run `48746308472` and PR run `48746317084`; both completed with failure.
+- All three jobs in both runs again have no step records (`steps: null`). GitHub workflow definition remains `active`; workflow configuration is not disabled.
+- GitHub's job-log download endpoint returned BlobNotFound for all jobs in the earlier retry, consistent with no runner-produced logs being available. There is still no evidence that checkout, migrations, or tests started.
+- Do not modify application assertions, skip gates, or weaken the workflow to make these checks appear green. The blocker requires GitHub Actions runner/service investigation or a successful rerun with actual step logs.
