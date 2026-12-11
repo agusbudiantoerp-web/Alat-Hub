@@ -62,7 +62,7 @@ def _normalize_for_contact_scan(value: str | None) -> str:
     # Decode common presentation-layer evasions before applying contact rules.
     # A small fixed number of passes handles nested entities/percent escapes
     # without permitting unbounded decoding work on user-controlled input.
-    for _ in range(2):
+    for _ in range(3):
         decoded = html.unescape(unquote(normalized))
         if decoded == normalized:
             break
