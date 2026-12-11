@@ -2111,6 +2111,9 @@ def test_order_documents_are_private_and_participant_scoped(client, app, tmp_pat
             city="Balikpapan", verification_status="verified")
         supplier = User(email="docs-supplier@company.test", role="supplier", company=supplier_company)
         supplier.set_password("correct-horse-battery-staple")
+        observer = User(email="docs-observer@company.test", role="supplier",
+            company=supplier_company, company_role="observer", company_member_active=True)
+        observer.set_password("correct-horse-battery-staple")
         outsider_company = Company(name="PT Docs Outsider", province="DKI Jakarta",
             city="Jakarta", verification_status="verified")
         outsider = User(email="docs-outsider@company.test", role="buyer", company=outsider_company)
@@ -2118,7 +2121,7 @@ def test_order_documents_are_private_and_participant_scoped(client, app, tmp_pat
         rfq = RFQ(buyer_company_id=buyer.company_id, title="Hydraulic pump",
             category="Spare Part", description="Pump excavator", quantity=1, unit="unit",
             province="Kalimantan Timur", city="Balikpapan")
-        db.session.add_all([supplier_company, supplier, outsider_company, outsider, rfq])
+        db.session.add_all([supplier_company, supplier, observer, outsider_company, outsider, rfq])
         db.session.flush()
         quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
             unit_price=100000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
@@ -2172,6 +2175,17 @@ def test_order_documents_are_private_and_participant_scoped(client, app, tmp_pat
     assert download.headers.get("X-Content-Type-Options") == "nosniff"
     assert download.headers.get("X-Frame-Options") == "DENY"
     assert download.headers.get("Content-Disposition", "").startswith("attachment;")
+
+    # An active tenant member outside the upload permission set cannot read
+    # private order documents merely by belonging to the supplier company.
+    observer_client = app.test_client()
+    observer_client.post("/login", data={
+        "email": "docs-observer@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    assert observer_client.get(
+        f"/orders/{order_id}/documents/{document_id}"
+    ).status_code == 403
 
     # Revoking supplier verification must revoke access to private order documents.
     with app.app_context():
