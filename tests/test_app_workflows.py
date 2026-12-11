@@ -10517,3 +10517,27 @@ def test_rental_confirmation_rejects_fractional_idr_amounts(
         assert AuditLog.query.filter_by(
             event="RENTAL_BOOKING_CONFIRMED", object_id=booking_id
         ).count() == 0
+
+
+@pytest.mark.parametrize(("price_amount", "expected_message"), [
+    ("2500000.50", "Harga indikatif harus berupa nominal rupiah bulat"),
+    ("bukan-angka", "Harga indikatif harus berupa nominal rupiah bulat"),
+    ("NaN", "Harga indikatif harus berupa nominal rupiah bulat"),
+])
+def test_supplier_listing_rejects_invalid_or_fractional_idr_price(
+    client, app, price_amount, expected_message
+):
+    register(client, "supplier", "listing-invalid-price@company.test", "PT Listing Invalid Price")
+    with app.app_context():
+        supplier = User.query.filter_by(email="listing-invalid-price@company.test").one()
+        supplier.company.verification_status = "verified"
+        db.session.commit()
+    response = client.post("/supplier/listing/new", data={
+        "title": "Listing dengan harga tidak valid", "listing_type": "rental",
+        "category": "Excavator", "description": "Uji validasi harga listing.",
+        "price_amount": price_amount, "price_unit": "per hari", "stock_qty": "1",
+    }, follow_redirects=True)
+    assert response.status_code == 200
+    assert expected_message.encode() in response.data
+    with app.app_context():
+        assert Listing.query.filter_by(title="Listing dengan harga tidak valid").count() == 0
