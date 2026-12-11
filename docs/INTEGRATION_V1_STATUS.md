@@ -444,3 +444,9 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Re-reviewed the admin refund workflow: verified-payment requirement, finite positive whole-rupiah amount validation, parent-order/payment locking, duplicate-reference rejection, cumulative refund cap, audit trail, and notification behavior are present. Existing tests cover sequential partial/full refunds, overrun rejection, duplicate references, and state aggregation. A true concurrent PostgreSQL refund race test remains a validation gap and should be added/run before production acceptance; do not infer concurrency safety solely from SQLite tests.
 - No source changes to refund policy were made. Refund entries record an admin-confirmed transfer; the application does not initiate bank transfers. Reporting treatment and commission reversal policy remain subject to explicit business approval.
 - PR #48 remains draft/unmerged, `main` remains unchanged, and production remains NO-GO until exact-head CI executes the migration and both database test suites, followed by buyer/supplier/admin E2E and payment sandbox acceptance.
+
+
+### PostgreSQL concurrent refund regression test added — 11 December 2026
+- Added a PostgreSQL-only integration test in `tests/test_app_workflows.py` that submits two simultaneous admin refund requests of Rp600,000 against one verified Rp1,000,000 payment using independent Flask clients and database sessions.
+- Expected invariant: exactly one request succeeds, the competing request receives HTTP 409, and the committed refund total remains Rp600,000. The test explicitly skips SQLite because SQLite does not implement PostgreSQL `SELECT ... FOR UPDATE` semantics.
+- Commit: `79f8c4449dfa290d25ada6eebd26174404a3de3e`. This adds regression coverage but is not yet an executed/pass result; exact-head GitHub Actions must run the PostgreSQL suite.
