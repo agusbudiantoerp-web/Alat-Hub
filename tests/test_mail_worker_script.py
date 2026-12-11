@@ -153,7 +153,7 @@ PREFLIGHT = ROOT / "scripts" / "hostinger_preflight.sh"
 
 def _run_preflight(tmp_path, *, smtp_host="smtp.alathub.test", smtp_port="587"):
     (tmp_path / "deploy").mkdir()
-    (tmp_path / "deploy" / "Caddyfile").write_text("{}\\n")
+    (tmp_path / "deploy" / "Caddyfile").write_text("{}\n")
     values = {
         "SECRET_KEY": "a-strong-production-secret-value",
         "ALATHUB_DOMAIN": "marketplace.alathub.test",
@@ -172,11 +172,11 @@ def _run_preflight(tmp_path, *, smtp_host="smtp.alathub.test", smtp_port="587"):
         "SMTP_PORT": smtp_port,
         "SMTP_FROM": "noreply@alathub.test",
     }
-    (tmp_path / ".env").write_text("".join(f"{key}={value}\\n" for key, value in values.items()))
+    (tmp_path / ".env").write_text("".join(f"{key}={value}\n" for key, value in values.items()))
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     docker = bin_dir / "docker"
-    docker.write_text("#!/bin/sh\\nexit 0\\n")
+    docker.write_text("#!/bin/sh\nexit 0\n")
     docker.chmod(0o755)
     env = os.environ.copy()
     env["PATH"] = str(bin_dir) + os.pathsep + env.get("PATH", "")
