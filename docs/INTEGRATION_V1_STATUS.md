@@ -598,3 +598,11 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - The workflow for integration head `e30d1e0cb6b0ce0109c73834063c5a487aaa15a8` is run `48779358425`. After a failed initial attempt, a failed-jobs rerun was requested and accepted by GitHub.
 - The rerun again completed with all three jobs (runner preflight, Python 3.11, and Python 3.12) failing before any step records were created (`steps: null`). No checkout, migration, schema validation, compile, SQLite pytest, or PostgreSQL pytest step ran; this is not an application test failure or pass.
 - Keep PR #48 draft/unmerged and `main` unchanged. Do not weaken or bypass CI; promotion remains blocked until GitHub Actions can initialize runners and all required checks execute successfully.
+
+
+### Marketplace and rental discovery pagination — 12 December 2026
+- Public marketplace search now paginates filtered published listings at 24 per page, uses a stable `created_at/id` order, clamps out-of-range page numbers, and preserves search/type/category/province filters across navigation. Regression coverage exercises a 30-listing result set and filter continuity.
+- Rental availability search now applies the same bounded pagination and stable ordering after its date/province/quantity filters. Capacity calculations are limited to the current page's listing IDs, while the requested date range and quantity are preserved across page navigation. Regression coverage exercises 26 rental listings and verifies page continuity.
+- Commits: `79bbc8a`, `c0f2b5b`, `22d7ea7`, `2a545d6`, `c6bccc1`.
+- Exact-head Actions run `48896381643` for `c6bccc1094d333eda3163aeed79eecd4a91c38e1` completed with runner-preflight and Python 3.11/3.12 jobs all failing before any steps were created (`steps: null`). No application code, migration, or test step ran; no pytest result exists. This is still a GitHub runner initialization blocker, not an application test failure or pass.
+- PR #48 remains draft and unmerged; `main` remains unchanged. Do not promote or deploy until exact-head preflight, migration/schema checks, and full test suites execute and pass.
