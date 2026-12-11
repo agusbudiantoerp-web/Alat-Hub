@@ -50,6 +50,10 @@ def _settings(config=None):
 
 def rupiah_integer(amount) -> int:
     """Convert an IDR amount to exact whole rupiah; reject floats/fractions."""
+    # Reject binary floats at the money boundary: precision may already have
+    # been lost before conversion. Callers must pass Decimal or exact text/integer.
+    if isinstance(amount, float):
+        raise ValueError("Nominal pembayaran harus memakai representasi desimal eksak.")
     try:
         value = Decimal(str(amount))
     except (InvalidOperation, ValueError, TypeError) as exc:
@@ -67,7 +71,7 @@ def create_snap_checkout(*, order_id: str, payment_id: int, amount, item_name: s
     server_key, mode, host = _settings(config)
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,50}", str(order_id)):
         raise ValueError("ID order provider tidak valid.")
-    if not isinstance(payment_id, int) or payment_id < 1:
+    if isinstance(payment_id, bool) or not isinstance(payment_id, int) or payment_id < 1:
         raise ValueError("ID pembayaran tidak valid.")
     item_name = str(item_name or "Order AlatHub").strip()[:50]
     customer_email = str(customer_email or "").strip()
