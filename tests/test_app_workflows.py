@@ -8073,6 +8073,35 @@ def test_listing_photo_upload_rejects_additional_photos_at_cap(client, app):
         assert ListingPhoto.query.filter_by(listing_id=listing_id).count() == 5
 
 
+def test_published_listing_photo_changes_require_admin_moderation(client, app, monkeypatch):
+    register(client, "supplier", "published-photo-review@company.test", "PT Published Photo Review")
+    with app.app_context():
+        supplier = User.query.filter_by(email="published-photo-review@company.test").one()
+        supplier.company.verification_status = "verified"
+        listing = Listing(company_id=supplier.company_id, listing_type="part",
+            title="Published photo review", category="Spare Part",
+            description="Live listing photo moderation", province="DKI Jakarta",
+            city="Jakarta", stock_qty=1, status="published")
+        db.session.add(listing)
+        db.session.commit()
+        listing_id = listing.id
+
+    def unexpected_upload(*args, **kwargs):
+        raise AssertionError("Published listing photo upload must stop before scanning or storage.")
+
+    monkeypatch.setattr(app_module, "scan_upload", unexpected_upload)
+    monkeypatch.setattr(app_module, "save_private_file", unexpected_upload)
+    response = client.post(f"/supplier/listing/{listing_id}/photos", data={
+        "photos": (BytesIO(b"\\x89PNG\\r\\n\\x1a\\nvalid image bytes"), "new-photo.png"),
+    }, content_type="multipart/form-data")
+    assert response.status_code == 409
+    assert b"Jeda listing" in response.data
+    with app.app_context():
+        listing = db.session.get(Listing, listing_id)
+        assert listing.status == "published"
+        assert ListingPhoto.query.filter_by(listing_id=listing_id).count() == 0
+
+
 def test_listing_photo_upload_rejects_contact_details_in_filename(client, app, monkeypatch):
     register(client, "supplier", "listing-photo-contact@company.test", "PT Listing Photo Contact")
     with app.app_context():
