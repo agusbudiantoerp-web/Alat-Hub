@@ -572,3 +572,10 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Commit `b42ffc6` applies the existing `owner/admin/procurement/staff` allowlist to non-admin downloads. Finance-only members remain able to use financial order records but cannot download dispatch/arrival/receipt evidence.
 - Commits `1c6d136`, `0e58bd2`, and `1df5d55` add and refine regression coverage for finance-role denial alongside the existing inactive-member and tenant-isolation checks.
 - This is source-level integration; GitHub Actions has not provided usable job logs and runtime execution remains unverified. Keep PR #48 draft/unmerged and `main` unchanged until exact-head migration and test jobs execute and pass.
+
+
+### Private listing-photo role authorization — 11 December 2026
+- Source review found unpublished/paused listing-photo reads allowed any active verified supplier-company member, while the photo-management/upload route is restricted to `owner/admin/procurement`.
+- Commit `e21363a` applies the same role allowlist to private listing-photo reads. Public photos on published listings remain publicly accessible; admin access is unchanged.
+- Commit `fe8cd77` extends the private-photo regression test to prove a finance-only member receives HTTP 403 while an authorized supplier member can view the photo.
+- Runtime execution remains unverified pending executable exact-head CI. Keep PR #48 draft/unmerged and `main` unchanged until migrations and full test suites execute and pass.
