@@ -528,3 +528,12 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Added regression coverage: a pending buyer cannot award an existing quote; RFQ remains open, quote remains submitted, and no order is created.
 - Commits: `7d917fe` (guard), `30f76ab` (test).
 - CI runtime validation remains blocked by runner startup failures; no test pass is claimed.
+
+
+### Midtrans webhook, payment review, and refund lock-order audit — 11 December 2026
+- Re-reviewed the exact integration-head source for Midtrans webhook processing, manual-payment review, refund recording, and the worker reconciliation command.
+- The webhook verifies the signed notification, derives the order/payment identifiers from the deterministic provider order ID, fetches the canonical Midtrans status, compares transaction state/amount/currency, and only then enters the shared locked state-transition function.
+- Manual payment review rejects Midtrans attempts (which can only be provider-reconciled), rechecks the invoice amount and private buyer proof for manual transfers, and serializes against submissions/refunds through the parent-order lock.
+- Refund recording locks the parent order and payment, requires a verified receipt, validates whole-rupiah amount and normalized reference, enforces the cumulative refund ceiling, and commits an audit record. It records a refund only; it does not initiate a bank transfer.
+- The scheduled worker uses the same canonical status transition as the webhook/admin reconciliation and deliberately withholds its health heartbeat when a scheduled task fails.
+- This was a source-level consistency review; no further code change was justified by the reviewed paths. Runtime behavior remains unverified until GitHub Actions initializes runner steps and the SQLite/PostgreSQL suites execute successfully.
