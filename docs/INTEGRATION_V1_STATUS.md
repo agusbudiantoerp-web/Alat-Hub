@@ -586,3 +586,10 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Commit `c9d6a0c` applies the same allowlist to non-admin downloads for both buyer and supplier participants; admin access and existing tenant/supplier-verification checks remain unchanged.
 - Commit `d7311cc` adds regression coverage that an active `observer` membership is denied HTTP 403.
 - Runtime execution remains unverified pending exact-head CI. Keep PR #48 draft/unmerged and `main` unchanged until migration and full test jobs execute and pass.
+
+
+### Midtrans configuration isolation — 11 December 2026
+- Source review found the gateway treated an explicitly supplied empty configuration mapping as if no configuration had been supplied, falling back to process environment variables. That could make isolated callers/tests unexpectedly inherit a live server key or production mode.
+- Commit `957373b` changes fallback behavior to use process environment only when `config is None`; an explicit empty mapping remains empty for both checkout settings and webhook signature verification.
+- Commit `678659c` adds regression coverage with ambient environment credentials present, proving an explicit empty configuration does not inherit them.
+- This is source-level hardening; runtime execution remains unverified until exact-head CI jobs actually run.
