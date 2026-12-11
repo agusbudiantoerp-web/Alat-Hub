@@ -10840,3 +10840,59 @@ def test_supplier_rental_price_form_uses_whole_rupiah_steps(client, app):
     assert b'name="mobilization_fee" type="number" min="0" step="1"' in response.data
     assert b'name="demobilization_fee" type="number" min="0" step="1"' in response.data
     assert b'name="overtime_hourly_rate" type="number" min="0" step="1"' in response.data
+
+
+def test_buyer_rental_booking_history_is_paginated_and_tenant_scoped(client, app):
+    register(client, "supplier", "rental-history-supplier@company.test",
+        "PT Rental History Supplier")
+    register(client, "buyer", "rental-history-buyer@company.test",
+        "PT Rental History Buyer")
+    with app.app_context():
+        supplier = User.query.filter_by(email="rental-history-supplier@company.test").one()
+        buyer = User.query.filter_by(email="rental-history-buyer@company.test").one()
+        supplier.company.verification_status = "verified"
+        buyer.company.verification_status = "verified"
+        listing = Listing(company_id=supplier.company_id, listing_type="rental",
+            title="Rental History Excavator", category="Excavator",
+            description="Unit for pagination regression", province="DKI Jakarta",
+            city="Jakarta", stock_qty=30, status="published")
+        db.session.add(listing)
+        db.session.flush()
+        start = date.today() + timedelta(days=30)
+        for index in range(27):
+            db.session.add(RentalBooking(
+                listing_id=listing.id, buyer_company_id=buyer.company_id,
+                requested_by_user_id=buyer.id, start_date=start,
+                end_date=start + timedelta(days=2), quantity=1,
+                buyer_note=f"history-page-{index:02d}", status="requested",
+            ))
+        db.session.commit()
+
+    client.post("/logout")
+    client.post("/login", data={"email": "rental-history-buyer@company.test",
+        "password": "correct-horse-battery-staple"})
+    first = client.get("/rental-bookings")
+    assert first.status_code == 200
+    assert b"27 permintaan" in first.data
+    assert b"Halaman 1 dari 2" in first.data
+    assert b"history-page-26" in first.data
+    assert b"history-page-02" in first.data
+    assert b"history-page-01" not in first.data
+    assert b"page=2" in first.data
+
+    second = client.get("/rental-bookings?page=2")
+    assert second.status_code == 200
+    assert b"27 permintaan" in second.data
+    assert b"Halaman 2 dari 2" in second.data
+    assert b"history-page-01" in second.data
+    assert b"history-page-00" in second.data
+    assert b"history-page-02" not in second.data
+    assert b"page=1" in second.data
+
+    # A different buyer must never see another tenant's booking history.
+    register(client, "buyer", "rental-history-other@company.test",
+        "PT Other Rental History Buyer")
+    other = client.get("/rental-bookings")
+    assert other.status_code == 200
+    assert b"0 permintaan" in other.data
+    assert b"history-page-" not in other.data
