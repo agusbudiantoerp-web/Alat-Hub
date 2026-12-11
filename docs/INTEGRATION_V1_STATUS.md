@@ -475,3 +475,10 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Commit `606e0b964135a9bb95b84b8703e7a842a058e7c1` now rejects float inputs explicitly and rejects boolean values masquerading as integer payment IDs (`bool` subclasses `int` in Python).
 - Commit `fdd238724649c72105acae9a8aaf3558b65628f1` adds regression cases for float nominal and boolean payment ID rejection.
 - These changes are committed to `integration/alathub-v1`. Runtime tests have not been executed because the current GitHub Actions runner initialization issue persists; no test pass is claimed. Re-run exact-head CI and require the full SQLite/PostgreSQL suite before merge.
+
+
+### Latest Midtrans exact-head CI retry — 11 December 2026
+- Integration head `de6250161b3f984d4ff53a39ce03c8d24ef73415` triggered push run `48759058364` and pull-request run `48759063401`.
+- Both original runs failed across runner-preflight and Python 3.11/3.12 jobs. Retried the failed jobs on both runs. The push retry and PR retry again completed with all three jobs having empty step arrays, `runner_id: 0`, and blank runner names.
+- No checkout, dependency installation, migration, PostgreSQL schema check, compile, SQLite pytest, or PostgreSQL pytest step ran. This is still an Actions runner/job startup failure, not an application test failure or pass.
+- The Midtrans exact-money code and regression tests are present on this integration head, but their runtime result remains unverified. Do not weaken or bypass CI gates. PR #48 remains draft/unmerged and `main` remains unchanged pending executable CI and full acceptance.
