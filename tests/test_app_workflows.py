@@ -10915,3 +10915,53 @@ def test_buyer_rental_booking_history_is_paginated_and_tenant_scoped(client, app
     assert other.status_code == 200
     assert b"0 permintaan" in other.data
     assert b"history-page-" not in other.data
+
+
+def test_notification_inbox_paginates_and_remains_recipient_scoped(client, app):
+    with app.app_context():
+        company = Company(name="PT Notification Pagination",
+            province="DKI Jakarta", city="Jakarta", verification_status="verified")
+        member = User(email="notification-pagination@company.test",
+            role="buyer", company=company)
+        member.set_password("correct-horse-battery-staple")
+        other_company = Company(name="PT Other Notification Pagination",
+            province="DKI Jakarta", city="Jakarta", verification_status="verified")
+        other = User(email="notification-pagination-other@company.test",
+            role="buyer", company=other_company)
+        other.set_password("correct-horse-battery-staple")
+        db.session.add_all([company, member, other_company, other])
+        db.session.flush()
+        for index in range(27):
+            db.session.add(Notification(
+                recipient_user_id=member.id,
+                title=f"Notification page {index:02d}",
+                body=f"Private inbox item {index:02d}",
+                target_url="/dashboard",
+            ))
+        db.session.add(Notification(
+            recipient_user_id=other.id, title="Other tenant secret",
+            body="Must never be visible", target_url="/dashboard",
+        ))
+        db.session.commit()
+
+    client.post("/logout")
+    client.post("/login", data={"email": "notification-pagination@company.test",
+        "password": "correct-horse-battery-staple"})
+    first = client.get("/notifications")
+    assert first.status_code == 200
+    assert b"27 notifikasi" in first.data
+    assert b"Halaman 1 dari 2" in first.data
+    assert b"Notification page 26" in first.data
+    assert b"Notification page 02" in first.data
+    assert b"Notification page 01" not in first.data
+    assert b"page=2" in first.data
+    assert b"Other tenant secret" not in first.data
+
+    second = client.get("/notifications?page=2")
+    assert second.status_code == 200
+    assert b"Halaman 2 dari 2" in second.data
+    assert b"Notification page 01" in second.data
+    assert b"Notification page 00" in second.data
+    assert b"Notification page 02" not in second.data
+    assert b"page=1" in second.data
+    assert b"Other tenant secret" not in second.data
