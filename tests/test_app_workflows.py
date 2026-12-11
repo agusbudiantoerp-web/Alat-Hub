@@ -3639,6 +3639,65 @@ def test_admin_can_record_bounded_audited_refund_only_for_verified_payment(clien
     assert b"REFUND-PART-2" in order_page.data
 
 
+
+def test_concurrent_postgres_refunds_cannot_exceed_verified_payment(app, client):
+    """Real PostgreSQL row locks must serialize two competing refund requests."""
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    with app.app_context():
+        if db.engine.dialect.name != "postgresql":
+            pytest.skip("Requires PostgreSQL row-lock semantics; SQLite ignores FOR UPDATE.")
+
+    register(client, "buyer", "refund-race-buyer@company.test", "PT Refund Race Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="refund-race-buyer@company.test").one()
+        supplier = Company(name="PT Refund Race Supplier", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Concurrent refund race",
+            category="Spare Part", description="PostgreSQL row-lock regression",
+            quantity=1, unit="pcs", province="DKI Jakarta", city="Jakarta")
+        db.session.add_all([supplier, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.id,
+            unit_price=1000000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer.company_id, supplier_company_id=supplier.id)
+        db.session.add(order)
+        db.session.flush()
+        payment = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=1000000, transaction_reference="REFUND-RACE-ORIGINAL", status="verified")
+        db.session.add(payment)
+        db.session.commit()
+        payment_id = payment.id
+
+    start_together = Barrier(2)
+
+    def submit_refund(index):
+        with app.test_client() as worker:
+            login = worker.post("/login", data={
+                "email": "admin@alathub.test",
+                "password": "admin-password-very-long",
+            })
+            assert login.status_code == 302
+            start_together.wait(timeout=15)
+            return worker.post(f"/admin/payments/{payment_id}/refund", data={
+                "amount": "600000.00",
+                "transaction_reference": f"REFUND-RACE-{index}",
+                "admin_note": "Concurrent PostgreSQL refund serialization test",
+            }).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        outcomes = list(executor.map(submit_refund, (1, 2)))
+
+    assert sorted(outcomes) == [302, 409]
+    with app.app_context():
+        refunds = PaymentRefund.query.filter_by(payment_id=payment_id).all()
+        assert len(refunds) == 1
+        assert sum((row.amount for row in refunds), Decimal("0")) == Decimal("600000.00")
+
 def test_health_endpoint_checks_database_and_returns_service_status(client):
     response = client.get("/health")
     assert response.status_code == 200
