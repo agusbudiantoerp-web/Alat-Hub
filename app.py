@@ -1667,7 +1667,17 @@ def create_app(test_config=None):
     @app.get("/rental-bookings")
     @role_required("buyer")
     def rental_bookings():
-        rows = RentalBooking.query.filter_by(buyer_company_id=current_user.company_id).order_by(RentalBooking.created_at.desc()).limit(200).all()
+        query = RentalBooking.query.filter_by(buyer_company_id=current_user.company_id)
+        try:
+            page_number = max(1, int(request.args.get("page", "1")))
+        except (TypeError, ValueError):
+            page_number = 1
+        page_size = 25
+        total_bookings = query.count()
+        total_pages = max(1, (total_bookings + page_size - 1) // page_size)
+        page_number = min(page_number, total_pages)
+        rows = (query.order_by(RentalBooking.created_at.desc(), RentalBooking.id.desc())
+            .offset((page_number - 1) * page_size).limit(page_size).all())
         return page("Permintaan Rental", """
         <section class="panel"><h1>Permintaan rental perusahaan</h1>
         <p>Permintaan menunggu belum memblokir unit. Kapasitas baru dipesan setelah supplier mengonfirmasi.</p>
@@ -1684,7 +1694,14 @@ def create_app(test_config=None):
         {% if row.handover_at and not row.returned_at and row.status == 'confirmed' %}<form method="post" enctype="multipart/form-data" action="{{ url_for('upload_rental_evidence', booking_id=row.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="evidence_type" value="condition"><label>Unggah bukti kondisi unit selama masa sewa (JPG/PNG/PDF, maks. 10 MB)</label><input type="file" name="evidence" accept=".jpg,.jpeg,.png,.pdf" required><button>Unggah bukti kondisi</button></form>{% endif %}
         {% if row.cancellation_reason %}<p>Alasan pembatalan: {{ row.cancellation_reason }}</p>{% endif %}
         {% if row.supplier_note %}<p>Catatan supplier: {{ row.supplier_note }}</p>{% endif %}</article>
-        {% else %}<p>Belum ada permintaan rental.</p>{% endfor %}</section>""", rows=rows, today=date.today())
+        {% else %}<p>Belum ada permintaan rental.</p>{% endfor %}
+        <p>{{ total_bookings }} permintaan · Halaman {{ page_number }} dari {{ total_pages }}.</p>
+        {% if total_pages > 1 %}<nav aria-label="Navigasi permintaan rental">
+        {% if page_number > 1 %}<a class="btn secondary" href="{{ url_for('rental_bookings', page=page_number - 1) }}">Sebelumnya</a>{% endif %}
+        {% if page_number < total_pages %}<a class="btn" href="{{ url_for('rental_bookings', page=page_number + 1) }}">Berikutnya</a>{% endif %}
+        </nav>{% endif %}</section>""",
+            rows=rows, today=date.today(), total_bookings=total_bookings,
+            page_number=page_number, total_pages=total_pages)
 
     @app.post("/rental-bookings/<int:booking_id>/cancel")
     @role_required("buyer")
