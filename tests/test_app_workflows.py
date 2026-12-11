@@ -10892,6 +10892,9 @@ def test_buyer_rental_booking_history_is_paginated_and_tenant_scoped(client, app
     # A different buyer must never see another tenant's booking history.
     register(client, "buyer", "rental-history-other@company.test",
         "PT Other Rental History Buyer")
+    client.post("/logout")
+    client.post("/login", data={"email": "rental-history-other@company.test",
+        "password": "correct-horse-battery-staple"})
     other = client.get("/rental-bookings")
     assert other.status_code == 200
     assert b"0 permintaan" in other.data
