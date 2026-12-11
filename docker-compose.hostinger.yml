@@ -55,7 +55,9 @@ services:
       migrate: {condition: service_completed_successfully}
       postgres: {condition: service_healthy}
       redis: {condition: service_healthy}
-    networks: [backend]
+    # Worker needs private database/Redis plus outbound SMTP and Midtrans API access.
+    # It must not join the public edge network.
+    networks: [backend, egress]
     healthcheck:
       test: ["CMD", "python", "-c", "import os,time,sys; p=os.getenv('WORKER_HEARTBEAT_FILE','/tmp/alathub-worker-heartbeat'); sys.exit(0 if os.path.exists(p) and time.time()-os.path.getmtime(p)<180 else 1)"]
       interval: 60s
