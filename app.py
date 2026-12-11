@@ -1559,7 +1559,13 @@ def create_app(test_config=None):
                 Listing.brand.ilike(pattern, escape="\\"),
                 Listing.model.ilike(pattern, escape="\\"),
             ))
-        listings = query.order_by(Listing.created_at.desc()).limit(100).all()
+        page_number = max(1, request.args.get("page", 1, type=int) or 1)
+        page_size = 24
+        total_listings = query.count()
+        total_pages = max(1, (total_listings + page_size - 1) // page_size)
+        page_number = min(page_number, total_pages)
+        listings = (query.order_by(Listing.created_at.desc(), Listing.id.desc())
+            .offset((page_number - 1) * page_size).limit(page_size).all())
         listing_ids = [item.id for item in listings]
         confirmed = RentalBooking.query.filter(
             RentalBooking.listing_id.in_(listing_ids) if listing_ids else db.false(),
@@ -1604,9 +1610,15 @@ def create_app(test_config=None):
         {% elif not current_user.is_authenticated or current_user.role != 'buyer' %}<p><a href="{{ url_for('login') }}">Login sebagai buyer</a> untuk mengajukan permintaan rental.</p>
         {% endif %}</article>
         {% else %}<p>Tidak ada listing rental yang cocok dengan kriteria pencarian.</p>{% endfor %}
+        <p class="muted">Menampilkan {{ results|length }} dari {{ total_listings }} listing rental · Halaman {{ page_number }} dari {{ total_pages }}.</p>
+        {% if total_pages > 1 %}<nav aria-label="Navigasi halaman ketersediaan rental">
+        {% if page_number > 1 %}<a class="btn secondary" href="{{ url_for('rental_availability', q=search_text, province=province, start_date=start_date, end_date=end_date, quantity=quantity, page=page_number - 1) }}">Sebelumnya</a>{% endif %}
+        {% if page_number < total_pages %}<a class="btn" href="{{ url_for('rental_availability', q=search_text, province=province, start_date=start_date, end_date=end_date, quantity=quantity, page=page_number + 1) }}">Berikutnya</a>{% endif %}
+        </nav>{% endif %}
         </section>""", results=results, search_text=search_text, province=province,
         today=date.today().isoformat(), start_date=start_date.isoformat(),
-        end_date=end_date.isoformat(), quantity=quantity)
+        end_date=end_date.isoformat(), quantity=quantity, total_listings=total_listings,
+        page_number=page_number, total_pages=total_pages)
 
 
     @app.post("/marketplace/listing/<int:listing_id>/rental-request")
