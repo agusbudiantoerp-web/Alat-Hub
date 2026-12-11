@@ -1915,8 +1915,14 @@ def create_app(test_config=None):
         listing = Listing.query.filter_by(id=ref.listing_id, company_id=current_user.company_id).with_for_update().populate_existing().first()
         if listing is None:
             abort(404)
+        # Re-read both tenant compliance records under locks before a new
+        # commercial commitment. Keep the Listing -> Buyer Company -> Supplier
+        # Company -> Booking lock order used by rental request creation.
+        buyer_company = Company.query.filter_by(
+            id=ref.buyer_company_id
+        ).with_for_update().populate_existing().first()
         supplier_company = Company.query.filter_by(id=current_user.company_id).with_for_update().populate_existing().first()
-        if supplier_company is None:
+        if supplier_company is None or buyer_company is None:
             abort(404)
         booking = RentalBooking.query.filter_by(id=booking_id, listing_id=listing.id).with_for_update().populate_existing().first_or_404()
         decision = request.form.get("decision", "")
@@ -1929,6 +1935,8 @@ def create_app(test_config=None):
         except ValueError as exc:
             abort(400, description=str(exc))
         if decision == "confirm":
+            if buyer_company.verification_status != "verified":
+                abort(409, description="Perusahaan buyer harus terverifikasi untuk mengonfirmasi booking rental.")
             if booking.status != "requested" or listing.status != "published" or booking.start_date < date.today():
                 abort(409, description="Permintaan tidak lagi dapat dikonfirmasi.")
             try:
