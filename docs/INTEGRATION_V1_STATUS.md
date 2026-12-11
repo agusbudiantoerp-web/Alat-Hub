@@ -426,3 +426,10 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Exact-head PR workflow run `48727323351` and push run `48727315706` were queried directly through the GitHub Actions jobs API. Every job has `runner_id=0`, blank `runner_name`, and an empty `steps` array; jobs started and completed within roughly 1–2 seconds. The PR workflow retry produced the same runnerless result. This confirms no application steps executed; it is not a pytest result.
 - Note: issue #3's December 2 resolution documents successful mainline runner allocation at that earlier time. The December 11 integration-branch runs demonstrate a renewed/current runnerless result on this exact integration head; historical mainline success does not validate this branch.
 - Commits: `ab22248` (Render ClamAV runbook), `f2b97f4` (production gate), followed by this evidence record. Keep PR #48 draft/unmerged and production NO-GO.
+
+### Render shared application secret — 11 December 2026
+- A deployment review found that the Render web and worker services each used `generateValue: true` for `SECRET_KEY`, which could create different Flask signing/application secrets across processes.
+- Changed the worker's `SECRET_KEY` to a dashboard-supplied secret and documented that operators must set it to the exact same strong value used by the web service. No secret value is committed to Git.
+- This is a source/configuration correction only; Render deployment and worker startup have not been executed. Exact-head CI remains required before merge.
+
+
