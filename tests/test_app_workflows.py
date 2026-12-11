@@ -10625,3 +10625,21 @@ def test_pending_buyer_company_cannot_award_existing_quote(client, app):
         assert Order.query.filter_by(rfq_id=rfq_id).count() == 0
         assert db.session.get(RFQ, rfq_id).status == "open"
         assert db.session.get(Quote, quote_id).status == "submitted"
+
+
+def test_supplier_rental_price_form_uses_whole_rupiah_steps(client, app):
+    register(client, "supplier", "rental-price-form@company.test", "PT Rental Price Form")
+    with app.app_context():
+        supplier = User.query.filter_by(email="rental-price-form@company.test").one()
+        supplier.company.verification_status = "verified"
+        db.session.commit()
+
+    response = client.get("/supplier/rentals")
+    assert response.status_code == 200
+    # The server rejects fractional rupiah for all four price components;
+    # the browser controls must advertise the same whole-rupiah increment.
+    assert response.data.count(b'step="1"') >= 4
+    assert b'name="daily_rate" type="number" min="1" step="1"' in response.data
+    assert b'name="mobilization_fee" type="number" min="0" step="1"' in response.data
+    assert b'name="demobilization_fee" type="number" min="0" step="1"' in response.data
+    assert b'name="overtime_hourly_rate" type="number" min="0" step="1"' in response.data
