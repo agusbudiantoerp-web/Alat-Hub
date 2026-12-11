@@ -135,3 +135,59 @@ def test_worker_marks_cycle_unhealthy_when_midtrans_reconciliation_fails(tmp_pat
         process.terminate()
         process.wait(timeout=5)
         output.close()
+
+
+PREFLIGHT = ROOT / "scripts" / "hostinger_preflight.sh"
+
+
+def _run_preflight(tmp_path, *, smtp_host="smtp.alathub.test", smtp_port="587"):
+    (tmp_path / "deploy").mkdir()
+    (tmp_path / "deploy" / "Caddyfile").write_text("{}\\n")
+    values = {
+        "SECRET_KEY": "a-strong-production-secret-value",
+        "ALATHUB_DOMAIN": "marketplace.alathub.test",
+        "PUBLIC_BASE_URL": "https://marketplace.alathub.test",
+        "ACME_EMAIL": "ops@alathub.test",
+        "POSTGRES_DB": "alathub",
+        "POSTGRES_USER": "alathub",
+        "POSTGRES_PASSWORD": "strong-db-password",
+        "DATABASE_URL": "postgresql+psycopg://alathub:strong-db-password@postgres:5432/alathub",
+        "REDIS_PASSWORD": "strong_redis_password_123",
+        "OBJECT_STORAGE_BUCKET": "alathub-private",
+        "OBJECT_STORAGE_ACCESS_KEY": "storage-access-key",
+        "OBJECT_STORAGE_SECRET_KEY": "storage-secret-key",
+        "OBJECT_STORAGE_ENDPOINT_URL": "https://storage.alathub.test",
+        "SMTP_HOST": smtp_host,
+        "SMTP_PORT": smtp_port,
+        "SMTP_FROM": "noreply@alathub.test",
+    }
+    (tmp_path / ".env").write_text("".join(f"{key}={value}\\n" for key, value in values.items()))
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    docker = bin_dir / "docker"
+    docker.write_text("#!/bin/sh\\nexit 0\\n")
+    docker.chmod(0o755)
+    env = os.environ.copy()
+    env["PATH"] = str(bin_dir) + os.pathsep + env.get("PATH", "")
+    return subprocess.run(
+        ["sh", str(PREFLIGHT)], cwd=tmp_path, env=env,
+        text=True, capture_output=True, check=False,
+    )
+
+
+def test_hostinger_preflight_requires_smtp_configuration(tmp_path):
+    result = _run_preflight(tmp_path, smtp_host="")
+    assert result.returncode != 0
+    assert "SMTP_HOST missing/empty" in result.stderr + result.stdout
+
+
+def test_hostinger_preflight_rejects_invalid_smtp_port(tmp_path):
+    result = _run_preflight(tmp_path, smtp_port="70000")
+    assert result.returncode != 0
+    assert "SMTP_PORT must be an integer from 1 to 65535" in result.stderr + result.stdout
+
+
+def test_hostinger_preflight_accepts_complete_smtp_configuration(tmp_path):
+    result = _run_preflight(tmp_path)
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert "Preflight passed for syntax/config only" in result.stdout
