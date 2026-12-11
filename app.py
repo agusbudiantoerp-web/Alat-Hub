@@ -1868,7 +1868,17 @@ def create_app(test_config=None):
         ).first()
         if supplier_company is None:
             abort(404)
-        rows = RentalBooking.query.join(Listing).filter(Listing.company_id == current_user.company_id).order_by(RentalBooking.created_at.desc()).limit(300).all()
+        query = RentalBooking.query.join(Listing).filter(Listing.company_id == current_user.company_id)
+        try:
+            page_number = max(1, int(request.args.get("page", "1")))
+        except (TypeError, ValueError):
+            page_number = 1
+        page_size = 25
+        total_bookings = query.count()
+        total_pages = max(1, (total_bookings + page_size - 1) // page_size)
+        page_number = min(page_number, total_pages)
+        rows = (query.order_by(RentalBooking.created_at.desc(), RentalBooking.id.desc())
+            .offset((page_number - 1) * page_size).limit(page_size).all())
         return page("Kelola Rental", """
         <section class="panel"><h1>Permintaan dan booking rental</h1>
         <p><a href="{{ url_for('supplier_rental_calendar') }}">Lihat kalender ketersediaan unit</a></p>
@@ -1893,7 +1903,14 @@ def create_app(test_config=None):
         {% for evidence in row.evidence %}<p><a href="{{ url_for('view_rental_evidence', evidence_id=evidence.id) }}">Unduh {{ evidence.evidence_type }} · {{ evidence.original_name }}</a> · {{ evidence.created_at }}</p>{% endfor %}
         {% if row.status == 'confirmed' and row.handover_at and not row.returned_at %}<form method="post" enctype="multipart/form-data" action="{{ url_for('upload_rental_evidence', booking_id=row.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="evidence_type" value="handover"><label>Foto/dokumen serah-terima unit (JPG/PNG/PDF, maks. 10 MB)</label><input type="file" name="evidence" accept=".jpg,.jpeg,.png,.pdf" required><button>Unggah bukti serah-terima</button></form>{% elif row.returned_at %}<form method="post" enctype="multipart/form-data" action="{{ url_for('upload_rental_evidence', booking_id=row.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="evidence_type" value="return"><label>Foto/dokumen kondisi saat pengembalian (JPG/PNG/PDF, maks. 10 MB)</label><input type="file" name="evidence" accept=".jpg,.jpeg,.png,.pdf" required><button>Unggah bukti pengembalian</button></form>{% endif %}
         {% if row.cancellation_reason %}<p>Alasan pembatalan buyer: {{ row.cancellation_reason }}</p>{% endif %}{% if row.supplier_note %}<p>Catatan supplier: {{ row.supplier_note }}</p>{% endif %}{% if row.returned_at %}<p>Dikembalikan: {{ row.returned_at }} · {{ row.return_notes }}</p>{% endif %}</article>
-        {% else %}<p>Belum ada permintaan rental.</p>{% endfor %}</section>""", rows=rows)
+        {% else %}<p>Belum ada permintaan rental.</p>{% endfor %}
+        <p>{{ total_bookings }} booking · Halaman {{ page_number }} dari {{ total_pages }}.</p>
+        {% if total_pages > 1 %}<nav aria-label="Navigasi booking supplier">
+        {% if page_number > 1 %}<a class="btn secondary" href="{{ url_for('supplier_rentals', page=page_number - 1) }}">Sebelumnya</a>{% endif %}
+        {% if page_number < total_pages %}<a class="btn" href="{{ url_for('supplier_rentals', page=page_number + 1) }}">Berikutnya</a>{% endif %}
+        </nav>{% endif %}</section>""",
+            rows=rows, total_bookings=total_bookings, page_number=page_number,
+            total_pages=total_pages)
 
 
     @app.get("/supplier/rentals/calendar")
