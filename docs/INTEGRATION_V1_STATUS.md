@@ -546,3 +546,9 @@ A PR marked conflicted is not considered integrated even if its original branch 
 ### Midtrans notification amount fail-closed coverage — 11 December 2026
 - Added parameterized cases proving the webhook/canonical status comparison rejects non-finite gross amounts (NaN, positive infinity, and negative infinity) on either side.
 - This locks in the existing Decimal finite-value guard against malformed provider payloads; no runtime pass is claimed until CI can execute.
+
+
+### Midtrans fraud-status omission guard — 11 December 2026
+- Tightened webhook/canonical comparison so that when either payload includes a fraud decision, both must include the same non-empty decision. A missing or empty webhook field can no longer bypass comparison against a canonical fraud state (and vice versa).
+- Added regression cases for missing and empty fraud-status values alongside matching/mismatching decisions.
+- This is source-level hardening; CI runner startup remains blocked and no test pass is claimed.
