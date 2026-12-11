@@ -12,10 +12,12 @@ This scaffold is not proof that a VPS has been provisioned or production deploye
 1. Clone repository and checkout the reviewed release commit.
 2. Copy .env.hostinger.example to .env; replace all placeholders. Generate a long random SECRET_KEY and strong DB/Redis passwords. Generate REDIS_PASSWORD with URL-safe characters only (A-Z, a-z, 0-9, underscore, hyphen), for example `openssl rand -hex 32`, because Compose inserts it into a Redis URL. URL-encode the database password in DATABASE_URL; protect .env (e.g. chmod 600).
 3. Configure domain and ACME email. Ensure S3 bucket is private. Set OBJECT_STORAGE_ENDPOINT_URL only when required by the provider; any custom endpoint must use HTTPS. OBJECT_STORAGE_REGION defaults to us-east-1 if omitted.
-4. Validate the Compose configuration. The web entrypoint runs the repository's Alembic upgrade before Gunicorn starts. Back up and review an existing database schema before first deployment; do not run migrations against the only copy of live data. Keep a single web instance during startup migrations. Validate and start:
+4. Validate the Compose configuration. The dedicated one-shot `migrate` service waits for PostgreSQL health and completes Alembic upgrade before `web` or `mail-worker` starts. The web entrypoint starts Gunicorn only; it does not run migrations. Back up and review an existing database schema before first deployment; do not run migrations against the only copy of live data or run a competing manual migration during Compose startup. Validate and start:
    ```bash
    docker compose --env-file .env -f docker-compose.hostinger.yml config --quiet
    docker compose --env-file .env -f docker-compose.hostinger.yml up -d --build
+   docker compose --env-file .env -f docker-compose.hostinger.yml ps
+   docker compose --env-file .env -f docker-compose.hostinger.yml logs --tail=200 migrate web mail-worker caddy
    ```
 5. Inspect:
    ```bash
