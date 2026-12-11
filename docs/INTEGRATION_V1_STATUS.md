@@ -606,3 +606,11 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Commits: `79bbc8a`, `c0f2b5b`, `22d7ea7`, `2a545d6`, `c6bccc1`.
 - Exact-head Actions run `48896381643` for `c6bccc1094d333eda3163aeed79eecd4a91c38e1` completed with runner-preflight and Python 3.11/3.12 jobs all failing before any steps were created (`steps: null`). No application code, migration, or test step ran; no pytest result exists. This is still a GitHub runner initialization blocker, not an application test failure or pass.
 - PR #48 remains draft and unmerged; `main` remains unchanged. Do not promote or deploy until exact-head preflight, migration/schema checks, and full test suites execute and pass.
+
+
+### Rental booking history pagination — 12 December 2026
+- Buyer rental history previously stopped at the newest 200 records; supplier rental management stopped at 300. Older requests/bookings could disappear from the operational UI even though they remained in the database.
+- Both tenant-scoped views now paginate 25 rows per page with stable `created_at DESC, id DESC` ordering, a clamped page number, visible total count, and previous/next navigation. Buyer filtering remains restricted to the active buyer company; supplier filtering remains restricted to listings owned by the active supplier company.
+- Added regression coverage with 27 bookings for buyer and supplier views, verifies page boundaries/navigation, and confirms a second buyer cannot see the first buyer's rental history.
+- Commits: `be25c08` (buyer view), `290dcc6` and `eb14554` (buyer pagination/tenant regression), `976edf2` (supplier view), `08786c8` (supplier pagination regression).
+- These tests are committed but not yet executed; exact-head GitHub Actions validation remains required. No pass is claimed.
