@@ -2617,11 +2617,15 @@ def create_app(test_config=None):
                 if kind not in ("equipment", "rental", "truck", "part"):
                     raise ValueError("Jenis listing tidak valid.")
                 price_raw = request.form.get("price_amount", "").strip()
-                price_amount = None if not price_raw else float(price_raw)
+                price_amount = None if not price_raw else Decimal(price_raw)
                 stock_qty = int(request.form.get("stock_qty", "1"))
                 price_unit = bounded_platform_text(request.form.get("price_unit"), "Satuan harga", 40)
-                if price_amount is not None and (not math.isfinite(price_amount) or price_amount < 0 or price_amount > 1_000_000_000_000):
-                    raise ValueError("Harga indikatif harus berupa angka valid dan tidak negatif.")
+                if price_amount is not None and (
+                    not price_amount.is_finite() or price_amount < 0
+                    or price_amount > Decimal("1000000000000")
+                    or price_amount != price_amount.to_integral_value()
+                ):
+                    raise ValueError("Harga indikatif harus berupa nominal rupiah bulat yang valid dan tidak negatif.")
                 if stock_qty < 1 or stock_qty > 10_000_000:
                     raise ValueError("Jumlah unit/stok harus antara 1 dan 10.000.000.")
                 item = Listing(company_id=supplier_company.id, title=title, description=description,
@@ -2637,12 +2641,12 @@ def create_app(test_config=None):
                 db.session.commit()
                 flash("Listing dikirim untuk pemeriksaan admin.")
                 return redirect(url_for("dashboard"))
-            except ValueError as exc:
+            except (ValueError, InvalidOperation) as exc:
                 db.session.rollback()
                 flash(str(exc))
         body = """<div class="panel"><h1>Tambah listing</h1><form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>Nama listing</label><input name="title" required><label>Jenis</label><select name="listing_type"><option value="equipment">Jual alat berat</option><option value="rental">Rental alat berat</option><option value="truck">Dump truck</option><option value="part">Spare part</option></select>
-        <label>Kategori</label><input name="category" required><label>Brand</label><input name="brand"><label>Model</label><input name="model"><label>Kapasitas</label><input name="capacity"><label>Kondisi</label><input name="condition"><label>Harga indikatif (IDR, opsional)</label><input name="price_amount" type="number" min="0" step="0.01"><label>Satuan harga (contoh: per hari, per unit, per pcs)</label><input name="price_unit"><label>Jumlah unit / stok tersedia</label><input name="stock_qty" type="number" min="1" max="10000000" value="1" required><label>Deskripsi</label><textarea name="description" required></textarea><button>Kirim untuk review</button></form></div>"""
+        <label>Kategori</label><input name="category" required><label>Brand</label><input name="brand"><label>Model</label><input name="model"><label>Kapasitas</label><input name="capacity"><label>Kondisi</label><input name="condition"><label>Harga indikatif (IDR, opsional)</label><input name="price_amount" type="number" min="0" step="1"><label>Satuan harga (contoh: per hari, per unit, per pcs)</label><input name="price_unit"><label>Jumlah unit / stok tersedia</label><input name="stock_qty" type="number" min="1" max="10000000" value="1" required><label>Deskripsi</label><textarea name="description" required></textarea><button>Kirim untuk review</button></form></div>"""
         return page("Tambah listing", body)
 
     @app.route("/supplier/listing/<int:listing_id>/photos", methods=["GET", "POST"])
