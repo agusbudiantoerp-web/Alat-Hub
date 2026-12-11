@@ -6002,6 +6002,14 @@ def test_suspended_company_member_cannot_read_order_or_private_delivery_evidence
             company_member_active=True,
         )
         suspended.set_password("correct-horse-battery-staple")
+        finance_member = User(
+            email="membership-finance-buyer@company.test",
+            role="buyer",
+            company=buyer.company,
+            company_role="finance",
+            company_member_active=True,
+        )
+        finance_member.set_password("correct-horse-battery-staple")
         rfq = RFQ(
             buyer_company_id=buyer.company_id,
             title="Suspended member order",
@@ -6082,6 +6090,16 @@ def test_suspended_company_member_cannot_read_order_or_private_delivery_evidence
         content_type="multipart/form-data",
     )
     assert upload_response.status_code == 403
+
+    # Finance can access financial order records, but not operational
+    # delivery evidence; the download route must match its upload allowlist.
+    client.post("/logout")
+    finance_login = client.post("/login", data={
+        "email": "membership-finance-buyer@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    assert finance_login.status_code == 302
+    assert client.get(f"/delivery-evidence/{evidence_id}").status_code == 403
 
     for path in (
         f"/orders/{order_id}",
