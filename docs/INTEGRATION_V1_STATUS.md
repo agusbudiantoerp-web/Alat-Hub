@@ -432,4 +432,8 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Changed the worker's `SECRET_KEY` to a dashboard-supplied secret and documented that operators must set it to the exact same strong value used by the web service. No secret value is committed to Git.
 - This is a source/configuration correction only; Render deployment and worker startup have not been executed. Exact-head CI remains required before merge.
 
-
+### Render secret consistency and worker interval guard — 11 December 2026
+- Render's web and background worker services previously generated separate Flask `SECRET_KEY` values. The worker now requires an explicitly supplied value, and the deployment runbook requires operators to copy the exact same secret into both services.
+- The background worker now validates `WORKER_INTERVAL_SECONDS`; empty, non-numeric, or non-positive values fall back to 60 seconds rather than causing a tight loop of failed `sleep` commands. Added regression coverage for the non-numeric case.
+- Commits: `437bb94`, `4d6e1e6`, `231e13b`, `0f6f2ea`, `034b98f`.
+- Source/configuration changes are integrated, but execution remains unverified until exact-head Actions jobs create steps and complete. Render deployment, SMTP delivery, ClamAV reachability, and Midtrans Sandbox acceptance have not been performed.
