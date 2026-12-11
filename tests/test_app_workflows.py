@@ -8106,10 +8106,18 @@ def test_deactivated_supplier_member_cannot_view_private_listing_photo_after_log
     register(client, "supplier", "private-photo-supplier@company.test", "PT Private Photo")
     with app.app_context():
         supplier = User.query.filter_by(email="private-photo-supplier@company.test").one()
+        finance_member = User(
+            email="private-photo-finance@company.test",
+            role="supplier",
+            company=supplier.company,
+            company_role="finance",
+            company_member_active=True,
+        )
+        finance_member.set_password("correct-horse-battery-staple")
         listing = Listing(company_id=supplier.company_id, listing_type="part",
             title="Private draft listing", category="Spare Part", description="Draft",
             province="Kalimantan Timur", city="Balikpapan", stock_qty=2, status="paused")
-        db.session.add(listing)
+        db.session.add_all([listing, finance_member])
         db.session.flush()
         photo = ListingPhoto(listing_id=listing.id, storage_name="private-photo-object.jpg",
             original_name="draft.jpg", content_type="image/jpeg", size_bytes=3)
@@ -8126,6 +8134,20 @@ def test_deactivated_supplier_member_cannot_view_private_listing_photo_after_log
     private_response = client.get(f"/listing-photos/{photo_id}")
     assert private_response.status_code == 200
     assert private_response.headers["Cache-Control"] == "private, no-store"
+
+    # Finance-only membership is not authorized to view private draft assets.
+    client.post("/logout")
+    finance_login = client.post("/login", data={
+        "email": "private-photo-finance@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    assert finance_login.status_code == 302
+    assert client.get(f"/listing-photos/{photo_id}").status_code == 403
+    client.post("/logout")
+    client.post("/login", data={
+        "email": "private-photo-supplier@company.test",
+        "password": "correct-horse-battery-staple",
+    })
 
     # Verification loss must revoke private photo reads even while the
     # supplier's membership and authenticated session remain active.
