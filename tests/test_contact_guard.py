@@ -134,6 +134,19 @@ def test_contact_guard_detects_internationalized_domains_and_unicode_dots(messag
     assert "[kontak disembunyikan]" in result.masked_text
 
 
+@pytest.mark.parametrize("message", [
+    "Vendor site: supplier.example.de",
+    "Catalog: alatberat.example.uk",
+    "Listing: heavy-equipment.example.online",
+    "International supplier: café.example.de",
+])
+def test_contact_guard_detects_common_country_and_modern_generic_tlds(message):
+    result = scan_contact_text(message)
+    assert result.blocked is True
+    assert "external_domain" in result.categories
+    assert "[kontak disembunyikan]" in result.masked_text
+
+
 def test_contact_guard_does_not_block_company_abbreviations_as_domains():
     message = "PT. AlatHub mengirimkan quotation melalui dashboard."
     result = scan_contact_text(message)
