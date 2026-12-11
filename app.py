@@ -2762,6 +2762,10 @@ def create_app(test_config=None):
         admin = current_user.is_authenticated and current_user.role == "admin"
         if not (public or owner or admin):
             abort(404)
+        if owner and not admin and not public:
+            # Draft/paused listing photos are private company assets. Match
+            # the same role allowlist used by the photo-management route.
+            require_company_role("owner", "admin", "procurement")
         try:
             raw = read_private_file(photo.storage_name, app.config)
         except FileNotFoundError:
