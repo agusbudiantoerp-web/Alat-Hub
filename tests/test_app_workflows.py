@@ -10368,3 +10368,45 @@ def test_scheduled_midtrans_cli_fails_closed_when_provider_lookup_fails(app, mon
         assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 0
         assert AuditLog.query.filter_by(event="MIDTRANS_PAYMENT_RECONCILED",
             object_id=order_id).count() == 0
+
+
+@pytest.mark.parametrize("final_status", ["completed", "cancelled"])
+def test_goods_receipt_rejected_after_order_finalization(client, app, final_status):
+    register(client, "buyer", f"final-receipt-{final_status}@company.test", "PT Final Receipt Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email=f"final-receipt-{final_status}@company.test").one()
+        supplier_company = Company(name="PT Final Receipt Supplier", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Pengadaan final receipt",
+            category="Spare Part", description="Uji finalisasi penerimaan", quantity=1,
+            unit="pcs", province="DKI Jakarta", city="Jakarta")
+        db.session.add_all([supplier_company, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=100000, lead_time="1 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer.company_id, supplier_company_id=supplier_company.id,
+            status=final_status)
+        db.session.add(order)
+        db.session.flush()
+        delivery = OrderDelivery(order_id=order.id, carrier="Armada internal",
+            tracking_reference="FINAL-RECEIPT-1", status="delivered", created_by_user_id=buyer.id)
+        db.session.add(delivery)
+        db.session.commit()
+        order_id, delivery_id = order.id, delivery.id
+
+    response = client.post(f"/orders/{order_id}/deliveries/{delivery_id}/receipt", data={
+        "receipt_status": "accepted",
+        "notes": "Penerimaan tidak boleh ditambahkan setelah finalisasi order.",
+    })
+    assert response.status_code == 409
+    with app.app_context():
+        assert GoodsReceipt.query.filter_by(delivery_id=delivery_id).count() == 0
+        assert OrderDeliveryEvent.query.filter_by(
+            delivery_id=delivery_id, event_type="goods_receipt_recorded"
+        ).count() == 0
+        assert AuditLog.query.filter_by(
+            event="GOODS_RECEIPT_RECORDED", object_id=order_id
+        ).count() == 0
