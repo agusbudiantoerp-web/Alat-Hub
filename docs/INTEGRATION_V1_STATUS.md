@@ -490,3 +490,11 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Added parametrized regression coverage for completed and cancelled orders, asserting no receipt/event/audit side effects.
 - Commits: `37ff739` and `9ad5d56`.
 - Exact-head push run `48760753770` and pull-request run `48760758890` both failed before any job steps were created (`steps: null`). No Python compilation, migrations, SQLite tests, or PostgreSQL tests executed. Keep PR #48 draft/unmerged; this source change is not yet runtime-validated.
+
+
+### Rental buyer-compliance revalidation — 11 December 2026
+- Supplier rental confirmation now locks and re-reads the buyer company as well as the listing and supplier company. A buyer company suspended/rejected/pending after submitting its request can no longer receive a new confirmed rental commitment; the confirmation requires current `verified` status and returns HTTP 409 otherwise.
+- The lock order is Listing -> Buyer Company -> Supplier Company -> Booking, aligned with rental request creation. Risk-reducing supplier rejection/cancellation remains available under its existing rules.
+- Added regression coverage asserting a suspended buyer's pending rental request remains unconfirmed and creates no confirmation audit event.
+- Commits: `125c63d` (guard), `0480b34` (regression test).
+- Runtime validation remains blocked until GitHub Actions can allocate runners; no test pass is claimed.
