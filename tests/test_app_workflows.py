@@ -7283,6 +7283,39 @@ def test_rental_availability_rejects_invalid_date_range(client):
 
 
 
+def test_rental_availability_paginates_results_and_preserves_date_filters(client, app):
+    with app.app_context():
+        company = Company(name="PT Rental Pagination", province="Kalimantan Timur",
+            city="Balikpapan", verification_status="verified")
+        db.session.add(company)
+        db.session.flush()
+        rows = [Listing(company_id=company.id, listing_type="rental",
+            title=f"Pagination Excavator Rental {index:02d}", category="Excavator",
+            description="Rental excavator untuk proyek", province="Kalimantan Timur",
+            city="Balikpapan", stock_qty=5, status="published")
+            for index in range(26)]
+        db.session.add_all(rows)
+        db.session.commit()
+
+    start = date.today() + timedelta(days=10)
+    params = {"q": "Pagination Excavator", "province": "Kalimantan Timur",
+        "start_date": start.isoformat(), "end_date": (start + timedelta(days=3)).isoformat(),
+        "quantity": "2"}
+    first = client.get("/marketplace/rental-availability", query_string=params)
+    assert first.status_code == 200
+    assert b"Pagination Excavator Rental 25" in first.data
+    assert b"Pagination Excavator Rental 01" not in first.data
+    assert b"Menampilkan 24 dari 26 listing rental" in first.data
+    assert b"page=2" in first.data
+    second = client.get("/marketplace/rental-availability", query_string={**params, "page": 2})
+    assert second.status_code == 200
+    assert b"Pagination Excavator Rental 01" in second.data
+    assert b"Pagination Excavator Rental 00" in second.data
+    assert b"Menampilkan 2 dari 26 listing rental" in second.data
+    assert start.isoformat().encode() in second.data
+    assert b"quantity=2" in second.data
+
+
 def test_buyer_rental_availability_uses_peak_confirmed_capacity(client, app):
     register(client, 'supplier', 'rental-availability-supplier@company.test', 'PT Rental Availability')
     register(client, 'buyer', 'rental-availability-buyer@company.test', 'PT Rental Availability Buyer')
