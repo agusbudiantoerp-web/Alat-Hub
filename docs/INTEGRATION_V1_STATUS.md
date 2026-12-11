@@ -558,3 +558,10 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Updated all four browser input increments to whole rupiah (1) and added a regression test that checks the rendered supplier form matches the backend precision rule.
 - Commits: c80d3ca (form), 5340630 (regression test).
 - Runtime test execution remains unverified until GitHub Actions can initialize runners; no test pass is claimed.
+
+
+### Rental evidence download authorization — 11 December 2026
+- Source audit found the private rental evidence download route checked tenant membership and supplier verification but did not enforce the company-role allowlist already required for evidence uploads. Finance-only members could therefore download operational handover/return evidence.
+- Commit `9284cdd` applies the existing `owner/admin/procurement/staff` role allowlist to non-admin downloads; tenant isolation and supplier verification checks remain in place.
+- Commit `9aa48a2` adds regression coverage asserting a finance-role buyer receives HTTP 403 while the owner can still download.
+- Runtime test execution is not yet confirmed. Keep PR #48 draft/unmerged and `main` unchanged until exact-head CI executes all migration and test steps successfully.
