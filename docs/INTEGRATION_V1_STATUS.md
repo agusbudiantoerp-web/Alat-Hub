@@ -469,3 +469,9 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - The failure reproduces on the runner-only preflight job as well as both database test jobs. This is evidence of an Actions job/runner startup failure, not an application test failure or pass. No CI assertions, test coverage, or merge gates were weakened.
 - Source review in this batch rechecked the Midtrans checkout path (order lock, persisted deterministic payment ID before provider I/O, idempotent retry, active-attempt uniqueness), signed webhook plus canonical provider inquiry, shared locked status transition, and refund ledger controls. This remains a source review; no live Midtrans Sandbox transaction or application test suite was executed in this batch.
 - PR #48 remains draft/unmerged; `main` remains unchanged. Do not promote or deploy until GitHub Actions executes and passes the migration/schema and SQLite/PostgreSQL suites, then complete buyer/supplier/admin E2E and Midtrans Sandbox acceptance.
+
+### Exact-money validation hardening in Midtrans adapter — 11 December 2026
+- Source review found that `rupiah_integer()` documented exact whole-rupiah handling but accepted Python binary floats after converting them through `str()`. This allowed a float to cross a financial boundary despite the exact-representation contract.
+- Commit `606e0b964135a9bb95b84b8703e7a842a058e7c1` now rejects float inputs explicitly and rejects boolean values masquerading as integer payment IDs (`bool` subclasses `int` in Python).
+- Commit `fdd238724649c72105acae9a8aaf3558b65628f1` adds regression cases for float nominal and boolean payment ID rejection.
+- These changes are committed to `integration/alathub-v1`. Runtime tests have not been executed because the current GitHub Actions runner initialization issue persists; no test pass is claimed. Re-run exact-head CI and require the full SQLite/PostgreSQL suite before merge.
