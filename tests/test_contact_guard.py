@@ -15,6 +15,9 @@ def test_plain_business_message_is_allowed():
     [
         ("Hubungi saya di procurement@example.co.id", "email"),
         ("WA 0812-3456-7890 untuk detail", "phone"),
+        ("WA 0812/3456/7890 untuk detail", "phone"),
+        ("Nomor 0812 titik 3456 titik 7890", "phone"),
+        ("Nomor 0812 slash 3456 slash 7890", "phone"),
         ("Lihat katalog https://example.com/catalog", "external_url"),
         ("Lihat katalog hxxps://example.com/catalog", "external_url"),
         ("Gunakan ftp://example.com/file", "external_url"),
