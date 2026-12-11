@@ -10410,3 +10410,52 @@ def test_goods_receipt_rejected_after_order_finalization(client, app, final_stat
         assert AuditLog.query.filter_by(
             event="GOODS_RECEIPT_RECORDED", object_id=order_id
         ).count() == 0
+
+
+
+def test_rental_confirmation_rechecks_buyer_verification(client, app):
+    register(client, "buyer", "rental-compliance-buyer@company.test", "PT Rental Compliance Buyer")
+    register(client, "supplier", "rental-compliance-supplier@company.test", "PT Rental Compliance Supplier")
+    with app.app_context():
+        buyer = User.query.filter_by(email="rental-compliance-buyer@company.test").one()
+        supplier = User.query.filter_by(email="rental-compliance-supplier@company.test").one()
+        buyer.company.verification_status = "verified"
+        supplier.company.verification_status = "verified"
+        listing = Listing(company_id=supplier.company_id, listing_type="rental",
+            title="Excavator Rental Compliance", category="Excavator",
+            description="Unit rental untuk uji verifikasi buyer",
+            province="Kalimantan Timur", city="Balikpapan", stock_qty=2, status="published")
+        db.session.add(listing)
+        db.session.flush()
+        start = date.today() + timedelta(days=20)
+        booking = RentalBooking(listing_id=listing.id, buyer_company_id=buyer.company_id,
+            requested_by_user_id=buyer.id, start_date=start,
+            end_date=start + timedelta(days=2), quantity=1,
+            buyer_note="Jadwal proyek", status="requested")
+        db.session.add(booking)
+        db.session.commit()
+        booking_id = booking.id
+        buyer_company_id = buyer.company_id
+
+    with app.app_context():
+        db.session.get(Company, buyer_company_id).verification_status = "suspended"
+        db.session.commit()
+
+    supplier_client = app.test_client()
+    login = supplier_client.post("/login", data={
+        "email": "rental-compliance-supplier@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    assert login.status_code == 302
+    response = supplier_client.post(f"/supplier/rentals/{booking_id}/decision", data={
+        "decision": "confirm", "daily_rate": "2500000",
+        "pricing_period": "daily", "contract_terms": "Unit tersedia sesuai jadwal kontrak.",
+    })
+    assert response.status_code == 409
+    with app.app_context():
+        booking = db.session.get(RentalBooking, booking_id)
+        assert booking.status == "requested"
+        assert booking.daily_rate is None
+        assert AuditLog.query.filter_by(
+            event="RENTAL_BOOKING_CONFIRMED", object_id=booking_id
+        ).count() == 0
