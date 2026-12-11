@@ -156,7 +156,7 @@ Jangan menempelkan nilai credential ke issue, chat, screenshot, atau file konfig
 9. Jalankan smoke test read/write terbatas, periksa health, error log, antrean pembayaran/sengketa, dan kemampuan unduh dokumen.
 10. Catat waktu, commit SHA, migration revision, hasil pemeriksaan, dan keputusan go/no-go.
 
-Start command blueprint saat ini menjalankan migrasi sebelum Gunicorn. Untuk database yang sudah berisi data, lakukan backup dan schema review sebelum migrasi; jangan menguji migrasi pertama kali di production.
+Blueprint Render memisahkan migrasi ke `preDeployCommand` (dijalankan setelah build dan sebelum start/rollout) dan `startCommand` hanya menjalankan Gunicorn pada `0.0.0.0:$PORT`. Field `preDeployCommand` memerlukan paid web service; blueprint saat ini memakai plan `starter`. Pastikan `PUBLIC_BASE_URL`, SMTP, Redis, object storage, dan ClamAV diisi pada environment Render sebelum deploy. Untuk database yang sudah berisi data, lakukan backup dan schema review sebelum migrasi; jangan menguji migrasi pertama kali di production.
 
 **Batas rollback migrasi:** rollback image aplikasi tidak otomatis membatalkan perubahan skema database. Jangan menjalankan `flask db downgrade` secara spontan sebagai prosedur rollback. Sebelum migrasi, simpan backup off-VPS dan catat revision Alembic. Setelah migrasi, rollback aplikasi hanya boleh dilakukan bila versi aplikasi sebelumnya kompatibel dengan skema baru (uji pada staging). Jika tidak kompatibel atau data/skema perlu dipulihkan, hentikan write aplikasi dan lakukan restore terkontrol ke database terpisah terlebih dahulu; validasi data, revision, dan objek privat sebelum mengalihkan koneksi. Jangan menimpa database aktif tanpa persetujuan operator dan rencana pemulihan yang sudah diuji.
 
