@@ -151,13 +151,13 @@ def test_worker_marks_cycle_unhealthy_when_midtrans_reconciliation_fails(tmp_pat
 PREFLIGHT = ROOT / "scripts" / "hostinger_preflight.sh"
 
 
-def _run_preflight(tmp_path, *, smtp_host="smtp.alathub.test", smtp_port="587"):
+def _run_preflight(tmp_path, *, smtp_host="smtp.alathub.test", smtp_port="587", public_base_url="https://marketplace.alathub.test"):
     (tmp_path / "deploy").mkdir()
     (tmp_path / "deploy" / "Caddyfile").write_text("{}\n")
     values = {
         "SECRET_KEY": "a-strong-production-secret-value",
         "ALATHUB_DOMAIN": "marketplace.alathub.test",
-        "PUBLIC_BASE_URL": "https://marketplace.alathub.test",
+        "PUBLIC_BASE_URL": public_base_url,
         "ACME_EMAIL": "ops@alathub.test",
         "POSTGRES_DB": "alathub",
         "POSTGRES_USER": "alathub",
@@ -202,3 +202,15 @@ def test_hostinger_preflight_accepts_complete_smtp_configuration(tmp_path):
     result = _run_preflight(tmp_path)
     assert result.returncode == 0, result.stderr + result.stdout
     assert "Preflight passed for syntax/config only" in result.stdout
+
+
+def test_hostinger_preflight_rejects_non_https_public_base_url(tmp_path):
+    result = _run_preflight(tmp_path, public_base_url="http://marketplace.alathub.test")
+    assert result.returncode != 0
+    assert "PUBLIC_BASE_URL must use HTTPS and match ALATHUB_DOMAIN" in result.stderr + result.stdout
+
+
+def test_hostinger_preflight_rejects_public_domain_mismatch(tmp_path):
+    result = _run_preflight(tmp_path, public_base_url="https://wrong.alathub.test")
+    assert result.returncode != 0
+    assert "PUBLIC_BASE_URL must use HTTPS and match ALATHUB_DOMAIN" in result.stderr + result.stdout
