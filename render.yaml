@@ -68,8 +68,9 @@ services:
     envVars:
       - key: FLASK_ENV
         value: production
+      # Set this to the exact same secret configured on alathub-marketplace.
       - key: SECRET_KEY
-        generateValue: true
+        sync: false
       - key: DATABASE_URL
         fromDatabase:
           name: alathub-postgres
