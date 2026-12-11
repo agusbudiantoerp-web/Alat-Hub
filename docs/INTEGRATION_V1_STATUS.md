@@ -505,3 +505,10 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Added parametrized route regression coverage for all four amount fields; rejected submissions leave the booking in `requested` state and do not create a confirmation audit event.
 - Commits: `83e9700` (validation), `c64ba3d` (regression tests).
 - This change has been committed to the integration branch; runtime validation still depends on GitHub Actions runner allocation and has not yet passed.
+
+
+### Listing price precision and parsing guard — 11 December 2026
+- Supplier listing creation now parses indicative IDR prices with `Decimal`, rejects fractional rupiah, non-finite values, negative values, and values above the existing cap. Invalid Decimal input is handled as a validation error rather than an unhandled server exception.
+- The listing form now advertises whole-rupiah increments. Regression coverage includes fractional input, malformed text, and NaN; no listing may be created for these values.
+- Commits: `f10eb4d` (validation), `a25ebbf` (tests).
+- Runtime test status remains unverified because GitHub Actions runner jobs have repeatedly failed before steps are initialized.
