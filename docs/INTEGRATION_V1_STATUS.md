@@ -498,3 +498,10 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Added regression coverage asserting a suspended buyer's pending rental request remains unconfirmed and creates no confirmation audit event.
 - Commits: `125c63d` (guard), `0480b34` (regression test).
 - Runtime validation remains blocked until GitHub Actions can allocate runners; no test pass is claimed.
+
+
+### Rental IDR precision guard — 11 December 2026
+- Rental confirmation accepted positive fractional Decimal amounts for the daily/period rate and optional mobilization, demobilization, and overtime fees. Since the marketplace prices these fields in IDR, fractions of one rupiah are now rejected before the booking is confirmed.
+- Added parametrized route regression coverage for all four amount fields; rejected submissions leave the booking in `requested` state and do not create a confirmation audit event.
+- Commits: `83e9700` (validation), `c64ba3d` (regression tests).
+- This change has been committed to the integration branch; runtime validation still depends on GitHub Actions runner allocation and has not yet passed.
