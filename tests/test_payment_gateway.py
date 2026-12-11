@@ -133,6 +133,25 @@ def test_checkout_rejects_boolean_payment_id():
         )
 
 
+def test_explicit_empty_config_never_falls_back_to_process_environment(monkeypatch):
+    monkeypatch.setenv("MIDTRANS_SERVER_KEY", "ambient-secret")
+    monkeypatch.setenv("MIDTRANS_MODE", "production")
+
+    with pytest.raises(PaymentGatewayError, match="belum dikonfigurasi"):
+        create_snap_checkout(
+            order_id="1", payment_id=1, amount=1000,
+            item_name="test", customer_email="buyer@example.test", config={},
+        )
+
+    notification = {
+        "order_id": "AH-1-P1",
+        "status_code": "200",
+        "gross_amount": "1000.00",
+        "signature_key": "not-a-valid-signature",
+    }
+    assert not verify_midtrans_notification(notification, config={})
+
+
 def test_checkout_rejects_invalid_order_and_missing_provider_secret():
     with pytest.raises(ValueError):
         create_snap_checkout(order_id="../bad", payment_id=1, amount=1000,
