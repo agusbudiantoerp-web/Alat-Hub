@@ -276,18 +276,18 @@ def test_marketplace_paginates_all_matching_listings_and_preserves_filters(clien
 
     first = client.get("/marketplace?q=Hydraulic&category=Spare%20Part&province=DKI%20Jakarta")
     assert first.status_code == 200
-    assert b"Pagination Hydraulic Filter 00" in first.data
-    assert b"Pagination Hydraulic Filter 29" not in first.data
+    assert b"Pagination Hydraulic Filter 29" in first.data
+    assert b"Pagination Hydraulic Filter 00" not in first.data
     assert b"Menampilkan 24 dari 30 listing" in first.data
     assert b"page=2" in first.data
     second = client.get("/marketplace?q=Hydraulic&category=Spare%20Part&province=DKI%20Jakarta&page=2")
     assert second.status_code == 200
-    assert b"Pagination Hydraulic Filter 29" in second.data
+    assert b"Pagination Hydraulic Filter 00" in second.data
     assert b"Menampilkan 6 dari 30 listing" in second.data
     assert b"page=1" in second.data
     last = client.get("/marketplace?q=Hydraulic&category=Spare%20Part&province=DKI%20Jakarta&page=999")
     assert last.status_code == 200
-    assert b"Pagination Hydraulic Filter 29" in last.data
+    assert b"Pagination Hydraulic Filter 00" in last.data
 
 
 def test_supplier_can_pause_and_resubmit_own_listing_only(client, app):
