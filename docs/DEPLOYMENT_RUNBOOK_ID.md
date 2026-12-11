@@ -127,7 +127,7 @@ Isi melalui dashboard hosting atau secret manager, bukan melalui commit Git:
 
 - `FLASK_ENV=production`
 - Aplikasi production mempercayai tepat satu reverse proxy untuk `X-Forwarded-For` dan `X-Forwarded-Proto`. Pastikan hosting menimpa/membersihkan header forwarded dari klien dan meneruskan skema HTTPS; jangan menambah jumlah proxy tepercaya tanpa memetakan rantai proxy aktual.
-- `SECRET_KEY`: nilai acak kuat, unik untuk production, dan disimpan sebagai secret.
+- `SECRET_KEY`: nilai acak kuat, unik untuk aplikasi production, dan disimpan sebagai secret. Pada Render, masukkan nilai yang **sama persis** pada service web dan background worker (jangan generate dua nilai terpisah); keduanya menjalankan aplikasi Flask yang sama dan harus berbagi kunci aplikasi.
 - `DATABASE_URL`: connection string PostgreSQL dari provider; gunakan koneksi privat/TLS sesuai fasilitas provider.
 - `RATELIMIT_STORAGE_URI`: URL Redis yang dapat dijangkau service (contoh skema TLS: `rediss://...`).
 - `OBJECT_STORAGE_BUCKET`, `OBJECT_STORAGE_ACCESS_KEY`, `OBJECT_STORAGE_SECRET_KEY`: bucket dan credential khusus aplikasi dengan hak minimum.
