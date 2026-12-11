@@ -614,3 +614,11 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Added regression coverage with 27 bookings for buyer and supplier views, verifies page boundaries/navigation, and confirms a second buyer cannot see the first buyer's rental history.
 - Commits: `be25c08` (buyer view), `290dcc6` and `eb14554` (buyer pagination/tenant regression), `976edf2` (supplier view), `08786c8` (supplier pagination regression).
 - These tests are committed but not yet executed; exact-head GitHub Actions validation remains required. No pass is claimed.
+
+
+### Private notification inbox pagination — 12 December 2026
+- The user notification inbox previously displayed only the latest 100 records. It now paginates 25 records per page, orders deterministically by `created_at DESC, id DESC`, displays the total and current page, and clamps out-of-range page requests.
+- The recipient filter remains applied before counting and pagination, so notifications belonging to another user are not included in either page or total count. Persisted notification payloads continue to be sanitized before rendering.
+- Added regression coverage with 27 notifications for one user and a separate user's private notification; verifies both pages, navigation, and recipient isolation.
+- Commits: `8b3e5aa` (implementation), `2d58490` (regression test).
+- Regression test is committed but has not yet run. Exact-head CI remains the required validation gate.
