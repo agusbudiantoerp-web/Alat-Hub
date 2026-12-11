@@ -593,3 +593,8 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Commit `957373b` changes fallback behavior to use process environment only when `config is None`; an explicit empty mapping remains empty for both checkout settings and webhook signature verification.
 - Commit `678659c` adds regression coverage with ambient environment credentials present, proving an explicit empty configuration does not inherit them.
 - This is source-level hardening; runtime execution remains unverified until exact-head CI jobs actually run.
+
+### Exact-head CI retry status — 11 December 2026
+- The workflow for integration head `e30d1e0cb6b0ce0109c73834063c5a487aaa15a8` is run `48779358425`. After a failed initial attempt, a failed-jobs rerun was requested and accepted by GitHub.
+- The rerun again completed with all three jobs (runner preflight, Python 3.11, and Python 3.12) failing before any step records were created (`steps: null`). No checkout, migration, schema validation, compile, SQLite pytest, or PostgreSQL pytest step ran; this is not an application test failure or pass.
+- Keep PR #48 draft/unmerged and `main` unchanged. Do not weaken or bypass CI; promotion remains blocked until GitHub Actions can initialize runners and all required checks execute successfully.
