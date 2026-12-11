@@ -1949,10 +1949,15 @@ def create_app(test_config=None):
                 overtime_raw = request.form.get("overtime_hourly_rate", "").strip()
                 overtime = Decimal(overtime_raw) if overtime_raw else None
                 if (not daily_rate.is_finite() or daily_rate <= 0 or daily_rate > Decimal("1000000000000")
+                    or daily_rate != daily_rate.to_integral_value()
                     or not mobilization.is_finite() or mobilization < 0 or mobilization > Decimal("1000000000000")
+                    or mobilization != mobilization.to_integral_value()
                     or not demobilization.is_finite() or demobilization < 0 or demobilization > Decimal("1000000000000")
-                    or (overtime is not None and (not overtime.is_finite() or overtime < 0 or overtime > Decimal("1000000000000")))):
-                    raise ValueError("Tarif rental dan biaya harus berupa nominal IDR yang valid dan tidak negatif.")
+                    or demobilization != demobilization.to_integral_value()
+                    or (overtime is not None and (not overtime.is_finite() or overtime < 0
+                        or overtime > Decimal("1000000000000")
+                        or overtime != overtime.to_integral_value()))):
+                    raise ValueError("Tarif rental dan biaya harus berupa rupiah bulat yang valid dan tidak negatif.")
                 booking.contract_terms = bounded_platform_text(request.form.get("contract_terms"), "Ketentuan kontrak", 2000, required=True)
                 if not booking.contract_terms:
                     raise ValueError("Ketentuan kontrak rental wajib diisi.")
