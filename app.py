@@ -4476,8 +4476,8 @@ def create_app(test_config=None):
         buyer_company = Company.query.filter_by(
             id=rfq.buyer_company_id
         ).with_for_update().populate_existing().first()
-        if buyer_company is None or buyer_company.verification_status in ("suspended", "rejected"):
-            abort(409, description="Perusahaan buyer tidak lagi memenuhi syarat untuk menerima penawaran.")
+        if buyer_company is None or buyer_company.verification_status != "verified":
+            abort(409, description="Perusahaan buyer harus berstatus terverifikasi saat menerima penawaran.")
         # A quote may remain in the database after supplier verification is revoked.
         # Re-check the supplier's current eligibility at award time, not only at submission.
         # Refresh and lock supplier compliance state after the RFQ lock. This
