@@ -291,3 +291,28 @@ def test_checkout_rejects_non_object_provider_response(monkeypatch):
             customer_email="buyer@example.test",
             config={"MIDTRANS_SERVER_KEY": "secret", "MIDTRANS_MODE": "sandbox"},
         )
+
+@pytest.mark.parametrize("webhook_fraud,canonical_fraud,expected", [
+    ("accept", "accept", True),
+    ("challenge", "accept", False),
+    ("accept", "challenge", False),
+    ("deny", "deny", True),
+])
+def test_notification_fraud_status_must_match_canonical_provider(webhook_fraud, canonical_fraud, expected):
+    from services.payment_gateway import notification_matches_provider
+
+    notification = {
+        "order_id": "AH-17-P4",
+        "gross_amount": "10000.00",
+        "transaction_status": "capture",
+        "fraud_status": webhook_fraud,
+    }
+    canonical = {
+        "order_id": "AH-17-P4",
+        "gross_amount": "10000.00",
+        "transaction_status": "capture",
+        "fraud_status": canonical_fraud,
+        "currency": "IDR",
+    }
+
+    assert notification_matches_provider(notification, canonical) is expected
