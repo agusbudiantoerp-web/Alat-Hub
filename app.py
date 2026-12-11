@@ -3260,7 +3260,10 @@ def create_app(test_config=None):
                 # Fractional rupiah can be accepted by manual transfer but cannot
                 # be represented by Midtrans Snap; reject it before a quote/order
                 # creates an invoice that one payment method cannot settle.
-                if invoice_total != invoice_total.to_integral_value():
+                if (any(row[1] != row[1].to_integral_value() for row in quote_lines)
+                    or tax_amount != tax_amount.to_integral_value()
+                    or delivery_charge != delivery_charge.to_integral_value()
+                    or invoice_total != invoice_total.to_integral_value()):
                     raise ValueError("Total penawaran IDR harus berupa rupiah bulat tanpa pecahan agar pembayaran manual dan Midtrans konsisten.")
                 notes = bounded_platform_text(request.form.get("notes"), "Catatan penawaran", 2000)
                 warranty_terms = bounded_platform_text(request.form.get("warranty_terms"), "Ketentuan garansi", 500, required=True)
@@ -3332,9 +3335,9 @@ def create_app(test_config=None):
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         {% for line in rfq.items %}<fieldset class="item"><legend>{{ loop.index }}. {{ line.description }}</legend><p>Kebutuhan: {{ line.quantity }} {{ line.unit }}</p>
         {% set prior = (existing_quote.items | selectattr('rfq_item_id', 'equalto', line.id) | list | first) if existing_quote else none %}
-        <label>Harga satuan item (IDR)</label><input name="item_price_{{ line.id }}" type="number" min="1" step="0.01" value="{{ prior.unit_price if prior else '' }}" required>
+        <label>Harga satuan item (IDR)</label><input name="item_price_{{ line.id }}" type="number" min="1" step="1" value="{{ prior.unit_price if prior else '' }}" required>
         {% if available_part_listings %}<label>Hubungkan ke stok spare part (opsional)</label><select name="item_listing_id_{{ line.id }}"><option value="">Penawaran di luar stok listing</option>{% for listing in available_part_listings %}<option value="{{ listing.id }}" {% if prior and prior.listing_id == listing.id %}selected{% endif %}>{{ listing.title }} · stok {{ listing.stock_qty }}</option>{% endfor %}</select>{% endif %}</fieldset>{% endfor %}
-        <label>Pajak total (IDR)</label><input name="tax_amount" type="number" min="0" step="0.01" value="0"><label>Biaya pengiriman / mobilisasi (IDR)</label><input name="delivery_charge" type="number" min="0" step="0.01" value="0"><label>Lead time / ketersediaan</label><input name="lead_time" required><label>Berlaku sampai</label><input name="valid_until" type="date" required>
+        <label>Pajak total (IDR)</label><input name="tax_amount" type="number" min="0" step="1" value="0"><label>Biaya pengiriman / mobilisasi (IDR)</label><input name="delivery_charge" type="number" min="0" step="1" value="0"><label>Lead time / ketersediaan</label><input name="lead_time" required><label>Berlaku sampai</label><input name="valid_until" type="date" required>
         <label>Ketentuan garansi / dukungan purna jual (wajib; tulis “Tidak ada garansi” bila tidak berlaku)</label><input name="warranty_terms" maxlength="500" value="{{ existing_quote.warranty_terms if existing_quote else '' }}" required>
          <label>Catatan penawaran</label><textarea name="notes">{{ existing_quote.notes if existing_quote else '' }}</textarea><button>{{ 'Perbarui penawaran kedaluwarsa' if expired_existing_quote else ('Kirim revisi' if existing_quote else 'Kirim penawaran') }}</button></form></div>""", rfq=rfq, existing_quote=existing_quote, expired_existing_quote=expired_existing_quote, invitation=invitation, available_part_listings=available_part_listings)
 
