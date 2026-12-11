@@ -46,8 +46,7 @@ workflow or a running Flask development server is not, by itself, production app
 
 ## 5. Production infrastructure and operations
 
-- [ ] Use managed PostgreSQL, shared Redis, private durable S3-compatible object storage,
-      and reachable ClamAV; do not use SQLite or ephemeral local storage for production.
+- [ ] Use a supported production database topology: managed PostgreSQL, or the documented Hostinger PostgreSQL 16 Compose service on a persistent volume with private networking and encrypted off-VPS backups plus a successful restore drill. Use shared Redis, private durable S3-compatible object storage, and reachable ClamAV; do not use SQLite or ephemeral local storage for production.
 - [ ] Configure unique strong SECRET_KEY, production database credentials, SMTP, object-storage
       credentials, provider secrets (only when enabled), and HTTPS.
 - [ ] Verify Alembic upgrade on a production-like database; rehearse backup and restore.
