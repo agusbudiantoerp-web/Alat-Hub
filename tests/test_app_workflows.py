@@ -6020,7 +6020,7 @@ def test_suspended_company_member_cannot_read_order_or_private_delivery_evidence
             province="DKI Jakarta",
             city="Jakarta",
         )
-        db.session.add_all([suspended, rfq])
+        db.session.add_all([suspended, finance_member, rfq])
         db.session.flush()
         quote = Quote(
             rfq_id=rfq.id,
