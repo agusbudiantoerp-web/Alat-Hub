@@ -25,7 +25,7 @@ SPOKEN_NUMBER_PATTERN = re.compile(
 # Keep the list explicit: a generic two-or-more-letter suffix would mistake
 # ordinary prose such as "PT. AlatHub" for an external domain.
 DOMAIN_SUFFIX_PATTERN = (
-    r"com|net|org|id|co\\.id|or\\.id|ac\\.id|go\\.id|biz|info|me|io|app|site|xyz|"
+    r"com|net|org|id|co\.id|or\.id|ac\.id|go\.id|biz|info|me|io|app|site|xyz|"
     r"de|uk|au|sg|cn|jp|in|my|th|ph|vn|kr|tw|hk|ca|us|fr|nl|es|it|ru|br|za|nz|"
     r"ch|se|no|fi|be|at|pl|cz|tr|sa|ae|qa|mx|ar|cl|co|tv|cc|ai|gg|"
     r"dev|tech|online|store|shop|cloud|website|agency|solutions|company|finance|"
@@ -33,8 +33,8 @@ DOMAIN_SUFFIX_PATTERN = (
     r"jobs|travel|museum|edu|gov|mil|int"
 )
 IDN_DOMAIN_CANDIDATE = re.compile(
-    r"(?i)(?<![@\\w-])(?:[\\w-]{1,63}\\.)+(?:" + DOMAIN_SUFFIX_PATTERN + r")"
-    r"(?![\\w-])"
+    r"(?i)(?<![@\w-])(?:[\w-]{1,63}\.)+(?:" + DOMAIN_SUFFIX_PATTERN + r")"
+    r"(?![\w-])"
 )
 
 PATTERNS = (
@@ -42,8 +42,8 @@ PATTERNS = (
     ("phone", re.compile(r"(?<![A-Za-z0-9])(?:\+?\d[\d .()\-]{7,}\d)(?![A-Za-z0-9])")),
     ("external_url", re.compile(r"(?i)\b(?:(?:https?|hxxps?|ftp)\s*:\s*/\s*/|www\.)\S+")),
     ("external_domain", re.compile(
-        r"(?i)(?<![@\\w-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+"
-        r"(?:" + DOMAIN_SUFFIX_PATTERN + r")(?![\\w-])"
+        r"(?i)(?<![@\w-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+"
+        r"(?:" + DOMAIN_SUFFIX_PATTERN + r")(?![\w-])"
     )),
     ("social_handle", re.compile(r"(?i)\b(?:wa|whatsapp|telegram|line|wechat|instagram|ig|facebook|fb)\s*(?:[:@.]\s*@?[\w.+-]{3,}|\s+@+[\w.+-]{3,})")),
     ("obfuscated_contact", re.compile(r"(?i)\b(?:wa\s*(?:me|dot)|(?:wa|t|telegram|whatsapp|line)\s+dot\s+(?:me|com)|at\s*gmail\s*dot\s*com|at\s*outlook\s*dot\s*com|[\w.+-]{1,64}\s+at\s+[\w-]+(?:\s+dot\s+[\w-]+)+)\b")),
