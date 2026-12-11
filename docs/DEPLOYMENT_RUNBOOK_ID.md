@@ -108,12 +108,14 @@ Atur backup/versioning dan kebijakan retensi bucket private object storage pada 
 
 ## 1. Lingkungan yang wajib disiapkan
 
+Tabel berikut mencakup dua jalur deployment. Untuk target proyek saat ini (Hostinger VPS), PostgreSQL 16, Redis, dan ClamAV dijalankan sebagai service Compose pada jaringan privat; PostgreSQL menggunakan named volume persisten. Untuk alternatif Render, gunakan PostgreSQL terkelola dan Redis bersama. Jangan mencampur konfigurasi dua jalur tanpa meninjau ulang konektivitas, TLS, backup, dan startup.
+
 | Komponen | Kebutuhan | Kriteria penerimaan |
 |---|---|---|
-| Web service | Render Web Service, HTTPS, Gunicorn | `/health` (database readiness) dan `/health/live` (process liveness) merespons sehat dan aplikasi dapat login |
-| Database | PostgreSQL terkelola | Koneksi TLS, migrasi berhasil, backup aktif |
-| Rate limit | Redis bersama, gunakan TLS bila tersedia | `RATELIMIT_STORAGE_URI` terhubung dan counter konsisten lintas worker |
-| Bukti transaksi | Bucket S3-compatible privat | Tidak ada public access; upload dan download hanya melalui route aplikasi yang mengotorisasi peserta order |
+| Web service | Hostinger: Docker Compose + Caddy; Render: Web Service + HTTPS + Gunicorn | `/health` (database readiness) dan `/health/live` (process liveness) merespons sehat dan aplikasi dapat login |
+| Database | Hostinger: PostgreSQL 16 Compose service + persistent volume; Render: PostgreSQL terkelola | Tidak terekspos ke internet; migrasi berhasil; backup terenkripsi disimpan di luar VPS/akun failure domain dan restore drill berhasil |
+| Rate limit | Hostinger: Redis Compose service pada backend privat; Render: Redis bersama, gunakan TLS bila tersedia | `RATELIMIT_STORAGE_URI` terhubung dan counter konsisten lintas worker |
+| Bukti transaksi | Bucket S3-compatible privat | Tidak ada public access; upload dan download hanya melalui route aplikasi yang mengotorisasi peserta order; versioning/retention dan pemulihan objek diuji |
 | Malware scanning | ClamAV daemon yang dapat dijangkau web service | Berkas bersih diterima; berkas uji EICAR ditolak; gangguan scanner menolak upload |
 | Secrets | Secret manager / environment hosting | Tidak ada secret di Git, image, log, atau dokumen publik |
 
