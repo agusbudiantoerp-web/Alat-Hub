@@ -520,3 +520,11 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Added regression cases for fractional unit price, tax, and delivery charge where the combined invoice total would otherwise be a whole rupiah amount.
 - Commits: `3bbff5d` (validation/form), `518039a` (regression tests).
 - Runtime tests remain blocked by GitHub Actions runner startup failures; no test pass is claimed.
+
+
+### Buyer compliance revalidation at RFQ award — 11 December 2026
+- The buyer quote-award endpoint previously blocked suspended/rejected companies but still allowed a company whose verification had regressed to `pending` to create a new order from an existing quote.
+- Award now requires the buyer company to be currently `verified` while its row is locked, matching the current verification gate for new rental commitments and payment checkout. Existing dispute/support workflows are not changed by this commercial-commitment gate.
+- Added regression coverage: a pending buyer cannot award an existing quote; RFQ remains open, quote remains submitted, and no order is created.
+- Commits: `7d917fe` (guard), `30f76ab` (test).
+- CI runtime validation remains blocked by runner startup failures; no test pass is claimed.
