@@ -6091,16 +6091,6 @@ def test_suspended_company_member_cannot_read_order_or_private_delivery_evidence
     )
     assert upload_response.status_code == 403
 
-    # Finance can access financial order records, but not operational
-    # delivery evidence; the download route must match its upload allowlist.
-    client.post("/logout")
-    finance_login = client.post("/login", data={
-        "email": "membership-finance-buyer@company.test",
-        "password": "correct-horse-battery-staple",
-    })
-    assert finance_login.status_code == 302
-    assert client.get(f"/delivery-evidence/{evidence_id}").status_code == 403
-
     for path in (
         f"/orders/{order_id}",
         f"/orders/{order_id}/invoice",
@@ -6112,6 +6102,16 @@ def test_suspended_company_member_cannot_read_order_or_private_delivery_evidence
     ):
         response = client.get(path)
         assert response.status_code == 403, (path, response.status_code)
+
+    # Finance can access financial order records, but not operational
+    # delivery evidence; the download route must match its upload allowlist.
+    client.post("/logout")
+    finance_login = client.post("/login", data={
+        "email": "membership-finance-buyer@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    assert finance_login.status_code == 302
+    assert client.get(f"/delivery-evidence/{evidence_id}").status_code == 403
 
 
 def test_rental_booking_rejects_invalid_dates_and_cross_tenant_access(client, app):
