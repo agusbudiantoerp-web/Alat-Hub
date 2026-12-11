@@ -184,8 +184,14 @@ def notification_matches_provider(notification: dict, provider_status: dict) -> 
         return False
     webhook_fraud_status = notification.get("fraud_status")
     canonical_fraud_status = provider_status.get("fraud_status")
-    if webhook_fraud_status is not None and str(webhook_fraud_status).lower() != str(canonical_fraud_status or "").lower():
-        return False
+    # If either payload carries a fraud decision, require both sides to carry
+    # the same non-empty decision. Do not silently accept an omitted webhook
+    # field when the canonical provider response contains a fraud state.
+    if webhook_fraud_status is not None or canonical_fraud_status is not None:
+        if (not isinstance(webhook_fraud_status, str) or not webhook_fraud_status
+                or not isinstance(canonical_fraud_status, str) or not canonical_fraud_status
+                or webhook_fraud_status.lower() != canonical_fraud_status.lower()):
+            return False
     return provider_status.get("currency") == "IDR"
 
 
