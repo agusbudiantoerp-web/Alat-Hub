@@ -2670,6 +2670,15 @@ def create_app(test_config=None):
             ).with_for_update().populate_existing().first_or_404()
             if supplier_company.verification_status != "verified":
                 abort(409, description="Perusahaan harus tetap terverifikasi untuk mengunggah foto listing.")
+            # Photos added to a live listing would otherwise become public
+            # immediately, bypassing the admin moderation applied at publish.
+            # Require suppliers to pause the listing first; after uploading,
+            # they must resubmit it for review before it can become public again.
+            if listing.status == "published":
+                abort(409, description=(
+                    "Jeda listing sebelum mengubah foto. Foto baru harus melalui "
+                    "review admin sebelum listing dipublikasikan kembali."
+                ))
             uploads = [item for item in request.files.getlist("photos") if item and item.filename]
             if not uploads:
                 flash("Pilih minimal satu foto JPG, JPEG, atau PNG.")
