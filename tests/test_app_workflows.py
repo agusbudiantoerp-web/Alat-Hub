@@ -10459,3 +10459,61 @@ def test_rental_confirmation_rechecks_buyer_verification(client, app):
         assert AuditLog.query.filter_by(
             event="RENTAL_BOOKING_CONFIRMED", object_id=booking_id
         ).count() == 0
+
+
+@pytest.mark.parametrize(("amount_field", "fractional_amount"), [
+    ("daily_rate", "2500000.50"),
+    ("mobilization_fee", "1500000.50"),
+    ("demobilization_fee", "1000000.50"),
+    ("overtime_hourly_rate", "150000.50"),
+])
+def test_rental_confirmation_rejects_fractional_idr_amounts(
+    client, app, amount_field, fractional_amount
+):
+    suffix = amount_field.replace("_", "-")
+    buyer_email = f"rental-fractional-buyer-{suffix}@company.test"
+    supplier_email = f"rental-fractional-supplier-{suffix}@company.test"
+    register(client, "buyer", buyer_email, f"PT Fractional Buyer {suffix}")
+    register(client, "supplier", supplier_email, f"PT Fractional Supplier {suffix}")
+    with app.app_context():
+        buyer = User.query.filter_by(email=buyer_email).one()
+        supplier = User.query.filter_by(email=supplier_email).one()
+        buyer.company.verification_status = "verified"
+        supplier.company.verification_status = "verified"
+        listing = Listing(company_id=supplier.company_id, listing_type="rental",
+            title=f"Rental fractional {suffix}", category="Excavator",
+            description="Unit rental untuk pengujian nominal rupiah bulat",
+            province="Kalimantan Timur", city="Balikpapan", stock_qty=2, status="published")
+        db.session.add(listing)
+        db.session.flush()
+        start = date.today() + timedelta(days=25)
+        booking = RentalBooking(listing_id=listing.id, buyer_company_id=buyer.company_id,
+            requested_by_user_id=buyer.id, start_date=start,
+            end_date=start + timedelta(days=2), quantity=1, status="requested")
+        db.session.add(booking)
+        db.session.commit()
+        booking_id = booking.id
+
+    supplier_client = app.test_client()
+    login = supplier_client.post("/login", data={
+        "email": supplier_email, "password": "correct-horse-battery-staple",
+    })
+    assert login.status_code == 302
+    form = {
+        "decision": "confirm", "daily_rate": "2500000",
+        "mobilization_fee": "0", "demobilization_fee": "0",
+        "overtime_hourly_rate": "", "pricing_period": "daily",
+        "contract_terms": "Unit tersedia sesuai jadwal kontrak.",
+    }
+    form[amount_field] = fractional_amount
+    response = supplier_client.post(
+        f"/supplier/rentals/{booking_id}/decision", data=form
+    )
+    assert response.status_code == 400
+    with app.app_context():
+        booking = db.session.get(RentalBooking, booking_id)
+        assert booking.status == "requested"
+        assert booking.daily_rate is None
+        assert AuditLog.query.filter_by(
+            event="RENTAL_BOOKING_CONFIRMED", object_id=booking_id
+        ).count() == 0
