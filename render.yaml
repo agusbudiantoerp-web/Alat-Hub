@@ -10,7 +10,8 @@ services:
     runtime: python
     plan: starter
     buildCommand: pip install -r requirements.txt
-    startCommand: flask --app wsgi db upgrade && gunicorn wsgi:app --workers 2 --threads 4 --timeout 120
+    preDeployCommand: flask --app wsgi db upgrade
+    startCommand: gunicorn wsgi:app --workers 2 --threads 4 --timeout 120 --bind 0.0.0.0:$PORT
     healthCheckPath: /health
     envVars:
       - key: FLASK_ENV
@@ -21,6 +22,20 @@ services:
         fromDatabase:
           name: alathub-postgres
           property: connectionString
+      - key: PUBLIC_BASE_URL
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_FROM
+        sync: false
+      - key: SMTP_USERNAME
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_USE_SSL
+        value: "false"
       - key: RATELIMIT_STORAGE_URI
         sync: false
       - key: OBJECT_STORAGE_BUCKET
