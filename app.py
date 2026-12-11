@@ -1495,7 +1495,13 @@ def create_app(test_config=None):
             pattern = "%" + search_text.replace("%", "\\%").replace("_", "\\_") + "%"
             query = query.filter(db.or_(Listing.title.ilike(pattern, escape="\\"), Listing.description.ilike(pattern, escape="\\"),
                 Listing.brand.ilike(pattern, escape="\\"), Listing.model.ilike(pattern, escape="\\")))
-        listings = query.order_by(Listing.created_at.desc()).limit(100).all()
+        page_number = max(1, request.args.get("page", 1, type=int) or 1)
+        page_size = 24
+        total_listings = query.count()
+        total_pages = max(1, (total_listings + page_size - 1) // page_size)
+        page_number = min(page_number, total_pages)
+        listings = (query.order_by(Listing.created_at.desc(), Listing.id.desc())
+            .offset((page_number - 1) * page_size).limit(page_size).all())
         return page("Marketplace", """<h1>Marketplace</h1><p>Hanya listing aktif dari perusahaan terverifikasi yang ditampilkan.</p><p><a href="/marketplace/rental-availability">Cari ketersediaan rental berdasarkan tanggal</a></p>
         <form method="get" class="panel"><label>Kata kunci</label><input name="q" value="{{ search_text }}" placeholder="Excavator, hydraulic filter, dump truck">
         <label>Jenis listing</label><select name="type"><option value="">Semua jenis</option><option value="equipment" {% if kind == 'equipment' %}selected{% endif %}>Jual alat berat</option><option value="rental" {% if kind == 'rental' %}selected{% endif %}>Rental</option><option value="truck" {% if kind == 'truck' %}selected{% endif %}>Dump truck</option><option value="part" {% if kind == 'part' %}selected{% endif %}>Spare part</option></select>
@@ -1514,7 +1520,12 @@ def create_app(test_config=None):
         <form method="post" action="/marketplace/listing/{{ x.id }}/rental-request" class="item"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>Tanggal mulai</label><input type="date" name="start_date" min="{{ today }}" required><label>Tanggal akhir</label><input type="date" name="end_date" min="{{ today }}" required>
         <label>Jumlah unit</label><input type="number" name="quantity" min="1" max="{{ x.stock_qty }}" value="1" required>
-        <label>Catatan kebutuhan (lokasi proyek, operator, BBM, jam kerja)</label><textarea name="buyer_note" maxlength="1000"></textarea><button>Kirim permintaan rental</button></form>{% endif %}</article>{% else %}<p>Belum ada listing tersedia.</p>{% endfor %}</div>""", listings=listings, kind=kind, category=category, province=province, search_text=search_text, today=date.today().isoformat())
+        <label>Catatan kebutuhan (lokasi proyek, operator, BBM, jam kerja)</label><textarea name="buyer_note" maxlength="1000"></textarea><button>Kirim permintaan rental</button></form>{% endif %}</article>{% else %}<p>Belum ada listing tersedia.</p>{% endfor %}</div>
+        <p class="muted">Menampilkan {{ listings|length }} dari {{ total_listings }} listing · Halaman {{ page_number }} dari {{ total_pages }}.</p>
+        {% if total_pages > 1 %}<nav aria-label="Navigasi halaman marketplace">
+        {% if page_number > 1 %}<a class="btn secondary" href="{{ url_for('marketplace', q=search_text, type=kind, category=category, province=province, page=page_number - 1) }}">Sebelumnya</a>{% endif %}
+        {% if page_number < total_pages %}<a class="btn" href="{{ url_for('marketplace', q=search_text, type=kind, category=category, province=province, page=page_number + 1) }}">Berikutnya</a>{% endif %}
+        </nav>{% endif %}""", listings=listings, kind=kind, category=category, province=province, search_text=search_text, today=date.today().isoformat(), total_listings=total_listings, page_number=page_number, total_pages=total_pages)
 
 
 
