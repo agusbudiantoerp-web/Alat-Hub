@@ -512,3 +512,11 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - The listing form now advertises whole-rupiah increments. Regression coverage includes fractional input, malformed text, and NaN; no listing may be created for these values.
 - Commits: `f10eb4d` (validation), `a25ebbf` (tests).
 - Runtime test status remains unverified because GitHub Actions runner jobs have repeatedly failed before steps are initialized.
+
+
+### RFQ quote component precision guard — 11 December 2026
+- RFQ quote validation previously required only the final invoice total to be whole-IDR. Fractional line prices or fractional tax/delivery charges could therefore offset one another and still produce a whole total, despite individual commercial line items being fractional rupiah.
+- The quote submission now requires every item unit price, tax amount, and delivery/mobilization charge to be whole IDR independently, as well as preserving the final-total guard. The RFQ form now advertises whole-rupiah increments.
+- Added regression cases for fractional unit price, tax, and delivery charge where the combined invoice total would otherwise be a whole rupiah amount.
+- Commits: `3bbff5d` (validation/form), `518039a` (regression tests).
+- Runtime tests remain blocked by GitHub Actions runner startup failures; no test pass is claimed.
