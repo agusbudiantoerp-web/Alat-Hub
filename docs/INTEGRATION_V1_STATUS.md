@@ -537,3 +537,8 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Refund recording locks the parent order and payment, requires a verified receipt, validates whole-rupiah amount and normalized reference, enforces the cumulative refund ceiling, and commits an audit record. It records a refund only; it does not initiate a bank transfer.
 - The scheduled worker uses the same canonical status transition as the webhook/admin reconciliation and deliberately withholds its health heartbeat when a scheduled task fails.
 - This was a source-level consistency review; no further code change was justified by the reviewed paths. Runtime behavior remains unverified until GitHub Actions initializes runner steps and the SQLite/PostgreSQL suites execute successfully.
+
+### Midtrans fraud-status parity regression coverage — 11 December 2026
+- Added parameterized gateway tests proving a signed webhook's optional `fraud_status` must match the canonical Get Status response when supplied.
+- The cases cover matching accepted/denied states and mismatched challenge/accepted states. This protects the existing fail-closed comparison used before the canonical status transition.
+- Runtime test execution is still pending a functioning GitHub Actions runner; this commit does not claim the new tests passed.
