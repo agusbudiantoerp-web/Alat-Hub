@@ -565,3 +565,10 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Commit `9284cdd` applies the existing `owner/admin/procurement/staff` role allowlist to non-admin downloads; tenant isolation and supplier verification checks remain in place.
 - Commit `9aa48a2` adds regression coverage asserting a finance-role buyer receives HTTP 403 while the owner can still download.
 - Runtime test execution is not yet confirmed. Keep PR #48 draft/unmerged and `main` unchanged until exact-head CI executes all migration and test steps successfully.
+
+
+### Delivery evidence download authorization — 11 December 2026
+- A follow-up audit found the same role mismatch in private delivery-evidence downloads: tenant membership and supplier verification were checked, but the download route did not enforce the operational-role allowlist used by uploads.
+- Commit `b42ffc6` applies the existing `owner/admin/procurement/staff` allowlist to non-admin downloads. Finance-only members remain able to use financial order records but cannot download dispatch/arrival/receipt evidence.
+- Commits `1c6d136`, `0e58bd2`, and `1df5d55` add and refine regression coverage for finance-role denial alongside the existing inactive-member and tenant-isolation checks.
+- This is source-level integration; GitHub Actions has not provided usable job logs and runtime execution remains unverified. Keep PR #48 draft/unmerged and `main` unchanged until exact-head migration and test jobs execute and pass.
