@@ -47,6 +47,7 @@ workflow or a running Flask development server is not, by itself, production app
 ## 5. Production infrastructure and operations
 
 - [ ] Use a supported production database topology: managed PostgreSQL, or the documented Hostinger PostgreSQL 16 Compose service on a persistent volume with private networking and encrypted off-VPS backups plus a successful restore drill. Use shared Redis, private durable S3-compatible object storage, and reachable ClamAV; do not use SQLite or ephemeral local storage for production.
+- [ ] For Render, provision a separate reachable ClamAV daemon/service and configure `CLAMAV_HOST`/`CLAMAV_PORT` for both web and background worker; `render.yaml` does not provision ClamAV. Do not assume the web container's localhost can reach a separate scanner.
 - [ ] Configure unique strong SECRET_KEY, production database credentials, SMTP, object-storage
       credentials, provider secrets (only when enabled), and HTTPS.
 - [ ] Verify Alembic upgrade on a production-like database; rehearse backup and restore.
