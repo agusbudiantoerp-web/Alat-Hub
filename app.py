@@ -1832,10 +1832,10 @@ def create_app(test_config=None):
         <p>Buyer perusahaan #{{ row.buyer_company_id }} · {{ row.start_date }} s.d. {{ row.end_date }} · {{ row.quantity }} unit</p>
         <p>Status: <b>{{ row.status }}</b> · Catatan buyer: {{ row.buyer_note }}</p>
         {% if row.status == 'requested' %}<form method="post" action="/supplier/rentals/{{ row.id }}/decision"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <h4>Penawaran kontrak rental (IDR)</h4><label>Periode tarif</label><select name="pricing_period" required><option value="daily">Harian (1 hari)</option><option value="weekly">Mingguan (7 hari)</option><option value="monthly">Bulanan (30 hari)</option></select><label>Nominal tarif per unit per periode</label><input name="daily_rate" type="number" min="1" step="0.01" required><small>Periode parsial dibulatkan ke atas: mingguan 7 hari dan bulanan 30 hari.</small>
-        <label>Biaya mobilisasi</label><input name="mobilization_fee" type="number" min="0" step="0.01" value="0">
-        <label>Biaya demobilisasi</label><input name="demobilization_fee" type="number" min="0" step="0.01" value="0">
-        <label>Tarif lembur per jam (opsional)</label><input name="overtime_hourly_rate" type="number" min="0" step="0.01">
+        <h4>Penawaran kontrak rental (IDR)</h4><label>Periode tarif</label><select name="pricing_period" required><option value="daily">Harian (1 hari)</option><option value="weekly">Mingguan (7 hari)</option><option value="monthly">Bulanan (30 hari)</option></select><label>Nominal tarif per unit per periode</label><input name="daily_rate" type="number" min="1" step="1" required><small>Periode parsial dibulatkan ke atas: mingguan 7 hari dan bulanan 30 hari.</small>
+        <label>Biaya mobilisasi</label><input name="mobilization_fee" type="number" min="0" step="1" value="0">
+        <label>Biaya demobilisasi</label><input name="demobilization_fee" type="number" min="0" step="1" value="0">
+        <label>Tarif lembur per jam (opsional)</label><input name="overtime_hourly_rate" type="number" min="0" step="1">
         <label><input type="checkbox" name="operator_included" value="yes"> Operator termasuk</label><label><input type="checkbox" name="fuel_included" value="yes"> BBM termasuk</label>
         <label>Ketentuan kontrak, jam kerja, lokasi, deposit, dan tanggung jawab (maks. 2.000 karakter)</label><textarea name="contract_terms" maxlength="2000" required></textarea>
         <label>Catatan supplier</label><textarea name="supplier_note" maxlength="1000"></textarea>
