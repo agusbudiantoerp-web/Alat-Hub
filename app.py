@@ -4258,6 +4258,8 @@ def create_app(test_config=None):
         ).with_for_update().populate_existing().first_or_404()
         if buyer_company.verification_status != "verified":
             abort(409, description="Perusahaan buyer harus terverifikasi untuk mencatat penerimaan barang.")
+        if order.status in {"completed", "cancelled"}:
+            abort(409, description="Penerimaan barang tidak dapat dicatat setelah order selesai atau dibatalkan.")
         if delivery.status != "delivered":
             abort(409, description="Buyer hanya dapat mencatat penerimaan setelah supplier menandai barang tiba.")
         if GoodsReceipt.query.filter_by(delivery_id=delivery.id).first():
