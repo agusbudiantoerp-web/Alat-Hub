@@ -316,3 +316,28 @@ def test_notification_fraud_status_must_match_canonical_provider(webhook_fraud, 
     }
 
     assert notification_matches_provider(notification, canonical) is expected
+
+@pytest.mark.parametrize("webhook_amount,canonical_amount", [
+    ("NaN", "10000.00"),
+    ("Infinity", "10000.00"),
+    ("-Infinity", "10000.00"),
+    ("10000.00", "NaN"),
+    ("10000.00", "Infinity"),
+    ("10000.00", "-Infinity"),
+])
+def test_notification_rejects_non_finite_gross_amounts(webhook_amount, canonical_amount):
+    from services.payment_gateway import notification_matches_provider
+
+    notification = {
+        "order_id": "AH-17-P4",
+        "gross_amount": webhook_amount,
+        "transaction_status": "settlement",
+    }
+    canonical = {
+        "order_id": "AH-17-P4",
+        "gross_amount": canonical_amount,
+        "transaction_status": "settlement",
+        "currency": "IDR",
+    }
+
+    assert not notification_matches_provider(notification, canonical)
