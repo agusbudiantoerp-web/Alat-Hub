@@ -297,6 +297,9 @@ def test_checkout_rejects_non_object_provider_response(monkeypatch):
     ("challenge", "accept", False),
     ("accept", "challenge", False),
     ("deny", "deny", True),
+    (None, "accept", False),
+    ("accept", None, False),
+    ("", "accept", False),
 ])
 def test_notification_fraud_status_must_match_canonical_provider(webhook_fraud, canonical_fraud, expected):
     from services.payment_gateway import notification_matches_provider
