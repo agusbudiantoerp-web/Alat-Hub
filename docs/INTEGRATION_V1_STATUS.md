@@ -482,3 +482,11 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Both original runs failed across runner-preflight and Python 3.11/3.12 jobs. Retried the failed jobs on both runs. The push retry and PR retry again completed with all three jobs having empty step arrays, `runner_id: 0`, and blank runner names.
 - No checkout, dependency installation, migration, PostgreSQL schema check, compile, SQLite pytest, or PostgreSQL pytest step ran. This is still an Actions runner/job startup failure, not an application test failure or pass.
 - The Midtrans exact-money code and regression tests are present on this integration head, but their runtime result remains unverified. Do not weaken or bypass CI gates. PR #48 remains draft/unmerged and `main` remains unchanged pending executable CI and full acceptance.
+
+
+### Goods-receipt finalization guard — 11 December 2026
+- Source review found that the buyer goods-receipt endpoint serialized on the parent order and checked buyer verification/delivery state, but did not reject an order already marked `completed` or `cancelled`. A late receipt could therefore add a new operational record after order finality.
+- The endpoint now returns HTTP 409 for both terminal order states before creating a GoodsReceipt, delivery event, notification, or audit record.
+- Added parametrized regression coverage for completed and cancelled orders, asserting no receipt/event/audit side effects.
+- Commits: `37ff739` and `9ad5d56`.
+- Exact-head push run `48760753770` and pull-request run `48760758890` both failed before any job steps were created (`steps: null`). No Python compilation, migrations, SQLite tests, or PostgreSQL tests executed. Keep PR #48 draft/unmerged; this source change is not yet runtime-validated.
