@@ -1583,6 +1583,46 @@ def test_admin_cannot_publish_rejected_listing_or_reverify_suspended_company(cli
     admin_client.post(f"/admin/company/{company_id}/suspend", data={"reason": "Review kepatuhan"})
     assert admin_client.post(f"/admin/company/{company_id}/verify").status_code == 409
 
+def test_admin_listing_review_queue_shows_supplier_specs_and_photo_evidence(client, app):
+    register(client, "supplier", "listing-review-context@company.test", "PT Listing Review Context")
+    with app.app_context():
+        supplier = User.query.filter_by(email="listing-review-context@company.test").one()
+        supplier.company.verification_status = "verified"
+        listing = Listing(company_id=supplier.company_id, listing_type="part",
+            title="Hydraulic Pump Review", category="Hydraulic Spare Part",
+            description="Pompa hydraulic untuk excavator kelas 20 ton.",
+            province="DKI Jakarta", city="Jakarta", brand="Komatsu",
+            model="PC200", capacity="20 ton", condition="Baru",
+            price_amount=1250000, price_unit="per unit", stock_qty=7,
+            status="pending_review")
+        db.session.add(listing)
+        db.session.flush()
+        photo = ListingPhoto(listing_id=listing.id,
+            storage_name="review-queue-photo.jpg", original_name="pump.jpg",
+            content_type="image/jpeg", size_bytes=1234)
+        db.session.add(photo)
+        db.session.commit()
+        listing_id, photo_id = listing.id, photo.id
+
+    admin_client = app.test_client()
+    login = admin_client.post("/login", data={
+        "email": "admin@alathub.test",
+        "password": "admin-password-very-long",
+    })
+    assert login.status_code == 302
+    response = admin_client.get("/admin?listing_status=pending_review")
+    assert response.status_code == 200
+    for expected in (
+        "Hydraulic Pump Review", "PT Listing Review Context",
+        "Hydraulic Spare Part", "Komatsu", "PC200", "20 ton",
+        "Baru", "1.250.000", "per unit", "7",
+        "Pompa hydraulic untuk excavator kelas 20 ton.",
+        f"/listing-photos/{photo_id}",
+    ):
+        assert expected.encode() in response.data
+    assert f"/admin/listing/{listing_id}/publish".encode() in response.data
+
+
 def test_admin_can_reject_pending_listing_with_reason(client, app):
     register(client, "supplier", "reject-listing@company.test", "PT Reject Listing")
     with app.app_context():
