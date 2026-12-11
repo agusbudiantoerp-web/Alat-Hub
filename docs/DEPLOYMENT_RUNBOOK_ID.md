@@ -37,7 +37,7 @@ docker compose --env-file .env -f docker-compose.hostinger.yml ps
 docker compose --env-file .env -f docker-compose.hostinger.yml logs --tail=200 web caddy
 ```
 
-Container web menjalankan `flask --app wsgi db upgrade` sebelum Gunicorn. Untuk database baru, setelah web sehat, buat admin pertama secara interaktif:
+Service one-shot `migrate` menjalankan `flask --app wsgi db upgrade` setelah PostgreSQL sehat; service `web` dan `mail-worker` menunggu migrasi selesai sukses. `deploy/entrypoint.sh` hanya memulai Gunicorn dan tidak menjalankan migrasi. Jangan menjalankan migrasi manual bersamaan dengan startup Compose. Untuk database baru, setelah web sehat, buat admin pertama secara interaktif:
 
 ```bash
 docker compose --env-file .env -f docker-compose.hostinger.yml exec web flask --app wsgi create-admin
@@ -156,7 +156,7 @@ Jangan menempelkan nilai credential ke issue, chat, screenshot, atau file konfig
 9. Jalankan smoke test read/write terbatas, periksa health, error log, antrean pembayaran/sengketa, dan kemampuan unduh dokumen.
 10. Catat waktu, commit SHA, migration revision, hasil pemeriksaan, dan keputusan go/no-go.
 
-Blueprint Render memisahkan migrasi ke `preDeployCommand` (dijalankan setelah build dan sebelum start/rollout) dan `startCommand` hanya menjalankan Gunicorn pada `0.0.0.0:$PORT`. Field `preDeployCommand` memerlukan paid web service; blueprint saat ini memakai plan `starter`. Pastikan `PUBLIC_BASE_URL`, SMTP, Redis, object storage, dan ClamAV diisi pada environment Render sebelum deploy. Untuk database yang sudah berisi data, lakukan backup dan schema review sebelum migrasi; jangan menguji migrasi pertama kali di production.
+Blueprint Render memisahkan migrasi ke `preDeployCommand` (dijalankan setelah build dan sebelum start/rollout) dan `startCommand` hanya menjalankan Gunicorn pada `0.0.0.0:$PORT`. Field `preDeployCommand` memerlukan paid web service; blueprint saat ini memakai plan `starter`. Blueprint juga menyediakan background worker `alathub-background-worker` yang menjalankan `scripts/mail_worker.sh` secara terpisah dari web. Worker ini diperlukan untuk memproses transactional email outbox, melepas reservasi stok yang kedaluwarsa, dan merekonsiliasi transaksi Midtrans yang webhook-nya terlambat/hilang. Pastikan environment worker dan web sama-sama diisi dengan `PUBLIC_BASE_URL`, SMTP, Redis, object storage, dan ClamAV; isi `MIDTRANS_SERVER_KEY` dan `MIDTRANS_MODE` pada keduanya hanya setelah kredensial merchant tersedia. Gunakan Redis bersama yang sama agar rate limit konsisten. Jangan menjalankan worker kedua melalui cron sekaligus, karena itu menggandakan scheduler. Untuk database yang sudah berisi data, lakukan backup dan schema review sebelum migrasi; jangan menguji migrasi pertama kali di production.
 
 **Batas rollback migrasi:** rollback image aplikasi tidak otomatis membatalkan perubahan skema database. Jangan menjalankan `flask db downgrade` secara spontan sebagai prosedur rollback. Sebelum migrasi, simpan backup off-VPS dan catat revision Alembic. Setelah migrasi, rollback aplikasi hanya boleh dilakukan bila versi aplikasi sebelumnya kompatibel dengan skema baru (uji pada staging). Jika tidak kompatibel atau data/skema perlu dipulihkan, hentikan write aplikasi dan lakukan restore terkontrol ke database terpisah terlebih dahulu; validasi data, revision, dan objek privat sebelum mengalihkan koneksi. Jangan menimpa database aktif tanpa persetujuan operator dan rencana pemulihan yang sudah diuji.
 
