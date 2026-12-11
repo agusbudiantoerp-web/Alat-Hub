@@ -104,6 +104,7 @@ def test_free_text_at_limit_is_allowed():
         ("Katalog: https&#58;&#47;&#47;example.com/unit", "external_url"),
         ("Email: procurement%20at%20example%20dot%20com", "obfuscated_contact"),
         ("Link: https%253A%252F%252Fexample.com", "external_url"),
+        ("Nested link: https%25253A%25252F%25252Fexample.com", "external_url"),
     ],
 )
 def test_contact_guard_detects_percent_encoded_and_html_encoded_content(message, category):
