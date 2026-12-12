@@ -6997,10 +6997,29 @@ def create_app(test_config=None):
             rows.append({"dispute": dispute, "age_hours": age_hours,
                 "priority": "Prioritas tinggi" if age_hours >= 72 else ("Perlu perhatian" if age_hours >= 24 else "Normal")})
         dispute_ids = [row["dispute"].id for row in rows]
-        messages = DisputeMessage.query.filter(DisputeMessage.dispute_id.in_(dispute_ids)).order_by(DisputeMessage.created_at.asc()).all() if dispute_ids else []
         messages_by_dispute = {}
-        for message in messages:
-            messages_by_dispute.setdefault(message.dispute_id, []).append(message)
+        message_counts = {}
+        if dispute_ids:
+            message_counts = dict(
+                db.session.query(DisputeMessage.dispute_id, func.count(DisputeMessage.id))
+                .filter(DisputeMessage.dispute_id.in_(dispute_ids))
+                .group_by(DisputeMessage.dispute_id).all()
+            )
+            ranked_messages = db.session.query(
+                DisputeMessage.id.label("message_id"),
+                func.row_number().over(
+                    partition_by=DisputeMessage.dispute_id,
+                    order_by=(DisputeMessage.created_at.desc(), DisputeMessage.id.desc()),
+                ).label("message_rank"),
+            ).filter(DisputeMessage.dispute_id.in_(dispute_ids)).subquery()
+            messages = DisputeMessage.query.join(
+                ranked_messages, DisputeMessage.id == ranked_messages.c.message_id
+            ).filter(ranked_messages.c.message_rank <= 10).order_by(
+                DisputeMessage.dispute_id.asc(),
+                DisputeMessage.created_at.asc(), DisputeMessage.id.asc(),
+            ).all()
+            for message in messages:
+                messages_by_dispute.setdefault(message.dispute_id, []).append(message)
         body = """
         <section class="panel"><h1>Antrean Sengketa</h1>
         <p>Urutan paling lama lebih dahulu. Ambang 24/72 jam adalah indikator operasional internal, bukan SLA yang dijanjikan kepada pengguna.</p>
@@ -7020,6 +7039,7 @@ def create_app(test_config=None):
         {% for row in rows %}<article class="item"><b>Order #{{ row.dispute.order_id }} · {{ row.dispute.category }}</b>
         <p>Status: {{ row.dispute.status }} · Umur: <b>{{ row.age_hours }} jam</b> · {{ row.priority }}</p>
         <p>{{ row.dispute.description }}</p><h3>Diskusi peserta</h3>
+        {% if message_counts.get(row.dispute.id, 0) > 10 %}<p class="muted">Menampilkan 10 tanggapan terbaru dari {{ message_counts.get(row.dispute.id, 0) }}. Riwayat lengkap tersedia pada detail order.</p>{% endif %}
         {% for message in messages_by_dispute.get(row.dispute.id, []) %}<p><b>{% if message.author_company_id %}Peserta perusahaan{% else %}Tim AlatHub{% endif %}</b> · {{ message.created_at }}<br>{{ message.body }}</p>{% endfor %}
         <form method="post" action="/disputes/{{ row.dispute.id }}/messages"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Tanggapan admin</label><textarea name="body" maxlength="3000" required></textarea><button>Kirim tanggapan</button></form>
         <form method="post" action="/admin/dispute/{{ row.dispute.id }}/resolve"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -7028,7 +7048,7 @@ def create_app(test_config=None):
         {% else %}<p>Tidak ada sengketa yang cocok dengan filter.</p>{% endfor %}
         </section>"""
         return page("Antrean Sengketa", body, rows=rows, messages_by_dispute=messages_by_dispute,
-            status_filter=status_filter, age_filter=age_filter, total_disputes=total_disputes,
+            message_counts=message_counts, status_filter=status_filter, age_filter=age_filter, total_disputes=total_disputes,
             page_number=page_number, total_pages=total_pages)
 
     @app.get("/admin/verifications")
