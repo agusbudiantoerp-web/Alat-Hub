@@ -5742,6 +5742,7 @@ def create_app(test_config=None):
                 refunds.setdefault(refund.payment_id, []).append(refund)
         payment_alerts = {}
         duplicate_siblings = {}
+        duplicate_sibling_counts = {}
         if payments:
             page_payment_ids = [payment.id for payment in payments]
             gateway_alerts = PaymentGatewayEvent.query.filter(
@@ -5760,10 +5761,28 @@ def create_app(test_config=None):
                 if payment_alerts.get(payment.id) == "duplicate_paid_receipt"
             }
             if duplicate_order_ids:
-                sibling_rows = PaymentRecord.query.filter(
+                duplicate_sibling_counts = dict(
+                    db.session.query(PaymentRecord.order_id, func.count(PaymentRecord.id))
+                    .filter(
+                        PaymentRecord.order_id.in_(duplicate_order_ids),
+                        PaymentRecord.status == "verified",
+                    ).group_by(PaymentRecord.order_id).all()
+                )
+                ranked_siblings = db.session.query(
+                    PaymentRecord.id.label("payment_id"),
+                    func.row_number().over(
+                        partition_by=PaymentRecord.order_id,
+                        order_by=(PaymentRecord.created_at.desc(), PaymentRecord.id.desc()),
+                    ).label("sibling_rank"),
+                ).filter(
                     PaymentRecord.order_id.in_(duplicate_order_ids),
                     PaymentRecord.status == "verified",
-                ).order_by(PaymentRecord.id.asc()).all()
+                ).subquery()
+                sibling_rows = PaymentRecord.query.join(
+                    ranked_siblings, PaymentRecord.id == ranked_siblings.c.payment_id
+                ).filter(ranked_siblings.c.sibling_rank <= 5).order_by(
+                    PaymentRecord.created_at.desc(), PaymentRecord.id.desc()
+                ).all()
                 for sibling in sibling_rows:
                     duplicate_siblings.setdefault(sibling.order_id, []).append(sibling)
         refund_balances = {}
@@ -5797,7 +5816,8 @@ def create_app(test_config=None):
         {% if p.admin_note and p.admin_note.upper().startswith('DANA MIDTRANS TERKONFIRMASI SETELAH ORDER DIBATALKAN') or (p.admin_note and p.admin_note.upper().startswith('DANA DITERIMA SETELAH ORDER DIBATALKAN')) %} Order juga sudah dibatalkan; jangan aktifkan kembali pemenuhan order.{% endif %}</p>
         <p>Pembayaran terverifikasi lain pada order ini:
         {% for sibling in duplicate_siblings.get(p.order_id, []) %}{% if sibling.id != p.id %}
-        <a href="/orders/{{ p.order_id }}">Pembayaran #{{ sibling.id }} (Rp {{ sibling.amount }})</a>{% endif %}{% endfor %}</p>
+        <a href="/orders/{{ p.order_id }}">Pembayaran #{{ sibling.id }} (Rp {{ sibling.amount }})</a>{% endif %}{% endfor %}
+        {% if duplicate_sibling_counts.get(p.order_id, 0) > 5 %}<span class="muted">Menampilkan 5 pembayaran terverifikasi terbaru dari {{ duplicate_sibling_counts[p.order_id] }}; buka riwayat order untuk seluruhnya.</span>{% endif %}</p>
         {% elif p.status == 'verified' and p.admin_note and p.admin_note.startswith('DANA DITERIMA SETELAH ORDER DIBATALKAN') %}
          <p class="alert"><strong>PERLU TINDAK LANJ:</strong> Transfer manual diverifikasi setelah order dibatalkan. Order tetap dibatalkan; admin harus memastikan dana dikembalikan dan mencatat bukti refund.</p>
         {% elif payment_alerts.get(p.id) == 'paid_after_cancelled_order' %}
@@ -5828,6 +5848,7 @@ def create_app(test_config=None):
         return page("Rekonsiliasi Pembayaran", body, payments=payments, proof_documents=proof_documents,
             refunds=refunds, refund_balances=refund_balances,
             payment_alerts=payment_alerts, duplicate_siblings=duplicate_siblings,
+            duplicate_sibling_counts=duplicate_sibling_counts,
             status_filter=status_filter, total_payments=total_payments,
             page_number=page_number, total_pages=total_pages, page_size=page_size)
 
