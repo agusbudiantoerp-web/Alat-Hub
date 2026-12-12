@@ -9200,6 +9200,18 @@ def test_admin_dashboard_displays_company_verification_decision_provenance(clien
     })
     approved = admin_client.post(f"/admin/company/{company_id}/verify")
     assert approved.status_code == 302
+    with app.app_context():
+        admin_user = User.query.filter_by(email="admin@alathub.test").one()
+        db.session.add_all([
+            AuditLog(
+                actor_user_id=admin_user.id, event="COMPANY_SUSPENDED",
+                object_type="company", object_id=company_id,
+                details=f"Historical verification decision {index}",
+                created_at=datetime(2026, 1, 1, tzinfo=timezone.utc) + timedelta(minutes=index),
+            )
+            for index in range(40)
+        ])
+        db.session.commit()
     dashboard = admin_client.get("/admin")
     assert dashboard.status_code == 200
     assert b"COMPANY_VERIFIED" in dashboard.data
