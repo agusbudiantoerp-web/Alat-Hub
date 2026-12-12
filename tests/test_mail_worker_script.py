@@ -176,12 +176,12 @@ def test_worker_marks_cycle_unhealthy_when_midtrans_reconciliation_fails(tmp_pat
 PREFLIGHT = ROOT / "scripts" / "hostinger_preflight.sh"
 
 
-def _run_preflight(tmp_path, *, smtp_host="smtp.alathub.test", smtp_port="587", public_base_url="https://marketplace.alathub.test"):
+def _run_preflight(tmp_path, *, smtp_host="smtp.alathub.test", smtp_port="587", public_base_url="https://marketplace.alathub.test", alathub_domain="marketplace.alathub.test"):
     (tmp_path / "deploy").mkdir()
     (tmp_path / "deploy" / "Caddyfile").write_text("{}\n")
     values = {
         "SECRET_KEY": "a-strong-production-secret-value",
-        "ALATHUB_DOMAIN": "marketplace.alathub.test",
+        "ALATHUB_DOMAIN": alathub_domain,
         "PUBLIC_BASE_URL": public_base_url,
         "ACME_EMAIL": "ops@alathub.test",
         "POSTGRES_DB": "alathub",
@@ -239,3 +239,17 @@ def test_hostinger_preflight_rejects_public_domain_mismatch(tmp_path):
     result = _run_preflight(tmp_path, public_base_url="https://wrong.alathub.test")
     assert result.returncode != 0
     assert "PUBLIC_BASE_URL must use HTTPS and match ALATHUB_DOMAIN" in result.stderr + result.stdout
+
+@pytest.mark.parametrize("domain", [
+    "https://marketplace.alathub.test",
+    "marketplace.alathub.test/path",
+    "marketplace..alathub.test",
+    "-marketplace.alathub.test",
+    "marketplace.alathub.test:443",
+    "marketplace.alathub.test.",
+])
+def test_hostinger_preflight_rejects_invalid_domain_authority(tmp_path, domain):
+    result = _run_preflight(tmp_path, alathub_domain=domain)
+    assert result.returncode != 0
+    assert "ALATHUB_DOMAIN must be a valid DNS hostname" in result.stderr + result.stdout
+
