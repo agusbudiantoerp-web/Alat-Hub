@@ -321,7 +321,7 @@ AlatHub writes transactional messages to the database-backed `email_outbox` tabl
 
 Configure these environment variables in the web application **and** the scheduled worker process:
 
-- `SMTP_HOST` and `SMTP_FROM` are required to enable delivery.
+- `SMTP_HOST` and `SMTP_FROM` are required to enable delivery. The background worker treats either missing value as a failed cycle and does not refresh its health heartbeat; this prevents a worker with a disabled email queue from appearing healthy.
 - `SMTP_PORT` defaults to `587` (STARTTLS). Set `SMTP_USE_SSL=true` when using implicit TLS, commonly on port `465`.
 - `SMTP_USERNAME` and `SMTP_PASSWORD` are optional and should be supplied when the SMTP provider requires authentication.
 - Set `PUBLIC_BASE_URL` to the canonical HTTPS AlatHub URL so email links point to the production website.
