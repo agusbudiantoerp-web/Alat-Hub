@@ -341,3 +341,43 @@ def test_buyer_cannot_create_duplicate_active_site_visit_for_same_supplier(site_
             rfq_id=rfq_id, supplier_company_id=supplier_id,
             status="requested",
         ).count() == 1
+
+
+def test_rfq_site_visit_history_is_paginated(site_visit_context):
+    app, client, ids = site_visit_context
+    buyer_id, supplier_id, _outsider_id, rfq_id = ids
+    with app.app_context():
+        buyer = User.query.filter_by(email="buyer-visit@test.invalid").one()
+        base = datetime.now(timezone.utc)
+        db.session.add_all([
+            RFQSiteVisit(
+                rfq_id=rfq_id,
+                buyer_company_id=buyer_id,
+                supplier_company_id=supplier_id,
+                requested_by_user_id=buyer.id,
+                visit_at=base + timedelta(days=index + 1),
+                location=f"Project site {index + 1}",
+                agenda="Historical visit",
+                status="cancelled",
+            )
+            for index in range(27)
+        ])
+        db.session.commit()
+
+    login(client, "buyer-visit@test.invalid")
+    first_page = client.get(f"/rfq/{rfq_id}/site-visits")
+    assert first_page.status_code == 200
+    assert b"27 jadwal kunjungan" in first_page.data
+    assert b"Halaman 1 dari 2" in first_page.data
+    assert first_page.data.count(b"<article class=\"item\"><b>Supplier Visit Co</b>") == 25
+    assert b"Berikutnya" in first_page.data
+
+    second_page = client.get(f"/rfq/{rfq_id}/site-visits?page=2")
+    assert second_page.status_code == 200
+    assert b"Halaman 2 dari 2" in second_page.data
+    assert second_page.data.count(b"<article class=\"item\"><b>Supplier Visit Co</b>") == 2
+    assert b"Sebelumnya" in second_page.data
+
+    out_of_range = client.get(f"/rfq/{rfq_id}/site-visits?page=999")
+    assert out_of_range.status_code == 200
+    assert b"Halaman 2 dari 2" in out_of_range.data
