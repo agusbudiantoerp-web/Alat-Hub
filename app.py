@@ -4545,13 +4545,18 @@ def create_app(test_config=None):
             verified_payments = PaymentRecord.query.filter_by(
                 order_id=order.id, status="verified"
             ).order_by(PaymentRecord.id.asc()).all()
+            verified_payment_ids = [row.id for row in verified_payments]
+            refund_totals = dict(
+                db.session.query(
+                    PaymentRefund.payment_id,
+                    func.coalesce(func.sum(PaymentRefund.amount), 0),
+                ).filter(PaymentRefund.payment_id.in_(verified_payment_ids))
+                .group_by(PaymentRefund.payment_id).all()
+            ) if verified_payment_ids else {}
             active_verified_payments = []
             partial_refund_on_active_receipt = False
             for verified_payment in verified_payments:
-                refunded_total = db.session.query(
-                    func.coalesce(func.sum(PaymentRefund.amount), 0)
-                ).filter_by(payment_id=verified_payment.id).scalar()
-                refunded_total = Decimal(str(refunded_total))
+                refunded_total = Decimal(str(refund_totals.get(verified_payment.id, 0)))
                 payment_total = Decimal(str(verified_payment.amount))
                 if refunded_total < payment_total:
                     active_verified_payments.append(verified_payment)
@@ -6120,19 +6125,31 @@ def create_app(test_config=None):
             if inventory_reservations and not deliveries:
                 abort(409, description="Order spare part dengan reservasi stok wajib memiliki catatan pengiriman dan penerimaan buyer sebelum diselesaikan.")
             if deliveries:
+                delivery_ids = [row.id for row in deliveries]
+                receipts_by_delivery = {
+                    row.delivery_id: row for row in GoodsReceipt.query.filter(
+                        GoodsReceipt.delivery_id.in_(delivery_ids)
+                    ).all()
+                } if delivery_ids else {}
                 for delivery in deliveries:
-                    receipt = GoodsReceipt.query.filter_by(delivery_id=delivery.id).first()
+                    receipt = receipts_by_delivery.get(delivery.id)
                     if delivery.status != "delivered" or receipt is None or receipt.receipt_status != "accepted":
                         abort(409, description="Order dengan pengiriman fisik hanya dapat diselesaikan setelah seluruh pengiriman tiba dan hasil penerimaan buyer berstatus diterima.")
         if target in ("in_progress", "completed"):
             verified_payments = PaymentRecord.query.filter_by(
                 order_id=order.id, status="verified"
             ).order_by(PaymentRecord.id.asc()).all()
+            verified_payment_ids = [row.id for row in verified_payments]
+            refund_totals = dict(
+                db.session.query(
+                    PaymentRefund.payment_id,
+                    func.coalesce(func.sum(PaymentRefund.amount), 0),
+                ).filter(PaymentRefund.payment_id.in_(verified_payment_ids))
+                .group_by(PaymentRefund.payment_id).all()
+            ) if verified_payment_ids else {}
             active_verified_payment_count = 0
             for verified_payment in verified_payments:
-                refunded_total = db.session.query(
-                    func.coalesce(func.sum(PaymentRefund.amount), 0)
-                ).filter_by(payment_id=verified_payment.id).scalar()
+                refunded_total = refund_totals.get(verified_payment.id, 0)
                 # A provider-confirmed receipt remains historically verified,
                 # but a fully refunded duplicate is no longer retained cash.
                 # Only receipts with a positive unreversed balance count toward
@@ -6151,9 +6168,7 @@ def create_app(test_config=None):
                 # manual resolution; a fully refunded duplicate receipt does not.
                 refunded_active_receipt = False
                 for verified_payment in verified_payments:
-                    refunded_total = db.session.query(
-                        func.coalesce(func.sum(PaymentRefund.amount), 0)
-                    ).filter_by(payment_id=verified_payment.id).scalar()
+                    refunded_total = refund_totals.get(verified_payment.id, 0)
                     if (Decimal(str(refunded_total)) > 0
                             and Decimal(str(refunded_total)) < Decimal(str(verified_payment.amount))):
                         refunded_active_receipt = True
@@ -6167,10 +6182,16 @@ def create_app(test_config=None):
             if pending_payment is not None:
                 abort(409, description="Order tidak dapat dibatalkan selama pembayaran masih menunggu verifikasi. Admin harus menolak pembayaran terlebih dahulu.")
             verified_payments = PaymentRecord.query.filter_by(order_id=order.id, status="verified").all()
+            verified_payment_ids = [row.id for row in verified_payments]
+            refund_totals = dict(
+                db.session.query(
+                    PaymentRefund.payment_id,
+                    func.coalesce(func.sum(PaymentRefund.amount), 0),
+                ).filter(PaymentRefund.payment_id.in_(verified_payment_ids))
+                .group_by(PaymentRefund.payment_id).all()
+            ) if verified_payment_ids else {}
             for verified_payment in verified_payments:
-                refunded_total = db.session.query(func.coalesce(func.sum(PaymentRefund.amount), 0)).filter_by(
-                    payment_id=verified_payment.id
-                ).scalar()
+                refunded_total = refund_totals.get(verified_payment.id, 0)
                 if Decimal(str(refunded_total)) < Decimal(str(verified_payment.amount)):
                     abort(409, description="Order dengan pembayaran terverifikasi hanya dapat dibatalkan setelah seluruh nominal pembayaran dikembalikan dan refund tercatat lengkap oleh admin.")
         previous = order.status
@@ -7366,16 +7387,31 @@ def create_app(test_config=None):
             prior_status = "pending"
         company.verification_status = prior_status
         company.suspended_from_status = None
-        for member in company.users:
-            latest_account_event = AuditLog.query.filter_by(
-                object_type="user", object_id=member.id
-            ).filter(AuditLog.event.in_((
-                "USER_ACCOUNT_SUSPENDED", "USER_ACCOUNT_RESTORED"
-            ))).order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).first()
+        members = list(company.users)
+        member_ids = [member.id for member in members]
+        latest_account_event_rows = db.session.query(
+            AuditLog.object_id.label("user_id"),
+            AuditLog.event.label("event"),
+            func.row_number().over(
+                partition_by=AuditLog.object_id,
+                order_by=(AuditLog.created_at.desc(), AuditLog.id.desc()),
+            ).label("row_number"),
+        ).filter(
+            AuditLog.object_type == "user",
+            AuditLog.object_id.in_(member_ids),
+            AuditLog.event.in_(("USER_ACCOUNT_SUSPENDED", "USER_ACCOUNT_RESTORED")),
+        ).subquery() if member_ids else None
+        latest_account_events = {
+            row.user_id: row.event for row in db.session.query(
+                latest_account_event_rows.c.user_id,
+                latest_account_event_rows.c.event,
+            ).filter(latest_account_event_rows.c.row_number == 1).all()
+        } if latest_account_event_rows is not None else {}
+        for member in members:
+            latest_account_event = latest_account_events.get(member.id)
             member.is_active = (
                 prior_status == "verified"
-                and not (latest_account_event is not None
-                    and latest_account_event.event == "USER_ACCOUNT_SUSPENDED")
+                and latest_account_event != "USER_ACCOUNT_SUSPENDED"
             )
         db.session.add(AuditLog(actor_user_id=current_user.id, event="COMPANY_RESTORED",
             object_type="company", object_id=company.id,
