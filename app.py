@@ -3932,7 +3932,15 @@ def create_app(test_config=None):
         has_warranty = (quote.warranty_terms or "").strip().casefold() not in (
             "tidak ada", "tidak ada garansi", "none", "n/a", "tidak dicantumkan"
         )
-        claims = WarrantyClaim.query.filter_by(order_id=order.id).order_by(WarrantyClaim.created_at.desc()).all()
+        page_size = 25
+        page_number = max(1, request.args.get("page", 1, type=int) or 1)
+        claims_query = WarrantyClaim.query.filter_by(order_id=order.id)
+        claims_total = claims_query.count()
+        claims_pages = max(1, (claims_total + page_size - 1) // page_size)
+        page_number = min(page_number, claims_pages)
+        claims = claims_query.order_by(
+            WarrantyClaim.created_at.desc(), WarrantyClaim.id.desc()
+        ).offset((page_number - 1) * page_size).limit(page_size).all()
         if request.method == "POST":
             # Warranty claims and responses share the order-first lock order
             # with lifecycle, payment, and fulfillment mutations.
@@ -3954,7 +3962,6 @@ def create_app(test_config=None):
             quote = db.session.get(Quote, order.quote_id)
             accepted_receipt = GoodsReceipt.query.filter_by(order_id=order.id, receipt_status="accepted").first()
             can_open_claim = order.status == "completed" or accepted_receipt is not None
-            claims = WarrantyClaim.query.filter_by(order_id=order.id).order_by(WarrantyClaim.created_at.desc()).all()
             action = request.form.get("action", "")
             if action == "open_claim":
                 require_company_role("owner", "admin", "procurement")
@@ -4078,6 +4085,11 @@ def create_app(test_config=None):
           <p>{{ event.note }}</p>
         {% endfor %}</article>
         {% else %}<p>Belum ada klaim garansi.</p>{% endfor %}
+        {% if claims_total > 0 %}<p class="muted">Total {{ claims_total }} klaim · Halaman {{ page_number }} dari {{ claims_pages }}</p>
+          <nav aria-label="Navigasi riwayat klaim">
+          {% if page_number > 1 %}<a href="{{ url_for('order_warranty', order_id=order.id, page=page_number-1) }}">Klaim lebih baru</a>{% endif %}
+          {% if page_number < claims_pages %}<a href="{{ url_for('order_warranty', order_id=order.id, page=page_number+1) }}">Klaim lebih lama</a>{% endif %}
+          </nav>{% endif %}
         {% if is_buyer and current_user.company_role in ['owner', 'admin', 'procurement'] and can_open_claim and has_warranty %}
           <h2>Ajukan klaim baru</h2><form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="action" value="open_claim"><label>Kategori</label><select name="category">
@@ -4089,6 +4101,7 @@ def create_app(test_config=None):
         <p><a href="/orders/{{ order.id }}">Kembali ke order</a></p></div>
         """
         return page("Klaim Garansi", body, order=order, quote=quote, claims=claims,
+            claims_total=claims_total, page_number=page_number, claims_pages=claims_pages,
             event_map=event_map, can_open_claim=can_open_claim, has_warranty=has_warranty,
             is_buyer=is_buyer, is_supplier=is_supplier)
 
