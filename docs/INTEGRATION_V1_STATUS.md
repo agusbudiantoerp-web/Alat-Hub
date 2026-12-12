@@ -678,3 +678,9 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Added regression coverage for buyer tenant isolation, supplier matching RFQs, both supplier lists, page boundaries, and out-of-range clamping.
 - Commits: `19f0c79` (implementation), `a536d6c` (regression tests).
 - Test execution remains pending; current GitHub Actions runs have been failing before job steps are created, so no test pass is claimed.
+
+## Order warranty history pagination
+- The buyer/supplier warranty page now loads at most 25 claims per request, counts only claims belonging to the current order, and uses stable newest-first ordering with an ID tie-breaker.
+- Added page navigation and total/page indicators; out-of-range page numbers clamp to the final page.
+- Regression coverage creates 27 claims and checks both page boundaries, ordering, and page clamping.
+- The regression test has been added but remains unexecuted until GitHub Actions creates job steps and completes the SQLite/PostgreSQL test suites.
