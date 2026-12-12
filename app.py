@@ -6274,22 +6274,34 @@ def create_app(test_config=None):
     @role_required("admin")
     def admin_audit():
         event_filter = request.args.get("event", "").strip()[:80]
+        page_size = 50
+        page_number = max(1, request.args.get("page", 1, type=int) or 1)
         query = AuditLog.query
         if event_filter:
             query = query.filter(AuditLog.event == event_filter)
-        events = query.order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).limit(200).all()
+        total_events = query.count()
+        total_pages = max(1, (total_events + page_size - 1) // page_size)
+        page_number = min(page_number, total_pages)
+        events = query.order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).offset(
+            (page_number - 1) * page_size
+        ).limit(page_size).all()
         event_types = [row[0] for row in db.session.query(AuditLog.event).distinct().order_by(AuditLog.event).all()]
         return page("Audit Trail", """
         <div class="panel"><h1>Audit trail</h1>
-        <p>Menampilkan maksimal 200 aktivitas terbaru. Riwayat ini bersifat internal untuk administrator.</p>
+        <p>Menampilkan {{ events|length }} dari {{ total_events }} aktivitas sesuai filter · Halaman {{ page_number }} dari {{ total_pages }}.</p>
         <form method="get"><label>Filter jenis aktivitas</label><select name="event">
         <option value="">Semua aktivitas</option>{% for item in event_types %}<option value="{{ item }}" {% if item == event_filter %}selected{% endif %}>{{ item }}</option>{% endfor %}
         </select><button>Filter</button> <a href="/admin/audit">Reset</a></form>
         {% for event in events %}<article class="item"><b>{{ event.event }}</b>
         <p>{{ event.object_type }} #{{ event.object_id or "—" }} · Pengguna #{{ event.actor_user_id or "system" }}</p>
         {% if event.details %}<p>{{ event.details }}</p>{% endif %}<small>{{ event.created_at }}</small></article>
-        {% else %}<p>Belum ada aktivitas yang tercatat.</p>{% endfor %}</div>
-        """, events=events, event_types=event_types, event_filter=event_filter)
+        {% else %}<p>Belum ada aktivitas yang tercatat.</p>{% endfor %}
+        {% if total_pages > 1 %}<nav aria-label="Navigasi audit trail">
+        {% if page_number > 1 %}<a class="btn secondary" href="{{ url_for('admin_audit', event=event_filter, page=page_number - 1) }}">Sebelumnya</a>{% endif %}
+        {% if page_number < total_pages %}<a class="btn" href="{{ url_for('admin_audit', event=event_filter, page=page_number + 1) }}">Berikutnya</a>{% endif %}
+        </nav>{% endif %}</div>
+        """, events=events, event_types=event_types, event_filter=event_filter,
+            total_events=total_events, page_number=page_number, total_pages=total_pages)
 
     @app.get("/admin/audit/export.csv")
     @role_required("admin")
