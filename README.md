@@ -288,9 +288,9 @@ Owner/Admin mengelola undangan dan status akses anggota melalui **Dashboard → 
 Status keanggotaan perusahaan memiliki flag terpisah dari suspensi administrator AlatHub; anggota yang dinonaktifkan owner/admin langsung ditolak pada request berikutnya dan tidak menerima notifikasi perusahaan. Semua perubahan akses diaudit. Pemeriksaan jabatan internal ditegakkan pada jalur utama pesan RFQ/order, klaim garansi, status order, dokumen, milestone, sengketa, dan fulfillment. Konfirmasi final order selesai serta konfirmasi penyelesaian klaim buyer dibatasi ke Owner/Admin/Procurement; Staff hanya membantu pencatatan operasional dan respons supplier. Akses baca detail transaksi tetap dibatasi pada perusahaan peserta. Audit endpoint menyeluruh, negative tests lintas perusahaan untuk setiap objek, dan verifikasi role matrix pada PostgreSQL tetap menjadi release gate; fitur ini belum menjadi sertifikasi keamanan.
 
 
-## Current CI runner status — 28 November 2026 (latest audit)
+## CI verification status — integration branch, 12 December 2026
 
-Latest verification: workflow [#1375](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46841484365) passed both Python matrix jobs. Earlier runner-allocation failures are historical and no longer describe the current CI state. Continue to monitor subsequent pushes and treat each run's recorded result as authoritative.
+Workflow [#1375](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46841484365) is historical evidence that the earlier `main` baseline passed its Python matrix; it is not evidence that the current V1 integration branch passed. The current integration head is validated separately by PR [#48](https://github.com/agusbudiantoerp-web/Alat-Hub/pull/48). Its latest exact-head Actions run [#2292](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/48920363590) failed all three jobs before step creation (`steps: null`), so migrations, schema checks, compilation, and SQLite/PostgreSQL pytest suites did not execute. Treat integration acceptance as **unverified**, keep PR #48 draft/unmerged, and do not deploy this branch until exact-head CI and required staging acceptance checks execute and pass.
 
 
 ### Alur verifikasi perusahaan
