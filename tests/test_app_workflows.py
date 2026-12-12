@@ -10001,8 +10001,12 @@ def test_admin_midtrans_reconciliation_recovers_settlement_without_webhook(clien
 
     canonical = {"order_id": provider_order_id, "gross_amount": "1000000.00",
         "currency": "IDR", "status_code": "200", "transaction_status": "pending"}
+    def fetch_without_open_read_transaction(*args, **kwargs):
+        assert not db.session.in_transaction()
+        return dict(canonical)
+
     monkeypatch.setattr(app_module.payment_gateway, "fetch_midtrans_status",
-        lambda *args, **kwargs: dict(canonical))
+        fetch_without_open_read_transaction)
     admin = app.test_client()
     admin.post("/login", data={"email": "admin@alathub.test",
         "password": "admin-password-very-long"})
@@ -10653,6 +10657,7 @@ def test_scheduled_midtrans_cli_reconciles_only_stale_attempts(app, monkeypatch)
         "currency": "IDR", "status_code": "200",
         "transaction_status": "settlement"}
     def fake_status(order_id, config=None):
+        assert not db.session.in_transaction()
         calls.append(order_id)
         return dict(canonical)
 
