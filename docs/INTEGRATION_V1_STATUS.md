@@ -754,3 +754,10 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - The integration branch also releases database transactions before Midtrans network requests and re-locks/revalidates payment state after responses, preventing provider latency from holding row locks and stale checkout responses from overwriting a concurrently settled attempt.
 - Commits: `00e9087`, `775365c`, `1005e78`, `9c633d4`, `82c7f76`, `4d50713`, `1d84bed`, `4d1e523`.
 - Regression tests are present but remain unexecuted; no test pass is claimed until the repository CI runner executes the migration and SQLite/PostgreSQL suites.
+
+
+### Refund ledger exact reconciliation — 12 December 2026
+- Order cancellation now requires the aggregate refunds for every verified receipt to equal that receipt's amount exactly. A legacy/corrupt over-refund is no longer interpreted as a completed refund; it fails closed for admin reconciliation.
+- Added regression coverage that deliberately creates an over-refunded legacy ledger, asserts cancellation is rejected without changing order status, restores the exact balance, and confirms the existing fully-refunded cancellation path.
+- Commits: `8a2c0d1` (guard), `c63825f` (regression test).
+- Test execution remains pending a functioning GitHub Actions runner; no pass is claimed.
