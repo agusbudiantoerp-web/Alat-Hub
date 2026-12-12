@@ -10773,8 +10773,9 @@ def test_scheduled_midtrans_cli_reconciles_only_stale_attempts(app, monkeypatch)
         assert db.session.get(PaymentRecord, fresh_id).status == "rejected"
         assert db.session.get(PaymentRecord, rejected_id).status == "rejected"
         assert PaymentGatewayEvent.query.filter_by(payment_id=stale_id).count() == 1
+        assert PaymentGatewayEvent.query.filter_by(payment_id=rejected_id).count() == 1
         assert AuditLog.query.filter_by(event="MIDTRANS_PAYMENT_RECONCILED",
-            object_id=db.session.get(PaymentRecord, stale_id).order_id).count() == 1
+            object_id=db.session.get(PaymentRecord, stale_id).order_id).count() == 2
 
 def test_scheduled_midtrans_duplicate_snapshot_releases_database_transaction(app, monkeypatch):
     import json
