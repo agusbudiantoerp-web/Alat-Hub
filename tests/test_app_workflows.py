@@ -12065,3 +12065,38 @@ def test_scheduled_midtrans_cli_rejects_fractional_rupiah_settlement(app, monkey
             event="MIDTRANS_PAYMENT_RECONCILED",
             object_id=payment.order_id,
         ).count() == 0
+
+
+def test_supplier_inventory_workspace_is_limited_to_operational_roles(client, app):
+    register(client, "supplier", "inventory-role-owner@company.test", "PT Inventory Role")
+    with app.app_context():
+        owner = User.query.filter_by(email="inventory-role-owner@company.test").one()
+        owner.company.verification_status = "verified"
+        finance = User(email="inventory-role-finance@company.test", role="supplier",
+            company_id=owner.company_id, company_role="finance", company_member_active=True)
+        finance.set_password("correct-horse-battery-staple")
+        procurement = User(email="inventory-role-procurement@company.test", role="supplier",
+            company_id=owner.company_id, company_role="procurement", company_member_active=True)
+        procurement.set_password("correct-horse-battery-staple")
+        listing = Listing(company_id=owner.company_id, listing_type="part",
+            title="Operational Inventory Role Test", category="Spare Part",
+            description="Role access fixture", province="Kalimantan Timur",
+            city="Balikpapan", stock_qty=7, status="published")
+        db.session.add_all([finance, procurement, listing])
+        db.session.commit()
+
+    finance_client = app.test_client()
+    assert finance_client.post("/login", data={
+        "email": "inventory-role-finance@company.test",
+        "password": "correct-horse-battery-staple",
+    }).status_code == 302
+    assert finance_client.get("/supplier/inventory").status_code == 403
+
+    procurement_client = app.test_client()
+    assert procurement_client.post("/login", data={
+        "email": "inventory-role-procurement@company.test",
+        "password": "correct-horse-battery-staple",
+    }).status_code == 302
+    response = procurement_client.get("/supplier/inventory")
+    assert response.status_code == 200
+    assert b"Operational Inventory Role Test" in response.data
