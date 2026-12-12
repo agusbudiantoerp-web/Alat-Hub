@@ -776,3 +776,10 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Added a regression test for the missing-SMTP case and updated healthy-cycle fixtures to supply SMTP configuration.
 - Commits: `6382fed` (worker health gate), `2a235e8` (regression test).
 - The new regression test is committed but has not yet been executed; exact-head CI is still required.
+
+
+### Midtrans webhook signature input validation — 12 December 2026
+- Source review found that a malformed non-ASCII `signature_key` could reach `hmac.compare_digest`, which raises `TypeError` for non-ASCII strings and turns an invalid webhook into an HTTP 500 response.
+- Signature verification now requires the exact 128-character hexadecimal SHA-512 representation before constant-time comparison. Invalid length, non-hexadecimal, and non-ASCII inputs fail closed with `False`.
+- Added parameterized regression coverage for short, long, non-hexadecimal, and non-ASCII signatures.
+- Commits: implementation and regression test are recorded in the branch history immediately before this note. Runtime execution remains unverified until exact-head CI executes the payment tests.
