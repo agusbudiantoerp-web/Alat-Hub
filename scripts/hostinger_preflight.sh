@@ -13,7 +13,7 @@ if [ "${#alathub_domain}" -gt 253 ] || ! printf '%s' "$alathub_domain" | grep -E
   exit 1
 fi
 case "$public_base_url" in
-  "https://$alathub_domain"|"https://$alathub_domain/" ) ;;
+  "https://$alathub_domain"|"https://$alathub_domain/") ;;
   *) echo "ERROR: PUBLIC_BASE_URL must use HTTPS and match ALATHUB_DOMAIN"; exit 1 ;;
 esac
 smtp_port=$(sed -n 's/^[[:space:]]*SMTP_PORT=//p' .env | tail -n 1)
