@@ -11126,3 +11126,100 @@ def test_company_team_members_and_pending_invitations_are_paginated_and_tenant_s
     clamped = client.get("/company/team?member_page=999&invitation_page=999")
     assert clamped.status_code == 200
     assert b"Halaman 2 dari 2" in clamped.data
+
+
+def test_buyer_dashboard_rfq_history_is_paginated_and_tenant_scoped(client, app):
+    register(client, "buyer", "dashboard-page-buyer@company.test", "PT Dashboard Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="dashboard-page-buyer@company.test").one()
+        other_company = Company(
+            name="PT Dashboard Other", province="DKI Jakarta", city="Jakarta",
+            verification_status="verified",
+        )
+        db.session.add(other_company)
+        db.session.flush()
+        for index in range(27):
+            db.session.add(RFQ(
+                buyer_company_id=buyer.company_id, title=f"RFQ Dashboard {index:02d}",
+                category="Excavator", description="Kebutuhan proyek",
+                quantity=1, unit="unit", province="DKI Jakarta", city="Jakarta",
+            ))
+        db.session.add(RFQ(
+            buyer_company_id=other_company.id, title="RFQ tenant lain",
+            category="Excavator", description="Tidak boleh tampil",
+            quantity=1, unit="unit", province="DKI Jakarta", city="Jakarta",
+        ))
+        db.session.commit()
+
+    first = client.get("/dashboard")
+    assert first.status_code == 200
+    assert b"27 RFQ" in first.data
+    assert b"Halaman 1 dari 2" in first.data
+    assert b"RFQ Dashboard 26" in first.data
+    assert b"RFQ Dashboard 01" in first.data
+    assert b"RFQ Dashboard 00" not in first.data
+    assert b"RFQ tenant lain" not in first.data
+
+    second = client.get("/dashboard?rfq_page=2")
+    assert second.status_code == 200
+    assert b"Halaman 2 dari 2" in second.data
+    assert b"RFQ Dashboard 00" in second.data
+    assert b"RFQ Dashboard 26" not in second.data
+
+    clamped = client.get("/dashboard?rfq_page=999")
+    assert clamped.status_code == 200
+    assert b"Halaman 2 dari 2" in clamped.data
+
+
+def test_supplier_dashboard_rfq_and_listing_lists_are_paginated(client, app):
+    register(client, "supplier", "dashboard-page-supplier@company.test", "PT Dashboard Supplier")
+    with app.app_context():
+        supplier = User.query.filter_by(email="dashboard-page-supplier@company.test").one()
+        supplier_company = supplier.company
+        supplier_company.verification_status = "verified"
+        supplier_company.province = "DKI Jakarta"
+        for index in range(27):
+            db.session.add(Listing(
+                company_id=supplier_company.id, listing_type="equipment",
+                title=f"Dashboard Listing {index:02d}", category="Excavator",
+                description="Unit untuk proyek", province="DKI Jakarta",
+                city="Jakarta", stock_qty=1, status="published",
+            ))
+            buyer_company = Company(
+                name=f"PT Dashboard Buyer {index:02d}", province="DKI Jakarta",
+                city="Jakarta", verification_status="verified",
+            )
+            db.session.add(buyer_company)
+            db.session.flush()
+            db.session.add(RFQ(
+                buyer_company_id=buyer_company.id, title=f"Supplier Match RFQ {index:02d}",
+                category="Excavator", description="Kebutuhan unit",
+                quantity=1, unit="unit", province="DKI Jakarta", city="Jakarta",
+            ))
+        db.session.commit()
+
+    first = client.get("/dashboard")
+    assert first.status_code == 200
+    assert b"27 RFQ cocok" in first.data
+    assert b"27 listing" in first.data
+    assert b"Halaman 1 dari 2" in first.data
+    assert b"Supplier Match RFQ 26" in first.data
+    assert b"Dashboard Listing 26" in first.data
+    assert b"Supplier Match RFQ 00" not in first.data
+    assert b"Dashboard Listing 00" not in first.data
+
+    second_rfqs = client.get("/dashboard?rfq_page=2&listing_page=1")
+    assert second_rfqs.status_code == 200
+    assert b"Supplier Match RFQ 00" in second_rfqs.data
+    assert b"Supplier Match RFQ 26" not in second_rfqs.data
+    assert b"Dashboard Listing 26" in second_rfqs.data
+
+    second_listings = client.get("/dashboard?rfq_page=1&listing_page=2")
+    assert second_listings.status_code == 200
+    assert b"Supplier Match RFQ 26" in second_listings.data
+    assert b"Dashboard Listing 00" in second_listings.data
+    assert b"Dashboard Listing 26" not in second_listings.data
+
+    clamped = client.get("/dashboard?rfq_page=999&listing_page=999")
+    assert clamped.status_code == 200
+    assert b"Halaman 2 dari 2" in clamped.data
