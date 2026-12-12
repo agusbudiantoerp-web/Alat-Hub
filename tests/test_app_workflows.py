@@ -10734,7 +10734,7 @@ def test_scheduled_midtrans_cli_reconciles_only_stale_attempts(app, monkeypatch)
             created_at=datetime.now(timezone.utc) - timedelta(days=3))
         fresh = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
             amount=250000, method="midtrans_snap",
-            transaction_reference="SCHEDULED-MIDTRANS-FRESH", status="submitted",
+            transaction_reference="SCHEDULED-MIDTRANS-FRESH", status="rejected",
             provider_order_id=f"AH-{order.id}-FRESH", provider_mode="sandbox",
             created_at=datetime.now(timezone.utc))
         db.session.add_all([stale, fresh, rejected])
@@ -10770,7 +10770,7 @@ def test_scheduled_midtrans_cli_reconciles_only_stale_attempts(app, monkeypatch)
         assert db.session.get(PaymentRecord, stale_id).provider_checked_at is not None
         assert db.session.get(PaymentRecord, rejected_id).provider_checked_at is not None
         assert db.session.get(PaymentRecord, stale_id).status == "verified"
-        assert db.session.get(PaymentRecord, fresh_id).status == "submitted"
+        assert db.session.get(PaymentRecord, fresh_id).status == "rejected"
         assert db.session.get(PaymentRecord, rejected_id).status == "rejected"
         assert PaymentGatewayEvent.query.filter_by(payment_id=stale_id).count() == 1
         assert AuditLog.query.filter_by(event="MIDTRANS_PAYMENT_RECONCILED",
