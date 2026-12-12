@@ -2727,6 +2727,10 @@ def create_app(test_config=None):
     @app.get("/supplier/inventory")
     @role_required("supplier")
     def supplier_inventory():
+        # Inventory quantities and stock-adjustment history are operational
+        # records. Keep this workspace limited to roles that manage procurement
+        # and stock; finance-only members use the payment and invoice surfaces.
+        require_company_role("owner", "admin", "procurement")
         listing_query = Listing.query.filter_by(
             company_id=current_user.company_id, listing_type="part"
         )
