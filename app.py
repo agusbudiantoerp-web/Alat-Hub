@@ -1674,6 +1674,9 @@ def create_app(test_config=None):
     @app.get("/rental-bookings")
     @role_required("buyer")
     def rental_bookings():
+        # The rental workspace includes handover/return notes and private
+        # evidence metadata. Keep it aligned with operational evidence access.
+        require_company_role("owner", "admin", "procurement", "staff")
         query = RentalBooking.query.filter_by(buyer_company_id=current_user.company_id)
         try:
             page_number = max(1, int(request.args.get("page", "1")))
@@ -1875,6 +1878,9 @@ def create_app(test_config=None):
         ).first()
         if supplier_company is None:
             abort(404)
+        # Rental records expose buyer notes, contract terms, and fulfillment
+        # evidence metadata; finance-only members must not see this workspace.
+        require_company_role("owner", "admin", "procurement", "staff")
         query = RentalBooking.query.join(Listing).filter(Listing.company_id == current_user.company_id)
         try:
             page_number = max(1, int(request.args.get("page", "1")))
