@@ -4160,6 +4160,70 @@ def test_order_delivery_and_buyer_goods_receipt_are_tracked(client, app):
     )
     assert revoked_upload.status_code == 404
 
+def test_order_delivery_history_is_paginated_and_scoped_to_current_order(client, app):
+    register(client, "buyer", "delivery-page-buyer@company.test", "PT Delivery Page Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="delivery-page-buyer@company.test").one()
+        supplier_company = Company(name="PT Delivery Page Supplier", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        supplier = User(email="delivery-page-supplier@company.test", role="supplier",
+            company=supplier_company)
+        supplier.set_password("delivery-page-supplier-password")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Pengadaan komponen",
+            category="Spare Part", description="Komponen mesin", quantity=1,
+            unit="unit", province="DKI Jakarta", city="Jakarta")
+        db.session.add_all([supplier_company, supplier, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=1000000, lead_time="5 hari",
+            valid_until=date.today()+timedelta(days=7), warranty_terms="Garansi 30 hari")
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer.company_id, supplier_company_id=supplier_company.id,
+            status="in_progress")
+        db.session.add(order)
+        db.session.flush()
+        deliveries = [
+            OrderDelivery(order_id=order.id, carrier=f"Armada {number:02d}",
+                tracking_reference=f"SJ-{number:02d}", status="in_transit",
+                created_by_user_id=supplier.id)
+            for number in range(27)
+        ]
+        db.session.add_all(deliveries)
+        db.session.flush()
+        db.session.add_all([
+            OrderDeliveryEvent(delivery_id=delivery.id, actor_user_id=supplier.id,
+                event_type="status_changed", from_status="prepared",
+                to_status="in_transit", note=f"Catatan {number:02d}")
+            for number, delivery in enumerate(deliveries)
+        ])
+        db.session.commit()
+        order_id = order.id
+
+    first = client.get(f"/orders/{order_id}/deliveries")
+    assert first.status_code == 200
+    assert b"Total 27 pengiriman" in first.data
+    assert b"Halaman 1 dari 2" in first.data
+    assert b"Armada 26" in first.data
+    assert b"Armada 01" not in first.data
+    assert b"Catatan 26" in first.data
+    assert b"Catatan 01" not in first.data
+
+    second = client.get(f"/orders/{order_id}/deliveries?page=2")
+    assert second.status_code == 200
+    assert b"Halaman 2 dari 2" in second.data
+    assert b"Armada 01" in second.data
+    assert b"Armada 02" in second.data
+    assert b"Armada 03" not in second.data
+    assert b"Catatan 01" in second.data
+    assert b"Catatan 03" not in second.data
+
+    clamped = client.get(f"/orders/{order_id}/deliveries?page=999")
+    assert clamped.status_code == 200
+    assert b"Halaman 2 dari 2" in clamped.data
+
+
 def test_order_warranty_claim_history_is_paginated_and_order_scoped(client, app):
     register(client, "buyer", "warranty-page-buyer@company.test", "PT Warranty Page Buyer")
     with app.app_context():
