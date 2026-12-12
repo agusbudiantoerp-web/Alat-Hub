@@ -41,6 +41,9 @@ while true; do
       echo "[mail-worker] ERROR process-mail-outbox exited with status ${status}" >&2
       cycle_ok=0
     fi
+  else
+    echo "[mail-worker] ERROR SMTP_HOST and SMTP_FROM are required; queued email delivery is unavailable" >&2
+    cycle_ok=0
   fi
 
   # Reconcile stale Midtrans attempts periodically, even when a webhook was
