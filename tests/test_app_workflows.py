@@ -1017,6 +1017,33 @@ def test_duplicate_verified_receipts_block_order_start_and_completion(client, ap
         with app.app_context():
             assert db.session.get(Order, order_id).status == expected_status
 
+    # A refund aggregate above a receipt is ledger corruption, not a
+    # successfully resolved duplicate. It must block lifecycle progression.
+    with app.app_context():
+        admin = User.query.filter_by(email="admin@alathub.test").one()
+        duplicate = PaymentRecord.query.filter_by(
+            order_id=order_ids[0]
+        ).order_by(PaymentRecord.id.desc()).first()
+        over_refund = PaymentRefund(
+            payment_id=duplicate.id, recorded_by_user_id=admin.id,
+            amount=Decimal("1000001.00"),
+            transaction_reference="DUPLICATE-REFUND-OVERAGE",
+            admin_note="Corrupt legacy over-refund fixture",
+        )
+        db.session.add(over_refund)
+        db.session.commit()
+    over_refunded = client.post(f"/orders/{order_ids[0]}/status", data={
+        "status": "in_progress", "reason": "Over-refunded ledger must fail closed"
+    })
+    assert over_refunded.status_code == 409
+    assert b"melebihi nominal penerimaan" in over_refunded.data.lower()
+    with app.app_context():
+        assert db.session.get(Order, order_ids[0]).status == "supplier_confirmed"
+        PaymentRefund.query.filter_by(
+            transaction_reference="DUPLICATE-REFUND-OVERAGE"
+        ).delete()
+        db.session.commit()
+
     # A full, bank-confirmed refund of the duplicate receipt resolves the
     # excess retained payment. The historical receipt stays verified, but
     # it must no longer block the order when exactly one paid balance remains.
