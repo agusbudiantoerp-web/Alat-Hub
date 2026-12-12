@@ -768,3 +768,11 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Added regression coverage using a deliberately over-refunded duplicate Midtrans receipt: order progression returns 409 and leaves the lifecycle status unchanged; after removing the corrupt fixture, the existing exact-full-refund resolution flow remains covered.
 - Commits: `af72c08` (lifecycle guard), `572aaa9` (regression test).
 - Tests remain unexecuted pending successful GitHub Actions runner initialization.
+
+
+### Background worker SMTP health gate — 12 December 2026
+- The worker previously skipped the transactional email outbox when `SMTP_HOST` or `SMTP_FROM` was absent, but still refreshed its heartbeat. On deployments where those Render worker variables were left unset, the worker could therefore report healthy while all queued transactional email remained undelivered.
+- The worker now logs an explicit configuration error and marks the cycle unhealthy without refreshing its heartbeat until both required SMTP settings are present. Existing mail delivery behavior is unchanged when configured.
+- Added a regression test for the missing-SMTP case and updated healthy-cycle fixtures to supply SMTP configuration.
+- Commits: `6382fed` (worker health gate), `2a235e8` (regression test).
+- The new regression test is committed but has not yet been executed; exact-head CI is still required.
