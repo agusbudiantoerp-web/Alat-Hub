@@ -23,7 +23,7 @@ from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from flask_sqlalchemy import SQLAlchemy
 from flask_migrate import Migrate
-from sqlalchemy import func, text
+from sqlalchemy import and_, case, func, text
 from sqlalchemy.exc import IntegrityError
 from flask_wtf.csrf import CSRFProtect
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -1952,20 +1952,39 @@ def create_app(test_config=None):
             Listing.title.asc(), Listing.id.asc()
         ).offset((page_number - 1) * page_size).limit(page_size).all()
         listing_ids = [row.id for row in listings]
-        bookings = RentalBooking.query.filter(
+        # Aggregate confirmed capacity in SQL instead of materializing every
+        # overlapping booking row. The result is bounded to one row per visible
+        # listing even when a supplier has a long booking history.
+        day_numbers = range(1, last_day.day + 1)
+        occupancy_columns = [
+            func.coalesce(func.sum(case((
+                and_(
+                    RentalBooking.start_date <= date(first_day.year, first_day.month, day_number),
+                    RentalBooking.end_date >= date(first_day.year, first_day.month, day_number),
+                ),
+                RentalBooking.quantity,
+            ), else_=0)), 0).label(f"day_{day_number}")
+            for day_number in day_numbers
+        ]
+        occupancy_rows = db.session.query(
+            RentalBooking.listing_id, *occupancy_columns
+        ).filter(
             RentalBooking.listing_id.in_(listing_ids),
             RentalBooking.status == "confirmed",
             RentalBooking.start_date <= last_day,
             RentalBooking.end_date >= first_day,
-        ).order_by(RentalBooking.listing_id.asc(), RentalBooking.start_date.asc(),
-            RentalBooking.id.asc()).all() if listing_ids else []
+        ).group_by(RentalBooking.listing_id).all() if listing_ids else []
+        occupancy_by_listing = {
+            row[0]: {day_number: int(row[day_number] or 0)
+                for day_number in range(1, last_day.day + 1)}
+            for row in occupancy_rows
+        }
         days = []
         for day_number in range(1, last_day.day + 1):
             current_day = date(first_day.year, first_day.month, day_number)
             daily = []
             for listing in listings:
-                occupied = sum(row.quantity for row in bookings
-                    if row.listing_id == listing.id and row.start_date <= current_day <= row.end_date)
+                occupied = occupancy_by_listing.get(listing.id, {}).get(day_number, 0)
                 daily.append({"listing": listing, "occupied": occupied,
                     "available": max(0, listing.stock_qty - occupied)})
             days.append({"date": current_day, "units": daily})
