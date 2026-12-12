@@ -11641,7 +11641,7 @@ def test_order_detail_conversation_is_paginated_and_scoped_to_order(client, app)
                 created_at=base_time + timedelta(minutes=index),
             ))
             db.session.add(OrderUpdate(
-                order_id=order.id, actor_user_id=buyer.id,
+                order_id=order.id, actor_user_id=buyer.id, actor_company_id=buyer.company_id,
                 milestone=f"milestone_{index:02d}", description=f"Order update {index:02d}",
                 created_at=base_time + timedelta(minutes=index),
             ))
