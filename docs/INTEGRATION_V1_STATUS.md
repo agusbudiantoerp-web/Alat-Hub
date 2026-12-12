@@ -670,3 +670,11 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Added regression coverage for both lists, page boundaries, out-of-range page clamping, and exclusion of another company's member and invitation.
 - Commits: `bc884ef` (implementation), `22a2f91` (regression test).
 - Test execution remains pending an exact-head GitHub Actions run that successfully initializes its jobs.
+
+
+## Buyer and supplier dashboard pagination
+- Buyer dashboard RFQ history is tenant-scoped and paginated at 25 records per page, with stable newest-first ordering and clamped page numbers.
+- Supplier dashboard independently paginates matching RFQs and the supplier's own listings at 25 records per page; changing one list's page preserves the other list's page.
+- Added regression coverage for buyer tenant isolation, supplier matching RFQs, both supplier lists, page boundaries, and out-of-range clamping.
+- Commits: `19f0c79` (implementation), `a536d6c` (regression tests).
+- Test execution remains pending; current GitHub Actions runs have been failing before job steps are created, so no test pass is claimed.
