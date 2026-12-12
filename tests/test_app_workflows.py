@@ -11630,6 +11630,41 @@ def test_order_detail_conversation_is_paginated_and_scoped_to_order(client, app)
     assert b"Order message 26" in second_page.data
     assert b"Order message 24" not in second_page.data
 
+    with app.app_context():
+        order = db.session.get(Order, order_id)
+        buyer = User.query.filter_by(email=buyer_email).one()
+        base_time = datetime(2026, 12, 2, tzinfo=timezone.utc)
+        for index in range(27):
+            db.session.add(AuditLog(
+                actor_user_id=buyer.id, event=f"ORDER_EVENT_{index:02d}",
+                object_type="order", object_id=order.id, details=f"Timeline event {index:02d}",
+                created_at=base_time + timedelta(minutes=index),
+            ))
+            db.session.add(OrderUpdate(
+                order_id=order.id, actor_user_id=buyer.id,
+                milestone=f"milestone_{index:02d}", description=f"Order update {index:02d}",
+                created_at=base_time + timedelta(minutes=index),
+            ))
+        db.session.commit()
+
+    timeline_first = client.get(f"/orders/{order_id}?timeline_page=1")
+    assert b"27 aktivitas" in timeline_first.data
+    assert b"Timeline event 00" in timeline_first.data
+    assert b"Timeline event 24" in timeline_first.data
+    assert b"Timeline event 25" not in timeline_first.data
+    timeline_second = client.get(f"/orders/{order_id}?timeline_page=2")
+    assert b"Timeline event 25" in timeline_second.data
+    assert b"Timeline event 26" in timeline_second.data
+
+    updates_first = client.get(f"/orders/{order_id}?update_page=1")
+    assert b"27 update" in updates_first.data
+    assert b"Order update 26" in updates_first.data
+    assert b"Order update 02" in updates_first.data
+    assert b"Order update 01" not in updates_first.data
+    updates_second = client.get(f"/orders/{order_id}?update_page=2")
+    assert b"Order update 01" in updates_second.data
+    assert b"Order update 00" in updates_second.data
+
     clamped = client.get(f"/orders/{order_id}?message_page=999")
     assert clamped.status_code == 200
     assert b"Halaman 2 dari 2" in clamped.data
