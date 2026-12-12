@@ -783,3 +783,10 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Signature verification now requires the exact 128-character hexadecimal SHA-512 representation before constant-time comparison. Invalid length, non-hexadecimal, and non-ASCII inputs fail closed with `False`.
 - Added parameterized regression coverage for short, long, non-hexadecimal, and non-ASCII signatures.
 - Commits: implementation and regression test are recorded in the branch history immediately before this note. Runtime execution remains unverified until exact-head CI executes the payment tests.
+
+
+### Midtrans scheduled reconciliation queue priority — 12 December 2026
+- Source review found that the scheduled worker ordered all stale attempts only by creation time. A backlog of older rejected attempts could therefore consume the batch limit repeatedly and delay newer unresolved submitted attempts.
+- Scheduled reconciliation now prioritizes stale `submitted` attempts before `rejected` attempts, then preserves oldest-first ordering within each status. Rejected attempts remain eligible for late-settlement recovery after submitted attempts.
+- Added regression coverage with an older rejected attempt, an eligible stale submitted attempt, and a fresh submitted attempt; a batch limit of one must select the stale submitted attempt.
+- Runtime validation remains pending: GitHub Actions has not initialized test steps on recent runs. This change is committed to the integration branch only; no test pass is claimed.
