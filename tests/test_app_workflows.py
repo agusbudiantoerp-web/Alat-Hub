@@ -11708,3 +11708,49 @@ def test_order_detail_conversation_is_paginated_and_scoped_to_order(client, app)
     assert clamped.status_code == 200
     assert b"Halaman 2 dari 2" in clamped.data
     assert b"Order message 26" in clamped.data
+
+
+def test_admin_payment_reconciliation_aggregates_all_refunds_and_renders_only_five_latest(client, app):
+    register(client, "buyer", "refund-pagination-buyer@company.test", "PT Refund Pagination Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="refund-pagination-buyer@company.test").one()
+        admin_user = User.query.filter_by(email="admin@alathub.test").one()
+        supplier = Company(name="PT Refund Pagination Supplier", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Refund pagination order",
+            category="Spare Part", description="Refund history bounded loading", quantity=1,
+            unit="pcs", province="DKI Jakarta", city="Jakarta")
+        db.session.add_all([supplier, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.id,
+            unit_price=1000000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer.company_id, supplier_company_id=supplier.id)
+        db.session.add(order)
+        db.session.flush()
+        payment = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=1000000, transaction_reference="REFUND-PAGINATION-PAYMENT", status="verified")
+        db.session.add(payment)
+        db.session.flush()
+        base_time = datetime(2026, 12, 4, tzinfo=timezone.utc)
+        for index in range(7):
+            db.session.add(PaymentRefund(
+                payment_id=payment.id, recorded_by_user_id=admin_user.id,
+                amount=Decimal("10.00"), transaction_reference=f"REFUND-PAGINATION-{index:02d}",
+                admin_note=f"Refund item {index:02d}",
+                created_at=base_time + timedelta(minutes=index),
+            ))
+        db.session.commit()
+
+    admin = app.test_client()
+    assert admin.post("/login", data={"email": "admin@alathub.test",
+        "password": "admin-password-very-long"}).status_code == 302
+    response = admin.get("/admin/payments?status=verified")
+    assert response.status_code == 200
+    assert b"Refund tercatat: Rp 70.00" in response.data
+    for index in range(2, 7):
+        assert f"REFUND-PAGINATION-{index:02d}".encode() in response.data
+    assert b"REFUND-PAGINATION-00" not in response.data
+    assert b"REFUND-PAGINATION-01" not in response.data
