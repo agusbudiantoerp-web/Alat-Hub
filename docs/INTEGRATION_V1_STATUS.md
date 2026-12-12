@@ -731,3 +731,10 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Each collection is independently scoped to the current order, counted before loading, limited to 25 rows, ordered deterministically with an ID tie-breaker, and clamps invalid page numbers.
 - Added regression coverage for 27 activity events and 27 execution updates, checking both page boundaries and ordering. Private document download authorization remains unchanged.
 - Runtime execution remains unverified until GitHub Actions can initialize runner steps.
+
+
+### Order payment and refund history pagination
+- Order detail payment and refund histories now each load at most 25 rows per page, scoped to the current order, with deterministic newest-first ordering and page clamping.
+- Payment summaries still include the full refund total for each payment visible on the current page. Those totals are calculated with a grouped SQL aggregate over only the visible payment IDs, rather than loading every refund row into application memory.
+- Added regression coverage with 27 payment records and 27 refund records, checking page boundaries and payment refund summaries.
+- Tests remain unexecuted until CI runners can initialize successfully.
