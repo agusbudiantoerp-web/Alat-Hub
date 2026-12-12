@@ -7,7 +7,9 @@
             PaymentRecord.method == "midtrans_snap", PaymentRecord.status.in_(("submitted", "rejected")),
             PaymentRecord.provider_order_id.isnot(None), PaymentRecord.created_at <= cutoff,
         ).order_by(
-            case((PaymentRecord.status == "submitted", 0), else_=1),
+            # For the two eligible statuses, descending lexical order puts
+            # "submitted" ahead of "rejected" without dialect-specific SQL.
+            PaymentRecord.status.desc(),
             PaymentRecord.created_at.asc(), PaymentRecord.id.asc(),
         ).limit(limit).all()
         # Snapshot only immutable identifiers, then release the read transaction
