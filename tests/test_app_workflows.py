@@ -11912,10 +11912,12 @@ def test_scheduled_midtrans_cli_rejects_fractional_rupiah_settlement(app, monkey
         payment = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
             amount=Decimal("175000.50"), method="midtrans_snap",
             transaction_reference="FRACTIONAL-MIDTRANS-SETTLEMENT",
-            status="submitted", provider_order_id=f"AH-{order.id}-P{order.id}",
+            status="submitted", provider_order_id="pending",
             provider_mode="sandbox",
             created_at=datetime.now(timezone.utc) - timedelta(minutes=30))
         db.session.add(payment)
+        db.session.flush()
+        payment.provider_order_id = f"AH-{order.id}-P{payment.id}"
         db.session.commit()
         payment_id = payment.id
         provider_order_id = payment.provider_order_id
