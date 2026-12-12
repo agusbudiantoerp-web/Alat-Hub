@@ -5700,12 +5700,20 @@ def create_app(test_config=None):
         order_ids = [payment.order_id for payment in payments]
         proof_documents = {}
         if order_ids:
-            proof_rows = OrderDocument.query.filter(
+            ranked_proofs = db.session.query(
+                OrderDocument.id.label("document_id"),
+                func.row_number().over(
+                    partition_by=OrderDocument.order_id,
+                    order_by=(OrderDocument.created_at.desc(), OrderDocument.id.desc()),
+                ).label("proof_rank"),
+            ).filter(
                 OrderDocument.order_id.in_(order_ids),
                 func.lower(OrderDocument.document_type) == "bukti transfer",
-            ).order_by(OrderDocument.created_at.desc()).all()
-            for proof in proof_rows:
-                proof_documents.setdefault(proof.order_id, proof)
+            ).subquery()
+            proof_rows = OrderDocument.query.join(
+                ranked_proofs, OrderDocument.id == ranked_proofs.c.document_id
+            ).filter(ranked_proofs.c.proof_rank == 1).all()
+            proof_documents = {proof.order_id: proof for proof in proof_rows}
         refunds = {}
         refund_totals = {}
         if order_ids:
