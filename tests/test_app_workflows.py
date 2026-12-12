@@ -4340,6 +4340,16 @@ def test_order_warranty_claim_history_is_paginated_and_order_scoped(client, app)
                 category="defect", description=f"Klaim paginasi {number}", status="open")
             for number in range(27)
         ])
+        db.session.flush()
+        newest_claim = WarrantyClaim.query.filter_by(order_id=order.id).order_by(
+            WarrantyClaim.created_at.desc(), WarrantyClaim.id.desc()
+        ).first()
+        db.session.add_all([
+            WarrantyClaimEvent(claim_id=newest_claim.id, actor_user_id=buyer.id,
+                event_type="history_test", from_status=None, to_status="open",
+                note=f"Histori klaim {number:02d}")
+            for number in range(13)
+        ])
         db.session.commit()
         order_id = order.id
 
@@ -4349,6 +4359,10 @@ def test_order_warranty_claim_history_is_paginated_and_order_scoped(client, app)
     assert b"Halaman 1 dari 2" in first.data
     assert b"Klaim paginasi 26" in first.data
     assert b"Klaim paginasi 1" not in first.data
+    assert b"Menampilkan 10 riwayat terbaru dari 13" in first.data
+    assert b"Histori klaim 12" in first.data
+    assert b"Histori klaim 03" in first.data
+    assert b"Histori klaim 02" not in first.data
 
     second = client.get(f"/orders/{order_id}/warranty?page=2")
     assert second.status_code == 200
