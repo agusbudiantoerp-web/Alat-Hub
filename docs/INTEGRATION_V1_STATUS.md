@@ -691,3 +691,9 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Added page navigation and total/page indicators. The status-event section is explicitly labeled as covering deliveries on the current page.
 - Regression coverage creates 27 deliveries and events and checks page boundaries, associated event scoping, and out-of-range clamping.
 - The regression test has been added but remains unexecuted pending a GitHub Actions run that reaches test steps.
+
+## Order dispute history pagination
+- The order dispute page now loads at most 25 disputes per request, scoped to the current order, with stable newest-first ordering.
+- Discussion messages are fetched only for the disputes visible on the current page and ordered chronologically with an ID tie-breaker.
+- Added page navigation, total/page indicators, and regression coverage for 27 disputes with associated messages and out-of-range page clamping.
+- The regression test has been added but remains unexecuted pending CI jobs that reach the test steps.
