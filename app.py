@@ -4669,17 +4669,41 @@ def create_app(test_config=None):
         messages = message_query.order_by(
             OrderMessage.created_at.asc(), OrderMessage.id.asc()
         ).offset((message_page - 1) * message_page_size).limit(message_page_size).all()
-        refunds = PaymentRefund.query.join(PaymentRecord).filter(PaymentRecord.order_id == order.id).order_by(PaymentRefund.created_at.asc()).all()
-        payments = PaymentRecord.query.filter_by(order_id=order.id).order_by(
-            PaymentRecord.created_at.desc(), PaymentRecord.id.desc()).all()
+        payment_query = PaymentRecord.query.filter_by(order_id=order.id)
+        payment_page_size = 25
+        payment_page = max(1, request.args.get("payment_page", 1, type=int) or 1)
+        total_payments = payment_query.count()
+        total_payment_pages = max(1, (total_payments + payment_page_size - 1) // payment_page_size)
+        payment_page = min(payment_page, total_payment_pages)
+        payments = payment_query.order_by(
+            PaymentRecord.created_at.desc(), PaymentRecord.id.desc()
+        ).offset((payment_page - 1) * payment_page_size).limit(payment_page_size).all()
+
+        refund_query = PaymentRefund.query.join(PaymentRecord).filter(PaymentRecord.order_id == order.id)
+        refund_page_size = 25
+        refund_page = max(1, request.args.get("refund_page", 1, type=int) or 1)
+        total_refunds = refund_query.count()
+        total_refund_pages = max(1, (total_refunds + refund_page_size - 1) // refund_page_size)
+        refund_page = min(refund_page, total_refund_pages)
+        refunds = refund_query.order_by(
+            PaymentRefund.created_at.desc(), PaymentRefund.id.desc()
+        ).offset((refund_page - 1) * refund_page_size).limit(refund_page_size).all()
+
         payment_summaries = {}
-        for payment_row in payments:
-            refunded_for_payment = sum(
-                (Decimal(str(row.amount)) for row in refunds if row.payment_id == payment_row.id),
-                Decimal("0.00"),
+        visible_payment_ids = [payment_row.id for payment_row in payments]
+        refunded_totals = {}
+        if visible_payment_ids:
+            refunded_totals = dict(
+                db.session.query(PaymentRefund.payment_id, func.sum(PaymentRefund.amount))
+                .filter(PaymentRefund.payment_id.in_(visible_payment_ids))
+                .group_by(PaymentRefund.payment_id)
+                .all()
             )
+        for payment_row in payments:
             payment_summaries[payment_row.id] = summarize_payment_state(
-                payment_row.amount, refunded_for_payment, payment_row.status
+                payment_row.amount,
+                refunded_totals.get(payment_row.id) or Decimal("0.00"),
+                payment_row.status
             )
         body = """
         <div class="panel"><h1>Order #{{ order.id }}</h1>
@@ -4698,12 +4722,22 @@ def create_app(test_config=None):
         <p>Catatan bruto: {{ payment_row.status }} · Metode: {{ payment_row.method }} · Referensi: {{ payment_row.transaction_reference }}</p>
         <p>Nominal bruto: Rp {{ summary.gross }} · Refund tercatat: Rp {{ summary.refunded }} · Dana bersih: Rp {{ summary.net }} · Sisa refund: Rp {{ summary.remaining_refundable }}</p>
         {% if summary.refund_overrun %}<p class="warning">PERINGATAN: total refund melebihi nominal pembayaran. Perlu audit admin.</p>{% endif %}
-        </article>{% endfor %}{% endif %}
+        </article>{% endfor %}
+        <p>{{ total_payments }} pembayaran · Halaman {{ payment_page }} dari {{ total_payment_pages }}.</p>
+        {% if total_payment_pages > 1 %}<nav aria-label="Navigasi pembayaran">
+        {% if payment_page > 1 %}<a class="btn secondary" href="{{ url_for('order_detail', order_id=order.id, payment_page=payment_page - 1) }}">Pembayaran lebih lama</a>{% endif %}
+        {% if payment_page < total_payment_pages %}<a class="btn" href="{{ url_for('order_detail', order_id=order.id, payment_page=payment_page + 1) }}">Pembayaran lebih baru</a>{% endif %}
+        </nav>{% endif %}{% endif %}
         {% if inventory_reservations %}<h2>Reservasi stok spare part</h2>
         {% for reservation in inventory_reservations %}<article class="item"><b>{{ reservation.listing.title if reservation.listing else 'Listing #' ~ reservation.listing_id }}</b> · {{ reservation.quantity }} unit · {{ reservation.status }}{% if reservation.status == 'reserved' and reservation.expires_at %} · Batas pembayaran {{ reservation.expires_at }}{% endif %}</article>{% endfor %}
         <p class="muted">Stok dikurangi saat penawaran diterima menjadi order, dikembalikan jika order dibatalkan atau belum dibayar dalam 24 jam, dan difinalisasi saat order selesai. Reservasi tidak kedaluwarsa selama pembayaran sudah diajukan dan menunggu verifikasi.</p>{% endif %}
         {% if refunds %}<h2>Riwayat refund tercatat</h2>
         {% for refund in refunds %}<article class="item"><b>Refund pembayaran #{{ refund.payment_id }} · Rp {{ refund.amount }}</b> · Referensi transfer {{ refund.transaction_reference }} · {{ refund.created_at }}<p>{{ refund.admin_note }}</p></article>{% endfor %}
+        <p>{{ total_refunds }} refund · Halaman {{ refund_page }} dari {{ total_refund_pages }}.</p>
+        {% if total_refund_pages > 1 %}<nav aria-label="Navigasi refund">
+        {% if refund_page > 1 %}<a class="btn secondary" href="{{ url_for('order_detail', order_id=order.id, refund_page=refund_page - 1) }}">Refund lebih lama</a>{% endif %}
+        {% if refund_page < total_refund_pages %}<a class="btn" href="{{ url_for('order_detail', order_id=order.id, refund_page=refund_page + 1) }}">Refund lebih baru</a>{% endif %}
+        </nav>{% endif %}
         {% endif %}
         {% if current_user.role == 'buyer' and current_user.company_role in ['owner', 'admin', 'finance'] and not payment_locked and order.status != 'cancelled' %}
         {% if midtrans_enabled %}<form method="post" action="/orders/{{ order.id }}/payments/midtrans" class="item">
@@ -4777,7 +4811,7 @@ def create_app(test_config=None):
         {% if current_user.company_role in ['owner', 'admin', 'procurement'] and order.status in ['created','supplier_confirmed'] %}<button name="status" value="cancelled">Batalkan order</button>{% endif %}
         </form>{% endif %}</div>
         """
-        return page("Detail Order", body, order=order, quote=quote, timeline=timeline, total_timeline=total_timeline, timeline_page=timeline_page, total_timeline_pages=total_timeline_pages, updates=updates, total_updates=total_updates, update_page=update_page, total_update_pages=total_update_pages, documents=documents, total_documents=total_documents, document_page=document_page, total_document_pages=total_document_pages, messages=messages, total_messages=total_messages, message_page=message_page, total_message_pages=total_message_pages, commission=CommissionLedger.query.filter_by(order_id=order.id).first(), payments=payments, payment_summaries=payment_summaries, payment_locked=PaymentRecord.query.filter(PaymentRecord.order_id == order.id, PaymentRecord.status.in_(("submitted", "verified"))).first(), midtrans_enabled=bool(app.config.get("MIDTRANS_SERVER_KEY")), refunds=refunds, inventory_reservations=OrderInventoryReservation.query.filter_by(order_id=order.id).order_by(OrderInventoryReservation.id.asc()).all())
+        return page("Detail Order", body, order=order, quote=quote, timeline=timeline, total_timeline=total_timeline, timeline_page=timeline_page, total_timeline_pages=total_timeline_pages, updates=updates, total_updates=total_updates, update_page=update_page, total_update_pages=total_update_pages, documents=documents, total_documents=total_documents, document_page=document_page, total_document_pages=total_document_pages, messages=messages, total_messages=total_messages, message_page=message_page, total_message_pages=total_message_pages, commission=CommissionLedger.query.filter_by(order_id=order.id).first(), payments=payments, total_payments=total_payments, payment_page=payment_page, total_payment_pages=total_payment_pages, payment_summaries=payment_summaries, total_refunds=total_refunds, refund_page=refund_page, total_refund_pages=total_refund_pages, payment_locked=PaymentRecord.query.filter(PaymentRecord.order_id == order.id, PaymentRecord.status.in_(("submitted", "verified"))).first(), midtrans_enabled=bool(app.config.get("MIDTRANS_SERVER_KEY")), refunds=refunds, inventory_reservations=OrderInventoryReservation.query.filter_by(order_id=order.id).order_by(OrderInventoryReservation.id.asc()).all())
 
     @app.post("/buyer/quote/<int:quote_id>/decision")
     @role_required("buyer")
