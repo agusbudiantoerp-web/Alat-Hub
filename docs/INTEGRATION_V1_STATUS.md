@@ -761,3 +761,10 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Added regression coverage that deliberately creates an over-refunded legacy ledger, asserts cancellation is rejected without changing order status, restores the exact balance, and confirms the existing fully-refunded cancellation path.
 - Commits: `8a2c0d1` (guard), `c63825f` (regression test).
 - Test execution remains pending a functioning GitHub Actions runner; no pass is claimed.
+
+
+### Payment lifecycle rejects refund-ledger overages — 12 December 2026
+- The order start/completion gate now validates every verified receipt amount as finite, positive whole IDR and rejects negative, non-finite, or over-refund aggregates before counting retained paid balances. An exactly fully refunded duplicate remains eligible for reconciliation; an over-refunded or malformed ledger does not.
+- Added regression coverage using a deliberately over-refunded duplicate Midtrans receipt: order progression returns 409 and leaves the lifecycle status unchanged; after removing the corrupt fixture, the existing exact-full-refund resolution flow remains covered.
+- Commits: `af72c08` (lifecycle guard), `572aaa9` (regression test).
+- Tests remain unexecuted pending successful GitHub Actions runner initialization.
