@@ -745,3 +745,12 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - This preserves correct remaining-refundable calculations and audit visibility without loading an unbounded refund history into memory for each admin queue page.
 - Added a regression test with seven refunds to verify the full aggregate total and five-row recent-history display.
 - Tests remain unexecuted until CI runner initialization succeeds.
+
+
+### Payment amount consistency — 12 December 2026
+- Manual payment submission now rejects invalid, non-finite, non-positive, or fractional-IDR invoice totals before creating a payment attempt. Admin verification independently rejects fractional or mismatched payment/invoice values, including legacy records.
+- Refund creation validates both the refund amount and the source verified payment amount as finite, positive whole rupiah. This prevents corrupt legacy fractional balances from entering the refund ledger.
+- Regression coverage exercises fractional invoice submission, fractional source-payment refunds, and fractional admin verification. Midtrans webhook and canonical reconciliation paths already enforce whole-IDR amounts and IDR currency.
+- The integration branch also releases database transactions before Midtrans network requests and re-locks/revalidates payment state after responses, preventing provider latency from holding row locks and stale checkout responses from overwriting a concurrently settled attempt.
+- Commits: `00e9087`, `775365c`, `1005e78`, `9c633d4`, `82c7f76`, `4d50713`, `1d84bed`, `4d1e523`.
+- Regression tests are present but remain unexecuted; no test pass is claimed until the repository CI runner executes the migration and SQLite/PostgreSQL suites.
