@@ -34,7 +34,7 @@ required_tables = {
     "alembic_version",
 }
 required_user_columns = {"company_role", "company_member_active", "auth_version"}
-required_payment_columns = {"provider_order_id", "provider_redirect_url", "provider_mode", "paid_at"}
+required_payment_columns = {"provider_order_id", "provider_redirect_url", "provider_mode", "paid_at", "provider_checked_at"}
 required_inventory_reservation_columns = {"order_id", "quote_item_id", "listing_id", "quantity", "status", "created_at", "released_at", "expires_at"}
 required_quote_item_columns = {"listing_id"}
 required_email_outbox_columns = {"idempotency_key", "recipient_email", "subject", "body", "status", "attempt_count", "next_attempt_at", "sent_at", "last_error", "created_at"}
@@ -43,7 +43,7 @@ required_rental_columns = {"daily_rate", "pricing_period", "cancellation_reason"
 required_dispute_message_columns = {"dispute_id", "author_user_id", "author_company_id", "body", "created_at"}
 required_indexes = {
     "payment_refund": {"uq_payment_refund_transaction_reference_normalized"},
-    "payment_record": {"ix_payment_record_provider_order_id", "uq_payment_record_active_order", "uq_payment_record_transaction_reference_normalized"},
+    "payment_record": {"ix_payment_record_provider_order_id", "uq_payment_record_active_order", "uq_payment_record_transaction_reference_normalized", "ix_payment_record_midtrans_reconcile_queue"},
     "email_outbox": {"ix_email_outbox_idempotency_key", "ix_email_outbox_due"},
     "quote_item": {"ix_quote_item_listing_id"},
     "order_inventory_reservation": {"ix_order_inventory_reservation_order_id", "ix_order_inventory_reservation_quote_item_id", "ix_order_inventory_reservation_listing_id", "ix_order_inventory_reservation_expires_at"},
@@ -243,7 +243,7 @@ with engine.connect() as connection:
         raise SystemExit("Missing RFQ site visit integrity constraints.")
 
     revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    if revision != "0033_payment_attempt_active_index":
+    if revision != "0034_midtrans_reconciliation_fair_queue":
         raise SystemExit(f"Unexpected Alembic revision: {revision!r}")
 
 print("PostgreSQL migration schema check: PASS")

@@ -10741,6 +10741,7 @@ def test_scheduled_midtrans_cli_reconciles_only_stale_attempts(app, monkeypatch)
         db.session.commit()
         stale_id, fresh_id, rejected_id = stale.id, fresh.id, rejected.id
         provider_order_id = stale.provider_order_id
+        rejected_provider_order_id = rejected.provider_order_id
 
     calls = []
     canonical = {"order_id": provider_order_id, "gross_amount": "250000.00",
@@ -10749,7 +10750,8 @@ def test_scheduled_midtrans_cli_reconciles_only_stale_attempts(app, monkeypatch)
     def fake_status(order_id, config=None):
         assert not db.session.in_transaction()
         calls.append(order_id)
-        return dict(canonical)
+        return dict(canonical, order_id=order_id,
+            transaction_status="settlement" if order_id == provider_order_id else "pending")
 
     monkeypatch.setattr(app_module.payment_gateway, "fetch_midtrans_status", fake_status)
     result = app.test_cli_runner().invoke(args=[
@@ -10757,7 +10759,15 @@ def test_scheduled_midtrans_cli_reconciles_only_stale_attempts(app, monkeypatch)
     ])
     assert result.exit_code == 0, result.output
     assert calls == [provider_order_id]
+    # A still-pending submitted attempt must not monopolize every bounded run.
+    second = app.test_cli_runner().invoke(args=[
+        "reconcile-midtrans", "--older-than-minutes", "10", "--limit", "1"
+    ])
+    assert second.exit_code == 0, second.output
+    assert calls == [provider_order_id, rejected_provider_order_id]
     with app.app_context():
+        assert db.session.get(PaymentRecord, stale_id).provider_checked_at is not None
+        assert db.session.get(PaymentRecord, rejected_id).provider_checked_at is not None
         assert db.session.get(PaymentRecord, stale_id).status == "verified"
         assert db.session.get(PaymentRecord, fresh_id).status == "submitted"
         assert db.session.get(PaymentRecord, rejected_id).status == "rejected"

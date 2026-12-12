@@ -592,6 +592,7 @@ class PaymentRecord(db.Model):
     provider_redirect_url = db.Column(db.String(1000))
     provider_mode = db.Column(db.String(16))
     paid_at = db.Column(db.DateTime(timezone=True))
+    provider_checked_at = db.Column(db.DateTime(timezone=True))
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
     __table_args__ = (
         db.CheckConstraint("amount > 0", name="ck_payment_record_amount_positive"),
@@ -606,6 +607,12 @@ class PaymentRecord(db.Model):
             unique=True,
             sqlite_where=text("status = 'submitted'"),
             postgresql_where=text("status = 'submitted'"),
+        ),
+        db.Index(
+            "ix_payment_record_midtrans_reconcile_queue",
+            "method", "status", "provider_checked_at", "created_at",
+            sqlite_where=text("method = 'midtrans_snap' AND status IN ('submitted', 'rejected')"),
+            postgresql_where=text("method = 'midtrans_snap' AND status IN ('submitted', 'rejected')"),
         ),
     )
 
@@ -5189,6 +5196,9 @@ def create_app(test_config=None):
         payment = PaymentRecord.query.filter_by(id=payment_id, order_id=order_id).with_for_update().populate_existing().first()
         if payment is None or payment.method != "midtrans_snap" or payment.provider_order_id != provider_order_id:
             abort(404)
+        # Stamp every canonical inquiry, including duplicate snapshots, so
+        # still-pending attempts rotate behind rows not checked in this cycle.
+        payment.provider_checked_at = utcnow()
         if canonical_amount != Decimal(str(payment.amount)):
             abort(409, description="Nominal provider tidak sama dengan proforma invoice AlatHub.")
         if PaymentGatewayEvent.query.filter_by(event_key=event_key).first():
@@ -5729,7 +5739,9 @@ def create_app(test_config=None):
             PaymentRecord.method == "midtrans_snap", PaymentRecord.status.in_(("submitted", "rejected")),
             PaymentRecord.provider_order_id.isnot(None), PaymentRecord.created_at <= cutoff,
         ).order_by(
-            # Keep active checkout attempts ahead of rejected attempts for recovery.
+            # Unchecked attempts go first. Every provider inquiry stamps the row,
+            # preventing a still-pending attempt from starving other attempts.
+            PaymentRecord.provider_checked_at.asc().nullsfirst(),
             PaymentRecord.status.desc(),
             PaymentRecord.created_at.asc(), PaymentRecord.id.asc(),
         ).limit(limit).all()
@@ -5755,6 +5767,18 @@ def create_app(test_config=None):
             except Exception as exc:
                 failures += 1
                 db.session.rollback()
+                # Failed inquiries also advance the queue cursor, then become
+                # eligible again on a later worker cycle.
+                db.session.query(PaymentRecord).filter(
+                    PaymentRecord.id == payment_id,
+                    PaymentRecord.order_id == order_id,
+                    PaymentRecord.provider_order_id == provider_order_id,
+                    PaymentRecord.status.in_(("submitted", "rejected")),
+                ).update(
+                    {PaymentRecord.provider_checked_at: utcnow()},
+                    synchronize_session=False,
+                )
+                db.session.commit()
                 click.echo(f"payment={payment_id} error={type(exc).__name__}: {exc}", err=True)
         if failures:
             raise click.ClickException(f"{failures} Midtrans payment attempt(s) could not be reconciled; rerun after provider/database recovery.")
