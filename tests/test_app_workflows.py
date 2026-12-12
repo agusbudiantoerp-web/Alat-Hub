@@ -10965,3 +10965,39 @@ def test_notification_inbox_paginates_and_remains_recipient_scoped(client, app):
     assert b"Notification page 02" not in second.data
     assert b"page=1" in second.data
     assert b"Other tenant secret" not in second.data
+
+
+def test_admin_audit_trail_paginates_all_filtered_events(client, app):
+    with app.app_context():
+        db.session.add_all([
+            AuditLog(event="AUDIT_PAGINATION_TEST", object_type="test",
+                object_id=index, details=f"audit-row-{index:03d}")
+            for index in range(205)
+        ])
+        db.session.commit()
+
+    admin_client = app.test_client()
+    admin_client.post("/login", data={
+        "email": "admin@alathub.test", "password": "admin-password-very-long"
+    })
+
+    first_page = admin_client.get("/admin/audit?event=AUDIT_PAGINATION_TEST")
+    assert first_page.status_code == 200
+    assert b"205 aktivitas sesuai filter" in first_page.data
+    assert b"Halaman 1 dari 5" in first_page.data
+    assert b"audit-row-204" in first_page.data
+    assert b"audit-row-154" in first_page.data
+    assert b"audit-row-153" not in first_page.data
+    assert b"page=2" in first_page.data
+
+    last_page = admin_client.get("/admin/audit?event=AUDIT_PAGINATION_TEST&page=5")
+    assert last_page.status_code == 200
+    assert b"Halaman 5 dari 5" in last_page.data
+    assert b"audit-row-004" in last_page.data
+    assert b"audit-row-000" in last_page.data
+    assert b"audit-row-005" not in last_page.data
+    assert b"AUDIT_PAGINATION_TEST" in last_page.data
+
+    clamped_page = admin_client.get("/admin/audit?event=AUDIT_PAGINATION_TEST&page=999")
+    assert clamped_page.status_code == 200
+    assert b"Halaman 5 dari 5" in clamped_page.data
