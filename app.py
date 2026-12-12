@@ -2556,7 +2556,15 @@ def create_app(test_config=None):
             rejection = AuditLog.query.filter_by(
                 object_type="company", object_id=company.id, event="COMPANY_REJECTED"
             ).order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).first()
-            rfqs = RFQ.query.filter_by(buyer_company_id=current_user.company_id).order_by(RFQ.created_at.desc()).all()
+            buyer_rfq_query = RFQ.query.filter_by(buyer_company_id=current_user.company_id)
+            page_size = 25
+            rfq_page = max(1, request.args.get("rfq_page", 1, type=int) or 1)
+            total_rfqs = buyer_rfq_query.count()
+            total_rfq_pages = max(1, math.ceil(total_rfqs / page_size))
+            rfq_page = min(rfq_page, total_rfq_pages)
+            rfqs = buyer_rfq_query.order_by(RFQ.created_at.desc(), RFQ.id.desc()).offset(
+                (rfq_page - 1) * page_size
+            ).limit(page_size).all()
             return page("Dashboard Buyer", """<h1>Dashboard Buyer</h1>
             {% if company.verification_status == 'verified' %}<a class="btn" href="/buyer/rfq/new">Buat RFQ</a>
             {% elif company.verification_status == 'rejected' %}<section class="panel"><h2>Verifikasi perusahaan ditolak</h2>
@@ -2565,21 +2573,41 @@ def create_app(test_config=None):
             {% else %}<section class="panel"><h2>Verifikasi perusahaan sedang diproses</h2>
             <p>Status perusahaan: <b>{{ company.verification_status }}</b>. Anda dapat meninjau dashboard, tetapi RFQ baru baru dapat dipublikasikan setelah administrator AlatHub menyelesaikan verifikasi perusahaan.</p>
             </section>{% endif %}
+            <p class="muted">{{ total_rfqs }} RFQ · Halaman {{ rfq_page }} dari {{ total_rfq_pages }}</p>
             {% for r in rfqs %}<article class="item"><h3>{{ r.title }}</h3><p>{{ r.category }} · {{ r.quantity }} {{ r.unit }} · {{ r.city }}</p>
             <p>Status: {{ r.status }} · {{ r.quotes|length }} penawaran</p><a href="/buyer/rfq/{{ r.id }}">Lihat penawaran</a> · <a href="/rfq/{{ r.id }}/messages">Pesan di AlatHub</a>
-            {% if r.status == 'open' %}<form method="post" action="/buyer/rfq/{{ r.id }}/close"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button name="confirm" value="yes">Tutup RFQ</button></form>{% endif %}</article>{% else %}<p>Belum ada RFQ.</p>{% endfor %}""", rfqs=rfqs, company=company, rejection=rejection)
+            {% if r.status == 'open' %}<form method="post" action="/buyer/rfq/{{ r.id }}/close"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button name="confirm" value="yes">Tutup RFQ</button></form>{% endif %}</article>{% else %}<p>Belum ada RFQ.</p>{% endfor %}
+            {% if rfq_page > 1 %}<a class="button secondary" href="{{ url_for('dashboard', rfq_page=rfq_page-1) }}">RFQ lebih baru</a>{% endif %}
+            {% if rfq_page < total_rfq_pages %}<a class="button secondary" href="{{ url_for('dashboard', rfq_page=rfq_page+1) }}">RFQ lebih lama</a>{% endif %}""",
+            rfqs=rfqs, company=company, rejection=rejection, rfq_page=rfq_page,
+            total_rfqs=total_rfqs, total_rfq_pages=total_rfq_pages)
         if current_user.role == "supplier":
             company = current_user.company
             rejection = AuditLog.query.filter_by(
                 object_type="company", object_id=company.id, event="COMPANY_REJECTED"
             ).order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).first()
-            rfqs = RFQ.query.join(Company, RFQ.buyer_company_id == Company.id).filter(
+            matching_rfq_query = RFQ.query.join(Company, RFQ.buyer_company_id == Company.id).filter(
                 Company.verification_status == "verified", RFQ.status == "open", RFQ.category.in_(
                 db.session.query(Listing.category).filter_by(company_id=company.id, status="published")
             ), db.or_(func.lower(RFQ.province) == company.province.strip().lower(), func.lower(RFQ.province).in_(
                 db.session.query(func.lower(CompanyServiceArea.province)).filter_by(company_id=company.id)
-            )), company.verification_status == "verified").order_by(RFQ.created_at.desc()).all()
-            listings = Listing.query.filter_by(company_id=company.id).all()
+            )), company.verification_status == "verified")
+            page_size = 25
+            rfq_page = max(1, request.args.get("rfq_page", 1, type=int) or 1)
+            listing_page = max(1, request.args.get("listing_page", 1, type=int) or 1)
+            total_rfqs = matching_rfq_query.count()
+            listing_query = Listing.query.filter_by(company_id=company.id)
+            total_listings = listing_query.count()
+            total_rfq_pages = max(1, math.ceil(total_rfqs / page_size))
+            total_listing_pages = max(1, math.ceil(total_listings / page_size))
+            rfq_page = min(rfq_page, total_rfq_pages)
+            listing_page = min(listing_page, total_listing_pages)
+            rfqs = matching_rfq_query.order_by(RFQ.created_at.desc(), RFQ.id.desc()).offset(
+                (rfq_page - 1) * page_size
+            ).limit(page_size).all()
+            listings = listing_query.order_by(Listing.created_at.desc(), Listing.id.desc()).offset(
+                (listing_page - 1) * page_size
+            ).limit(page_size).all()
             return page("Dashboard Supplier", """<h1>Dashboard Supplier</h1><p>Status perusahaan: {{ company.verification_status }}</p>
             {% if company.verification_status == 'verified' %}<a class="btn" href="/supplier/listing/new">Tambah listing</a>
             {% elif company.verification_status == 'rejected' %}<section class="panel"><h2>Verifikasi perusahaan ditolak</h2>
@@ -2589,10 +2617,20 @@ def create_app(test_config=None):
             <p>Listing publik dan aktivitas penawaran baru akan tersedia setelah administrator AlatHub menyelesaikan verifikasi perusahaan.</p>
             </section>{% endif %}
             <p><a class="btn" href="/supplier/performance">Kinerja &amp; rekam jejak supplier</a></p><p><a class="btn" href="/supplier/inventory">Kelola stok spare part</a></p><h2>RFQ yang cocok</h2>
+            <p class="muted">{{ total_rfqs }} RFQ cocok · Halaman {{ rfq_page }} dari {{ total_rfq_pages }}</p>
             {% for r in rfqs %}<article class="item"><h3>{{ r.title }}</h3><p>{{ r.category }} · {{ r.quantity }} {{ r.unit }} · {{ r.city }}</p><a href="/supplier/rfq/{{ r.id }}">Buat penawaran</a> · <a href="/rfq/{{ r.id }}/messages">Kanal komunikasi</a></article>{% else %}<p>Belum ada RFQ yang cocok dengan kategori dan provinsi perusahaan.</p>{% endfor %}
-            <h2>Listing saya</h2>{% for x in listings %}<article class="item"><b>{{ x.title }}</b> — {{ x.status }}
+            {% if rfq_page > 1 %}<a class="button secondary" href="{{ url_for('dashboard', rfq_page=rfq_page-1, listing_page=listing_page) }}">RFQ sebelumnya</a>{% endif %}
+            {% if rfq_page < total_rfq_pages %}<a class="button secondary" href="{{ url_for('dashboard', rfq_page=rfq_page+1, listing_page=listing_page) }}">RFQ berikutnya</a>{% endif %}
+            <h2>Listing saya</h2><p class="muted">{{ total_listings }} listing · Halaman {{ listing_page }} dari {{ total_listing_pages }}</p>
+            {% for x in listings %}<article class="item"><b>{{ x.title }}</b> — {{ x.status }}
             <p>Foto: {{ x.photos|length }}/5</p><a href="/supplier/listing/{{ x.id }}/photos">Kelola foto listing</a>
-            {% if x.status == 'published' %}<form method="post" action="/supplier/listing/{{ x.id }}/status"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button name="action" value="pause">Jeda listing</button></form>{% elif x.status == 'paused' %}<form method="post" action="/supplier/listing/{{ x.id }}/status"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button name="action" value="resubmit">Ajukan publikasi ulang</button></form>{% endif %}</article>{% endfor %}""", rfqs=rfqs, listings=listings, company=company, rejection=rejection)
+            {% if x.status == 'published' %}<form method="post" action="/supplier/listing/{{ x.id }}/status"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button name="action" value="pause">Jeda listing</button></form>{% elif x.status == 'paused' %}<form method="post" action="/supplier/listing/{{ x.id }}/status"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button name="action" value="resubmit">Ajukan publikasi ulang</button></form>{% endif %}</article>{% endfor %}
+            {% if listing_page > 1 %}<a class="button secondary" href="{{ url_for('dashboard', rfq_page=rfq_page, listing_page=listing_page-1) }}">Listing lebih baru</a>{% endif %}
+            {% if listing_page < total_listing_pages %}<a class="button secondary" href="{{ url_for('dashboard', rfq_page=rfq_page, listing_page=listing_page+1) }}">Listing lebih lama</a>{% endif %}""",
+            rfqs=rfqs, listings=listings, company=company, rejection=rejection,
+            rfq_page=rfq_page, listing_page=listing_page, total_rfqs=total_rfqs,
+            total_listings=total_listings, total_rfq_pages=total_rfq_pages,
+            total_listing_pages=total_listing_pages)
         return page("Dashboard", "<h1>Dashboard</h1><p>Peran tidak dikenal.</p>")
 
     @app.get("/supplier/performance")
