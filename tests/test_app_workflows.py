@@ -11463,7 +11463,31 @@ def test_supplier_rental_calendar_paginates_assets_and_scopes_bookings(client, a
             pricing_period="daily",
             status="confirmed",
         )
-        db.session.add_all([first_booking, last_booking])
+        overlapping_booking = RentalBooking(
+            listing_id=assets[0].id,
+            buyer_company_id=buyer_company.id,
+            requested_by_user_id=buyer.id,
+            start_date=date(2026, 12, 10),
+            end_date=date(2026, 12, 20),
+            quantity=1,
+            daily_rate=Decimal("100"),
+            pricing_period="daily",
+            status="confirmed",
+        )
+        unconfirmed_booking = RentalBooking(
+            listing_id=assets[0].id,
+            buyer_company_id=buyer_company.id,
+            requested_by_user_id=buyer.id,
+            start_date=date(2026, 12, 5),
+            end_date=date(2026, 12, 15),
+            quantity=4,
+            daily_rate=Decimal("100"),
+            pricing_period="daily",
+            status="requested",
+        )
+        db.session.add_all([
+            first_booking, last_booking, overlapping_booking, unconfirmed_booking
+        ])
         db.session.commit()
 
     page_one = client.get("/supplier/rentals/calendar?month=2026-12&page=1")
@@ -11474,6 +11498,9 @@ def test_supplier_rental_calendar_paginates_assets_and_scopes_bookings(client, a
     assert b"Calendar Asset 24" in page_one.data
     assert b"Calendar Asset 26" not in page_one.data
     assert b"2 terpesan" in page_one.data
+    # Confirmed overlapping bookings are summed per day; requested bookings
+    # do not consume rental capacity.
+    assert b"3 terpesan" in page_one.data
 
     page_two = client.get("/supplier/rentals/calendar?month=2026-12&page=2")
     assert page_two.status_code == 200
