@@ -654,3 +654,11 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Expanded `tests/test_inventory_pagination.py` to cover 27 supplier listings and 27 stock adjustments, both independent page boundaries, page clamping, and tenant isolation.
 - Commits: `c72449a` (listing pagination), `a27176c` (regression test).
 - Runtime validation remains pending executable CI; no test pass is claimed.
+
+
+## RFQ conversation history pagination
+- The RFQ message view now counts and paginates only messages where the current tenant is sender or recipient, with a stable chronological order and 25 messages per page.
+- Older/newer navigation is provided without changing the existing RFQ participant authorization or message-send rules.
+- Added regression coverage for page boundaries, out-of-range page clamping, and preventing messages from a different RFQ from appearing in the conversation.
+- Commits: `87d347a` (implementation), `9526d43` (regression test).
+- The regression test has not been executed in CI; the exact integration-head workflow must complete its runner preflight and test jobs before this change can be accepted.
