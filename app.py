@@ -5657,20 +5657,26 @@ def create_app(test_config=None):
     @role_required("admin")
     def reconcile_midtrans_payment(payment_id):
         payment = PaymentRecord.query.filter_by(id=payment_id).first_or_404()
-        if payment.method != "midtrans_snap" or payment.status not in ("submitted", "rejected") or not payment.provider_order_id:
+        payment_method = payment.method
+        payment_status = payment.status
+        provider_order_id = payment.provider_order_id
+        order_id = payment.order_id
+        # Release the read transaction/connection before the provider network call.
+        db.session.rollback()
+        if payment_method != "midtrans_snap" or payment_status not in ("submitted", "rejected") or not provider_order_id:
             abort(409, description="Hanya payment attempt Midtrans berstatus submitted atau rejected yang dapat direkonsiliasi.")
         try:
-            canonical = payment_gateway.fetch_midtrans_status(payment.provider_order_id, config=app.config)
+            canonical = payment_gateway.fetch_midtrans_status(provider_order_id, config=app.config)
         except payment_gateway.PaymentGatewayError as exc:
             abort(503, description=f"Status Midtrans belum dapat diperiksa: {exc}")
         result = apply_midtrans_provider_status(
-            payment.id, payment.order_id, payment.provider_order_id, canonical,
+            payment_id, order_id, provider_order_id, canonical,
             source="admin_reconciliation",
         )
         if not result["duplicate"]:
             db.session.add(AuditLog(actor_user_id=current_user.id,
-                event="MIDTRANS_PAYMENT_RECONCILED", object_type="order", object_id=payment.order_id,
-                details=f"Admin melakukan status inquiry kanonis Midtrans untuk payment #{payment.id}; status provider {canonical.get('transaction_status', 'unknown')}."))
+                event="MIDTRANS_PAYMENT_RECONCILED", object_type="order", object_id=order_id,
+                details=f"Admin melakukan status inquiry kanonis Midtrans untuk payment #{payment_id}; status provider {canonical.get('transaction_status', 'unknown')}."))
             db.session.commit()
         flash("Status Midtrans diperiksa dari API provider. Status lokal diperbarui bila diperlukan.")
         return redirect(url_for("admin_payments", status="all"))
@@ -5682,29 +5688,35 @@ def create_app(test_config=None):
     def reconcile_midtrans_command(older_than_minutes, limit):
         """Reconcile stale submitted/rejected Midtrans attempts against canonical provider status."""
         cutoff = utcnow() - timedelta(minutes=older_than_minutes)
-        rows = PaymentRecord.query.filter(
+        rows = db.session.query(
+            PaymentRecord.id, PaymentRecord.order_id, PaymentRecord.provider_order_id
+        ).filter(
             PaymentRecord.method == "midtrans_snap", PaymentRecord.status.in_(("submitted", "rejected")),
             PaymentRecord.provider_order_id.isnot(None), PaymentRecord.created_at <= cutoff,
         ).order_by(PaymentRecord.created_at.asc(), PaymentRecord.id.asc()).limit(limit).all()
+        # Snapshot only immutable identifiers, then release the read transaction
+        # before waiting on Midtrans. Each attempt is revalidated under row locks
+        # by apply_midtrans_provider_status after the provider response arrives.
+        db.session.rollback()
         click.echo(f"Found {len(rows)} stale Midtrans payment attempt(s).")
         failures = 0
-        for candidate in rows:
+        for payment_id, order_id, provider_order_id in rows:
             try:
-                canonical = payment_gateway.fetch_midtrans_status(candidate.provider_order_id, config=app.config)
+                canonical = payment_gateway.fetch_midtrans_status(provider_order_id, config=app.config)
                 result = apply_midtrans_provider_status(
-                    candidate.id, candidate.order_id, candidate.provider_order_id,
+                    payment_id, order_id, provider_order_id,
                     canonical, source="scheduled_reconciliation",
                 )
                 if not result["duplicate"]:
                     db.session.add(AuditLog(actor_user_id=None,
-                        event="MIDTRANS_PAYMENT_RECONCILED", object_type="order", object_id=candidate.order_id,
-                        details=f"Worker rekonsiliasi status kanonis Midtrans untuk payment #{candidate.id}; status provider {canonical.get('transaction_status', 'unknown')}."))
+                        event="MIDTRANS_PAYMENT_RECONCILED", object_type="order", object_id=order_id,
+                        details=f"Worker rekonsiliasi status kanonis Midtrans untuk payment #{payment_id}; status provider {canonical.get('transaction_status', 'unknown')}."))
                     db.session.commit()
-                click.echo(f"payment={candidate.id} status={canonical.get('transaction_status', 'unknown')} duplicate={result['duplicate']}")
+                click.echo(f"payment={payment_id} status={canonical.get('transaction_status', 'unknown')} duplicate={result['duplicate']}")
             except Exception as exc:
                 failures += 1
                 db.session.rollback()
-                click.echo(f"payment={candidate.id} error={type(exc).__name__}: {exc}", err=True)
+                click.echo(f"payment={payment_id} error={type(exc).__name__}: {exc}", err=True)
         if failures:
             raise click.ClickException(f"{failures} Midtrans payment attempt(s) could not be reconciled; rerun after provider/database recovery.")
 
