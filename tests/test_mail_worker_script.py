@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKER = ROOT / "scripts" / "mail_worker.sh"
 
 
-def _start_worker(tmp_path, flask_exit, interval="30"):
+def _start_worker(tmp_path, flask_exit, interval="30", *, smtp_configured=True):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     flask = bin_dir / "flask"
@@ -24,6 +24,9 @@ def _start_worker(tmp_path, flask_exit, interval="30"):
     env.pop("SMTP_HOST", None)
     env.pop("SMTP_FROM", None)
     env.pop("MIDTRANS_SERVER_KEY", None)
+    if smtp_configured:
+        env["SMTP_HOST"] = "smtp.alathub.test"
+        env["SMTP_FROM"] = "noreply@alathub.test"
     output = log.open("w")
     process = subprocess.Popen(
         ["sh", str(WORKER)], cwd=ROOT, env=env,
@@ -32,7 +35,7 @@ def _start_worker(tmp_path, flask_exit, interval="30"):
     return process, heartbeat, log, output
 
 
-def _start_reconcile_worker(tmp_path, reconcile_exit=0):
+def _start_reconcile_worker(tmp_path, reconcile_exit=0, *, smtp_configured=True):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     calls = tmp_path / "flask-calls.log"
@@ -56,6 +59,9 @@ def _start_reconcile_worker(tmp_path, reconcile_exit=0):
     env["FAKE_RECONCILE_EXIT"] = str(reconcile_exit)
     env.pop("SMTP_HOST", None)
     env.pop("SMTP_FROM", None)
+    if smtp_configured:
+        env["SMTP_HOST"] = "smtp.alathub.test"
+        env["SMTP_FROM"] = "noreply@alathub.test"
     output = log.open("w")
     process = subprocess.Popen(
         ["sh", str(WORKER)], cwd=ROOT, env=env,
@@ -83,6 +89,25 @@ def test_worker_replaces_invalid_poll_interval_with_safe_default(tmp_path):
         process.terminate()
         process.wait(timeout=5)
         output.close()
+
+def test_worker_does_not_report_healthy_when_smtp_is_missing(tmp_path):
+    process, heartbeat, log, output = _start_worker(
+        tmp_path, 0, smtp_configured=False
+    )
+    try:
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            if "SMTP_HOST and SMTP_FROM are required" in log.read_text():
+                break
+            time.sleep(0.05)
+        assert not heartbeat.exists()
+        assert "SMTP_HOST and SMTP_FROM are required" in log.read_text()
+        assert "cycle failed; heartbeat deliberately not refreshed" in log.read_text()
+    finally:
+        process.terminate()
+        process.wait(timeout=5)
+        output.close()
+
 
 def test_worker_updates_heartbeat_after_successful_cycle(tmp_path):
     process, heartbeat, log, output = _start_worker(tmp_path, 0)
