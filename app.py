@@ -2603,9 +2603,20 @@ def create_app(test_config=None):
     @app.get("/supplier/inventory")
     @role_required("supplier")
     def supplier_inventory():
-        listings = Listing.query.filter_by(
+        listing_query = Listing.query.filter_by(
             company_id=current_user.company_id, listing_type="part"
-        ).order_by(Listing.stock_qty.asc(), Listing.title.asc()).all()
+        )
+        listing_page_size = 25
+        try:
+            listing_page = max(1, int(request.args.get("listing_page", "1")))
+        except (TypeError, ValueError):
+            listing_page = 1
+        total_listings = listing_query.count()
+        listing_total_pages = max(1, (total_listings + listing_page_size - 1) // listing_page_size)
+        listing_page = min(listing_page, listing_total_pages)
+        listings = listing_query.order_by(
+            Listing.stock_qty.asc(), Listing.title.asc(), Listing.id.asc()
+        ).offset((listing_page - 1) * listing_page_size).limit(listing_page_size).all()
         adjustment_query = InventoryAdjustment.query.filter_by(
             company_id=current_user.company_id
         )
@@ -2623,6 +2634,11 @@ def create_app(test_config=None):
         return page("Persediaan Spare Part", """
         <h1>Persediaan Spare Part</h1>
         <p>Stok yang tampil adalah stok tersedia setelah dikurangi reservasi order aktif. Setiap koreksi dicatat dan tidak dapat mengubah stok menjadi negatif.</p>
+        <p>{{ total_listings }} listing spare part · Halaman {{ listing_page }} dari {{ listing_total_pages }} · Maksimal {{ listing_page_size }} per halaman.</p>
+        {% if listing_total_pages > 1 %}<nav aria-label="Navigasi listing persediaan">
+        {% if listing_page > 1 %}<a class="btn secondary" href="{{ url_for('supplier_inventory', listing_page=listing_page - 1, page=page_number) }}">Listing sebelumnya</a>{% endif %}
+        {% if listing_page < listing_total_pages %}<a class="btn" href="{{ url_for('supplier_inventory', listing_page=listing_page + 1, page=page_number) }}">Listing berikutnya</a>{% endif %}
+        </nav>{% endif %}
         {% for item in listings %}<article class="item">
         <b>{{ item.title }}</b> · {{ item.status }} · <b>{{ item.stock_qty }} unit tersedia</b>
         {% if item.stock_qty <= 5 %}<span class="pill">Stok rendah</span>{% endif %}
@@ -2636,14 +2652,16 @@ def create_app(test_config=None):
         <h2>Riwayat perubahan stok</h2>
         <p>{{ total_adjustments }} perubahan stok · Halaman {{ page_number }} dari {{ total_pages }} · Maksimal {{ page_size }} per halaman.</p>
         {% if total_pages > 1 %}<nav aria-label="Navigasi riwayat perubahan stok">
-        {% if page_number > 1 %}<a class="btn secondary" href="{{ url_for('supplier_inventory', page=page_number - 1) }}">Sebelumnya</a>{% endif %}
-        {% if page_number < total_pages %}<a class="btn" href="{{ url_for('supplier_inventory', page=page_number + 1) }}">Berikutnya</a>{% endif %}
+        {% if page_number > 1 %}<a class="btn secondary" href="{{ url_for('supplier_inventory', listing_page=listing_page, page=page_number - 1) }}">Sebelumnya</a>{% endif %}
+        {% if page_number < total_pages %}<a class="btn" href="{{ url_for('supplier_inventory', listing_page=listing_page, page=page_number + 1) }}">Berikutnya</a>{% endif %}
         </nav>{% endif %}
         {% for row in adjustments %}<article class="item">
         {{ row.created_at.strftime('%d-%m-%Y %H:%M UTC') }} · {{ row.listing.title }} ·
         {{ '%+d'|format(row.quantity_delta) }} unit · {{ row.quantity_before }} → {{ row.quantity_after }}
         <p>{{ row.reason }}</p></article>{% else %}<p>Belum ada penyesuaian stok.</p>{% endfor %}
         """, listings=listings, adjustments=adjustments,
+            total_listings=total_listings, listing_page=listing_page,
+            listing_total_pages=listing_total_pages, listing_page_size=listing_page_size,
             total_adjustments=total_adjustments, page_number=page_number,
             total_pages=total_pages, page_size=page_size)
 
