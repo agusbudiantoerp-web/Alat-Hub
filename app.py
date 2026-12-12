@@ -1935,14 +1935,30 @@ def create_app(test_config=None):
         if not (today.year - 2 <= first_day.year <= today.year + 2):
             abort(400, description="Kalender hanya dapat dibuka dalam rentang dua tahun dari saat ini.")
         last_day = date(first_day.year, first_day.month, calendar_module.monthrange(first_day.year, first_day.month)[1])
-        listings = Listing.query.filter_by(company_id=current_user.company_id, listing_type="rental").order_by(Listing.title.asc()).all()
+        # Keep the supplier calendar bounded: load one page of rental assets,
+        # then fetch bookings only for those visible listing IDs.
+        listing_query = Listing.query.filter_by(
+            company_id=current_user.company_id, listing_type="rental"
+        )
+        page_size = 25
+        try:
+            page_number = max(1, int(request.args.get("page", "1")))
+        except (TypeError, ValueError):
+            page_number = 1
+        total_listings = listing_query.count()
+        total_pages = max(1, (total_listings + page_size - 1) // page_size)
+        page_number = min(page_number, total_pages)
+        listings = listing_query.order_by(
+            Listing.title.asc(), Listing.id.asc()
+        ).offset((page_number - 1) * page_size).limit(page_size).all()
         listing_ids = [row.id for row in listings]
-        bookings = RentalBooking.query.join(Listing).filter(
-            Listing.company_id == current_user.company_id,
+        bookings = RentalBooking.query.filter(
+            RentalBooking.listing_id.in_(listing_ids),
             RentalBooking.status == "confirmed",
             RentalBooking.start_date <= last_day,
             RentalBooking.end_date >= first_day,
-        ).all() if listing_ids else []
+        ).order_by(RentalBooking.listing_id.asc(), RentalBooking.start_date.asc(),
+            RentalBooking.id.asc()).all() if listing_ids else []
         days = []
         for day_number in range(1, last_day.day + 1):
             current_day = date(first_day.year, first_day.month, day_number)
@@ -1958,14 +1974,21 @@ def create_app(test_config=None):
         return page("Kalender Rental", """
         <section class="panel"><h1>Kalender ketersediaan rental</h1>
         <p>{{ month_label }} · Kapasitas dihitung dari booking terkonfirmasi; permintaan menunggu belum mengurangi unit tersedia.</p>
-        <p><a href="{{ url_for('supplier_rental_calendar', month=previous_month) }}">← Bulan sebelumnya</a> ·
-        <a href="{{ url_for('supplier_rental_calendar', month=next_month) }}">Bulan berikutnya →</a> ·
+        <p><a href="{{ url_for('supplier_rental_calendar', month=previous_month, page=page_number) }}">← Bulan sebelumnya</a> ·
+        <a href="{{ url_for('supplier_rental_calendar', month=next_month, page=page_number) }}">Bulan berikutnya →</a> ·
         <a href="{{ url_for('supplier_rentals') }}">Daftar booking</a></p>
+        <p>{{ total_listings }} aset rental · Halaman {{ page_number }} dari {{ total_pages }} · Maksimal {{ page_size }} aset per halaman.</p>
+        {% if total_pages > 1 %}<nav aria-label="Navigasi aset kalender rental">
+        {% if page_number > 1 %}<a class="btn secondary" href="{{ url_for('supplier_rental_calendar', month=month_value, page=page_number - 1) }}">Aset sebelumnya</a>{% endif %}
+        {% if page_number < total_pages %}<a class="btn" href="{{ url_for('supplier_rental_calendar', month=month_value, page=page_number + 1) }}">Aset berikutnya</a>{% endif %}
+        </nav>{% endif %}
         {% for day in days %}<article class="item"><b>{{ day.date.strftime('%A, %d %B %Y') }}</b>
         {% for unit in day.units %}<p>{{ unit.listing.title }}: {{ unit.occupied }} terpesan · {{ unit.available }} tersedia dari {{ unit.listing.stock_qty }} unit</p>
         {% else %}<p>Belum ada listing rental aktif.</p>{% endfor %}</article>{% endfor %}
         </section>""", days=days, month_label=first_day.strftime("%B %Y"),
-        previous_month=previous_month.strftime("%Y-%m"), next_month=next_month.strftime("%Y-%m"))
+        previous_month=previous_month.strftime("%Y-%m"), next_month=next_month.strftime("%Y-%m"),
+        month_value=first_day.strftime("%Y-%m"), total_listings=total_listings,
+        page_number=page_number, total_pages=total_pages, page_size=page_size)
 
     @app.post("/supplier/rentals/<int:booking_id>/decision")
     @role_required("supplier")
