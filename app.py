@@ -1934,6 +1934,11 @@ def create_app(test_config=None):
         ).first()
         if supplier_company is None:
             abort(404)
+        # The calendar is an operational view of committed rental capacity.
+        # Keep it unavailable to finance-only and inactive company members,
+        # consistent with the supplier rental workspace and evidence routes.
+        require_active_company_membership()
+        require_company_role("owner", "admin", "procurement", "staff")
         raw_month = request.args.get("month", "").strip()
         try:
             if raw_month:
