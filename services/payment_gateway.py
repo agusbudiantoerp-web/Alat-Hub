@@ -124,6 +124,11 @@ def verify_midtrans_notification(notification: dict, *, server_key: str | None =
     fields = [notification.get(name) for name in ("order_id", "status_code", "gross_amount", "signature_key")]
     if not key or any(not isinstance(value, str) or not value for value in fields):
         return False
+    # Midtrans SHA-512 signatures are exactly 128 hexadecimal ASCII characters.
+    # Validate before compare_digest: Python raises TypeError when comparing
+    # non-ASCII str values, which would turn a malformed webhook into HTTP 500.
+    if not re.fullmatch(r"[0-9a-fA-F]{128}", fields[3]):
+        return False
     expected = hashlib.sha512(
         (fields[0] + fields[1] + fields[2] + key).encode("utf-8")
     ).hexdigest()
