@@ -2261,10 +2261,25 @@ def create_app(test_config=None):
         if current_user.role not in ("buyer", "supplier"):
             abort(403)
         require_active_company_membership()
-        members = User.query.filter_by(company_id=current_user.company_id).order_by(User.created_at.asc()).all()
-        invitations = CompanyInvitation.query.filter_by(
+        member_query = User.query.filter_by(company_id=current_user.company_id)
+        invitation_query = CompanyInvitation.query.filter_by(
             company_id=current_user.company_id, status="pending"
-        ).order_by(CompanyInvitation.created_at.desc()).all()
+        )
+        page_size = 25
+        member_page = max(1, request.args.get("member_page", 1, type=int) or 1)
+        invitation_page = max(1, request.args.get("invitation_page", 1, type=int) or 1)
+        total_members = member_query.count()
+        total_invitations = invitation_query.count()
+        total_member_pages = max(1, math.ceil(total_members / page_size))
+        total_invitation_pages = max(1, math.ceil(total_invitations / page_size))
+        member_page = min(member_page, total_member_pages)
+        invitation_page = min(invitation_page, total_invitation_pages)
+        members = member_query.order_by(
+            User.created_at.asc(), User.id.asc()
+        ).offset((member_page - 1) * page_size).limit(page_size).all()
+        invitations = invitation_query.order_by(
+            CompanyInvitation.created_at.desc(), CompanyInvitation.id.desc()
+        ).offset((invitation_page - 1) * page_size).limit(page_size).all()
         can_manage = current_user.company_role in ("owner", "admin")
         return page("Tim Perusahaan", """
         <section class="panel"><h1>Tim perusahaan</h1>
@@ -2279,7 +2294,9 @@ def create_app(test_config=None):
         <option value="finance">Finance</option><option value="staff">Staff</option></select>
         <button>Kirim undangan</button></form>
         {% endif %}
-        <h2>Anggota perusahaan</h2>{% for member in members %}
+        <h2>Anggota perusahaan</h2>
+        <p class="muted">{{ total_members }} anggota · Halaman {{ member_page }} dari {{ total_member_pages }}</p>
+        {% for member in members %}
         <article class="item"><b>{{ member.email }}</b> · {{ member.company_role }} ·
         {% if member.id == current_user.id %}Anda
         {% elif member.company.verification_status in ['suspended', 'rejected'] %}Perusahaan ditangguhkan/ditolak
@@ -2293,13 +2310,22 @@ def create_app(test_config=None):
         {% else %}<input type="hidden" name="action" value="reactivate"><button>Aktifkan akses perusahaan</button>{% endif %}
         </form>{% endif %}
         </article>{% endfor %}
-        <h2>Undangan menunggu</h2>{% for invitation in invitations %}
+        {% if member_page > 1 %}<a class="button secondary" href="{{ url_for('company_team', member_page=member_page-1, invitation_page=invitation_page) }}">Anggota sebelumnya</a>{% endif %}
+        {% if member_page < total_member_pages %}<a class="button secondary" href="{{ url_for('company_team', member_page=member_page+1, invitation_page=invitation_page) }}">Anggota berikutnya</a>{% endif %}
+        <h2>Undangan menunggu</h2>
+        <p class="muted">{{ total_invitations }} undangan · Halaman {{ invitation_page }} dari {{ total_invitation_pages }}</p>
+        {% for invitation in invitations %}
         <article class="item">{{ invitation.email }} · {{ invitation.company_role }} · berlaku sampai {{ invitation.expires_at }}
         {% if can_manage %}<form method="post" action="/company/team/invitation/{{ invitation.id }}/revoke">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Batalkan undangan</button></form>{% endif %}
         </article>{% else %}<p class="muted">Tidak ada undangan aktif.</p>{% endfor %}
+        {% if invitation_page > 1 %}<a class="button secondary" href="{{ url_for('company_team', member_page=member_page, invitation_page=invitation_page-1) }}">Undangan lebih baru</a>{% endif %}
+        {% if invitation_page < total_invitation_pages %}<a class="button secondary" href="{{ url_for('company_team', member_page=member_page, invitation_page=invitation_page+1) }}">Undangan lebih lama</a>{% endif %}
         </section>
-        """, members=members, invitations=invitations, can_manage=can_manage)
+        """, members=members, invitations=invitations, can_manage=can_manage,
+        member_page=member_page, invitation_page=invitation_page,
+        total_members=total_members, total_invitations=total_invitations,
+        total_member_pages=total_member_pages, total_invitation_pages=total_invitation_pages)
 
     @app.post("/company/team/invite")
     @company_role_required("owner", "admin")
