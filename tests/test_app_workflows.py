@@ -5860,6 +5860,8 @@ def test_supplier_finance_staff_and_buyer_procurement_permissions_are_enforced(c
         assert login.status_code == 302
         assert client.get("/supplier/listing/new").status_code == 403
         assert client.get("/supplier/service-areas").status_code == 403
+        if role == "finance":
+            assert client.get("/supplier/rentals/calendar").status_code == 403
 
     client.post("/logout")
     login = client.post("/login", data={
@@ -5869,6 +5871,7 @@ def test_supplier_finance_staff_and_buyer_procurement_permissions_are_enforced(c
     assert login.status_code == 302
     assert client.get("/supplier/listing/new").status_code == 200
     assert client.get("/supplier/service-areas").status_code == 200
+    assert client.get("/supplier/rentals/calendar").status_code == 200
 
     client.post("/logout")
     register(client, "buyer", "buyer-owner-roles@company.test", "PT Buyer Roles")
