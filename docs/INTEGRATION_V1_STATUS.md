@@ -684,3 +684,10 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Added page navigation and total/page indicators; out-of-range page numbers clamp to the final page.
 - Regression coverage creates 27 claims and checks both page boundaries, ordering, and page clamping.
 - The regression test has been added but remains unexecuted until GitHub Actions creates job steps and completes the SQLite/PostgreSQL test suites.
+
+## Order delivery history pagination
+- The order fulfillment page now loads at most 25 deliveries per request, scoped to the current order, with stable newest-first ordering and an ID tie-breaker.
+- Status events, goods receipts, and private evidence are loaded only for delivery IDs on the current page; this avoids loading every delivery's supporting history at once.
+- Added page navigation and total/page indicators. The status-event section is explicitly labeled as covering deliveries on the current page.
+- Regression coverage creates 27 deliveries and events and checks page boundaries, associated event scoping, and out-of-range clamping.
+- The regression test has been added but remains unexecuted pending a GitHub Actions run that reaches test steps.
