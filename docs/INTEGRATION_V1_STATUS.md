@@ -738,3 +738,10 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Payment summaries still include the full refund total for each payment visible on the current page. Those totals are calculated with a grouped SQL aggregate over only the visible payment IDs, rather than loading every refund row into application memory.
 - Added regression coverage with 27 payment records and 27 refund records, checking page boundaries and payment refund summaries.
 - Tests remain unexecuted until CI runners can initialize successfully.
+
+
+### Admin payment reconciliation refund-history bounds
+- The admin payment queue continues to paginate payments at 25 per page. Supporting refund details are now bounded to the five latest refund rows per visible payment, while the displayed refunded balance is calculated from every refund through a grouped SQL aggregate.
+- This preserves correct remaining-refundable calculations and audit visibility without loading an unbounded refund history into memory for each admin queue page.
+- Added a regression test with seven refunds to verify the full aggregate total and five-row recent-history display.
+- Tests remain unexecuted until CI runner initialization succeeds.
