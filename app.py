@@ -3801,13 +3801,23 @@ def create_app(test_config=None):
             except ValueError as exc:
                 db.session.rollback()
                 flash(str(exc))
-        messages = RFQMessage.query.filter(
+        # Keep the conversation tenant-scoped before counting and paginating;
+        # long-running RFQs must not load their entire message history at once.
+        message_query = RFQMessage.query.filter(
             RFQMessage.rfq_id == rfq.id,
             db.or_(
                 RFQMessage.sender_company_id == current_user.company_id,
                 RFQMessage.recipient_company_id == current_user.company_id,
             ),
-        ).order_by(RFQMessage.created_at.asc()).all()
+        )
+        message_page_size = 25
+        message_page = max(1, request.args.get("page", 1, type=int) or 1)
+        total_messages = message_query.count()
+        total_message_pages = max(1, math.ceil(total_messages / message_page_size))
+        message_page = min(message_page, total_message_pages)
+        messages = message_query.order_by(
+            RFQMessage.created_at.asc(), RFQMessage.id.asc()
+        ).offset((message_page - 1) * message_page_size).limit(message_page_size).all()
         if rfq.status == "awarded":
             awarded_order = Order.query.filter_by(rfq_id=rfq.id).first()
             supplier_ids = {awarded_order.supplier_company_id} if awarded_order else set()
@@ -3823,14 +3833,19 @@ def create_app(test_config=None):
         return page("Pesan RFQ", """
         <div class="panel"><h1>Kanal komunikasi RFQ #{{ rfq.id }}</h1>
         <p>{{ rfq.title }} · Pesan hanya dapat dikirim kepada pihak yang berhak.</p>
+        <p class="muted">{{ total_messages }} pesan · Halaman {{ message_page }} dari {{ total_message_pages }}</p>
         {% for m in messages %}<article class="item"><small>{{ m.created_at }} · Perusahaan #{{ m.sender_company_id }}</small><p>{{ m.body }}</p></article>{% else %}<p>Belum ada pesan.</p>{% endfor %}
+        {% if message_page > 1 %}<a class="button secondary" href="{{ url_for('rfq_messages', rfq_id=rfq.id, page=message_page-1) }}">Pesan lebih lama</a>{% endif %}
+        {% if message_page < total_message_pages %}<a class="button secondary" href="{{ url_for('rfq_messages', rfq_id=rfq.id, page=message_page+1) }}">Pesan lebih baru</a>{% endif %}
         {% if current_user.company_role in ['owner', 'admin', 'procurement'] %}
         <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         {% if is_buyer %}<label>Supplier penerima</label><select name="recipient_company_id" required>{% for supplier in supplier_companies %}<option value="{{ supplier.id }}">{{ supplier.name }}</option>{% endfor %}</select>{% endif %}
         <label>Pesan (kontak pribadi dan tautan eksternal tidak diperbolehkan)</label><textarea name="body" required maxlength="5000"></textarea>
         <button>Kirim pesan melalui AlatHub</button></form>
         {% else %}<p class="muted">Jabatan akun Anda hanya dapat melihat percakapan RFQ.</p>{% endif %}</div>
-        """, rfq=rfq, messages=messages, is_buyer=is_buyer, supplier_companies=supplier_companies)
+        """, rfq=rfq, messages=messages, is_buyer=is_buyer, supplier_companies=supplier_companies,
+        total_messages=total_messages, message_page=message_page,
+        total_message_pages=total_message_pages)
 
     @app.route("/orders/<int:order_id>/warranty", methods=["GET", "POST"])
     @login_required
