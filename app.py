@@ -4636,7 +4636,15 @@ def create_app(test_config=None):
         ).all()
         updates = OrderUpdate.query.filter_by(order_id=order.id).order_by(OrderUpdate.created_at.desc()).all()
         documents = OrderDocument.query.filter_by(order_id=order.id).order_by(OrderDocument.created_at.desc()).all()
-        messages = OrderMessage.query.filter_by(order_id=order.id).order_by(OrderMessage.created_at.asc()).all()
+        message_query = OrderMessage.query.filter_by(order_id=order.id)
+        message_page_size = 25
+        message_page = max(1, request.args.get("message_page", 1, type=int) or 1)
+        total_messages = message_query.count()
+        total_message_pages = max(1, (total_messages + message_page_size - 1) // message_page_size)
+        message_page = min(message_page, total_message_pages)
+        messages = message_query.order_by(
+            OrderMessage.created_at.asc(), OrderMessage.id.asc()
+        ).offset((message_page - 1) * message_page_size).limit(message_page_size).all()
         refunds = PaymentRefund.query.join(PaymentRecord).filter(PaymentRecord.order_id == order.id).order_by(PaymentRefund.created_at.asc()).all()
         payments = PaymentRecord.query.filter_by(order_id=order.id).order_by(
             PaymentRecord.created_at.desc(), PaymentRecord.id.desc()).all()
@@ -4694,6 +4702,11 @@ def create_app(test_config=None):
         <h2>Percakapan order di AlatHub</h2>
         {% for message in messages %}<article class="item"><b>{{ current_user.role != 'admin' and message.sender_company_id == current_user.company_id and 'Anda' or 'Mitra transaksi' }}</b>
         <p>{{ message.body }}</p><small>{{ message.created_at }}</small></article>{% else %}<p>Belum ada percakapan order.</p>{% endfor %}
+        <p>{{ total_messages }} pesan · Halaman {{ message_page }} dari {{ total_message_pages }}.</p>
+        {% if total_message_pages > 1 %}<nav aria-label="Navigasi percakapan order">
+        {% if message_page > 1 %}<a class="btn secondary" href="{{ url_for('order_detail', order_id=order.id, message_page=message_page - 1) }}">Pesan lebih lama</a>{% endif %}
+        {% if message_page < total_message_pages %}<a class="btn" href="{{ url_for('order_detail', order_id=order.id, message_page=message_page + 1) }}">Pesan lebih baru</a>{% endif %}
+        </nav>{% endif %}
         {% if current_user.role != 'admin' and current_user.company_role in ['owner', 'admin', 'procurement', 'staff'] %}<form method="post" action="/orders/{{ order.id }}/messages" class="item">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>Kirim pesan kepada mitra transaksi (kontak eksternal dan tautan dibatasi)</label>
@@ -4725,7 +4738,7 @@ def create_app(test_config=None):
         {% if current_user.company_role in ['owner', 'admin', 'procurement'] and order.status in ['created','supplier_confirmed'] %}<button name="status" value="cancelled">Batalkan order</button>{% endif %}
         </form>{% endif %}</div>
         """
-        return page("Detail Order", body, order=order, quote=quote, timeline=timeline, updates=updates, documents=documents, messages=messages, commission=CommissionLedger.query.filter_by(order_id=order.id).first(), payments=payments, payment_summaries=payment_summaries, payment_locked=PaymentRecord.query.filter(PaymentRecord.order_id == order.id, PaymentRecord.status.in_(("submitted", "verified"))).first(), midtrans_enabled=bool(app.config.get("MIDTRANS_SERVER_KEY")), refunds=refunds, inventory_reservations=OrderInventoryReservation.query.filter_by(order_id=order.id).order_by(OrderInventoryReservation.id.asc()).all())
+        return page("Detail Order", body, order=order, quote=quote, timeline=timeline, updates=updates, documents=documents, messages=messages, total_messages=total_messages, message_page=message_page, total_message_pages=total_message_pages, commission=CommissionLedger.query.filter_by(order_id=order.id).first(), payments=payments, payment_summaries=payment_summaries, payment_locked=PaymentRecord.query.filter(PaymentRecord.order_id == order.id, PaymentRecord.status.in_(("submitted", "verified"))).first(), midtrans_enabled=bool(app.config.get("MIDTRANS_SERVER_KEY")), refunds=refunds, inventory_reservations=OrderInventoryReservation.query.filter_by(order_id=order.id).order_by(OrderInventoryReservation.id.asc()).all())
 
     @app.post("/buyer/quote/<int:quote_id>/decision")
     @role_required("buyer")
