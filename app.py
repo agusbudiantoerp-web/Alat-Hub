@@ -5356,6 +5356,13 @@ def create_app(test_config=None):
         invoice = ensure_order_invoice(order, current_user.id)
         if invoice is None:
             abort(409, description="Proforma invoice belum tersedia.")
+        try:
+            invoice_total = Decimal(str(invoice.total_amount))
+        except (InvalidOperation, ValueError, TypeError):
+            abort(409, description="Nominal proforma invoice tidak valid.")
+        if (not invoice_total.is_finite() or invoice_total <= 0
+                or invoice_total != invoice_total.to_integral_value()):
+            abort(409, description="Pengajuan pembayaran manual harus menggunakan total invoice berupa rupiah bulat positif.")
         reference = request.form.get("transaction_reference", "").strip()
         try:
             reference = bounded_platform_text(reference, "Referensi transaksi", 120, required=True)
@@ -6067,6 +6074,13 @@ def create_app(test_config=None):
             abort(404)
         if payment.status != "verified":
             abort(409, description="Refund hanya dapat dicatat untuk pembayaran yang sudah diverifikasi.")
+        try:
+            paid_amount = Decimal(str(payment.amount))
+        except (InvalidOperation, ValueError, TypeError):
+            abort(409, description="Nominal pembayaran sumber refund tidak valid.")
+        if (not paid_amount.is_finite() or paid_amount <= 0
+                or paid_amount != paid_amount.to_integral_value()):
+            abort(409, description="Refund ditolak karena nominal pembayaran sumber bukan rupiah bulat positif.")
         try:
             amount = Decimal(request.form.get("amount", "").strip())
             reference = require_platform_safe_text(request.form.get("transaction_reference", "").strip())
