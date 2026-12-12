@@ -11732,9 +11732,22 @@ def test_admin_payment_reconciliation_aggregates_all_refunds_and_renders_only_fi
         db.session.flush()
         payment = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
             amount=1000000, transaction_reference="REFUND-PAGINATION-PAYMENT", status="verified")
+        payment.admin_note = "DUPLIKAT PEMBAYARAN: perlu rekonsiliasi."
         db.session.add(payment)
         db.session.flush()
         base_time = datetime(2026, 12, 4, tzinfo=timezone.utc)
+        sibling_payments = []
+        for index in range(7):
+            sibling = PaymentRecord(
+                order_id=order.id, submitted_by_user_id=buyer.id,
+                amount=1000000, transaction_reference=f"REFUND-PAGINATION-SIBLING-{index:02d}",
+                status="verified", created_at=base_time + timedelta(minutes=index),
+            )
+            db.session.add(sibling)
+            sibling_payments.append(sibling)
+        db.session.flush()
+        oldest_sibling_id = sibling_payments[0].id
+        latest_sibling_id = sibling_payments[-1].id
         for index in range(7):
             db.session.add(PaymentRefund(
                 payment_id=payment.id, recorded_by_user_id=admin_user.id,
@@ -11773,3 +11786,6 @@ def test_admin_payment_reconciliation_aggregates_all_refunds_and_renders_only_fi
     assert b"REFUND-PAGINATION-01" not in response.data
     assert f"/orders/{order.id}/documents/{latest_proof_id}".encode() in response.data
     assert f"/orders/{order.id}/documents/{oldest_proof_id}".encode() not in response.data
+    assert f"Pembayaran #{latest_sibling_id}".encode() in response.data
+    assert f"Pembayaran #{oldest_sibling_id}".encode() not in response.data
+    assert b"Menampilkan 5 pembayaran terverifikasi terbaru dari 8" in response.data
