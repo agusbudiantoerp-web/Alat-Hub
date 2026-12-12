@@ -169,7 +169,14 @@ def notification_matches_provider(notification: dict, provider_status: dict) -> 
         canonical_amount = Decimal(str(provider_status.get("gross_amount")))
     except (InvalidOperation, ValueError, TypeError):
         return False
-    if not webhook_amount.is_finite() or not canonical_amount.is_finite() or webhook_amount != canonical_amount:
+    # IDR transactions must be positive whole rupiah. Decimal equality alone
+    # would otherwise allow matching NaN/Infinity edge cases or sub-rupiah
+    # amounts to pass this trust boundary.
+    if (not webhook_amount.is_finite() or not canonical_amount.is_finite()
+            or webhook_amount <= 0 or canonical_amount <= 0
+            or webhook_amount != webhook_amount.to_integral_value()
+            or canonical_amount != canonical_amount.to_integral_value()
+            or webhook_amount != canonical_amount):
         return False
     # Webhook status_code is part of the signed notification payload; the
     # Get Status API status_code describes the lookup action itself. They are
