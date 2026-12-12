@@ -10986,8 +10986,8 @@ def test_admin_audit_trail_paginates_all_filtered_events(client, app):
     assert b"205 aktivitas sesuai filter" in first_page.data
     assert b"Halaman 1 dari 5" in first_page.data
     assert b"audit-row-204" in first_page.data
-    assert b"audit-row-154" in first_page.data
-    assert b"audit-row-153" not in first_page.data
+    assert b"audit-row-155" in first_page.data
+    assert b"audit-row-154" not in first_page.data
     assert b"page=2" in first_page.data
 
     last_page = admin_client.get("/admin/audit?event=AUDIT_PAGINATION_TEST&page=5")
