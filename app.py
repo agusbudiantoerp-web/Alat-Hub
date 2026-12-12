@@ -5707,10 +5707,29 @@ def create_app(test_config=None):
             for proof in proof_rows:
                 proof_documents.setdefault(proof.order_id, proof)
         refunds = {}
+        refund_totals = {}
         if order_ids:
-            refund_rows = PaymentRefund.query.join(PaymentRecord).filter(
+            refund_totals = dict(
+                db.session.query(PaymentRefund.payment_id, func.sum(PaymentRefund.amount))
+                .join(PaymentRecord, PaymentRecord.id == PaymentRefund.payment_id)
+                .filter(PaymentRecord.order_id.in_(order_ids))
+                .group_by(PaymentRefund.payment_id)
+                .all()
+            )
+            ranked_refunds = db.session.query(
+                PaymentRefund.id.label("refund_id"),
+                func.row_number().over(
+                    partition_by=PaymentRefund.payment_id,
+                    order_by=(PaymentRefund.created_at.desc(), PaymentRefund.id.desc()),
+                ).label("refund_rank"),
+            ).join(PaymentRecord, PaymentRecord.id == PaymentRefund.payment_id).filter(
                 PaymentRecord.order_id.in_(order_ids)
-            ).order_by(PaymentRefund.created_at.desc()).all()
+            ).subquery()
+            refund_rows = PaymentRefund.query.join(
+                ranked_refunds, PaymentRefund.id == ranked_refunds.c.refund_id
+            ).filter(ranked_refunds.c.refund_rank <= 5).order_by(
+                PaymentRefund.created_at.desc(), PaymentRefund.id.desc()
+            ).all()
             for refund in refund_rows:
                 refunds.setdefault(refund.payment_id, []).append(refund)
         payment_alerts = {}
@@ -5741,10 +5760,7 @@ def create_app(test_config=None):
                     duplicate_siblings.setdefault(sibling.order_id, []).append(sibling)
         refund_balances = {}
         for payment in payments:
-            refunded = sum(
-                (Decimal(str(row.amount)) for row in refunds.get(payment.id, [])),
-                Decimal("0.00"),
-            )
+            refunded = refund_totals.get(payment.id) or Decimal("0.00")
             paid_amount = Decimal(str(payment.amount))
             summary = summarize_payment_state(paid_amount, refunded, payment.status)
             refund_balances[payment.id] = {
