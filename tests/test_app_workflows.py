@@ -11093,6 +11093,7 @@ def test_company_team_members_and_pending_invitations_are_paginated_and_tenant_s
         )
         other_member.set_password("correct-horse-battery-staple")
         db.session.add(other_member)
+        db.session.flush()
         db.session.add(CompanyInvitation(
             company_id=other_company.id, invited_by_user_id=other_member.id,
             email="private-other-tenant@company.test", company_role="staff",
