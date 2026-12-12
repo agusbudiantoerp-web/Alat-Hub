@@ -697,3 +697,12 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Discussion messages are fetched only for the disputes visible on the current page and ordered chronologically with an ID tie-breaker.
 - Added page navigation, total/page indicators, and regression coverage for 27 disputes with associated messages and out-of-range page clamping.
 - The regression test has been added but remains unexecuted pending CI jobs that reach the test steps.
+
+
+
+### Supplier rental calendar pagination
+- The supplier rental calendar previously loaded every rental listing owned by the supplier and every confirmed booking overlapping the displayed month.
+- The calendar now displays 25 tenant-owned rental assets per page, with stable title/ID ordering and clamped page numbers. Booking rows are fetched only for the listing IDs visible on the selected page; month navigation preserves the asset page.
+- Added regression coverage with 27 assets and bookings on separate pages, checking page boundaries, booking isolation, and out-of-range page clamping.
+- Commits: `93a5649` (implementation), `1e77b96` (regression test).
+- Test execution remains unverified while GitHub Actions jobs fail before creating steps.
