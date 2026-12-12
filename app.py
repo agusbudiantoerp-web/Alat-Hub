@@ -5148,11 +5148,18 @@ def create_app(test_config=None):
             db.session.rollback()
             abort(503, description=str(exc))
         except ValueError:
-            # Invalid local checkout data must not leave a permanently active attempt.
-            payment.status = "rejected"
-            payment.reviewed_at = utcnow()
-            payment.admin_note = "Checkout tidak dibuat karena data nominal atau pelanggan tidak valid."
-            db.session.commit()
+            # Re-read under lock: a signed webhook may have settled this attempt
+            # while checkout validation was running after the initial commit.
+            payment = PaymentRecord.query.filter_by(
+                id=checkout_payment_id, order_id=checkout_order_id
+            ).with_for_update().populate_existing().first()
+            if payment is not None and payment.status == "submitted":
+                payment.status = "rejected"
+                payment.reviewed_at = utcnow()
+                payment.admin_note = "Checkout tidak dibuat karena data nominal atau pelanggan tidak valid."
+                db.session.commit()
+            else:
+                db.session.rollback()
             abort(400, description="Nominal atau data checkout tidak valid. Periksa proforma invoice.")
         except IntegrityError:
             db.session.rollback()
