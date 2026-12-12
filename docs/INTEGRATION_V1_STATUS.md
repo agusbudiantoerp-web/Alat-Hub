@@ -724,3 +724,10 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Added regression coverage with 27 messages on one order and a private message on another order, checking page boundaries, isolation, and page clamping.
 - Commits: `cfab47a` (implementation), `bc3ede0` (regression test).
 - Test execution remains unverified until GitHub Actions runner initialization is restored.
+
+
+### Order detail activity, execution and document history pagination
+- Extended the order detail page pagination beyond the conversation to the order activity timeline, execution updates, and private order documents.
+- Each collection is independently scoped to the current order, counted before loading, limited to 25 rows, ordered deterministically with an ID tie-breaker, and clamps invalid page numbers.
+- Added regression coverage for 27 activity events and 27 execution updates, checking both page boundaries and ordering. Private document download authorization remains unchanged.
+- Runtime execution remains unverified until GitHub Actions can initialize runner steps.
