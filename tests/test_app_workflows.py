@@ -11514,3 +11514,123 @@ def test_supplier_rental_calendar_paginates_assets_and_scopes_bookings(client, a
     assert clamped.status_code == 200
     assert b"Halaman 2 dari 2" in clamped.data
     assert b"Calendar Asset 26" in clamped.data
+
+
+
+def test_order_detail_conversation_is_paginated_and_scoped_to_order(client, app):
+    buyer_email = "order-chat-pagination-buyer@alathub.test"
+    register(client, "buyer", buyer_email, "PT Order Chat Pagination Buyer")
+
+    with app.app_context():
+        buyer = User.query.filter_by(email=buyer_email).one()
+        supplier_company = Company(
+            name="PT Order Chat Pagination Supplier",
+            province="DKI Jakarta",
+            city="Jakarta",
+            verification_status="verified",
+        )
+        supplier = User(
+            email="order-chat-pagination-supplier@alathub.test",
+            role="supplier",
+            company=supplier_company,
+        )
+        supplier.set_password("correct-horse-battery-staple")
+        rfq = RFQ(
+            buyer_company_id=buyer.company_id,
+            title="Order chat pagination RFQ",
+            category="Excavator",
+            description="Test conversation pagination",
+            quantity=1,
+            unit="unit",
+            province="DKI Jakarta",
+            city="Jakarta",
+        )
+        db.session.add_all([supplier_company, supplier, rfq])
+        db.session.flush()
+        quote = Quote(
+            rfq_id=rfq.id,
+            supplier_company_id=supplier_company.id,
+            unit_price=1000000,
+            lead_time="3 hari",
+            valid_until=date.today() + timedelta(days=7),
+        )
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(
+            rfq_id=rfq.id,
+            quote_id=quote.id,
+            buyer_company_id=buyer.company_id,
+            supplier_company_id=supplier_company.id,
+        )
+        db.session.add(order)
+        db.session.flush()
+        other_rfq = RFQ(
+            buyer_company_id=buyer.company_id,
+            title="Other order chat RFQ",
+            category="Excavator",
+            description="Tenant/order isolation test",
+            quantity=1,
+            unit="unit",
+            province="DKI Jakarta",
+            city="Jakarta",
+        )
+        db.session.add(other_rfq)
+        db.session.flush()
+        other_quote = Quote(
+            rfq_id=other_rfq.id,
+            supplier_company_id=supplier_company.id,
+            unit_price=1000000,
+            lead_time="3 hari",
+            valid_until=date.today() + timedelta(days=7),
+        )
+        db.session.add(other_quote)
+        db.session.flush()
+        other_order = Order(
+            rfq_id=other_rfq.id,
+            quote_id=other_quote.id,
+            buyer_company_id=buyer.company_id,
+            supplier_company_id=supplier_company.id,
+        )
+        db.session.add(other_order)
+        db.session.flush()
+
+        base_time = datetime(2026, 12, 1, tzinfo=timezone.utc)
+        for index in range(27):
+            db.session.add(OrderMessage(
+                order_id=order.id,
+                sender_user_id=buyer.id,
+                sender_company_id=buyer.company_id,
+                recipient_company_id=supplier_company.id,
+                body=f"Order message {index:02d}",
+                created_at=base_time + timedelta(minutes=index),
+            ))
+        db.session.add(OrderMessage(
+            order_id=other_order.id,
+            sender_user_id=buyer.id,
+            sender_company_id=buyer.company_id,
+            recipient_company_id=supplier_company.id,
+            body="Private message for another order",
+        ))
+        order_id = order.id
+        db.session.commit()
+
+    first_page = client.get(f"/orders/{order_id}?message_page=1")
+    assert first_page.status_code == 200
+    assert b"27 pesan" in first_page.data
+    assert b"Halaman 1 dari 2" in first_page.data
+    assert b"Order message 00" in first_page.data
+    assert b"Order message 24" in first_page.data
+    assert b"Order message 25" not in first_page.data
+    assert b"Private message for another order" not in first_page.data
+
+    second_page = client.get(f"/orders/{order_id}?message_page=2")
+    assert second_page.status_code == 200
+    assert b"Halaman 2 dari 2" in second_page.data
+    assert b"Order message 25" in second_page.data
+    assert b"Order message 26" in second_page.data
+    assert b"Order message 24" not in second_page.data
+
+    clamped = client.get(f"/orders/{order_id}?message_page=999")
+    assert clamped.status_code == 200
+    assert b"Halaman 2 dari 2" in clamped.data
+    assert b"Order message 26" in clamped.data
