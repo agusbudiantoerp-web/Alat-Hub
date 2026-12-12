@@ -5151,7 +5151,9 @@ def create_app(test_config=None):
             canonical_amount = Decimal(str(canonical.get("gross_amount")))
         except (InvalidOperation, ValueError, TypeError):
             abort(409, description="Nominal transaksi provider tidak valid.")
-        if not canonical_amount.is_finite() or canonical.get("currency") != "IDR":
+        if (not canonical_amount.is_finite() or canonical_amount <= 0
+                or canonical_amount != canonical_amount.to_integral_value()
+                or canonical.get("currency") != "IDR"):
             abort(409, description="Mata uang atau nominal transaksi provider tidak valid.")
         order = Order.query.filter_by(id=order_id).with_for_update().populate_existing().first()
         if order is None:
