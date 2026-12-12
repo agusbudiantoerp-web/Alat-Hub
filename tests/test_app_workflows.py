@@ -11060,3 +11060,68 @@ def test_rfq_message_history_is_paginated_and_scoped_to_current_rfq(client, app)
     assert clamped.status_code == 200
     assert b"Halaman 2 dari 2" in clamped.data
     assert b"Pesan negosiasi 26" in clamped.data
+
+
+def test_company_team_members_and_pending_invitations_are_paginated_and_tenant_scoped(client, app):
+    register(client, "buyer", "team-pagination-owner@company.test", "PT Team Pagination")
+    with app.app_context():
+        owner = User.query.filter_by(email="team-pagination-owner@company.test").one()
+        company_id = owner.company_id
+        other_company = Company(
+            name="PT Tenant Lain", province="DKI Jakarta", city="Jakarta",
+            verification_status="verified",
+        )
+        db.session.add(other_company)
+        db.session.flush()
+        for index in range(26):
+            member = User(
+                email=f"team-member-{index:02d}@company.test",
+                role="buyer", company_id=company_id, company_role="staff",
+            )
+            member.set_password("correct-horse-battery-staple")
+            db.session.add(member)
+        for index in range(27):
+            db.session.add(CompanyInvitation(
+                company_id=company_id, invited_by_user_id=owner.id,
+                email=f"invite-{index:02d}@company.test", company_role="staff",
+                token_hash=hashlib.sha256(f"team-invite-{index}".encode()).hexdigest(),
+                status="pending", expires_at=datetime.now(timezone.utc) + timedelta(days=7),
+            ))
+        other_member = User(
+            email="other-tenant-member@company.test", role="supplier",
+            company_id=other_company.id, company_role="staff",
+        )
+        other_member.set_password("correct-horse-battery-staple")
+        db.session.add(other_member)
+        db.session.add(CompanyInvitation(
+            company_id=other_company.id, invited_by_user_id=other_member.id,
+            email="private-other-tenant@company.test", company_role="staff",
+            token_hash=hashlib.sha256(b"other-tenant-invite").hexdigest(),
+            status="pending", expires_at=datetime.now(timezone.utc) + timedelta(days=7),
+        ))
+        db.session.commit()
+
+    first = client.get("/company/team")
+    assert first.status_code == 200
+    assert b"27 anggota" in first.data
+    assert b"Halaman 1 dari 2" in first.data
+    assert b"27 undangan" in first.data
+    assert b"Undangan lebih lama" in first.data
+    assert b"private-other-tenant@company.test" not in first.data
+
+    second_members = client.get("/company/team?member_page=2&invitation_page=1")
+    assert second_members.status_code == 200
+    assert b"Halaman 2 dari 2" in second_members.data
+    assert b"team-member-25@company.test" in second_members.data
+    assert b"team-member-00@company.test" not in second_members.data
+    assert b"Halaman 1 dari 2" in second_members.data
+
+    second_invitations = client.get("/company/team?member_page=1&invitation_page=2")
+    assert second_invitations.status_code == 200
+    assert b"Halaman 2 dari 2" in second_invitations.data
+    assert b"invite-26@company.test" in second_invitations.data
+    assert b"invite-00@company.test" not in second_invitations.data
+
+    clamped = client.get("/company/team?member_page=999&invitation_page=999")
+    assert clamped.status_code == 200
+    assert b"Halaman 2 dari 2" in clamped.data
