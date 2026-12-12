@@ -5745,14 +5745,24 @@ def create_app(test_config=None):
         duplicate_sibling_counts = {}
         if payments:
             page_payment_ids = [payment.id for payment in payments]
-            gateway_alerts = PaymentGatewayEvent.query.filter(
+            gateway_alert_rows = db.session.query(
+                PaymentGatewayEvent.payment_id,
+                func.max(case(
+                    (PaymentGatewayEvent.processing_result == "duplicate_paid_receipt", 2),
+                    (PaymentGatewayEvent.processing_result == "paid_after_cancelled_order", 1),
+                    else_=0,
+                )).label("alert_priority"),
+            ).filter(
                 PaymentGatewayEvent.payment_id.in_(page_payment_ids),
                 PaymentGatewayEvent.processing_result.in_(
                     ("duplicate_paid_receipt", "paid_after_cancelled_order")
                 ),
-            ).all()
-            for gateway_alert in gateway_alerts:
-                payment_alerts[gateway_alert.payment_id] = gateway_alert.processing_result
+            ).group_by(PaymentGatewayEvent.payment_id).all()
+            for payment_id, alert_priority in gateway_alert_rows:
+                payment_alerts[payment_id] = (
+                    "duplicate_paid_receipt" if alert_priority == 2
+                    else "paid_after_cancelled_order"
+                )
             for payment in payments:
                 if payment.status == "verified" and "DUPLIKAT PEMBAYARAN" in (payment.admin_note or ""):
                     payment_alerts[payment.id] = "duplicate_paid_receipt"
