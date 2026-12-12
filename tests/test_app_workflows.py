@@ -2417,6 +2417,17 @@ def test_buyer_payment_submission_and_admin_manual_review(client, app):
     with app.app_context():
         buyer_company = Company.query.filter_by(name="PT Payment Buyer").one()
         buyer_company.verification_status = "verified"
+        invoice = OrderInvoice.query.filter_by(order_id=order_id).one()
+        invoice.total_amount = Decimal("1150000.50")
+        db.session.commit()
+    fractional_invoice = client.post(f"/orders/{order_id}/payments", data={
+        "transaction_reference": "TRX-ALATHUB-FRACTIONAL"
+    })
+    assert fractional_invoice.status_code == 409
+    with app.app_context():
+        assert PaymentRecord.query.filter_by(order_id=order_id).count() == 0
+        invoice = OrderInvoice.query.filter_by(order_id=order_id).one()
+        invoice.total_amount = 1150000
         db.session.commit()
 
     submitted = client.post(f"/orders/{order_id}/payments", data={
@@ -3683,6 +3694,19 @@ def test_admin_can_record_bounded_audited_refund_only_for_verified_payment(clien
     admin = app.test_client()
     admin.post("/login", data={"email": "admin@alathub.test",
         "password": "admin-password-very-long"})
+    # Legacy fractional payment rows must fail closed at the refund boundary.
+    with app.app_context():
+        payment = db.session.get(PaymentRecord, payment_id)
+        payment.amount = Decimal("1000000.50")
+        db.session.commit()
+    assert admin.post(f"/admin/payments/{payment_id}/refund", data={
+        "amount": "100.00", "transaction_reference": "REFUND-FRACTIONAL-SOURCE",
+        "admin_note": "Nominal sumber pecahan harus ditolak"
+    }).status_code == 409
+    with app.app_context():
+        payment = db.session.get(PaymentRecord, payment_id)
+        payment.amount = 1000000
+        db.session.commit()
     # Extremely large Decimal inputs must produce a controlled 400, not a 500
     # when Decimal.quantize exceeds the active precision.
     assert admin.post(f"/admin/payments/{payment_id}/refund", data={
