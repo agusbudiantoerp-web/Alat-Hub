@@ -6920,7 +6920,6 @@ def create_app(test_config=None):
                 .group_by(PaymentRefund.payment_id).all()
             )
         for payment in payments:
-            order = db.session.get(Order, payment.order_id)
             refunded_total = payment_refund_totals.get(payment.id, Decimal("0.00"))
             summary = summarize_payment_state(payment.amount, refunded_total, payment.status)
             writer.writerow([safe_cell("payment"), payment.id, payment.created_at.isoformat(),
@@ -6932,8 +6931,14 @@ def create_app(test_config=None):
         commissions = within_range(CommissionLedger.query, CommissionLedger).order_by(CommissionLedger.created_at.asc(), CommissionLedger.id.asc()).limit(5001).all()
         truncated = truncated or len(commissions) > 5000
         commissions = commissions[:5000]
+        commission_supplier_ids = {row.supplier_company_id for row in commissions}
+        commission_suppliers = {
+            row.id: row for row in Company.query.filter(
+                Company.id.in_(commission_supplier_ids)
+            ).all()
+        } if commission_supplier_ids else {}
         for ledger in commissions:
-            supplier = db.session.get(Company, ledger.supplier_company_id)
+            supplier = commission_suppliers.get(ledger.supplier_company_id)
             writer.writerow([safe_cell("commission"), ledger.id, ledger.created_at.isoformat(),
                 ledger.order_id, "", safe_cell(supplier.name if supplier else ""), safe_cell(ledger.status),
                 safe_cell(ledger.commission_amount), safe_cell(ledger.payment_reference),
@@ -6942,7 +6947,6 @@ def create_app(test_config=None):
         truncated = truncated or len(disputes) > 5000
         disputes = disputes[:5000]
         for dispute in disputes:
-            order = db.session.get(Order, dispute.order_id)
             writer.writerow([safe_cell("dispute"), dispute.id, dispute.created_at.isoformat(),
                 dispute.order_id, "", "", safe_cell(dispute.status), "",
                 safe_cell(dispute.category), safe_cell(dispute.resolution_note), "", "", "", "", "", "")]
