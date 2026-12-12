@@ -5967,8 +5967,17 @@ def create_app(test_config=None):
                 if proof is None:
                     abort(409, description="Bukti transfer privat dari perusahaan buyer wajib tersedia sebelum pembayaran manual dapat diverifikasi.")
             invoice = ensure_order_invoice(order, current_user.id)
-            if invoice is None or Decimal(str(payment.amount)) != Decimal(str(invoice.total_amount)):
-                abort(409, description="Nominal pembayaran tidak sama dengan total proforma invoice.")
+            try:
+                payment_amount = Decimal(str(payment.amount))
+                invoice_total = Decimal(str(invoice.total_amount)) if invoice is not None else Decimal("0")
+            except (InvalidOperation, ValueError, TypeError):
+                abort(409, description="Nominal pembayaran atau proforma invoice tidak valid.")
+            if (invoice is None or not payment_amount.is_finite() or payment_amount <= 0
+                    or payment_amount != payment_amount.to_integral_value()
+                    or not invoice_total.is_finite() or invoice_total <= 0
+                    or invoice_total != invoice_total.to_integral_value()
+                    or payment_amount != invoice_total):
+                abort(409, description="Nominal pembayaran harus berupa rupiah bulat dan sama dengan total proforma invoice.")
             duplicate_reference = PaymentRecord.query.filter(
                 func.lower(func.trim(PaymentRecord.transaction_reference)) ==
                     payment.transaction_reference.strip().casefold(),
