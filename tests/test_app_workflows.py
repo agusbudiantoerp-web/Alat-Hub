@@ -11402,3 +11402,88 @@ def test_supplier_dashboard_rfq_and_listing_lists_are_paginated(client, app):
     clamped = client.get("/dashboard?rfq_page=999&listing_page=999")
     assert clamped.status_code == 200
     assert b"Halaman 2 dari 2" in clamped.data
+
+
+
+def test_supplier_rental_calendar_paginates_assets_and_scopes_bookings(client, app):
+    supplier_email = "calendar-supplier@alathub.test"
+    register(client, "supplier", supplier_email, "Calendar Supplier")
+
+    with app.app_context():
+        supplier = User.query.filter_by(email=supplier_email).first()
+        buyer_company = Company(
+            name="Calendar Buyer", province="DKI Jakarta", city="Jakarta"
+        )
+        buyer_company.verification_status = "verified"
+        buyer = User(
+            email="calendar-buyer@alathub.test",
+            role="buyer",
+            company=buyer_company,
+        )
+        buyer.set_password("correct-horse-battery-staple")
+        db.session.add_all([buyer_company, buyer])
+        db.session.flush()
+
+        assets = []
+        for index in range(27):
+            asset = Listing(
+                company_id=supplier.company_id,
+                listing_type="rental",
+                title=f"Calendar Asset {index:02d}",
+                category="Excavator",
+                description="Rental calendar pagination test asset",
+                province="DKI Jakarta",
+                city="Jakarta",
+                stock_qty=5,
+                status="published",
+            )
+            db.session.add(asset)
+            assets.append(asset)
+        db.session.flush()
+
+        first_booking = RentalBooking(
+            listing_id=assets[0].id,
+            buyer_company_id=buyer_company.id,
+            requested_by_user_id=buyer.id,
+            start_date=date(2026, 12, 5),
+            end_date=date(2026, 12, 15),
+            quantity=2,
+            daily_rate=Decimal("100"),
+            pricing_period="daily",
+            status="confirmed",
+        )
+        last_booking = RentalBooking(
+            listing_id=assets[-1].id,
+            buyer_company_id=buyer_company.id,
+            requested_by_user_id=buyer.id,
+            start_date=date(2026, 12, 5),
+            end_date=date(2026, 12, 15),
+            quantity=3,
+            daily_rate=Decimal("100"),
+            pricing_period="daily",
+            status="confirmed",
+        )
+        db.session.add_all([first_booking, last_booking])
+        db.session.commit()
+
+    page_one = client.get("/supplier/rentals/calendar?month=2026-12&page=1")
+    assert page_one.status_code == 200
+    assert b"27 aset rental" in page_one.data
+    assert b"Halaman 1 dari 2" in page_one.data
+    assert b"Calendar Asset 00" in page_one.data
+    assert b"Calendar Asset 24" in page_one.data
+    assert b"Calendar Asset 26" not in page_one.data
+    assert b"2 terpesan" in page_one.data
+
+    page_two = client.get("/supplier/rentals/calendar?month=2026-12&page=2")
+    assert page_two.status_code == 200
+    assert b"Halaman 2 dari 2" in page_two.data
+    assert b"Calendar Asset 25" in page_two.data
+    assert b"Calendar Asset 26" in page_two.data
+    assert b"3 terpesan" in page_two.data
+    assert b"Calendar Asset 00" not in page_two.data
+
+    clamped = client.get("/supplier/rentals/calendar?month=2026-12&page=999")
+    assert clamped.status_code == 200
+    assert b"Halaman 2 dari 2" in clamped.data
+    assert b"Calendar Asset 26" in clamped.data
