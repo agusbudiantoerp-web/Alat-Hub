@@ -49,6 +49,21 @@ def inventory_history_context():
         )
         db.session.add_all([supplier, listing])
         db.session.flush()
+        db.session.add_all([
+            Listing(
+                company_id=supplier_company.id,
+                listing_type="part",
+                title=f"Spare Part {index:02d}",
+                category="Spare Part",
+                description="Inventory listing pagination test",
+                province="DKI Jakarta",
+                city="Jakarta",
+                stock_qty=index + 1,
+                status="published",
+            )
+            for index in range(26)
+        ])
+        db.session.flush()
         base = datetime.now(timezone.utc)
         db.session.add_all([
             InventoryAdjustment(
@@ -98,21 +113,30 @@ def test_supplier_inventory_adjustment_history_is_paginated_and_tenant_scoped(
     first_page = client.get("/supplier/inventory")
     assert first_page.status_code == 200
     assert b"27 perubahan stok" in first_page.data
+    assert b"27 listing spare part" in first_page.data
     assert b"Halaman 1 dari 2" in first_page.data
+    assert b"Listing berikutnya" in first_page.data
+    assert b"Spare Part 00" in first_page.data
+    assert b"Spare Part 24" in first_page.data
+    assert b"Spare Part 25" not in first_page.data
     assert b"stock audit 26" in first_page.data
     assert b"stock audit 02" in first_page.data
     assert b"stock audit 01" not in first_page.data
     assert b"other tenant private adjustment" not in first_page.data
     assert b"Berikutnya" in first_page.data
 
-    second_page = client.get("/supplier/inventory?page=2")
+    second_page = client.get("/supplier/inventory?page=2&listing_page=2")
     assert second_page.status_code == 200
     assert b"Halaman 2 dari 2" in second_page.data
+    assert b"Spare Part 25" in second_page.data
+    assert b"Hydraulic Filter" in second_page.data
+    assert b"Spare Part 00" not in second_page.data
     assert b"stock audit 01" in second_page.data
     assert b"stock audit 00" in second_page.data
     assert b"Sebelumnya" in second_page.data
     assert b"other tenant private adjustment" not in second_page.data
 
-    out_of_range = client.get("/supplier/inventory?page=999")
+    out_of_range = client.get("/supplier/inventory?page=999&listing_page=999")
     assert out_of_range.status_code == 200
     assert b"Halaman 2 dari 2" in out_of_range.data
+    assert b"Spare Part 25" in out_of_range.data
