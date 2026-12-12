@@ -1,10 +1,10 @@
 """Regression tests for the Hostinger background worker heartbeat and schedules."""
 import os
 import subprocess
-
-import pytest
 import time
 from pathlib import Path
+
+import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -255,3 +255,11 @@ def test_hostinger_preflight_rejects_invalid_domain_authority(tmp_path, domain):
     assert result.returncode != 0
     assert "ALATHUB_DOMAIN must be a valid DNS hostname" in result.stderr + result.stdout
 
+
+
+def test_hostinger_preflight_rejects_public_base_url_path_prefix(tmp_path):
+    result = _run_preflight(
+        tmp_path, public_base_url="https://marketplace.alathub.test/subpath"
+    )
+    assert result.returncode != 0
+    assert "PUBLIC_BASE_URL must use HTTPS and match ALATHUB_DOMAIN" in result.stderr + result.stdout
