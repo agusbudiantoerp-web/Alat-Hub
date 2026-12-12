@@ -662,3 +662,11 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Added regression coverage for page boundaries, out-of-range page clamping, and preventing messages from a different RFQ from appearing in the conversation.
 - Commits: `87d347a` (implementation), `9526d43` (regression test).
 - The regression test has not been executed in CI; the exact integration-head workflow must complete its runner preflight and test jobs before this change can be accepted.
+
+
+## Company team page pagination
+- The company team page now independently paginates tenant-owned members and pending invitations (25 rows per list page), with stable ordering and separate page parameters.
+- Navigation for one list preserves the current page of the other list; tenant filters remain in place before counts and row retrieval.
+- Added regression coverage for both lists, page boundaries, out-of-range page clamping, and exclusion of another company's member and invitation.
+- Commits: `bc884ef` (implementation), `22a2f91` (regression test).
+- Test execution remains pending an exact-head GitHub Actions run that successfully initializes its jobs.
