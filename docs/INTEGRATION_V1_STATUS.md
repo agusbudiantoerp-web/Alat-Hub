@@ -715,3 +715,12 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Extended the calendar regression test with overlapping confirmed bookings and an unconfirmed request to verify per-day aggregation and reservation semantics.
 - Commits: `d6bc9d1` (SQL aggregation), `db44464` (regression coverage).
 - Tests remain unexecuted until GitHub Actions can initialize runner steps.
+
+
+
+### Order detail conversation pagination
+- The order detail page previously loaded and rendered the entire order conversation on every request.
+- Conversation history is now tenant/order-scoped before count and pagination, with 25 messages per page and stable chronological ordering by creation time and ID. Older/newer navigation preserves the order context and clamps invalid page numbers.
+- Added regression coverage with 27 messages on one order and a private message on another order, checking page boundaries, isolation, and page clamping.
+- Commits: `cfab47a` (implementation), `bc3ede0` (regression test).
+- Test execution remains unverified until GitHub Actions runner initialization is restored.
