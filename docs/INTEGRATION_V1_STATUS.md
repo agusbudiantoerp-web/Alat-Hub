@@ -622,3 +622,11 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Added regression coverage with 27 notifications for one user and a separate user's private notification; verifies both pages, navigation, and recipient isolation.
 - Commits: `8b3e5aa` (implementation), `2d58490` (regression test).
 - Regression test is committed but has not yet run. Exact-head CI remains the required validation gate.
+
+
+## Admin audit trail pagination — 12 December 2026
+- The admin Audit Trail previously returned only the latest 200 matching records with no navigation.
+- The integration branch now paginates the filtered audit query in stable descending created_at, id order, 50 records per page. The event filter is preserved when navigating, and out-of-range page numbers clamp to the final page.
+- Added regression coverage with 205 matching audit records, checking the first and fifth pages, filter continuity, and page clamping.
+- The CSV export remains separately capped at 10,000 rows with its existing truncation notice; this UI change does not expand export volume.
+- Runtime test execution is still pending a GitHub Actions runner that successfully creates job steps. No test pass is claimed.
