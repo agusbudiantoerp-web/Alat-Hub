@@ -9332,8 +9332,35 @@ def test_company_restore_does_not_reenable_company_managed_membership(client, ap
         company = member.company
         company.verification_status = "verified"
         member.company_member_active = False
+        # Populate a realistic member set with account-history rows. Company
+        # restoration must resolve each member's latest platform action in a
+        # bounded query, while preserving the latest-event precedence.
+        members = [
+            User(email=f"company-restore-bulk-{index}@company.test",
+                role="buyer", company=company)
+            for index in range(12)
+        ]
+        for extra_member in members:
+            extra_member.set_password("correct-horse-battery-staple")
+        db.session.add_all(members)
+        db.session.flush()
+        event_time = datetime(2026, 12, 1, tzinfo=timezone.utc)
+        db.session.add_all([
+            AuditLog(event="USER_ACCOUNT_RESTORED", object_type="user",
+                object_id=members[0].id, created_at=event_time),
+            # Same timestamp: the larger audit ID is the latest event.
+            AuditLog(event="USER_ACCOUNT_SUSPENDED", object_type="user",
+                object_id=members[0].id, created_at=event_time),
+            *[
+                AuditLog(event="USER_ACCOUNT_RESTORED", object_type="user",
+                    object_id=extra_member.id, created_at=event_time)
+                for extra_member in members[1:]
+            ],
+        ])
         db.session.commit()
         company_id = company.id
+        suspended_member_id = members[0].id
+        restored_member_ids = [row.id for row in members[1:]]
 
     admin = app.test_client()
     admin.post("/login", data={
@@ -9352,6 +9379,10 @@ def test_company_restore_does_not_reenable_company_managed_membership(client, ap
         # Platform restoration must not override the separate company-level
         # membership decision made by the company's own administrator.
         assert member.company_member_active is False
+        # The latest individual platform suspension remains authoritative;
+        # later-ID tie-breaking is deterministic even at identical timestamps.
+        assert db.session.get(User, suspended_member_id).is_active is False
+        assert all(db.session.get(User, user_id).is_active for user_id in restored_member_ids)
 
 
 
