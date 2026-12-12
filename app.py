@@ -4631,11 +4631,35 @@ def create_app(test_config=None):
                 abort(404)
             require_active_company_membership()
         quote = db.session.get(Quote, order.quote_id)
-        timeline = AuditLog.query.filter_by(object_type="order", object_id=order.id).order_by(
-            AuditLog.created_at.asc()
-        ).all()
-        updates = OrderUpdate.query.filter_by(order_id=order.id).order_by(OrderUpdate.created_at.desc()).all()
-        documents = OrderDocument.query.filter_by(order_id=order.id).order_by(OrderDocument.created_at.desc()).all()
+        timeline_query = AuditLog.query.filter_by(object_type="order", object_id=order.id)
+        timeline_page_size = 25
+        timeline_page = max(1, request.args.get("timeline_page", 1, type=int) or 1)
+        total_timeline = timeline_query.count()
+        total_timeline_pages = max(1, (total_timeline + timeline_page_size - 1) // timeline_page_size)
+        timeline_page = min(timeline_page, total_timeline_pages)
+        timeline = timeline_query.order_by(
+            AuditLog.created_at.asc(), AuditLog.id.asc()
+        ).offset((timeline_page - 1) * timeline_page_size).limit(timeline_page_size).all()
+
+        update_query = OrderUpdate.query.filter_by(order_id=order.id)
+        update_page_size = 25
+        update_page = max(1, request.args.get("update_page", 1, type=int) or 1)
+        total_updates = update_query.count()
+        total_update_pages = max(1, (total_updates + update_page_size - 1) // update_page_size)
+        update_page = min(update_page, total_update_pages)
+        updates = update_query.order_by(
+            OrderUpdate.created_at.desc(), OrderUpdate.id.desc()
+        ).offset((update_page - 1) * update_page_size).limit(update_page_size).all()
+
+        document_query = OrderDocument.query.filter_by(order_id=order.id)
+        document_page_size = 25
+        document_page = max(1, request.args.get("document_page", 1, type=int) or 1)
+        total_documents = document_query.count()
+        total_document_pages = max(1, (total_documents + document_page_size - 1) // document_page_size)
+        document_page = min(document_page, total_document_pages)
+        documents = document_query.order_by(
+            OrderDocument.created_at.desc(), OrderDocument.id.desc()
+        ).offset((document_page - 1) * document_page_size).limit(document_page_size).all()
         message_query = OrderMessage.query.filter_by(order_id=order.id)
         message_page_size = 25
         message_page = max(1, request.args.get("message_page", 1, type=int) or 1)
@@ -4712,15 +4736,30 @@ def create_app(test_config=None):
         <label>Kirim pesan kepada mitra transaksi (kontak eksternal dan tautan dibatasi)</label>
         <textarea name="body" maxlength="2000" required></textarea><button>Kirim pesan melalui AlatHub</button></form>{% endif %}
         <h2>Riwayat aktivitas order</h2>{% for event in timeline %}<article class="item"><b>{{ event.event }}</b><p>{{ event.details or 'Aktivitas tercatat di AlatHub.' }}</p><small>{{ event.created_at }}</small></article>{% else %}<p>Belum ada aktivitas.</p>{% endfor %}
+        <p>{{ total_timeline }} aktivitas · Halaman {{ timeline_page }} dari {{ total_timeline_pages }}.</p>
+        {% if total_timeline_pages > 1 %}<nav aria-label="Navigasi aktivitas order">
+        {% if timeline_page > 1 %}<a class="btn secondary" href="{{ url_for('order_detail', order_id=order.id, timeline_page=timeline_page - 1) }}">Aktivitas lebih lama</a>{% endif %}
+        {% if timeline_page < total_timeline_pages %}<a class="btn" href="{{ url_for('order_detail', order_id=order.id, timeline_page=timeline_page + 1) }}">Aktivitas lebih baru</a>{% endif %}
+        </nav>{% endif %}
         <h2>Dokumen order (akses terbatas)</h2>
         {% for doc in documents %}<article class="item"><b>{{ doc.original_name }}</b> · {{ doc.document_type }} · {{ doc.size_bytes }} byte
         <a href="/orders/{{ order.id }}/documents/{{ doc.id }}">Lihat / unduh</a> · {{ doc.created_at }}</article>{% else %}<p>Belum ada dokumen order.</p>{% endfor %}
+        <p>{{ total_documents }} dokumen · Halaman {{ document_page }} dari {{ total_document_pages }}.</p>
+        {% if total_document_pages > 1 %}<nav aria-label="Navigasi dokumen order">
+        {% if document_page > 1 %}<a class="btn secondary" href="{{ url_for('order_detail', order_id=order.id, document_page=document_page - 1) }}">Dokumen berikutnya yang lebih lama</a>{% endif %}
+        {% if document_page < total_document_pages %}<a class="btn" href="{{ url_for('order_detail', order_id=order.id, document_page=document_page + 1) }}">Dokumen lebih baru</a>{% endif %}
+        </nav>{% endif %}
         {% if current_user.role != 'admin' and order.status != 'cancelled' %}<form method="post" enctype="multipart/form-data" action="/orders/{{ order.id }}/documents" class="item">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Unggah bukti PDF/JPG/PNG (maksimal 8 MB)</label>
         <input type="file" name="document" accept=".pdf,.jpg,.jpeg,.png" required><label>Keterangan</label><input name="document_type" maxlength="40" placeholder="Invoice, surat jalan, foto serah terima" required>
         <button>Unggah dokumen privat</button></form>{% endif %}
         <h2>Update pelaksanaan / serah terima</h2>
         {% for update in updates %}<article class="item"><b>{{ update.milestone }}</b><p>{{ update.description }}</p><small>{{ update.created_at }}</small></article>{% else %}<p>Belum ada update pelaksanaan.</p>{% endfor %}
+        <p>{{ total_updates }} update · Halaman {{ update_page }} dari {{ total_update_pages }}.</p>
+        {% if total_update_pages > 1 %}<nav aria-label="Navigasi update order">
+        {% if update_page > 1 %}<a class="btn secondary" href="{{ url_for('order_detail', order_id=order.id, update_page=update_page - 1) }}">Update lebih lama</a>{% endif %}
+        {% if update_page < total_update_pages %}<a class="btn" href="{{ url_for('order_detail', order_id=order.id, update_page=update_page + 1) }}">Update lebih baru</a>{% endif %}
+        </nav>{% endif %}
         {% if order.status not in ['cancelled'] and not refunds and current_user.role in ['buyer', 'supplier'] and current_user.company_role in ['owner', 'admin', 'procurement', 'staff'] %}<form method="post" action="/orders/{{ order.id }}/updates" class="item">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>Tahapan</label><select name="milestone" required>
@@ -4738,7 +4777,7 @@ def create_app(test_config=None):
         {% if current_user.company_role in ['owner', 'admin', 'procurement'] and order.status in ['created','supplier_confirmed'] %}<button name="status" value="cancelled">Batalkan order</button>{% endif %}
         </form>{% endif %}</div>
         """
-        return page("Detail Order", body, order=order, quote=quote, timeline=timeline, updates=updates, documents=documents, messages=messages, total_messages=total_messages, message_page=message_page, total_message_pages=total_message_pages, commission=CommissionLedger.query.filter_by(order_id=order.id).first(), payments=payments, payment_summaries=payment_summaries, payment_locked=PaymentRecord.query.filter(PaymentRecord.order_id == order.id, PaymentRecord.status.in_(("submitted", "verified"))).first(), midtrans_enabled=bool(app.config.get("MIDTRANS_SERVER_KEY")), refunds=refunds, inventory_reservations=OrderInventoryReservation.query.filter_by(order_id=order.id).order_by(OrderInventoryReservation.id.asc()).all())
+        return page("Detail Order", body, order=order, quote=quote, timeline=timeline, total_timeline=total_timeline, timeline_page=timeline_page, total_timeline_pages=total_timeline_pages, updates=updates, total_updates=total_updates, update_page=update_page, total_update_pages=total_update_pages, documents=documents, total_documents=total_documents, document_page=document_page, total_document_pages=total_document_pages, messages=messages, total_messages=total_messages, message_page=message_page, total_message_pages=total_message_pages, commission=CommissionLedger.query.filter_by(order_id=order.id).first(), payments=payments, payment_summaries=payment_summaries, payment_locked=PaymentRecord.query.filter(PaymentRecord.order_id == order.id, PaymentRecord.status.in_(("submitted", "verified"))).first(), midtrans_enabled=bool(app.config.get("MIDTRANS_SERVER_KEY")), refunds=refunds, inventory_reservations=OrderInventoryReservation.query.filter_by(order_id=order.id).order_by(OrderInventoryReservation.id.asc()).all())
 
     @app.post("/buyer/quote/<int:quote_id>/decision")
     @role_required("buyer")
