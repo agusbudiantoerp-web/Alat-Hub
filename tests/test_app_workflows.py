@@ -11881,3 +11881,60 @@ def test_admin_payment_reconciliation_aggregates_all_refunds_and_renders_only_fi
     assert f"Pembayaran #{oldest_sibling_id}".encode() not in response.data
     assert b"Menampilkan 5 pembayaran terverifikasi terbaru dari 8" in response.data
     assert b"Kemungkinan pembayaran ganda" in response.data
+
+def test_scheduled_midtrans_cli_rejects_fractional_rupiah_settlement(app, monkeypatch):
+    with app.app_context():
+        buyer_company = Company(name="PT Fractional Midtrans Buyer",
+            province="DKI Jakarta", city="Jakarta", verification_status="verified")
+        supplier_company = Company(name="PT Fractional Midtrans Supplier",
+            province="DKI Jakarta", city="Jakarta", verification_status="verified")
+        buyer = User(email="fractional-midtrans@company.test", role="buyer",
+            company=buyer_company)
+        buyer.set_password("correct-horse-battery-staple")
+        db.session.add_all([buyer_company, supplier_company, buyer])
+        db.session.flush()
+        rfq = RFQ(buyer_company_id=buyer_company.id,
+            title="Fractional Midtrans settlement", category="Spare Part",
+            description="Reject non-whole rupiah provider settlement", quantity=1,
+            unit="pcs", province="DKI Jakarta", city="Jakarta")
+        db.session.add(rfq)
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=175000, lead_time="2 hari",
+            valid_until=date.today() + timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer_company.id, supplier_company_id=supplier_company.id,
+            status="created")
+        db.session.add(order)
+        db.session.flush()
+        payment = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=Decimal("175000.50"), method="midtrans_snap",
+            transaction_reference="FRACTIONAL-MIDTRANS-SETTLEMENT",
+            status="submitted", provider_order_id=f"AH-{order.id}-P{order.id}",
+            provider_mode="sandbox",
+            created_at=datetime.now(timezone.utc) - timedelta(minutes=30))
+        db.session.add(payment)
+        db.session.commit()
+        payment_id = payment.id
+        provider_order_id = payment.provider_order_id
+
+    monkeypatch.setattr(app_module.payment_gateway, "fetch_midtrans_status",
+        lambda order_id, config=None: {
+            "order_id": order_id, "gross_amount": "175000.50",
+            "currency": "IDR", "status_code": "200",
+            "transaction_status": "settlement",
+        })
+    result = app.test_cli_runner().invoke(args=[
+        "reconcile-midtrans", "--older-than-minutes", "10", "--limit", "25"
+    ])
+    assert result.exit_code != 0
+    with app.app_context():
+        payment = db.session.get(PaymentRecord, payment_id)
+        assert payment.status == "submitted"
+        assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 0
+        assert AuditLog.query.filter_by(
+            event="MIDTRANS_PAYMENT_RECONCILED",
+            object_id=payment.order_id,
+        ).count() == 0
