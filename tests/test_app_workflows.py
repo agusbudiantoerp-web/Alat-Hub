@@ -3754,6 +3754,25 @@ def test_admin_can_record_bounded_audited_refund_only_for_verified_payment(clien
     assert b"Refund tercatat: Rp 1000000.00" in fully_refunded_page.data
     assert b"Seluruh nominal pembayaran sudah tercatat direfund" in fully_refunded_page.data
     assert f'action="/admin/payments/{payment_id}/refund"'.encode() not in fully_refunded_page.data
+    # A corrupted legacy ledger with refunds above the verified receipt must
+    # not be treated as "fully refunded" for cancellation.
+    with app.app_context():
+        final_refund = PaymentRefund.query.filter_by(
+            payment_id=payment_id, transaction_reference="REFUND-PART-2"
+        ).one()
+        final_refund.amount = Decimal("600001.00")
+        db.session.commit()
+    over_refunded = client.post(f"/orders/{order_id}/status", data={
+        "status": "cancelled", "reason": "Ledger over-refund must fail closed"
+    })
+    assert over_refunded.status_code == 409
+    with app.app_context():
+        assert db.session.get(Order, order_id).status == "created"
+        final_refund = PaymentRefund.query.filter_by(
+            payment_id=payment_id, transaction_reference="REFUND-PART-2"
+        ).one()
+        final_refund.amount = Decimal("600000.00")
+        db.session.commit()
     cancelled = client.post(f"/orders/{order_id}/status", data={
         "status": "cancelled", "reason": "Seluruh dana telah dikembalikan"
     })
