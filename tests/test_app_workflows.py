@@ -8307,6 +8307,7 @@ def test_midtrans_checkout_timeout_retries_same_persisted_payment_attempt(client
     app.config["MIDTRANS_SERVER_KEY"] = "retry-test-secret"
     calls = []
     def flaky_checkout(**kwargs):
+        assert not db.session.in_transaction()
         calls.append(kwargs["payment_id"])
         if len(calls) == 1:
             raise app_module.payment_gateway.PaymentGatewayError("Simulated provider timeout")
