@@ -11742,6 +11742,23 @@ def test_admin_payment_reconciliation_aggregates_all_refunds_and_renders_only_fi
                 admin_note=f"Refund item {index:02d}",
                 created_at=base_time + timedelta(minutes=index),
             ))
+        # The admin queue only needs the latest proof per order; older files
+        # remain accessible from the order document history.
+        proof_documents = []
+        for index in range(7):
+            proof = OrderDocument(
+                order_id=order.id, uploaded_by_user_id=buyer.id,
+                uploaded_by_company_id=buyer.company_id,
+                original_name=f"proof-{index:02d}.pdf",
+                storage_name=f"refund-pagination-proof-{index:02d}",
+                document_type="bukti transfer", size_bytes=100,
+                created_at=base_time + timedelta(minutes=index),
+            )
+            db.session.add(proof)
+            proof_documents.append(proof)
+        db.session.flush()
+        latest_proof_id = proof_documents[-1].id
+        oldest_proof_id = proof_documents[0].id
         db.session.commit()
 
     admin = app.test_client()
@@ -11754,3 +11771,5 @@ def test_admin_payment_reconciliation_aggregates_all_refunds_and_renders_only_fi
         assert f"REFUND-PAGINATION-{index:02d}".encode() in response.data
     assert b"REFUND-PAGINATION-00" not in response.data
     assert b"REFUND-PAGINATION-01" not in response.data
+    assert f"/orders/{order.id}/documents/{latest_proof_id}".encode() in response.data
+    assert f"/orders/{order.id}/documents/{oldest_proof_id}".encode() not in response.data
