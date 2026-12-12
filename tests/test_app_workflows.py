@@ -4160,6 +4160,59 @@ def test_order_delivery_and_buyer_goods_receipt_are_tracked(client, app):
     )
     assert revoked_upload.status_code == 404
 
+def test_order_warranty_claim_history_is_paginated_and_order_scoped(client, app):
+    register(client, "buyer", "warranty-page-buyer@company.test", "PT Warranty Page Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="warranty-page-buyer@company.test").one()
+        supplier_company = Company(name="PT Warranty Page Supplier", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        supplier = User(email="warranty-page-supplier@company.test", role="supplier",
+            company=supplier_company)
+        supplier.set_password("warranty-page-supplier-password")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Pengadaan pompa",
+            category="Spare Part", description="Pompa industri", quantity=1,
+            unit="unit", province="DKI Jakarta", city="Jakarta")
+        db.session.add_all([supplier_company, supplier, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=1000000, lead_time="5 hari",
+            valid_until=date.today()+timedelta(days=7),
+            warranty_terms="Garansi 90 hari")
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer.company_id, supplier_company_id=supplier_company.id,
+            status="completed")
+        db.session.add(order)
+        db.session.flush()
+        db.session.add_all([
+            WarrantyClaim(order_id=order.id, buyer_company_id=buyer.company_id,
+                supplier_company_id=supplier_company.id, opened_by_user_id=buyer.id,
+                category="defect", description=f"Klaim paginasi {number}", status="open")
+            for number in range(27)
+        ])
+        db.session.commit()
+        order_id = order.id
+
+    first = client.get(f"/orders/{order_id}/warranty")
+    assert first.status_code == 200
+    assert b"Total 27 klaim" in first.data
+    assert b"Halaman 1 dari 2" in first.data
+    assert b"Klaim paginasi 26" in first.data
+    assert b"Klaim paginasi 1" not in first.data
+
+    second = client.get(f"/orders/{order_id}/warranty?page=2")
+    assert second.status_code == 200
+    assert b"Halaman 2 dari 2" in second.data
+    assert b"Klaim paginasi 1" in second.data
+    assert b"Klaim paginasi 2" in second.data
+    assert b"Klaim paginasi 3" not in second.data
+
+    clamped = client.get(f"/orders/{order_id}/warranty?page=999")
+    assert clamped.status_code == 200
+    assert b"Halaman 2 dari 2" in clamped.data
+
+
 def test_warranty_claim_requires_buyer_supplier_workflow_and_records_history(client, app):
     register(client, "buyer", "warranty-buyer@company.test", "PT Warranty Buyer")
     with app.app_context():
