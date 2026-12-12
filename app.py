@@ -4097,8 +4097,27 @@ def create_app(test_config=None):
                 abort(409, description="Status klaim telah berubah. Muat ulang halaman.")
             flash("Pembaruan klaim garansi tersimpan.")
             return redirect(url_for("order_warranty", order_id=order.id))
-        event_map = {claim.id: WarrantyClaimEvent.query.filter_by(claim_id=claim.id).order_by(
-            WarrantyClaimEvent.created_at.asc()).all() for claim in claims}
+        claim_ids = [claim.id for claim in claims]
+        event_counts = dict(db.session.query(
+            WarrantyClaimEvent.claim_id, func.count(WarrantyClaimEvent.id)
+        ).filter(WarrantyClaimEvent.claim_id.in_(claim_ids))
+         .group_by(WarrantyClaimEvent.claim_id).all()) if claim_ids else {}
+        ranked_events = db.session.query(
+            WarrantyClaimEvent.id.label("event_id"),
+            func.row_number().over(
+                partition_by=WarrantyClaimEvent.claim_id,
+                order_by=(WarrantyClaimEvent.created_at.desc(), WarrantyClaimEvent.id.desc())
+            ).label("event_rank")
+        ).filter(WarrantyClaimEvent.claim_id.in_(claim_ids)).subquery() if claim_ids else None
+        recent_events = (WarrantyClaimEvent.query.join(
+            ranked_events, WarrantyClaimEvent.id == ranked_events.c.event_id
+        ).filter(ranked_events.c.event_rank <= 10).order_by(
+            WarrantyClaimEvent.claim_id.asc(), WarrantyClaimEvent.created_at.asc(),
+            WarrantyClaimEvent.id.asc()
+        ).all() if claim_ids else [])
+        event_map = {claim.id: [] for claim in claims}
+        for event in recent_events:
+            event_map[event.claim_id].append(event)
         body = """
         <div class="panel"><h1>Klaim garansi / purna jual · Order #{{ order.id }}</h1>
         <p>Ketentuan pada penawaran: {{ quote.warranty_terms }}</p>
@@ -4122,7 +4141,10 @@ def create_app(test_config=None):
           <button>Konfirmasi klaim selesai</button></form>
         {% elif is_supplier %}<p class="muted">Jabatan akun Anda hanya dapat melihat klaim garansi; tanggapan supplier dikelola Owner, Admin, Procurement, atau Staff.</p>
         {% endif %}
-        <h3>Riwayat klaim</h3>{% for event in event_map[claim.id] %}
+        <h3>Riwayat klaim</h3>
+        {% if event_counts.get(claim.id, 0) > 10 %}<p class="muted">Menampilkan 10 riwayat terbaru dari {{ event_counts[claim.id] }}; seluruh riwayat tetap tersimpan.</p>
+        {% elif event_counts.get(claim.id, 0) > 0 %}<p class="muted">Menampilkan {{ event_counts[claim.id] }} riwayat.</p>{% endif %}
+        {% for event in event_map[claim.id] %}
           <p>{{ event.event_type }} · {{ event.from_status or '—' }} → {{ event.to_status }} · {{ event.created_at }}</p>
           <p>{{ event.note }}</p>
         {% endfor %}</article>
@@ -4144,8 +4166,8 @@ def create_app(test_config=None):
         """
         return page("Klaim Garansi", body, order=order, quote=quote, claims=claims,
             claims_total=claims_total, page_number=page_number, claims_pages=claims_pages,
-            event_map=event_map, can_open_claim=can_open_claim, has_warranty=has_warranty,
-            is_buyer=is_buyer, is_supplier=is_supplier)
+            event_map=event_map, event_counts=event_counts, can_open_claim=can_open_claim,
+            has_warranty=has_warranty, is_buyer=is_buyer, is_supplier=is_supplier)
 
     @app.get("/orders/<int:order_id>/deliveries")
     @login_required
