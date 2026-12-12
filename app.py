@@ -7123,14 +7123,23 @@ def create_app(test_config=None):
         company_ids = [company.id for company in companies]
         verification_events = {}
         if company_ids:
-            events = AuditLog.query.filter(
+            ranked_verification_events = db.session.query(
+                AuditLog.id.label("event_id"),
+                func.row_number().over(
+                    partition_by=AuditLog.object_id,
+                    order_by=(AuditLog.created_at.desc(), AuditLog.id.desc()),
+                ).label("event_rank"),
+            ).filter(
                 AuditLog.object_type == "company",
                 AuditLog.object_id.in_(company_ids),
                 AuditLog.event.in_(("COMPANY_VERIFIED", "COMPANY_RESTORED",
                     "COMPANY_SUSPENDED", "COMPANY_REJECTED")),
-            ).order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).all()
-            for event in events:
-                verification_events.setdefault(event.object_id, event)
+            ).subquery()
+            events = AuditLog.query.join(
+                ranked_verification_events,
+                AuditLog.id == ranked_verification_events.c.event_id,
+            ).filter(ranked_verification_events.c.event_rank == 1).all()
+            verification_events = {event.object_id: event for event in events}
         verification_actor_ids = {
             event.actor_user_id for event in verification_events.values()
             if event.actor_user_id is not None
