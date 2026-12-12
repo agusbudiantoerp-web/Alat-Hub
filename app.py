@@ -6214,12 +6214,21 @@ def create_app(test_config=None):
             ) if verified_payment_ids else {}
             active_verified_payment_count = 0
             for verified_payment in verified_payments:
-                refunded_total = refund_totals.get(verified_payment.id, 0)
+                refunded_total = Decimal(str(refund_totals.get(verified_payment.id, 0)))
+                try:
+                    verified_amount = Decimal(str(verified_payment.amount))
+                except (InvalidOperation, ValueError, TypeError):
+                    abort(409, description="Ledger pembayaran terverifikasi tidak valid; admin wajib merekonsiliasi nominal sebelum order dilanjutkan.")
+                if (not verified_amount.is_finite() or verified_amount <= 0
+                        or verified_amount != verified_amount.to_integral_value()
+                        or not refunded_total.is_finite() or refunded_total < 0
+                        or refunded_total > verified_amount):
+                    abort(409, description="Ledger pembayaran/refund tidak konsisten atau melebihi nominal penerimaan; admin wajib merekonsiliasi sebelum order dilanjutkan.")
                 # A provider-confirmed receipt remains historically verified,
-                # but a fully refunded duplicate is no longer retained cash.
-                # Only receipts with a positive unreversed balance count toward
-                # the one-payment order gate.
-                if Decimal(str(refunded_total)) < Decimal(str(verified_payment.amount)):
+                # but an exactly fully refunded duplicate is no longer retained
+                # cash. Only receipts with a positive unreversed balance count
+                # toward the one-payment order gate.
+                if refunded_total < verified_amount:
                     active_verified_payment_count += 1
             if active_verified_payment_count == 0:
                 abort(409, description="Pelaksanaan dan penyelesaian order memerlukan satu pembayaran terverifikasi dengan saldo dana yang belum direfund. Hak admin tidak menggantikan verifikasi dana.")
