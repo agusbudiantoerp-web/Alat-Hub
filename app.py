@@ -3529,7 +3529,19 @@ def create_app(test_config=None):
         ) if is_buyer else RFQSiteVisit.query.filter_by(
             rfq_id=rfq.id, supplier_company_id=current_user.company_id
         )
-        rows = visits.order_by(RFQSiteVisit.visit_at.asc()).limit(100).all()
+        # Keep long-running RFQ visit histories fully reachable without loading
+        # every row or exposing another tenant's visits.
+        page_size = 25
+        try:
+            page_number = max(1, int(request.args.get("page", "1")))
+        except (TypeError, ValueError):
+            page_number = 1
+        total_visits = visits.count()
+        total_pages = max(1, (total_visits + page_size - 1) // page_size)
+        page_number = min(page_number, total_pages)
+        rows = visits.order_by(
+            RFQSiteVisit.visit_at.asc(), RFQSiteVisit.id.asc()
+        ).offset((page_number - 1) * page_size).limit(page_size).all()
         suppliers = []
         if is_buyer and rfq.status == "open":
             supplier_ids = {row.supplier_company_id for row in RFQInvitation.query.filter(
@@ -3551,6 +3563,11 @@ def create_app(test_config=None):
         <label>Lokasi</label><input name="location" maxlength="250" required>
         <label>Agenda / ruang lingkup</label><textarea name="agenda" maxlength="1500"></textarea>
         <button {% if not suppliers %}disabled{% endif %}>Ajukan jadwal kunjungan</button></form>{% endif %}
+        <p>{{ total_visits }} jadwal kunjungan · Halaman {{ page_number }} dari {{ total_pages }} · Maksimal {{ page_size }} per halaman.</p>
+        {% if total_pages > 1 %}<nav aria-label="Navigasi jadwal kunjungan RFQ">
+        {% if page_number > 1 %}<a class="btn secondary" href="{{ url_for('rfq_site_visits', rfq_id=rfq.id, page=page_number - 1) }}">Sebelumnya</a>{% endif %}
+        {% if page_number < total_pages %}<a class="btn" href="{{ url_for('rfq_site_visits', rfq_id=rfq.id, page=page_number + 1) }}">Berikutnya</a>{% endif %}
+        </nav>{% endif %}
         {% for visit in rows %}<article class="item"><b>{{ visit.supplier_company.name }}</b>
         <p>{{ visit.visit_at }} UTC · {{ visit.location }} · Status: {{ visit.status }}</p>
         <p>{{ visit.agenda }}</p><p>Respons supplier: {{ visit.supplier_response or 'Belum ada' }}</p>
@@ -3562,7 +3579,8 @@ def create_app(test_config=None):
         <button class="secondary" name="decision" value="declined">Tolak</button></form>{% endif %}
         </article>{% else %}<p>Belum ada jadwal kunjungan.</p>{% endfor %}</section>""",
             rfq=rfq, rows=rows, suppliers=suppliers, is_buyer=is_buyer, is_supplier=is_supplier,
-            utcnow=utcnow, is_future_utc=is_future_utc)
+            total_visits=total_visits, page_number=page_number, total_pages=total_pages,
+            page_size=page_size, utcnow=utcnow, is_future_utc=is_future_utc)
 
     @app.post("/buyer/site-visits/<int:visit_id>/cancel")
     @role_required("buyer")
