@@ -646,3 +646,11 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Added regression coverage with 27 adjustments and a second tenant's private adjustment; verifies page boundaries, navigation, clamping, and tenant isolation.
 - Commits: `56988d2` (implementation), `cad9694` (regression test).
 - Runtime validation remains pending executable GitHub Actions jobs; no test pass is claimed.
+
+
+### Supplier inventory listing pagination — 12 December 2026
+- The supplier spare-part inventory page also loaded every matching listing in one query. This is now paginated at 25 listings per page with stable `stock_qty ASC, title ASC, id ASC` ordering, count-before-pagination, and clamped navigation.
+- Listing pagination uses its own `listing_page` parameter and preserves the independent stock-adjustment `page` parameter, so navigating either section does not reset the other.
+- Expanded `tests/test_inventory_pagination.py` to cover 27 supplier listings and 27 stock adjustments, both independent page boundaries, page clamping, and tenant isolation.
+- Commits: `c72449a` (listing pagination), `a27176c` (regression test).
+- Runtime validation remains pending executable CI; no test pass is claimed.
