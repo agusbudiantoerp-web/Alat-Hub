@@ -4115,15 +4115,31 @@ def create_app(test_config=None):
             abort(404)
         if current_user.role != "admin":
             require_active_company_membership()
-        deliveries = OrderDelivery.query.filter_by(order_id=order.id).order_by(
-            OrderDelivery.created_at.desc()
-        ).all()
-        events = OrderDeliveryEvent.query.join(OrderDelivery).filter(
-            OrderDelivery.order_id == order.id
-        ).order_by(OrderDeliveryEvent.created_at.asc()).all()
-        receipts = {row.delivery_id: row for row in GoodsReceipt.query.filter_by(order_id=order.id).all()}
-        evidence_rows = DeliveryEvidence.query.filter_by(order_id=order.id).order_by(
-            DeliveryEvidence.created_at.asc()).all()
+        page_size = 25
+        try:
+            page_number = max(1, int(request.args.get("page", "1")))
+        except (TypeError, ValueError):
+            page_number = 1
+        deliveries_query = OrderDelivery.query.filter_by(order_id=order.id)
+        deliveries_total = deliveries_query.count()
+        deliveries_pages = max(1, (deliveries_total + page_size - 1) // page_size)
+        page_number = min(page_number, deliveries_pages)
+        deliveries = deliveries_query.order_by(
+            OrderDelivery.created_at.desc(), OrderDelivery.id.desc()
+        ).offset((page_number - 1) * page_size).limit(page_size).all()
+        delivery_ids = [row.id for row in deliveries]
+        events = (OrderDeliveryEvent.query.filter(
+            OrderDeliveryEvent.delivery_id.in_(delivery_ids)
+        ).order_by(OrderDeliveryEvent.created_at.asc(), OrderDeliveryEvent.id.asc()).all()
+            if delivery_ids else [])
+        receipts = {row.delivery_id: row for row in GoodsReceipt.query.filter(
+            GoodsReceipt.order_id == order.id, GoodsReceipt.delivery_id.in_(delivery_ids)
+        ).all()} if delivery_ids else {}
+        evidence_rows = (DeliveryEvidence.query.filter(
+            DeliveryEvidence.order_id == order.id,
+            DeliveryEvidence.delivery_id.in_(delivery_ids)
+        ).order_by(DeliveryEvidence.created_at.asc(), DeliveryEvidence.id.asc()).all()
+            if delivery_ids else [])
         evidence_by_delivery = {}
         for evidence in evidence_rows:
             evidence_by_delivery.setdefault(evidence.delivery_id, []).append(evidence)
@@ -4196,7 +4212,12 @@ def create_app(test_config=None):
           <label>Estimasi tiba</label><input type="datetime-local" name="estimated_arrival">
           <button>Buat catatan pengiriman</button></form>
         {% endif %}
-        <h2>Riwayat status pengiriman</h2>
+        <p class="muted">Total {{ deliveries_total }} pengiriman · Halaman {{ page_number }} dari {{ deliveries_pages }}</p>
+        {% if deliveries_pages > 1 %}<nav aria-label="Navigasi riwayat pengiriman">
+          {% if page_number > 1 %}<a class="btn secondary" href="{{ url_for('order_deliveries', order_id=order.id, page=page_number-1) }}">Sebelumnya</a>{% endif %}
+          {% if page_number < deliveries_pages %}<a class="btn" href="{{ url_for('order_deliveries', order_id=order.id, page=page_number+1) }}">Berikutnya</a>{% endif %}
+        </nav>{% endif %}
+        <h2>Riwayat status pengiriman pada halaman ini</h2>
         {% for event in events %}<article class="item"><b>{{ event.event_type }}</b>
           <p>{{ event.from_status or '—' }} → {{ event.to_status }} · {{ event.note }}</p>
           <small>{{ event.created_at }}</small></article>
@@ -4206,7 +4227,8 @@ def create_app(test_config=None):
         return page("Pengiriman & Penerimaan", body, order=order,
             quote=db.session.get(Quote, order.quote_id), deliveries=deliveries,
             events=events, receipts=receipts, evidence_by_delivery=evidence_by_delivery,
-            is_buyer=is_buyer, is_supplier=is_supplier)
+            deliveries_total=deliveries_total, page_number=page_number,
+            deliveries_pages=deliveries_pages, is_buyer=is_buyer, is_supplier=is_supplier)
 
     @app.post("/orders/<int:order_id>/deliveries")
     @role_required("supplier")
