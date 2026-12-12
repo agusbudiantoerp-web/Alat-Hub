@@ -110,6 +110,22 @@ def test_notification_signature_is_constant_time_compatible_and_detects_tamperin
     assert not verify_midtrans_notification(notification, server_key="server-secret")
 
 
+@pytest.mark.parametrize("signature", [
+    "x" * 127,
+    "x" * 129,
+    "g" * 128,
+    "a" * 127 + "é",
+])
+def test_notification_signature_rejects_malformed_hex_without_raising(signature):
+    notification = {
+        "order_id": "AH-1-P1",
+        "status_code": "200",
+        "gross_amount": "1000.00",
+        "signature_key": signature,
+    }
+    assert not verify_midtrans_notification(notification, server_key="server-secret")
+
+
 def test_checkout_rejects_crlf_in_customer_email_before_network_call(monkeypatch):
     def unexpected_network_call(*args, **kwargs):
         pytest.fail("Provider must not be called for an invalid customer email")
