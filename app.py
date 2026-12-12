@@ -5109,18 +5109,40 @@ def create_app(test_config=None):
             # A timeout can then be retried with the same provider idempotency key.
             db.session.commit()
 
+        # Snapshot scalar values before commit: ORM expiration can otherwise
+        # trigger an implicit SELECT and reopen a transaction on attribute access.
+        checkout_payment_id = payment.id
+        checkout_order_id = order.id
+        checkout_provider_order_id = payment.provider_order_id
+        checkout_amount = invoice.total_amount
+        checkout_description = invoice.description
+        checkout_customer_email = current_user.email
+        checkout_actor_id = current_user.id
+        # Never hold order/payment row locks while waiting for the provider API.
+        db.session.commit()
+
         try:
             checkout = payment_gateway.create_snap_checkout(
-                order_id=str(order.id), payment_id=payment.id, amount=invoice.total_amount,
-                item_name=invoice.description, customer_email=current_user.email,
-                config=app.config)
-            if checkout.get("provider_order_id") != payment.provider_order_id:
+                order_id=str(checkout_order_id), payment_id=checkout_payment_id,
+                amount=checkout_amount, item_name=checkout_description,
+                customer_email=checkout_customer_email, config=app.config)
+            if checkout.get("provider_order_id") != checkout_provider_order_id:
                 raise payment_gateway.PaymentGatewayError("ID transaksi checkout tidak cocok dengan payment attempt AlatHub.")
+            # Re-read under lock after network I/O. A webhook/reconciliation may
+            # have changed the attempt while the checkout request was in flight.
+            payment = PaymentRecord.query.filter_by(
+                id=checkout_payment_id, order_id=checkout_order_id
+            ).with_for_update().populate_existing().first()
+            if payment is None or payment.provider_order_id != checkout_provider_order_id:
+                abort(409, description="Payment attempt berubah saat checkout diproses; periksa status order sebelum mencoba kembali.")
+            if payment.status != "submitted":
+                db.session.rollback()
+                return redirect(url_for("order_detail", order_id=checkout_order_id))
             payment.provider_redirect_url = checkout["redirect_url"]
             payment.provider_mode = checkout["mode"]
-            db.session.add(AuditLog(actor_user_id=current_user.id, event="MIDTRANS_CHECKOUT_CREATED",
-                object_type="order", object_id=order.id,
-                details=f"Checkout Midtrans tersedia untuk pembayaran #{payment.id} ({checkout['mode']})."))
+            db.session.add(AuditLog(actor_user_id=checkout_actor_id, event="MIDTRANS_CHECKOUT_CREATED",
+                object_type="order", object_id=checkout_order_id,
+                details=f"Checkout Midtrans tersedia untuk pembayaran #{checkout_payment_id} ({checkout['mode']})."))
             db.session.commit()
         except payment_gateway.PaymentGatewayError as exc:
             db.session.rollback()
