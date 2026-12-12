@@ -11611,6 +11611,23 @@ def test_order_detail_conversation_is_paginated_and_scoped_to_order(client, app)
             recipient_company_id=supplier_company.id,
             body="Private message for another order",
         ))
+        payment_base_time = datetime(2026, 12, 3, tzinfo=timezone.utc)
+        for index in range(27):
+            payment = PaymentRecord(
+                order_id=order.id, submitted_by_user_id=buyer.id,
+                amount=Decimal("1000.00"), method="bank_transfer_manual",
+                transaction_reference=f"ORDER-PAYMENT-PAGE-{index:02d}",
+                status="verified", created_at=payment_base_time + timedelta(minutes=index),
+            )
+            db.session.add(payment)
+            db.session.flush()
+            db.session.add(PaymentRefund(
+                payment_id=payment.id, recorded_by_user_id=buyer.id,
+                amount=Decimal("100.00"),
+                transaction_reference=f"ORDER-REFUND-PAGE-{index:02d}",
+                admin_note=f"Refund record {index:02d}",
+                created_at=payment_base_time + timedelta(minutes=index),
+            ))
         order_id = order.id
         db.session.commit()
 
@@ -11646,6 +11663,28 @@ def test_order_detail_conversation_is_paginated_and_scoped_to_order(client, app)
                 created_at=base_time + timedelta(minutes=index),
             ))
         db.session.commit()
+
+    payments_first = client.get(f"/orders/{order_id}?payment_page=1")
+    assert payments_first.status_code == 200
+    assert b"27 pembayaran" in payments_first.data
+    assert b"Halaman 1 dari 2" in payments_first.data
+    assert b"ORDER-PAYMENT-PAGE-26" in payments_first.data
+    assert b"ORDER-PAYMENT-PAGE-02" in payments_first.data
+    assert b"ORDER-PAYMENT-PAGE-01" not in payments_first.data
+    assert b"Refund tercatat: 100.00" in payments_first.data
+    payments_second = client.get(f"/orders/{order_id}?payment_page=2")
+    assert b"ORDER-PAYMENT-PAGE-01" in payments_second.data
+    assert b"ORDER-PAYMENT-PAGE-00" in payments_second.data
+
+    refunds_first = client.get(f"/orders/{order_id}?refund_page=1")
+    assert refunds_first.status_code == 200
+    assert b"27 refund" in refunds_first.data
+    assert b"ORDER-REFUND-PAGE-26" in refunds_first.data
+    assert b"ORDER-REFUND-PAGE-02" in refunds_first.data
+    assert b"ORDER-REFUND-PAGE-01" not in refunds_first.data
+    refunds_second = client.get(f"/orders/{order_id}?refund_page=2")
+    assert b"ORDER-REFUND-PAGE-01" in refunds_second.data
+    assert b"ORDER-REFUND-PAGE-00" in refunds_second.data
 
     timeline_first = client.get(f"/orders/{order_id}?timeline_page=1")
     assert b"27 aktivitas" in timeline_first.data
