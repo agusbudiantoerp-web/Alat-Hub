@@ -6831,6 +6831,10 @@ def create_app(test_config=None):
         refund_totals = db.session.query(
             PaymentRefund.payment_id.label("payment_id"),
             func.coalesce(func.sum(PaymentRefund.amount), 0).label("refunded"),
+        ).join(
+            PaymentRecord, PaymentRecord.id == PaymentRefund.payment_id
+        ).filter(
+            PaymentRecord.order_id.in_(order_ids)
         ).group_by(PaymentRefund.payment_id).subquery()
         settlement_rows = db.session.query(
             PaymentRecord.order_id.label("order_id"),
