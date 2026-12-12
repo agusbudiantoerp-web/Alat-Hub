@@ -2462,6 +2462,7 @@ def test_buyer_payment_submission_and_admin_manual_review(client, app):
     assert admin_client.get("/admin/payments?status=invalid").status_code == 400
     with app.app_context():
         payment = db.session.get(PaymentRecord, payment_id)
+        invoice = OrderInvoice.query.filter_by(order_id=order_id).one()
         payment.amount = 1149999
         db.session.commit()
     mismatch = admin_client.post(f"/admin/payments/{payment_id}/review", data={
@@ -2470,7 +2471,20 @@ def test_buyer_payment_submission_and_admin_manual_review(client, app):
     assert mismatch.status_code == 409
     with app.app_context():
         payment = db.session.get(PaymentRecord, payment_id)
+        invoice = OrderInvoice.query.filter_by(order_id=order_id).one()
+        payment.amount = Decimal("1150000.50")
+        invoice.total_amount = Decimal("1150000.50")
+        db.session.commit()
+    fractional = admin_client.post(f"/admin/payments/{payment_id}/review", data={
+        "decision": "verified", "admin_note": "Nominal pecahan tidak boleh diterima"
+    })
+    assert fractional.status_code == 409
+    with app.app_context():
+        payment = db.session.get(PaymentRecord, payment_id)
+        invoice = OrderInvoice.query.filter_by(order_id=order_id).one()
+        assert payment.status == "submitted"
         payment.amount = 1150000
+        invoice.total_amount = 1150000
         db.session.commit()
     reviewed = admin_client.post(f"/admin/payments/{payment_id}/review", data={
         "decision": "verified", "admin_note": "Mutasi bank sudah dicocokkan"
