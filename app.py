@@ -6485,26 +6485,43 @@ def create_app(test_config=None):
             Dispute.created_at.desc(), Dispute.id.desc()
         ).offset((page_number - 1) * page_size).limit(page_size).all()
         dispute_ids = [item.id for item in disputes]
-        dispute_messages = (DisputeMessage.query.filter(
-            DisputeMessage.dispute_id.in_(dispute_ids)
-        ).order_by(DisputeMessage.created_at.asc(), DisputeMessage.id.asc()).all()
-            if dispute_ids else [])
         messages_by_dispute = {}
-        for item in dispute_messages:
-            messages_by_dispute.setdefault(item.dispute_id, []).append(item)
+        dispute_message_counts = {}
+        if dispute_ids:
+            dispute_message_counts = dict(
+                db.session.query(DisputeMessage.dispute_id, func.count(DisputeMessage.id))
+                .filter(DisputeMessage.dispute_id.in_(dispute_ids))
+                .group_by(DisputeMessage.dispute_id).all()
+            )
+            ranked_dispute_messages = db.session.query(
+                DisputeMessage.id.label("message_id"),
+                func.row_number().over(
+                    partition_by=DisputeMessage.dispute_id,
+                    order_by=(DisputeMessage.created_at.desc(), DisputeMessage.id.desc()),
+                ).label("message_rank"),
+            ).filter(DisputeMessage.dispute_id.in_(dispute_ids)).subquery()
+            dispute_messages = DisputeMessage.query.join(
+                ranked_dispute_messages,
+                DisputeMessage.id == ranked_dispute_messages.c.message_id,
+            ).filter(ranked_dispute_messages.c.message_rank <= 10).order_by(
+                DisputeMessage.dispute_id.asc(),
+                DisputeMessage.created_at.asc(), DisputeMessage.id.asc(),
+            ).all()
+            for item in dispute_messages:
+                messages_by_dispute.setdefault(item.dispute_id, []).append(item)
         return page("Kendala Order", """
         <div class="panel"><h1>Kendala order #{{ order.id }}</h1><p>Status order: {{ order.status }}</p>
         <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>Kategori</label><select name="category" required><option value="delivery">Pengiriman / mobilisasi</option><option value="quality">Kualitas / kondisi barang</option><option value="payment">Pembayaran</option><option value="scope">Ruang lingkup pekerjaan</option><option value="other">Lainnya</option></select>
         <label>Uraian kendala</label><textarea name="description" maxlength="5000" required></textarea><button>Ajukan ke AlatHub</button></form>
-        <h2>Riwayat kendala</h2>{% for d in disputes %}<article class="item"><b>{{ d.category }}</b> · {{ d.status }}<p>{{ d.description }}</p>{% if d.resolution_note %}<p>Catatan admin: {{ d.resolution_note }}</p>{% endif %}<h3>Diskusi</h3>{% for message in messages_by_dispute.get(d.id, []) %}<p><b>{% if message.author_company_id %}Peserta perusahaan{% else %}Tim AlatHub{% endif %}</b> · {{ message.created_at }}<br>{{ message.body }}</p>{% endfor %}{% if d.status in ["open", "under_review"] %}<form method="post" action="/disputes/{{ d.id }}/messages"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Tanggapan</label><textarea name="body" maxlength="3000" required></textarea><button>Kirim tanggapan</button></form>{% endif %}</article>{% else %}<p>Belum ada kendala.</p>{% endfor %}
+        <h2>Riwayat kendala</h2>{% for d in disputes %}<article class="item"><b>{{ d.category }}</b> · {{ d.status }}<p>{{ d.description }}</p>{% if d.resolution_note %}<p>Catatan admin: {{ d.resolution_note }}</p>{% endif %}<h3>Diskusi</h3>{% if dispute_message_counts.get(d.id, 0) > 10 %}<p class="muted">Menampilkan 10 tanggapan terbaru dari {{ dispute_message_counts.get(d.id, 0) }}; riwayat lengkap tetap tersimpan.</p>{% endif %}{% for message in messages_by_dispute.get(d.id, []) %}<p><b>{% if message.author_company_id %}Peserta perusahaan{% else %}Tim AlatHub{% endif %}</b> · {{ message.created_at }}<br>{{ message.body }}</p>{% endfor %}{% if d.status in ["open", "under_review"] %}<form method="post" action="/disputes/{{ d.id }}/messages"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Tanggapan</label><textarea name="body" maxlength="3000" required></textarea><button>Kirim tanggapan</button></form>{% endif %}</article>{% else %}<p>Belum ada kendala.</p>{% endfor %}
         {% if disputes_total > 0 %}<p class="muted">Total {{ disputes_total }} kendala · Halaman {{ page_number }} dari {{ disputes_pages }}</p>
           {% if disputes_pages > 1 %}<nav aria-label="Navigasi riwayat kendala">
           {% if page_number > 1 %}<a class="btn secondary" href="{{ url_for('order_dispute', order_id=order.id, page=page_number-1) }}">Kendala lebih baru</a>{% endif %}
           {% if page_number < disputes_pages %}<a class="btn" href="{{ url_for('order_dispute', order_id=order.id, page=page_number+1) }}">Kendala lebih lama</a>{% endif %}
           </nav>{% endif %}{% endif %}</div>
         """, order=order, disputes=disputes, messages_by_dispute=messages_by_dispute,
-            disputes_total=disputes_total, page_number=page_number, disputes_pages=disputes_pages)
+            dispute_message_counts=dispute_message_counts, disputes_total=disputes_total, page_number=page_number, disputes_pages=disputes_pages)
 
     @app.post("/disputes/<int:dispute_id>/messages")
     @login_required
