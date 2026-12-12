@@ -6257,8 +6257,10 @@ def create_app(test_config=None):
             ) if verified_payment_ids else {}
             for verified_payment in verified_payments:
                 refunded_total = refund_totals.get(verified_payment.id, 0)
-                if Decimal(str(refunded_total)) < Decimal(str(verified_payment.amount)):
-                    abort(409, description="Order dengan pembayaran terverifikasi hanya dapat dibatalkan setelah seluruh nominal pembayaran dikembalikan dan refund tercatat lengkap oleh admin.")
+                # Cancellation requires an exact zero-balance reconciliation.
+                # Treat an over-refund as ledger corruption, not as a completed refund.
+                if Decimal(str(refunded_total)) != Decimal(str(verified_payment.amount)):
+                    abort(409, description="Order hanya dapat dibatalkan setelah total refund sama persis dengan nominal setiap pembayaran terverifikasi. Selisih atau kelebihan refund wajib direkonsiliasi admin.")
         previous = order.status
         reservations = OrderInventoryReservation.query.filter_by(order_id=order.id, status="reserved").all()
         if target == "cancelled" and OrderDelivery.query.filter_by(order_id=order.id).first():
