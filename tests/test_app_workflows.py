@@ -11732,9 +11732,20 @@ def test_admin_payment_reconciliation_aggregates_all_refunds_and_renders_only_fi
         db.session.flush()
         payment = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
             amount=1000000, transaction_reference="REFUND-PAGINATION-PAYMENT", status="verified")
-        payment.admin_note = "DUPLIKAT PEMBAYARAN: perlu rekonsiliasi."
         db.session.add(payment)
         db.session.flush()
+        db.session.add_all([
+            PaymentGatewayEvent(
+                event_key=hashlib.sha256(b"refund-pagination-duplicate-alert").hexdigest(),
+                payment_id=payment.id, provider_order_id="AH-REFUND-PAGINATION",
+                provider_status="settlement", processing_result="duplicate_paid_receipt",
+            ),
+            PaymentGatewayEvent(
+                event_key=hashlib.sha256(b"refund-pagination-late-alert").hexdigest(),
+                payment_id=payment.id, provider_order_id="AH-REFUND-PAGINATION",
+                provider_status="settlement", processing_result="paid_after_cancelled_order",
+            ),
+        ])
         base_time = datetime(2026, 12, 4, tzinfo=timezone.utc)
         sibling_payments = []
         for index in range(7):
@@ -11789,3 +11800,4 @@ def test_admin_payment_reconciliation_aggregates_all_refunds_and_renders_only_fi
     assert f"Pembayaran #{latest_sibling_id}".encode() in response.data
     assert f"Pembayaran #{oldest_sibling_id}".encode() not in response.data
     assert b"Menampilkan 5 pembayaran terverifikasi terbaru dari 8" in response.data
+    assert b"Kemungkinan pembayaran ganda" in response.data
