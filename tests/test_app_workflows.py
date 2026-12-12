@@ -3296,6 +3296,16 @@ def test_admin_dispute_queue_filters_by_age_and_status_and_is_private(client, ap
             for number in range(1, 52)
         ]
         db.session.add_all([old_dispute, recent_dispute, *paged_disputes])
+        db.session.flush()
+        db.session.add_all([
+            DisputeMessage(
+                dispute_id=old_dispute.id, author_user_id=buyer.id,
+                author_company_id=company.id,
+                body=f"Queue discussion message {number:02d}",
+                created_at=datetime.now(timezone.utc) + timedelta(minutes=number),
+            )
+            for number in range(1, 13)
+        ])
         db.session.commit()
 
     admin_client = app.test_client()
@@ -3307,6 +3317,9 @@ def test_admin_dispute_queue_filters_by_age_and_status_and_is_private(client, ap
     # Operational queue intentionally prioritizes oldest cases first.
     assert b"Older dispute fixture" in all_active.data
     assert b"Prioritas tinggi" in all_active.data
+    assert b"Menampilkan 10 tanggapan terbaru dari 12" in all_active.data
+    assert b"Queue discussion message 12" in all_active.data
+    assert b"Queue discussion message 02" not in all_active.data
     assert b"53 sengketa aktif sesuai filter" in all_active.data
     assert b"Halaman 1 dari 2" in all_active.data
     page_two = admin_client.get("/admin/disputes?status=all&page=2")
