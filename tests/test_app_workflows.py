@@ -7833,6 +7833,9 @@ def test_rental_handover_evidence_is_private_scanned_and_tenant_scoped(client, a
         buyer = User.query.filter_by(email="rental-evidence-buyer@company.test").one()
         buyer.company_role = "finance"
         db.session.commit()
+    # Finance-only users can review financial records, not the rental
+    # operations workspace containing handover/return notes and evidence.
+    assert client.get("/rental-bookings").status_code == 403
     assert client.get(f"/rental-evidence/{evidence_id}").status_code == 403
     with app.app_context():
         buyer = User.query.filter_by(email="rental-evidence-buyer@company.test").one()
@@ -7851,6 +7854,15 @@ def test_rental_handover_evidence_is_private_scanned_and_tenant_scoped(client, a
     client.post("/logout")
     client.post("/login", data={"email":"rental-evidence-supplier@company.test",
         "password":"correct-horse-battery-staple"})
+    with app.app_context():
+        supplier = User.query.filter_by(email="rental-evidence-supplier@company.test").one()
+        supplier.company_role = "finance"
+        db.session.commit()
+    assert client.get("/supplier/rentals").status_code == 403
+    with app.app_context():
+        supplier = User.query.filter_by(email="rental-evidence-supplier@company.test").one()
+        supplier.company_role = "owner"
+        db.session.commit()
     return_page = client.get("/supplier/rentals")
     assert return_page.status_code == 200
     return_upload = client.post(f"/rental-bookings/{booking_id}/evidence", data={
