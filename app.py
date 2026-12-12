@@ -5742,8 +5742,8 @@ def create_app(test_config=None):
             # Unchecked attempts go first. Every provider inquiry stamps the row,
             # preventing a still-pending attempt from starving other attempts.
             PaymentRecord.provider_checked_at.asc().nullsfirst(),
-            PaymentRecord.status.desc(),
-            PaymentRecord.created_at.asc(), PaymentRecord.id.asc(),
+            PaymentRecord.created_at.asc(),
+            PaymentRecord.status.desc(), PaymentRecord.id.asc(),
         ).limit(limit).all()
         # Snapshot only immutable identifiers, then release the read transaction
         # before waiting on Midtrans. Each attempt is revalidated under row locks

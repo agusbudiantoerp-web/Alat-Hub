@@ -10758,13 +10758,14 @@ def test_scheduled_midtrans_cli_reconciles_only_stale_attempts(app, monkeypatch)
         "reconcile-midtrans", "--older-than-minutes", "10", "--limit", "1"
     ])
     assert result.exit_code == 0, result.output
-    assert calls == [provider_order_id]
-    # A still-pending submitted attempt must not monopolize every bounded run.
+    assert calls == [rejected_provider_order_id]
+    # The oldest unchecked submitted attempt must then be picked on the next
+    # one-item batch; the earlier rejected attempt cannot monopolize the queue.
     second = app.test_cli_runner().invoke(args=[
         "reconcile-midtrans", "--older-than-minutes", "10", "--limit", "1"
     ])
     assert second.exit_code == 0, second.output
-    assert calls == [provider_order_id, rejected_provider_order_id]
+    assert calls == [rejected_provider_order_id, provider_order_id]
     with app.app_context():
         assert db.session.get(PaymentRecord, stale_id).provider_checked_at is not None
         assert db.session.get(PaymentRecord, rejected_id).provider_checked_at is not None
