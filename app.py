@@ -2606,9 +2606,20 @@ def create_app(test_config=None):
         listings = Listing.query.filter_by(
             company_id=current_user.company_id, listing_type="part"
         ).order_by(Listing.stock_qty.asc(), Listing.title.asc()).all()
-        adjustments = InventoryAdjustment.query.filter_by(
+        adjustment_query = InventoryAdjustment.query.filter_by(
             company_id=current_user.company_id
-        ).order_by(InventoryAdjustment.created_at.desc()).limit(50).all()
+        )
+        try:
+            page_number = max(1, int(request.args.get("page", "1")))
+        except (TypeError, ValueError):
+            page_number = 1
+        page_size = 25
+        total_adjustments = adjustment_query.count()
+        total_pages = max(1, (total_adjustments + page_size - 1) // page_size)
+        page_number = min(page_number, total_pages)
+        adjustments = adjustment_query.order_by(
+            InventoryAdjustment.created_at.desc(), InventoryAdjustment.id.desc()
+        ).offset((page_number - 1) * page_size).limit(page_size).all()
         return page("Persediaan Spare Part", """
         <h1>Persediaan Spare Part</h1>
         <p>Stok yang tampil adalah stok tersedia setelah dikurangi reservasi order aktif. Setiap koreksi dicatat dan tidak dapat mengubah stok menjadi negatif.</p>
@@ -2623,11 +2634,18 @@ def create_app(test_config=None):
         <button>Simpan perubahan stok</button></form></article>
         {% else %}<p>Belum ada listing spare part.</p>{% endfor %}
         <h2>Riwayat perubahan stok</h2>
+        <p>{{ total_adjustments }} perubahan stok · Halaman {{ page_number }} dari {{ total_pages }} · Maksimal {{ page_size }} per halaman.</p>
+        {% if total_pages > 1 %}<nav aria-label="Navigasi riwayat perubahan stok">
+        {% if page_number > 1 %}<a class="btn secondary" href="{{ url_for('supplier_inventory', page=page_number - 1) }}">Sebelumnya</a>{% endif %}
+        {% if page_number < total_pages %}<a class="btn" href="{{ url_for('supplier_inventory', page=page_number + 1) }}">Berikutnya</a>{% endif %}
+        </nav>{% endif %}
         {% for row in adjustments %}<article class="item">
         {{ row.created_at.strftime('%d-%m-%Y %H:%M UTC') }} · {{ row.listing.title }} ·
         {{ '%+d'|format(row.quantity_delta) }} unit · {{ row.quantity_before }} → {{ row.quantity_after }}
         <p>{{ row.reason }}</p></article>{% else %}<p>Belum ada penyesuaian stok.</p>{% endfor %}
-        """, listings=listings, adjustments=adjustments)
+        """, listings=listings, adjustments=adjustments,
+            total_adjustments=total_adjustments, page_number=page_number,
+            total_pages=total_pages, page_size=page_size)
 
     @app.post("/supplier/listing/<int:listing_id>/stock-adjustment")
     @role_required("supplier")
