@@ -3487,10 +3487,9 @@ def create_app(test_config=None):
                     or max(tax_amount, delivery_charge) > Decimal("1000000000000")
                     or invoice_total > Decimal("9999999999999999.99")):
                     raise ValueError("Pajak, pengiriman, atau total transaksi melampaui batas nilai yang diizinkan.")
-                # AlatHub's settlement rails and stored quote currency are IDR.
-                # Fractional rupiah can be accepted by manual transfer but cannot
-                # be represented by Midtrans Snap; reject it before a quote/order
-                # creates an invoice that one payment method cannot settle.
+                # Both manual transfer review and Midtrans settlement operate
+                # on whole IDR. Reject fractional rupiah before an invoice exists,
+                # so no payment path can create an amount the other path cannot settle.
                 if (any(row[1] != row[1].to_integral_value() for row in quote_lines)
                     or tax_amount != tax_amount.to_integral_value()
                     or delivery_charge != delivery_charge.to_integral_value()
