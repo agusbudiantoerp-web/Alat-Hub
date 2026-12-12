@@ -1,6 +1,8 @@
 """Regression tests for the Hostinger background worker heartbeat and schedules."""
 import os
 import subprocess
+
+import pytest
 import time
 from pathlib import Path
 
