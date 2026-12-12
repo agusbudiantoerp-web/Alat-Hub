@@ -38,10 +38,11 @@ This scaffold is not proof that a VPS has been provisioned or production deploye
 
 ## Scheduled application jobs
 
-The default Hostinger Compose stack includes a dedicated `mail-worker` service, started by `scripts/mail_worker.sh`. It runs both application jobs every 60 seconds. The worker writes a heartbeat only after a successful cycle; Docker marks it unhealthy if no successful heartbeat is seen for three minutes. A failed job is logged and deliberately leaves the heartbeat stale, while the loop continues so transient database or SMTP problems can recover:
+The default Hostinger Compose stack includes a dedicated `mail-worker` service, started by `scripts/mail_worker.sh`. It runs the stock-reservation and email-outbox jobs every 60 seconds, and runs Midtrans reconciliation every five cycles by default (once every five minutes). The worker writes a heartbeat only after a successful cycle; Docker marks it unhealthy if no successful heartbeat is seen for three minutes. A failed job is logged and deliberately leaves the heartbeat stale, while the loop continues so transient database, SMTP, or provider problems can recover:
 
 - `expire-part-stock-reservations --limit 100`: releases spare-part stock and cancels unpaid awarded orders after the 24-hour reservation window. Orders with a submitted or verified payment are deliberately skipped.
-- `process-mail-outbox --limit 50`: delivers due transactional email and applies retry/backoff behavior when SMTP is configured. If SMTP is not configured, queued messages remain pending.
+- `process-mail-outbox --limit 50`: delivers due transactional email and applies retry/backoff behavior. SMTP configuration is required for a healthy worker cycle; if it is missing, queued messages remain pending and the worker is marked unhealthy.
+- `reconcile-midtrans --older-than-minutes 10 --limit 25`: when `MIDTRANS_SERVER_KEY` is configured, queries the canonical Midtrans API for stale submitted/rejected attempts. The default cadence is every five worker cycles; tune it with `MIDTRANS_RECONCILE_EVERY_CYCLES` (minimum 1). Provider/API errors fail the cycle and prevent a healthy heartbeat, so operators can detect stalled reconciliation.
 
 **Do not add cron entries for these jobs while `mail-worker` is running.** That would create a second scheduler and duplicate work unnecessarily. Monitor the worker with:
 
@@ -56,6 +57,7 @@ If the operator intentionally disables `mail-worker`, configure exactly one exte
 ```cron
 */5 * * * * cd /opt/alathub && docker compose --env-file .env -f docker-compose.hostinger.yml exec -T web flask --app wsgi expire-part-stock-reservations --limit 100
 * * * * * cd /opt/alathub && docker compose --env-file .env -f docker-compose.hostinger.yml exec -T web flask --app wsgi process-mail-outbox --limit 50
+*/5 * * * * cd /opt/alathub && docker compose --env-file .env -f docker-compose.hostinger.yml exec -T web flask --app wsgi reconcile-midtrans --older-than-minutes 10 --limit 25
 ```
 
 Use a single scheduler/worker instance for each job unless PostgreSQL concurrency behavior has been explicitly load-tested. Monitor cron output and the admin email outbox; do not silently discard failures. The Compose worker healthcheck applies only while the built-in worker is enabled; an external scheduler must provide its own alerting. These jobs are not proof of deployment and must be exercised in staging before production.
