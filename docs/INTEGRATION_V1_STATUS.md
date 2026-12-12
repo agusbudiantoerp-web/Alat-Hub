@@ -630,3 +630,11 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Added regression coverage with 205 matching audit records, checking the first and fifth pages, filter continuity, and page clamping.
 - The CSV export remains separately capped at 10,000 rows with its existing truncation notice; this UI change does not expand export volume.
 - Runtime test execution is still pending a GitHub Actions runner that successfully creates job steps. No test pass is claimed.
+
+
+### RFQ site-visit history pagination — 12 December 2026
+- The buyer/supplier RFQ site-visit view previously loaded only the first 100 matching visit records, with no way to reach older history.
+- The tenant-scoped visit query now paginates 25 records per page, uses deterministic `visit_at ASC, id ASC` ordering, clamps out-of-range pages, and displays total/page navigation. Buyer and supplier filters remain applied before counting and pagination.
+- Added regression coverage with 27 visit records to verify page boundaries, previous/next navigation, and page clamping.
+- Commits: `8f1d94b` (implementation), `f75023a` (regression test).
+- Runtime validation remains pending: the latest exact-head GitHub Actions jobs still fail before any step records are created. No test pass is claimed.
