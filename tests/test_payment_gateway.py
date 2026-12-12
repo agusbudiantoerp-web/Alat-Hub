@@ -363,3 +363,27 @@ def test_notification_rejects_non_finite_gross_amounts(webhook_amount, canonical
     }
 
     assert not notification_matches_provider(notification, canonical)
+
+@pytest.mark.parametrize("amount", [
+    "NaN", "Infinity", "-Infinity", "0", "-1", "10000.5", "0.001",
+])
+@pytest.mark.parametrize("field", ["webhook", "canonical"])
+def test_notification_reconciliation_rejects_nonpositive_nonfinite_or_fractional_idr(amount, field):
+    from services.payment_gateway import notification_matches_provider
+
+    webhook = {
+        "order_id": "AH-17-P4",
+        "gross_amount": "10000.00",
+        "transaction_status": "settlement",
+    }
+    canonical = {
+        "order_id": "AH-17-P4",
+        "gross_amount": "10000.00",
+        "transaction_status": "settlement",
+        "currency": "IDR",
+    }
+    if field == "webhook":
+        webhook["gross_amount"] = amount
+    else:
+        canonical["gross_amount"] = amount
+    assert not notification_matches_provider(webhook, canonical)
