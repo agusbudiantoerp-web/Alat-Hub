@@ -11001,3 +11001,62 @@ def test_admin_audit_trail_paginates_all_filtered_events(client, app):
     clamped_page = admin_client.get("/admin/audit?event=AUDIT_PAGINATION_TEST&page=999")
     assert clamped_page.status_code == 200
     assert b"Halaman 5 dari 5" in clamped_page.data
+
+
+def test_rfq_message_history_is_paginated_and_scoped_to_current_rfq(client, app):
+    register(client, "buyer", "rfq-pagination-buyer@company.test", "PT RFQ Pagination Buyer")
+    with app.app_context():
+        from app import RFQMessage
+        buyer = User.query.filter_by(email="rfq-pagination-buyer@company.test").one()
+        supplier_company = Company(
+            name="PT RFQ Pagination Supplier", province="Kalimantan Timur",
+            city="Balikpapan", verification_status="verified",
+        )
+        rfq = RFQ(
+            buyer_company_id=buyer.company_id, title="RFQ Pagination",
+            category="Excavator", description="Kebutuhan unit",
+            quantity=1, unit="unit", province="Kalimantan Timur", city="Balikpapan",
+        )
+        other_rfq = RFQ(
+            buyer_company_id=buyer.company_id, title="RFQ Lain",
+            category="Excavator", description="RFQ terpisah",
+            quantity=1, unit="unit", province="Kalimantan Timur", city="Balikpapan",
+        )
+        db.session.add_all([supplier_company, rfq, other_rfq])
+        db.session.flush()
+        for index in range(27):
+            db.session.add(RFQMessage(
+                rfq_id=rfq.id, sender_user_id=buyer.id,
+                sender_company_id=buyer.company_id,
+                recipient_company_id=supplier_company.id,
+                body=f"Pesan negosiasi {index:02d}",
+            ))
+        db.session.add(RFQMessage(
+            rfq_id=other_rfq.id, sender_user_id=buyer.id,
+            sender_company_id=buyer.company_id,
+            recipient_company_id=supplier_company.id,
+            body="Pesan dari RFQ lain yang tidak boleh tercampur",
+        ))
+        db.session.commit()
+        rfq_id = rfq.id
+
+    first = client.get(f"/rfq/{rfq_id}/messages")
+    assert first.status_code == 200
+    assert b"27 pesan" in first.data
+    assert b"Halaman 1 dari 2" in first.data
+    assert b"Pesan negosiasi 00" in first.data
+    assert b"Pesan negosiasi 24" in first.data
+    assert b"Pesan negosiasi 25" not in first.data
+    assert b"RFQ lain yang tidak boleh tercampur" not in first.data
+
+    second = client.get(f"/rfq/{rfq_id}/messages?page=2")
+    assert second.status_code == 200
+    assert b"Halaman 2 dari 2" in second.data
+    assert b"Pesan negosiasi 25" in second.data
+    assert b"Pesan negosiasi 26" in second.data
+    assert b"Pesan negosiasi 00" not in second.data
+
+    clamped = client.get(f"/rfq/{rfq_id}/messages?page=999")
+    assert clamped.status_code == 200
+    assert b"Halaman 2 dari 2" in clamped.data
+    assert b"Pesan negosiasi 26" in clamped.data
