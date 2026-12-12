@@ -706,3 +706,12 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Added regression coverage with 27 assets and bookings on separate pages, checking page boundaries, booking isolation, and out-of-range page clamping.
 - Commits: `93a5649` (implementation), `1e77b96` (regression test).
 - Test execution remains unverified while GitHub Actions jobs fail before creating steps.
+
+
+
+### Rental calendar SQL aggregation
+- Follow-up review found that asset pagination alone still materialized every confirmed booking overlapping the month for the visible assets.
+- Replaced booking-row materialization with one grouped SQL aggregation: one result row per visible rental asset and one summed capacity expression per calendar day. Confirmed overlapping bookings are summed; requested bookings remain excluded.
+- Extended the calendar regression test with overlapping confirmed bookings and an unconfirmed request to verify per-day aggregation and reservation semantics.
+- Commits: `d6bc9d1` (SQL aggregation), `db44464` (regression coverage).
+- Tests remain unexecuted until GitHub Actions can initialize runner steps.
