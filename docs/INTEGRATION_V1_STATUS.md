@@ -790,3 +790,5 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Scheduled reconciliation now prioritizes stale `submitted` attempts before `rejected` attempts, then preserves oldest-first ordering within each status. Rejected attempts remain eligible for late-settlement recovery after submitted attempts.
 - Added regression coverage with an older rejected attempt, an eligible stale submitted attempt, and a fresh submitted attempt; a batch limit of one must select the stale submitted attempt.
 - Runtime validation remains pending: GitHub Actions has not initialized test steps on recent runs. This change is committed to the integration branch only; no test pass is claimed.
+
+- Follow-up implementation commit: `a2333e2` uses portable descending ordering of the two eligible status values (`submitted` before `rejected`) rather than a SQL CASE expression; oldest-first ordering remains within each status. This avoids adding a dependency on an unverified SQL expression import.
