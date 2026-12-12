@@ -4209,6 +4209,13 @@ def test_order_dispute_history_and_messages_are_paginated_and_order_scoped(clien
                 author_company_id=buyer.company_id, body=f"Diskusi paginasi {number:02d}")
             for number, dispute in enumerate(disputes)
         ])
+        db.session.add_all([
+            DisputeMessage(dispute_id=disputes[26].id, author_user_id=buyer.id,
+                author_company_id=buyer.company_id,
+                body=f"Riwayat panjang sengketa {number:02d}",
+                created_at=datetime.now(timezone.utc) + timedelta(minutes=number))
+            for number in range(1, 13)
+        ])
         db.session.commit()
         order_id = order.id
 
@@ -4218,7 +4225,10 @@ def test_order_dispute_history_and_messages_are_paginated_and_order_scoped(clien
     assert b"Halaman 1 dari 2" in first.data
     assert b"Kendala paginasi 26" in first.data
     assert b"Kendala paginasi 01" not in first.data
-    assert b"Diskusi paginasi 26" in first.data
+    assert b"Menampilkan 10 tanggapan terbaru dari 13" in first.data
+    assert b"Riwayat panjang sengketa 12" in first.data
+    assert b"Riwayat panjang sengketa 02" not in first.data
+    assert b"Diskusi paginasi 26" not in first.data
     assert b"Diskusi paginasi 01" not in first.data
 
     second = client.get(f"/orders/{order_id}/dispute?page=2")
