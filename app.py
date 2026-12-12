@@ -6825,22 +6825,46 @@ def create_app(test_config=None):
                     (order.buyer_company_id, order.supplier_company_id)})
             ).all()
         } if orders else {}
-        # Settlement rows reconcile the complete payment history of each order
-        # selected by the order date range, not only payment attempts created
-        # inside that same range. Pending receipts are kept separate from cash.
-        settlement_payments = PaymentRecord.query.filter(
+        # Reconcile the complete payment/refund history for selected orders in
+        # SQL. Do not materialize an unbounded number of payment attempts or
+        # refund rows merely to calculate the order-level settlement summary.
+        refund_totals = db.session.query(
+            PaymentRefund.payment_id.label("payment_id"),
+            func.coalesce(func.sum(PaymentRefund.amount), 0).label("refunded"),
+        ).group_by(PaymentRefund.payment_id).subquery()
+        settlement_rows = db.session.query(
+            PaymentRecord.order_id.label("order_id"),
+            func.coalesce(func.sum(case(
+                (PaymentRecord.status == "verified", PaymentRecord.amount), else_=0
+            )), 0).label("verified_gross"),
+            func.coalesce(func.sum(case(
+                (PaymentRecord.status == "verified",
+                 func.coalesce(refund_totals.c.refunded, 0)), else_=0
+            )), 0).label("verified_refunded"),
+            func.coalesce(func.sum(case(
+                (PaymentRecord.status == "verified",
+                 case(
+                     (func.coalesce(refund_totals.c.refunded, 0) > PaymentRecord.amount, 0),
+                     else_=PaymentRecord.amount - func.coalesce(refund_totals.c.refunded, 0),
+                 )), else_=0
+            )), 0).label("verified_net"),
+            func.coalesce(func.sum(case(
+                (PaymentRecord.status == "verified",
+                 case(
+                     (func.coalesce(refund_totals.c.refunded, 0) > PaymentRecord.amount,
+                      func.coalesce(refund_totals.c.refunded, 0) - PaymentRecord.amount),
+                     else_=0,
+                 )), else_=0
+            )), 0).label("refund_overrun"),
+            func.coalesce(func.sum(case(
+                (PaymentRecord.status == "submitted", PaymentRecord.amount), else_=0
+            )), 0).label("pending_amount"),
+        ).outerjoin(
+            refund_totals, refund_totals.c.payment_id == PaymentRecord.id
+        ).filter(
             PaymentRecord.order_id.in_(order_ids)
-        ).order_by(PaymentRecord.order_id.asc(), PaymentRecord.id.asc()).all() if order_ids else []
-        settlement_payment_ids = [row.id for row in settlement_payments]
-        settlement_refunds = dict(
-            db.session.query(PaymentRefund.payment_id,
-                func.coalesce(func.sum(PaymentRefund.amount), 0))
-            .filter(PaymentRefund.payment_id.in_(settlement_payment_ids))
-            .group_by(PaymentRefund.payment_id).all()
-        ) if settlement_payment_ids else {}
-        payments_by_order = {}
-        for payment_row in settlement_payments:
-            payments_by_order.setdefault(payment_row.order_id, []).append(payment_row)
+        ).group_by(PaymentRecord.order_id).all() if order_ids else []
+        settlement_by_order = {row.order_id: row for row in settlement_rows}
         commissions_by_order = {
             row.order_id: row for row in CommissionLedger.query.filter(
                 CommissionLedger.order_id.in_(order_ids)
@@ -6854,25 +6878,12 @@ def create_app(test_config=None):
                 safe_cell(buyer.name if buyer else ""), safe_cell(supplier.name if supplier else ""),
                 safe_cell(order.status), safe_cell(invoice.total_amount if invoice else ""),
                 "", "", "", "", "", "", ""])
-            verified_gross = Decimal("0.00")
-            verified_refunded = Decimal("0.00")
-            verified_refund_overrun = Decimal("0.00")
-            verified_net = Decimal("0.00")
-            pending_amount = Decimal("0.00")
-            for payment_row in payments_by_order.get(order.id, []):
-                if payment_row.status == "verified":
-                    refunded_for_receipt = Decimal(str(settlement_refunds.get(
-                        payment_row.id, Decimal("0.00"))))
-                    receipt_state = summarize_payment_state(
-                        payment_row.amount, refunded_for_receipt, payment_row.status
-                    )
-                    verified_gross += receipt_state["gross"]
-                    verified_refunded += receipt_state["refunded"]
-                    verified_net += receipt_state["net"]
-                    if receipt_state["refund_overrun"]:
-                        verified_refund_overrun += refunded_for_receipt - receipt_state["gross"]
-                elif payment_row.status == "submitted":
-                    pending_amount += Decimal(str(payment_row.amount))
+            settlement = settlement_by_order.get(order.id)
+            verified_gross = Decimal(str(settlement.verified_gross)) if settlement else Decimal("0.00")
+            verified_refunded = Decimal(str(settlement.verified_refunded)) if settlement else Decimal("0.00")
+            verified_refund_overrun = Decimal(str(settlement.refund_overrun)) if settlement else Decimal("0.00")
+            verified_net = Decimal(str(settlement.verified_net)) if settlement else Decimal("0.00")
+            pending_amount = Decimal(str(settlement.pending_amount)) if settlement else Decimal("0.00")
             invoice_total = Decimal(str(invoice.total_amount)) if invoice else None
             outstanding = max(Decimal("0.00"), invoice_total - verified_net) if invoice_total is not None else ""
             overpayment = max(Decimal("0.00"), verified_net - invoice_total) if invoice_total is not None else ""
