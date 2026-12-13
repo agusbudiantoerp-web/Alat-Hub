@@ -254,11 +254,19 @@ with engine.connect() as connection:
     if not {"ck_rfq_site_visit_status", "ck_rfq_site_visit_distinct_companies"}.issubset(site_visit_checks):
         raise SystemExit("Missing RFQ site visit integrity constraints.")
 
+    reconcile_index_definition = connection.execute(text("""
+        SELECT indexdef FROM pg_indexes
+        WHERE schemaname = current_schema()
+          AND indexname = 'ix_payment_record_midtrans_reconcile_queue'
+    """)).scalar_one_or_none()
+    if not reconcile_index_definition or "verified" not in reconcile_index_definition:
+        raise SystemExit("Midtrans reconciliation index does not include verified receipts.")
+
     revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    if revision != "0035_payment_transfer_proof_link":
+    if revision != "0036_midtrans_verified_reversal_monitoring":
         raise SystemExit(f"Unexpected Alembic revision: {revision!r}")
 
 print("PostgreSQL migration schema check: PASS")
 print(f"Alembic revision: {revision}")
 print(f"Verified tables: {', '.join(sorted(required_tables - {'alembic_version'}))}")
-print("Verified company-member, rental contract/handover, pricing periods and confirmed-rate integrity, Midtrans payment/webhook with payment-specific transfer-proof linkage, transactional email outbox, single-use password recovery tokens and session versioning, positive payment/refund amount constraints, spare-part reservations, stock-adjustment ledger, dispute discussion, private delivery and rental evidence, and unique paid commission receipt references, plus required indexes, including the single-submitted-attempt-per-order payment guard.")
+print("Verified company-member, rental contract/handover, pricing periods and confirmed-rate integrity, Midtrans payment/webhook, recent verified-receipt reversal monitoring, and payment-specific transfer-proof linkage, transactional email outbox, single-use password recovery tokens and session versioning, positive payment/refund amount constraints, spare-part reservations, stock-adjustment ledger, dispute discussion, private delivery and rental evidence, and unique paid commission receipt references, plus required indexes, including the single-submitted-attempt-per-order payment guard.")
