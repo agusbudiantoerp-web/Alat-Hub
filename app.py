@@ -5250,15 +5250,16 @@ def create_app(test_config=None):
         payment.provider_checked_at = utcnow()
         if canonical_amount != Decimal(str(payment.amount)):
             abort(409, description="Nominal provider tidak sama dengan proforma invoice AlatHub.")
-        if PaymentGatewayEvent.query.filter_by(event_key=event_key).first():
-            # This helper is also called repeatedly by the scheduled CLI worker.
-            # Commit the read-only duplicate check to release the order/payment
-            # row locks before the worker performs its next provider network call.
-            db.session.commit()
-            return {"ok": True, "duplicate": True, "paid": payment.status == "verified"}
         provider_transaction_status = str(canonical.get("transaction_status") or "unknown").lower()
         paid = payment_gateway.provider_status_is_paid(canonical)
         terminal_failure = provider_transaction_status in {"expire", "cancel", "deny", "failure"}
+        # Midtrans documents a settlement -> deny reversal and capture -> cancel
+        # transition. A canonical deny/cancel after a previously verified receipt
+        # is therefore not a stale notification: the funds are no longer received.
+        provider_reversal_after_paid = (
+            provider_transaction_status in {"deny", "cancel"}
+            and payment.status == "verified"
+        )
         # A rejected attempt can settle after a newer attempt has already been
         # verified. Preserve both provider-confirmed receipts, but route the
         # second receipt to admin reconciliation instead of silently presenting
@@ -5271,12 +5272,32 @@ def create_app(test_config=None):
         duplicate_paid_receipt = paid and other_verified_payment is not None
         result = ("duplicate_paid_receipt" if duplicate_paid_receipt
             else ("paid_after_cancelled_order" if paid and order.status == "cancelled"
-            else ("paid" if paid else ("terminal_failure" if terminal_failure else "not_paid"))))
-        event = PaymentGatewayEvent(event_key=event_key, payment_id=payment.id,
-            provider_order_id=provider_order_id,
-            provider_status=provider_transaction_status[:40],
-            processing_result=result)
-        db.session.add(event)
+            else ("paid" if paid else ("provider_reversal_after_paid" if provider_reversal_after_paid
+            else ("terminal_failure" if terminal_failure else "not_paid")))))
+        existing_event = PaymentGatewayEvent.query.filter_by(event_key=event_key).first()
+        needs_state_transition = (
+            (paid and payment.status != "verified")
+            or provider_reversal_after_paid
+            or (terminal_failure and payment.status == "submitted")
+        )
+        if existing_event is not None and not needs_state_transition:
+            # Repeated identical snapshots are idempotent unless the same provider
+            # state must be re-applied after an intervening state transition
+            # (e.g. settlement -> deny -> settlement -> deny).
+            db.session.commit()
+            return {"ok": True, "duplicate": True, "paid": payment.status == "verified"}
+        if existing_event is None:
+            event = PaymentGatewayEvent(event_key=event_key, payment_id=payment.id,
+                provider_order_id=provider_order_id,
+                provider_status=provider_transaction_status[:40],
+                processing_result=result)
+            db.session.add(event)
+        else:
+            # Keep the provider snapshot key unique while recording that its
+            # canonical state became actionable again after a later transition.
+            event = existing_event
+            event.processing_result = result
+            event.processed_at = utcnow()
         if paid and payment.status != "verified":
             payment.status = "verified"
             payment.paid_at = utcnow()
@@ -5344,6 +5365,26 @@ def create_app(test_config=None):
                     f"Pembayaran diterima · AlatHub #{order.id}",
                     f"Pembayaran order #{order.id} telah dikonfirmasi oleh Midtrans.",
                     url_for("order_detail", order_id=order.id))
+        elif provider_reversal_after_paid:
+            payment.status = "rejected"
+            payment.reviewed_at = utcnow()
+            payment.admin_note = (
+                f"PERINGATAN REVERSAL: Midtrans mengubah status transaksi yang sebelumnya terverifikasi menjadi "
+                f"{provider_transaction_status}. paid_at historis dipertahankan untuk audit. Order tidak diubah "
+                f"otomatis; admin wajib segera memeriksa dana, refund, dan status pemenuhan order."
+            )
+            event.processing_result = "provider_reversal_after_paid"
+            db.session.add(AuditLog(actor_user_id=None,
+                event="MIDTRANS_PAYMENT_REVERSED_AFTER_PAID", object_type="order",
+                object_id=order.id,
+                details=f"Midtrans mengonfirmasi reversal pembayaran #{payment.id} (status {provider_transaction_status}) setelah sebelumnya terverifikasi; order status={order.status}. Admin wajib meninjau dana dan pemenuhan."))
+            notify_admins("Reversal pembayaran Midtrans setelah terkonfirmasi",
+                f"Midtrans mengubah pembayaran #{payment.id} pada order #{order.id} dari terverifikasi menjadi {provider_transaction_status}. Periksa segera status dana, refund, dan pemenuhan order (status saat ini: {order.status}).",
+                url_for("admin_payments", status="all"))
+            enqueue_admin_email(f"midtrans-reversal-after-paid:{payment.id}:{provider_transaction_status}",
+                f"URGENT: reversal pembayaran · AlatHub #{order.id}",
+                f"Midtrans mengonfirmasi status {provider_transaction_status} untuk pembayaran #{payment.id} pada order #{order.id}, setelah pembayaran sebelumnya terverifikasi. Status order tidak diubah otomatis (saat ini: {order.status}); admin wajib segera memeriksa dana, refund, dan pemenuhan.",
+                url_for("admin_payments", status="all"))
         elif terminal_failure and payment.status == "submitted":
             payment.status = "rejected"
             payment.reviewed_at = utcnow()
