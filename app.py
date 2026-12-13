@@ -4781,7 +4781,7 @@ def create_app(test_config=None):
         {% if payment_page > 1 %}<a class="btn secondary" href="{{ url_for('order_detail', order_id=order.id, payment_page=payment_page - 1) }}">Pembayaran lebih lama</a>{% endif %}
         {% if payment_page < total_payment_pages %}<a class="btn" href="{{ url_for('order_detail', order_id=order.id, payment_page=payment_page + 1) }}">Pembayaran lebih baru</a>{% endif %}
         </nav>{% endif %}{% endif %}
-        {% if inventory_reservations %}<h2>Reservasi stok spare part</h2>
+        {% if current_user.company_role != 'finance' and inventory_reservations %}<h2>Reservasi stok spare part</h2>
         {% for reservation in inventory_reservations %}<article class="item"><b>{{ reservation.listing.title if reservation.listing else 'Listing #' ~ reservation.listing_id }}</b> · {{ reservation.quantity }} unit · {{ reservation.status }}{% if reservation.status == 'reserved' and reservation.expires_at %} · Batas pembayaran {{ reservation.expires_at }}{% endif %}</article>{% endfor %}
         <p class="muted">Stok dikurangi saat penawaran diterima menjadi order, dikembalikan jika order dibatalkan atau belum dibayar dalam 24 jam, dan difinalisasi saat order selesai. Reservasi tidak kedaluwarsa selama pembayaran sudah diajukan dan menunggu verifikasi.</p>{% endif %}
         {% if refunds %}<h2>Riwayat refund tercatat</h2>
@@ -4822,12 +4822,13 @@ def create_app(test_config=None):
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>Kirim pesan kepada mitra transaksi (kontak eksternal dan tautan dibatasi)</label>
         <textarea name="body" maxlength="2000" required></textarea><button>Kirim pesan melalui AlatHub</button></form>{% endif %}
-        <h2>Riwayat aktivitas order</h2>{% for event in timeline %}<article class="item"><b>{{ event.event }}</b><p>{{ event.details or 'Aktivitas tercatat di AlatHub.' }}</p><small>{{ event.created_at }}</small></article>{% else %}<p>Belum ada aktivitas.</p>{% endfor %}
+        {% if current_user.company_role != 'finance' %}<h2>Riwayat aktivitas order</h2>{% for event in timeline %}<article class="item"><b>{{ event.event }}</b><p>{{ event.details or 'Aktivitas tercatat di AlatHub.' }}</p><small>{{ event.created_at }}</small></article>{% else %}<p>Belum ada aktivitas.</p>{% endfor %}
         <p>{{ total_timeline }} aktivitas · Halaman {{ timeline_page }} dari {{ total_timeline_pages }}.</p>
         {% if total_timeline_pages > 1 %}<nav aria-label="Navigasi aktivitas order">
         {% if timeline_page > 1 %}<a class="btn secondary" href="{{ url_for('order_detail', order_id=order.id, timeline_page=timeline_page - 1) }}">Aktivitas lebih lama</a>{% endif %}
         {% if timeline_page < total_timeline_pages %}<a class="btn" href="{{ url_for('order_detail', order_id=order.id, timeline_page=timeline_page + 1) }}">Aktivitas lebih baru</a>{% endif %}
         </nav>{% endif %}
+        {% endif %}
         <h2>Dokumen order (akses terbatas)</h2>
         {% for doc in documents %}<article class="item"><b>{{ doc.original_name }}</b> · {{ doc.document_type }} · {{ doc.size_bytes }} byte
         <a href="/orders/{{ order.id }}/documents/{{ doc.id }}">Lihat / unduh</a> · {{ doc.created_at }}</article>{% else %}<p>Belum ada dokumen order.</p>{% endfor %}
@@ -4840,7 +4841,7 @@ def create_app(test_config=None):
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Unggah bukti PDF/JPG/PNG (maksimal 8 MB)</label>
         <input type="file" name="document" accept=".pdf,.jpg,.jpeg,.png" required><label>Keterangan</label><input name="document_type" maxlength="40" placeholder="Invoice, surat jalan, foto serah terima" required>
         <button>Unggah dokumen privat</button></form>{% endif %}
-        <h2>Update pelaksanaan / serah terima</h2>
+        {% if current_user.company_role != 'finance' %}<h2>Update pelaksanaan / serah terima</h2>
         {% for update in updates %}<article class="item"><b>{{ update.milestone }}</b><p>{{ update.description }}</p><small>{{ update.created_at }}</small></article>{% else %}<p>Belum ada update pelaksanaan.</p>{% endfor %}
         <p>{{ total_updates }} update · Halaman {{ update_page }} dari {{ total_update_pages }}.</p>
         {% if total_update_pages > 1 %}<nav aria-label="Navigasi update order">
@@ -4854,6 +4855,7 @@ def create_app(test_config=None):
         <option value="mobilization">Mobilisasi alat / armada</option><option value="dispatched">Barang / alat dikirim</option><option value="arrived">Tiba di lokasi proyek</option><option value="work_started">Pekerjaan dimulai</option><option value="handover">Pengajuan serah terima</option>
         {% else %}<option value="received">Buyer mengonfirmasi penerimaan</option><option value="acceptance">Buyer mengonfirmasi hasil / serah terima</option>{% endif %}
         </select><label>Catatan pelaksanaan (tanpa nomor kontak atau tautan)</label><textarea name="description" maxlength="2000" required></textarea><button>Catat update di AlatHub</button></form>{% endif %}
+        {% endif %}
         {% if current_user.role != 'admin' %}<a class="btn" href="/orders/{{ order.id }}/dispute">Ajukan kendala / sengketa</a>{% endif %}
         {% if order.status in ['created','supplier_confirmed','in_progress'] %}
         <form method="post" action="/orders/{{ order.id }}/status"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
