@@ -6787,6 +6787,53 @@ def test_midtrans_webhook_reconciles_settlement_and_is_idempotent(client, app, m
         assert ignored.payment_id == payment_id
         assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 3
 
+    # Midtrans documents a genuine reversal transition from settlement to deny.
+    # Unlike an impossible/stale expire snapshot, canonical deny after a verified
+    # receipt must remove it from retained funds and trigger an urgent admin alert.
+    canonical.update({"status_code": "200", "transaction_status": "deny"})
+    denied_notification = signed_notification("202", "deny")
+    reversed_payment = client.post("/payments/midtrans/notification", json=denied_notification)
+    assert reversed_payment.status_code == 200
+    assert reversed_payment.json["paid"] is False
+    with app.app_context():
+        reversed_row = db.session.get(PaymentRecord, payment_id)
+        assert reversed_row.status == "rejected"
+        assert reversed_row.paid_at is not None  # retain historical confirmation timestamp
+        assert "PERINGATAN REVERSAL" in reversed_row.admin_note
+        reversal_event = PaymentGatewayEvent.query.filter_by(
+            payment_id=payment_id, provider_status="deny"
+        ).one()
+        assert reversal_event.processing_result == "provider_reversal_after_paid"
+        assert AuditLog.query.filter_by(
+            event="MIDTRANS_PAYMENT_REVERSED_AFTER_PAID", object_id=order_id
+        ).count() == 1
+        assert Notification.query.filter_by(
+            title="Reversal pembayaran Midtrans setelah terkonfirmasi"
+        ).count() == 1
+        assert EmailOutbox.query.filter(
+            EmailOutbox.subject.like("%reversal pembayaran%")
+        ).count() == 1
+
+    # Re-settlement followed by the same canonical deny must re-apply the
+    # reversal even though that provider status was seen earlier (status cycles
+    # can revisit a previously observed value).
+    canonical.update({"status_code": "200", "transaction_status": "settlement"})
+    resettled = client.post(
+        "/payments/midtrans/notification",
+        json=signed_notification("200", "settlement"),
+    )
+    assert resettled.status_code == 200
+    assert resettled.json["paid"] is True
+    repeated_reversal = client.post(
+        "/payments/midtrans/notification", json=denied_notification
+    )
+    assert repeated_reversal.status_code == 200
+    assert repeated_reversal.json["paid"] is False
+    with app.app_context():
+        assert db.session.get(PaymentRecord, payment_id).status == "rejected"
+        assert AuditLog.query.filter_by(
+            event="MIDTRANS_PAYMENT_REVERSED_AFTER_PAID", object_id=order_id
+        ).count() == 2
 
 
 def test_late_midtrans_settlement_after_another_verified_receipt_alerts_admin(client, app, monkeypatch):
