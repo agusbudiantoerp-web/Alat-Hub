@@ -68,8 +68,11 @@ while true; do
       echo "[mail-worker] cycle healthy; heartbeat updated"
     else
       echo "[mail-worker] ERROR unable to update heartbeat" >&2
+      cycle_ok=0
     fi
-  else
+  fi
+
+  if [ "${cycle_ok}" -ne 1 ]; then
     echo "[mail-worker] cycle failed; heartbeat deliberately not refreshed" >&2
   fi
 
