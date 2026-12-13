@@ -6834,7 +6834,7 @@ def test_midtrans_webhook_reconciles_settlement_and_is_idempotent(client, app, m
         assert AuditLog.query.filter_by(
             event="MIDTRANS_PAYMENT_REVERSED_AFTER_PAID", object_id=order_id
         ).count() == 2
-        assert EmailOutbox.subject.like("%reversal pembayaran%").count() == 2
+        assert EmailOutbox.query.filter(EmailOutbox.subject.like("%reversal pembayaran%")).count() == 2
 
 
 def test_late_midtrans_settlement_after_another_verified_receipt_alerts_admin(client, app, monkeypatch):
