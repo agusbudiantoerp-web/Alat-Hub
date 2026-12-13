@@ -79,6 +79,18 @@ with engine.connect() as connection:
     if missing_columns:
         raise SystemExit(f"Missing migrated user columns: {missing_columns}")
 
+    payment_record_columns = {column["name"] for column in inspector.get_columns("payment_record")}
+    missing_payment_columns = sorted(required_payment_columns - payment_record_columns)
+    if missing_payment_columns:
+        raise SystemExit(f"Missing migrated payment columns: {missing_payment_columns}")
+    payment_foreign_keys = inspector.get_foreign_keys("payment_record")
+    if not any(
+        item.get("referred_table") == "order_document"
+        and item.get("constrained_columns") == ["proof_document_id"]
+        for item in payment_foreign_keys
+    ):
+        raise SystemExit("Missing payment-to-transfer-proof foreign key.")
+
     payment_record_checks = {item["name"] for item in inspector.get_check_constraints("payment_record")}
     if "ck_payment_record_amount_positive" not in payment_record_checks:
         raise SystemExit("Missing positive payment amount constraint.")
