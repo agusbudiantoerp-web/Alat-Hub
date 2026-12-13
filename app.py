@@ -75,6 +75,8 @@ def sanitize_listing_image(raw: bytes, content_type: str) -> bytes:
                 sanitized = output.getvalue()
                 if not sanitized:
                     raise ValueError("Foto tidak dapat diproses.")
+                if len(sanitized) > 5 * 1024 * 1024:
+                    raise ValueError("Hasil pemrosesan foto melebihi batas 5 MB.")
                 return sanitized
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError,
             Image.DecompressionBombWarning) as exc:
