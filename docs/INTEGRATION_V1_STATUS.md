@@ -816,3 +816,10 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Invitation redemption now locks and refreshes the inviter account after locking the company and invitation rows. This serializes acceptance against concurrent platform/account suspension and company-member access revocation, preventing a stale inviter eligibility read from authorizing a new member.
 - Extended the regression test to submit both GET and POST redemption attempts after the inviter account or company membership is disabled; neither path may create the invited account.
 - Source-level change only. The current GitHub Actions runner initialization failure still prevents claiming pytest or PostgreSQL lock tests as executed.
+
+
+### Session revocation across account and membership status changes — 13 December 2026
+- Account suspension/restoration and company membership deactivation/reactivation now increment the user's `auth_version`. Company-wide suspension increments it for every member as well.
+- This closes a session-resurrection gap: a browser session left idle during suspension/offboarding could otherwise become usable again if access was restored before that browser made another request.
+- Regression tests now keep sessions idle across the full suspend/reactivate cycle and assert that reactivation does not restore the old session; a fresh login is required.
+- Source changes and tests are committed to the integration branch. GitHub Actions has not yet executed test steps, so runtime validation remains pending.
