@@ -2432,6 +2432,13 @@ def test_buyer_payment_submission_and_admin_manual_review(client, app):
         "document": (BytesIO(b"%PDF-1.7\\ntransfer receipt"), "bukti-transfer.pdf"),
     }, content_type="multipart/form-data")
     assert proof.status_code == 302
+    # A later replacement proof must be attached to this payment attempt,
+    # rather than whichever file happens to be newest when an admin reviews it.
+    newer_proof = client.post(f"/orders/{order_id}/documents", data={
+        "document_type": "Bukti transfer",
+        "document": (BytesIO(b"%PDF-1.7\\nreplacement transfer receipt"), "bukti-transfer-terbaru.pdf"),
+    }, content_type="multipart/form-data")
+    assert newer_proof.status_code == 302
 
     with app.app_context():
         buyer_company = Company.query.filter_by(name="PT Payment Buyer").one()
@@ -2465,6 +2472,10 @@ def test_buyer_payment_submission_and_admin_manual_review(client, app):
         payment = PaymentRecord.query.filter_by(order_id=order_id).one()
         assert payment.status == "submitted"
         payment_id = payment.id
+        linked_proof = db.session.get(OrderDocument, payment.proof_document_id)
+        assert linked_proof is not None
+        assert linked_proof.original_name == "bukti-transfer-terbaru.pdf"
+        linked_proof_id = linked_proof.id
         duplicate = PaymentRecord(
             order_id=order_id,
             submitted_by_user_id=payment.submitted_by_user_id,
@@ -2496,6 +2507,7 @@ def test_buyer_payment_submission_and_admin_manual_review(client, app):
     assert review_queue.status_code == 200
     assert b"Buka bukti transfer privat" in review_queue.data
     assert b"Menunggu pemeriksaan" in review_queue.data
+    assert f"/orders/{order_id}/documents/{linked_proof_id}".encode() in review_queue.data
     assert b"1 pembayaran sesuai filter" in review_queue.data
     assert admin_client.get("/admin/payments?status=invalid").status_code == 400
     with app.app_context():
