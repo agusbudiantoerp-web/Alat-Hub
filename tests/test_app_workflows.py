@@ -7704,6 +7704,83 @@ def test_expiry_worker_does_not_release_part_stock_while_payment_is_pending(clie
 
 
 
+
+def test_expiry_worker_skips_active_payment_rows_before_batch_limit(client, app):
+    """Pending payments must not starve later unpaid reservations in bounded batches."""
+    register(client, "buyer", "parts-fair-queue-buyer@company.test", "PT Parts Fair Queue Buyer")
+    register(client, "supplier", "parts-fair-queue-supplier@company.test", "PT Parts Fair Queue Supplier")
+    with app.app_context():
+        buyer = User.query.filter_by(email="parts-fair-queue-buyer@company.test").one()
+        supplier = User.query.filter_by(email="parts-fair-queue-supplier@company.test").one()
+        buyer.company.verification_status = "verified"
+        supplier.company.verification_status = "verified"
+        listing = Listing(company_id=supplier.company_id, listing_type="part",
+            title="Fair Queue Hydraulic Filter", category="Spare Part",
+            description="Hydraulic filter", province="Kalimantan Timur", city="Balikpapan",
+            stock_qty=5, status="published")
+        db.session.add(listing)
+        db.session.flush()
+        quote_ids = []
+        for number in (1, 2):
+            rfq = RFQ(buyer_company_id=buyer.company_id,
+                title=f"Fair queue filter {number}", category="Spare Part",
+                description="Reservation expiry fairness", quantity=1, unit="pcs",
+                province="Kalimantan Timur", city="Balikpapan")
+            db.session.add(rfq)
+            db.session.flush()
+            line = RFQItem(rfq_id=rfq.id, position=1,
+                description=f"Filter {number}", quantity=1, unit="pcs")
+            db.session.add(line)
+            db.session.flush()
+            quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.company_id,
+                unit_price=90000, lead_time="Tersedia",
+                valid_until=date.today()+timedelta(days=7))
+            db.session.add(quote)
+            db.session.flush()
+            db.session.add(QuoteItem(quote_id=quote.id, rfq_item_id=line.id,
+                position=1, description=line.description, quantity=1, unit="pcs",
+                unit_price=90000, line_total=90000, listing_id=listing.id))
+            quote_ids.append(quote.id)
+        db.session.commit()
+        listing_id, buyer_id = listing.id, buyer.id
+
+    client.post("/login", data={
+        "email": "parts-fair-queue-buyer@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    for quote_id in quote_ids:
+        assert client.post(f"/buyer/quote/{quote_id}/accept").status_code == 302
+
+    with app.app_context():
+        orders = Order.query.order_by(Order.id.asc()).all()
+        assert len(orders) == 2
+        pending_order, unpaid_order = orders
+        db.session.add(PaymentRecord(order_id=pending_order.id,
+            submitted_by_user_id=buyer_id, amount=90000,
+            transaction_reference="PARTS-FAIR-QUEUE-PENDING", status="submitted"))
+        for order in orders:
+            reservation = OrderInventoryReservation.query.filter_by(order_id=order.id).one()
+            reservation.expires_at = app_module.utcnow() - timedelta(hours=1)
+        pending_order_id, unpaid_order_id = pending_order.id, unpaid_order.id
+        db.session.commit()
+
+    result = app.test_cli_runner().invoke(
+        args=["expire-part-stock-reservations", "--limit", "1"]
+    )
+    assert result.exit_code == 0, result.output
+    assert "Order kedaluwarsa: 1" in result.output
+    with app.app_context():
+        assert db.session.get(Order, pending_order_id).status == "created"
+        assert db.session.get(Order, unpaid_order_id).status == "cancelled"
+        assert db.session.get(Listing, listing_id).stock_qty == 4
+        assert OrderInventoryReservation.query.filter_by(
+            order_id=pending_order_id, status="reserved"
+        ).count() == 1
+        assert OrderInventoryReservation.query.filter_by(
+            order_id=unpaid_order_id, status="released"
+        ).count() == 1
+
+
 def test_supplier_spare_part_stock_adjustment_is_atomic_and_audited(client, app):
     register(client, "supplier", "inventory-adjust@company.test", "PT Inventory Adjust")
     with app.app_context():
