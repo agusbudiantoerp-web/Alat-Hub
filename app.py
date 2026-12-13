@@ -4975,6 +4975,27 @@ def create_app(test_config=None):
         if Order.query.filter_by(rfq_id=rfq.id).first():
             abort(409)
         quote_items = QuoteItem.query.filter_by(quote_id=quote.id).order_by(QuoteItem.id.asc()).all()
+        # Treat the RFQ line set and its commercial arithmetic as award-time
+        # invariants. A stale or malformed quote must not produce an invoice
+        # whose item rows differ from the buyer's original requirements.
+        rfq_items = list(rfq.items)
+        if rfq_items and quote_items:
+            expected_items = {item.id: item for item in rfq_items}
+            quoted_ids = {item.rfq_item_id for item in quote_items}
+            if quoted_ids != set(expected_items):
+                abort(409, description="Rincian penawaran tidak lagi cocok dengan seluruh item RFQ.")
+            for quote_item in quote_items:
+                rfq_item = expected_items[quote_item.rfq_item_id]
+                expected_total = (
+                    Decimal(str(quote_item.quantity)) * Decimal(str(quote_item.unit_price))
+                ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                if (Decimal(str(quote_item.quantity)) != Decimal(str(rfq_item.quantity))
+                    or quote_item.unit != rfq_item.unit
+                    or quote_item.description != rfq_item.description
+                    or Decimal(str(quote_item.line_total)) != expected_total):
+                    abort(409, description="Jumlah, uraian, satuan, atau total item penawaran tidak konsisten dengan RFQ.")
+        elif rfq_items and not quote_items:
+            abort(409, description="Penawaran belum memiliki rincian untuk seluruh item RFQ.")
         stock_requirements = {}
         for quote_item in quote_items:
             if quote_item.listing_id is None:
