@@ -823,3 +823,9 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - This closes a session-resurrection gap: a browser session left idle during suspension/offboarding could otherwise become usable again if access was restored before that browser made another request.
 - Regression tests now keep sessions idle across the full suspend/reactivate cycle and assert that reactivation does not restore the old session; a fresh login is required.
 - Source changes and tests are committed to the integration branch. GitHub Actions has not yet executed test steps, so runtime validation remains pending.
+
+### Integration head and validation checkpoint — 13 December 2026
+- Current integration head before this note: `752d96b4035454a237104535fcb83baea41fb40c` (`integration/alathub-v1`). It includes the account/company-membership session revocation hardening described above.
+- Retried failed jobs for exact-head GitHub Actions run `49053578181` (attempt 2). GitHub again returned failure for runner preflight and both Python 3.11/3.12 jobs with `steps: null`; job logs were not available. No checkout, migration, schema validation, compile, or pytest step can be confirmed as executed.
+- This is an Actions job-initialization/runner blocker, not evidence that application tests passed or failed. Do not interpret the workflow conclusion as a test-suite result.
+- PR #48 remains a draft against `main`; do not merge or deploy until the runner can execute the full migration/schema and SQLite/PostgreSQL test matrix, followed by staging E2E acceptance.
