@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKER = ROOT / "scripts" / "mail_worker.sh"
 
 
-def _start_worker(tmp_path, flask_exit, interval="30", *, smtp_configured=True):
+def _start_worker(tmp_path, flask_exit, interval="30", *, smtp_configured=True, heartbeat_path=None):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     flask = bin_dir / "flask"
@@ -21,7 +21,7 @@ def _start_worker(tmp_path, flask_exit, interval="30", *, smtp_configured=True):
     log = tmp_path / "worker.log"
     env = os.environ.copy()
     env["PATH"] = str(bin_dir) + os.pathsep + env.get("PATH", "")
-    env["WORKER_HEARTBEAT_FILE"] = str(heartbeat)
+    env["WORKER_HEARTBEAT_FILE"] = str(heartbeat_path or heartbeat)
     env["WORKER_INTERVAL_SECONDS"] = interval
     env.pop("SMTP_HOST", None)
     env.pop("SMTP_FROM", None)
@@ -35,28 +35,6 @@ def _start_worker(tmp_path, flask_exit, interval="30", *, smtp_configured=True):
         stdout=output, stderr=subprocess.STDOUT,
     )
     return process, heartbeat, log, output
-
-
-def _start_worker_with_heartbeat_path(tmp_path, flask_exit, heartbeat_path):
-    bin_dir = tmp_path / "heartbeat-bin"
-    bin_dir.mkdir()
-    flask = bin_dir / "flask"
-    flask.write_text(f"#!/bin/sh\\nexit {flask_exit}\\n")
-    flask.chmod(0o755)
-    log = tmp_path / "heartbeat-worker.log"
-    env = os.environ.copy()
-    env["PATH"] = str(bin_dir) + os.pathsep + env.get("PATH", "")
-    env["WORKER_HEARTBEAT_FILE"] = str(heartbeat_path)
-    env["WORKER_INTERVAL_SECONDS"] = "30"
-    env["SMTP_HOST"] = "smtp.alathub.test"
-    env["SMTP_FROM"] = "noreply@alathub.test"
-    env.pop("MIDTRANS_SERVER_KEY", None)
-    output = log.open("w")
-    process = subprocess.Popen(
-        ["sh", str(WORKER)], cwd=ROOT, env=env,
-        stdout=output, stderr=subprocess.STDOUT,
-    )
-    return process, heartbeat_path, log, output
 
 
 def _start_reconcile_worker(tmp_path, reconcile_exit=0, *, smtp_configured=True):
@@ -145,16 +123,9 @@ def test_worker_updates_heartbeat_after_successful_cycle(tmp_path):
 
 
 def test_worker_does_not_report_healthy_when_heartbeat_cannot_be_published(tmp_path):
-    process, heartbeat, log, output = _start_worker(tmp_path, 0)
-    # Point the heartbeat into a directory that does not exist so the atomic
-    # temporary-file write and rename both fail without touching real files.
-    process_env_heartbeat = tmp_path / "missing" / "heartbeat"
-    process.terminate()
-    process.wait(timeout=5)
-    output.close()
-
-    process, heartbeat, log, output = _start_worker_with_heartbeat_path(
-        tmp_path, 0, process_env_heartbeat
+    heartbeat = tmp_path / "missing" / "heartbeat"
+    process, _, log, output = _start_worker(
+        tmp_path, 0, heartbeat_path=heartbeat
     )
     try:
         deadline = time.monotonic() + 5
