@@ -747,6 +747,67 @@ def test_accepting_quote_creates_single_order(client, app):
         assert invoice.total_amount == invoice.subtotal + invoice.tax_amount + invoice.delivery_charge
 
 
+def test_quote_award_rejects_quote_item_linked_to_another_rfq(client, app):
+    register(client, "buyer", "cross-rfq-award-buyer@company.test",
+        "PT Cross RFQ Award Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="cross-rfq-award-buyer@company.test").one()
+        buyer.company.verification_status = "verified"
+        supplier_company = Company(
+            name="PT Cross RFQ Award Supplier", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified",
+        )
+        rfq = RFQ(
+            buyer_company_id=buyer.company_id, title="RFQ buyer item asli",
+            category="Spare Part", description="Satu item yang wajib dipenuhi",
+            quantity=2, unit="pcs", province="DKI Jakarta", city="Jakarta",
+        )
+        other_rfq = RFQ(
+            buyer_company_id=buyer.company_id, title="RFQ item lain",
+            category="Spare Part", description="Item dari RFQ berbeda",
+            quantity=2, unit="pcs", province="DKI Jakarta", city="Jakarta",
+        )
+        db.session.add_all([supplier_company, rfq, other_rfq])
+        db.session.flush()
+        required_item = RFQItem(
+            rfq_id=rfq.id, position=1, description="Filter asli",
+            quantity=2, unit="pcs",
+        )
+        foreign_item = RFQItem(
+            rfq_id=other_rfq.id, position=1, description="Filter asing",
+            quantity=2, unit="pcs",
+        )
+        listing = Listing(
+            company_id=supplier_company.id, listing_type="part",
+            title="Filter spare part", category="Spare Part",
+            description="Listing supplier", province="DKI Jakarta",
+            city="Jakarta", stock_qty=10, status="published",
+        )
+        db.session.add_all([required_item, foreign_item, listing])
+        db.session.flush()
+        quote = Quote(
+            rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=200000, lead_time="3 hari",
+            valid_until=date.today() + timedelta(days=7),
+        )
+        db.session.add(quote)
+        db.session.flush()
+        db.session.add(QuoteItem(
+            quote_id=quote.id, rfq_item_id=foreign_item.id, position=1,
+            description="Filter asing", quantity=2, unit="pcs",
+            unit_price=100000, line_total=200000,
+        ))
+        db.session.commit()
+        quote_id, rfq_id = quote.id, rfq.id
+
+    response = client.post(f"/buyer/quote/{quote_id}/accept")
+    assert response.status_code == 409
+    with app.app_context():
+        assert Order.query.filter_by(rfq_id=rfq_id).count() == 0
+        assert db.session.get(RFQ, rfq_id).status == "open"
+        assert db.session.get(Quote, quote_id).status == "submitted"
+
+
 def test_suspended_buyer_company_cannot_award_existing_quote(client, app):
     register(client, "buyer", "suspended-award-buyer@company.test", "PT Suspended Award Buyer")
     with app.app_context():
