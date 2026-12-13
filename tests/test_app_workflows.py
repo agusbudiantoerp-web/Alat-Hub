@@ -7,6 +7,7 @@ from decimal import Decimal
 import os
 
 import pytest
+from PIL import Image
 import app as app_module
 
 from app import AuditLog, CommissionLedger, Company, CompanyInvitation, CompanyServiceArea, DeliveryEvidence, Dispute, DisputeMessage, GoodsReceipt, Listing, ListingPhoto, Notification, Order, OrderDelivery, OrderDeliveryEvent, OrderDocument, OrderInvoice, OrderInventoryReservation, OrderItem, OrderMessage, OrderUpdate, EmailOutbox, PasswordResetToken, InventoryAdjustment, PaymentGatewayEvent, PaymentRecord, PaymentRefund, PlatformSetting, Quote, QuoteItem, RentalBooking, RentalEvidence, RFQ, RFQItem, RFQInvitation, User, WarrantyClaim, WarrantyClaimEvent, create_app, db
@@ -12573,3 +12574,40 @@ def test_finance_member_cannot_read_order_conversation_but_can_review_financial_
     assert denied.status_code == 403
     with app.app_context():
         assert OrderMessage.query.filter_by(order_id=order_id).count() == 1
+
+def test_listing_photo_upload_strips_exif_metadata_before_publication(client, app, monkeypatch):
+    register(client, "supplier", "listing-photo-exif@company.test", "PT Listing Photo EXIF")
+    with app.app_context():
+        supplier = User.query.filter_by(email="listing-photo-exif@company.test").one()
+        supplier.company.verification_status = "verified"
+        listing = Listing(company_id=supplier.company_id, listing_type="part",
+            title="EXIF sanitization listing", category="Spare Part",
+            description="Public photo must not expose camera metadata.",
+            province="DKI Jakarta", city="Jakarta", stock_qty=1, status="paused")
+        db.session.add(listing)
+        db.session.commit()
+        listing_id = listing.id
+
+    original = Image.new("RGB", (16, 12), (40, 80, 120))
+    exif = Image.Exif()
+    exif[0x010F] = "Private Camera Manufacturer"
+    exif[0x010E] = "Private location metadata"
+    exif[0x0112] = 6  # Rotate pixels and remove the orientation tag on publication.
+    source = BytesIO()
+    original.save(source, format="JPEG", exif=exif)
+    stored = {}
+    monkeypatch.setattr(app_module, "scan_upload", lambda raw, config: None)
+    monkeypatch.setattr(app_module, "save_private_file",
+        lambda name, raw, config: stored.__setitem__(name, raw))
+
+    response = client.post(f"/supplier/listing/{listing_id}/photos", data={
+        "photos": (BytesIO(source.getvalue()), "excavator.jpg"),
+    }, content_type="multipart/form-data")
+    assert response.status_code == 302
+    assert len(stored) == 1
+    sanitized = Image.open(BytesIO(next(iter(stored.values()))))
+    assert sanitized.format == "JPEG"
+    assert sanitized.size == (12, 16)
+    assert not sanitized.getexif()
+    assert b"Private Camera Manufacturer" not in next(iter(stored.values()))
+
