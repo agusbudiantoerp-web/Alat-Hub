@@ -2557,7 +2557,12 @@ def create_app(test_config=None):
                 invitation.status = "expired"
                 db.session.commit()
             abort(404)
-        inviter = db.session.get(User, invitation.invited_by_user_id)
+        # Lock the inviter after Company -> Invitation. Member-access changes
+        # must serialize with invitation redemption so a concurrently revoked
+        # inviter cannot authorize a new account from a stale eligibility read.
+        inviter = User.query.filter_by(
+            id=invitation.invited_by_user_id
+        ).with_for_update().populate_existing().first()
         if (
             company is None
             or company.verification_status in ("suspended", "rejected")
