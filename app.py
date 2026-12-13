@@ -5804,8 +5804,8 @@ def create_app(test_config=None):
         order_id = payment.order_id
         # Release the read transaction/connection before the provider network call.
         db.session.rollback()
-        if payment_method != "midtrans_snap" or payment_status not in ("submitted", "rejected") or not provider_order_id:
-            abort(409, description="Hanya payment attempt Midtrans berstatus submitted atau rejected yang dapat direkonsiliasi.")
+        if payment_method != "midtrans_snap" or payment_status not in ("submitted", "rejected", "verified") or not provider_order_id:
+            abort(409, description="Hanya payment attempt Midtrans berstatus submitted, rejected, atau verified yang dapat direkonsiliasi.")
         try:
             canonical = payment_gateway.fetch_midtrans_status(provider_order_id, config=app.config)
         except payment_gateway.PaymentGatewayError as exc:
@@ -5832,8 +5832,19 @@ def create_app(test_config=None):
         rows = db.session.query(
             PaymentRecord.id, PaymentRecord.order_id, PaymentRecord.provider_order_id
         ).filter(
-            PaymentRecord.method == "midtrans_snap", PaymentRecord.status.in_(("submitted", "rejected")),
+            PaymentRecord.method == "midtrans_snap",
+            PaymentRecord.status.in_(("submitted", "rejected", "verified")),
             PaymentRecord.provider_order_id.isnot(None), PaymentRecord.created_at <= cutoff,
+            # Continue monitoring recent verified receipts for provider-side reversals
+            # even when the original webhook was lost. Bound the polling window to
+            # avoid re-querying the entire historical payment ledger forever.
+            or_(
+                PaymentRecord.status.in_(("submitted", "rejected")),
+                and_(
+                    PaymentRecord.status == "verified",
+                    PaymentRecord.paid_at >= utcnow() - timedelta(days=30),
+                ),
+            ),
         ).order_by(
             # Unchecked attempts go first. Every provider inquiry stamps the row,
             # preventing a still-pending attempt from starving other attempts.
@@ -6064,7 +6075,7 @@ def create_app(test_config=None):
         <p class="muted">Bukti transfer manual tidak berlaku untuk Midtrans. Cocokkan status transaksi melalui API provider dan rekonsiliasi Midtrans.</p>
         {% endif %}
         <small>{{ p.created_at }}</small>
-        {% if p.status in ('submitted', 'rejected') and p.method == 'midtrans_snap' %}<form method="post" action="/admin/payments/{{ p.id }}/midtrans/reconcile" class="item"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Periksa ulang status dari Midtrans</button></form>{% endif %}
+        {% if p.status in ('submitted', 'rejected', 'verified') and p.method == 'midtrans_snap' %}<form method="post" action="/admin/payments/{{ p.id }}/midtrans/reconcile" class="item"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Periksa ulang status dari Midtrans</button></form>{% endif %}
         {% if p.status == 'submitted' %}<form method="post" action="/admin/payments/{{ p.id }}/review">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input name="admin_note" maxlength="500" placeholder="Catatan verifikasi wajib diisi" required>
