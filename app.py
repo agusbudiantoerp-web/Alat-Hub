@@ -621,8 +621,8 @@ class PaymentRecord(db.Model):
         db.Index(
             "ix_payment_record_midtrans_reconcile_queue",
             "method", "status", "provider_checked_at", "created_at",
-            sqlite_where=text("method = 'midtrans_snap' AND status IN ('submitted', 'rejected')"),
-            postgresql_where=text("method = 'midtrans_snap' AND status IN ('submitted', 'rejected')"),
+            sqlite_where=text("method = 'midtrans_snap' AND status IN ('submitted', 'rejected', 'verified')"),
+            postgresql_where=text("method = 'midtrans_snap' AND status IN ('submitted', 'rejected', 'verified')"),
         ),
     )
 
