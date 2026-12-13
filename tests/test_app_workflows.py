@@ -6835,6 +6835,10 @@ def test_midtrans_webhook_reconciles_settlement_and_is_idempotent(client, app, m
             event="MIDTRANS_PAYMENT_REVERSED_AFTER_PAID", object_id=order_id
         ).count() == 2
         assert EmailOutbox.query.filter(EmailOutbox.subject.like("%reversal pembayaran%")).count() == 2
+        reversal_event = PaymentGatewayEvent.query.filter_by(
+            payment_id=payment_id, processing_result="provider_reversal_after_paid"
+        ).one()
+        assert reversal_event.provider_status == "deny"
         # Each genuine settlement transition gets a fresh buyer/supplier
         # notification key; duplicate snapshots remain idempotent.
         assert EmailOutbox.query.filter(
@@ -6843,6 +6847,10 @@ def test_midtrans_webhook_reconciles_settlement_and_is_idempotent(client, app, m
         assert EmailOutbox.query.filter(
             EmailOutbox.idempotency_key.like(f"midtrans-paid:{payment_id}:supplier:%")
         ).count() == 2
+    reversal_queue = admin.get("/admin/payments?status=all")
+    assert reversal_queue.status_code == 200
+    assert b"REVERSAL PROVIDER MIDTRANS" in reversal_queue.data
+    assert b"jangan menganggap pembayaran masih diterima" in reversal_queue.data
 
 
 def test_late_midtrans_settlement_after_another_verified_receipt_alerts_admin(client, app, monkeypatch):
