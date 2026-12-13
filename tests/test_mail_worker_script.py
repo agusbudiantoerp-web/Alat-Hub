@@ -37,6 +37,28 @@ def _start_worker(tmp_path, flask_exit, interval="30", *, smtp_configured=True):
     return process, heartbeat, log, output
 
 
+def _start_worker_with_heartbeat_path(tmp_path, flask_exit, heartbeat_path):
+    bin_dir = tmp_path / "heartbeat-bin"
+    bin_dir.mkdir()
+    flask = bin_dir / "flask"
+    flask.write_text(f"#!/bin/sh\\nexit {flask_exit}\\n")
+    flask.chmod(0o755)
+    log = tmp_path / "heartbeat-worker.log"
+    env = os.environ.copy()
+    env["PATH"] = str(bin_dir) + os.pathsep + env.get("PATH", "")
+    env["WORKER_HEARTBEAT_FILE"] = str(heartbeat_path)
+    env["WORKER_INTERVAL_SECONDS"] = "30"
+    env["SMTP_HOST"] = "smtp.alathub.test"
+    env["SMTP_FROM"] = "noreply@alathub.test"
+    env.pop("MIDTRANS_SERVER_KEY", None)
+    output = log.open("w")
+    process = subprocess.Popen(
+        ["sh", str(WORKER)], cwd=ROOT, env=env,
+        stdout=output, stderr=subprocess.STDOUT,
+    )
+    return process, heartbeat_path, log, output
+
+
 def _start_reconcile_worker(tmp_path, reconcile_exit=0, *, smtp_configured=True):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
@@ -116,6 +138,36 @@ def test_worker_updates_heartbeat_after_successful_cycle(tmp_path):
     try:
         assert _wait_for(heartbeat), log.read_text()
         assert "cycle healthy; heartbeat updated" in log.read_text()
+    finally:
+        process.terminate()
+        process.wait(timeout=5)
+        output.close()
+
+
+def test_worker_does_not_report_healthy_when_heartbeat_cannot_be_published(tmp_path):
+    process, heartbeat, log, output = _start_worker(tmp_path, 0)
+    # Point the heartbeat into a directory that does not exist so the atomic
+    # temporary-file write and rename both fail without touching real files.
+    process_env_heartbeat = tmp_path / "missing" / "heartbeat"
+    process.terminate()
+    process.wait(timeout=5)
+    output.close()
+
+    process, heartbeat, log, output = _start_worker_with_heartbeat_path(
+        tmp_path, 0, process_env_heartbeat
+    )
+    try:
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            content = log.read_text()
+            if "cycle failed; heartbeat deliberately not refreshed" in content:
+                break
+            time.sleep(0.05)
+        content = log.read_text()
+        assert not heartbeat.exists()
+        assert "ERROR unable to update heartbeat" in content
+        assert "cycle failed; heartbeat deliberately not refreshed" in content
+        assert "cycle healthy; heartbeat updated" not in content
     finally:
         process.terminate()
         process.wait(timeout=5)
