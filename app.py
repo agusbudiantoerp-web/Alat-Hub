@@ -2520,12 +2520,16 @@ def create_app(test_config=None):
             if not member.company_member_active:
                 abort(409, description="Akses perusahaan anggota sudah nonaktif.")
             member.company_member_active = False
+            # Revoke every existing browser session, including sessions that
+            # remain idle until after a later reactivation.
+            member.auth_version += 1
             event = "COMPANY_MEMBER_ACCESS_DISABLED"
             details = f"Akses perusahaan untuk {member.email} dinonaktifkan."
         elif action == "reactivate":
             if member.company_member_active:
                 abort(409, description="Akses perusahaan anggota sudah aktif.")
             member.company_member_active = True
+            member.auth_version += 1
             event = "COMPANY_MEMBER_ACCESS_RESTORED"
             details = f"Akses perusahaan untuk {member.email} diaktifkan kembali."
         else:
@@ -7560,6 +7564,7 @@ def create_app(test_config=None):
         )
         for member in company.users:
             member.is_active = False
+            member.auth_version += 1
         db.session.add(AuditLog(actor_user_id=current_user.id, event="COMPANY_SUSPENDED",
             object_type="company", object_id=company.id, details=reason))
         db.session.commit()
@@ -7635,12 +7640,14 @@ def create_app(test_config=None):
             if not member.is_active:
                 abort(409, description="Akun sudah nonaktif.")
             member.is_active = False
+            member.auth_version += 1
             event = "USER_ACCOUNT_SUSPENDED"
             details = reason
         elif action == "restore":
             if member.is_active:
                 abort(409, description="Akun sudah aktif.")
             member.is_active = True
+            member.auth_version += 1
             event = "USER_ACCOUNT_RESTORED"
             details = "Akun diaktifkan kembali oleh administrator."
         else:
