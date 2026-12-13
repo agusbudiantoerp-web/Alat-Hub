@@ -594,6 +594,7 @@ class PaymentRecord(db.Model):
     method = db.Column(db.String(40), nullable=False, default="bank_transfer_manual")
     transaction_reference = db.Column(db.String(120), nullable=False)
     status = db.Column(db.String(24), nullable=False, default="submitted")
+    proof_document_id = db.Column(db.Integer, db.ForeignKey("order_document.id"))
     admin_note = db.Column(db.String(500), default="")
     reviewed_by_user_id = db.Column(db.Integer, db.ForeignKey("user.id"))
     reviewed_at = db.Column(db.DateTime(timezone=True))
@@ -5422,14 +5423,17 @@ def create_app(test_config=None):
             abort(409, description="Referensi transfer sudah digunakan atau order sudah memiliki pengajuan pembayaran aktif.")
         proof = OrderDocument.query.filter_by(
             order_id=order.id, uploaded_by_company_id=current_user.company_id
-        ).filter(func.lower(OrderDocument.document_type) == "bukti transfer").first()
+        ).filter(func.lower(OrderDocument.document_type) == "bukti transfer").order_by(
+            OrderDocument.created_at.desc(), OrderDocument.id.desc()
+        ).first()
         if proof is None:
             abort(400, description="Unggah dokumen dengan keterangan persis 'Bukti transfer' sebelum mengirim konfirmasi.")
         if PaymentRecord.query.filter(PaymentRecord.order_id == order.id,
                 PaymentRecord.status.in_(("submitted", "verified"))).first():
             abort(409, description="Pembayaran order sudah menunggu pemeriksaan atau telah diverifikasi.")
         payment = PaymentRecord(order_id=order.id, submitted_by_user_id=current_user.id,
-            amount=invoice.total_amount, transaction_reference=reference)
+            amount=invoice.total_amount, transaction_reference=reference,
+            proof_document_id=proof.id)
         try:
             db.session.add(payment)
             db.session.flush()
@@ -5837,8 +5841,25 @@ def create_app(test_config=None):
             PaymentRecord.created_at.desc(), PaymentRecord.id.desc()
         ).offset((page_number - 1) * page_size).limit(page_size).all()
         order_ids = [payment.order_id for payment in payments]
+        # New manual-payment attempts retain the exact proof uploaded at
+        # submission. Only legacy rows without a document link use the latest
+        # proof on the order as a backward-compatible review fallback.
         proof_documents = {}
-        if order_ids:
+        linked_document_ids = [payment.proof_document_id for payment in payments
+            if payment.method == "bank_transfer_manual" and payment.proof_document_id]
+        if linked_document_ids:
+            linked_proofs = OrderDocument.query.filter(
+                OrderDocument.id.in_(linked_document_ids)
+            ).all()
+            linked_by_id = {proof.id: proof for proof in linked_proofs}
+            proof_documents.update({
+                payment.id: linked_by_id[payment.proof_document_id]
+                for payment in payments
+                if payment.proof_document_id in linked_by_id
+            })
+        legacy_order_ids = {payment.order_id for payment in payments
+            if payment.method == "bank_transfer_manual" and not payment.proof_document_id}
+        if legacy_order_ids:
             ranked_proofs = db.session.query(
                 OrderDocument.id.label("document_id"),
                 func.row_number().over(
@@ -5846,13 +5867,16 @@ def create_app(test_config=None):
                     order_by=(OrderDocument.created_at.desc(), OrderDocument.id.desc()),
                 ).label("proof_rank"),
             ).filter(
-                OrderDocument.order_id.in_(order_ids),
+                OrderDocument.order_id.in_(legacy_order_ids),
                 func.lower(OrderDocument.document_type) == "bukti transfer",
             ).subquery()
             proof_rows = OrderDocument.query.join(
                 ranked_proofs, OrderDocument.id == ranked_proofs.c.document_id
             ).filter(ranked_proofs.c.proof_rank == 1).all()
-            proof_documents = {proof.order_id: proof for proof in proof_rows}
+            legacy_by_order = {proof.order_id: proof for proof in proof_rows}
+            for payment in payments:
+                if payment.method == "bank_transfer_manual" and not payment.proof_document_id:
+                    proof_documents[payment.id] = legacy_by_order.get(payment.order_id)
         refunds = {}
         refund_totals = {}
         if order_ids:
@@ -5974,7 +5998,7 @@ def create_app(test_config=None):
         {% endif %}
         <p>Refund tercatat: Rp {{ refund_balances[p.id].refunded }} · Sisa yang dapat direfund: Rp {{ refund_balances[p.id].remaining }}</p>
         {% if p.method == 'bank_transfer_manual' %}
-        {% if proof_documents.get(p.order_id) %}<p><a href="/orders/{{ p.order_id }}/documents/{{ proof_documents[p.order_id].id }}">Buka bukti transfer privat</a></p>{% else %}<p class="alert">Bukti transfer manual tidak ditemukan; jangan verifikasi pembayaran ini.</p>{% endif %}
+        {% if proof_documents.get(p.id) %}<p><a href="/orders/{{ p.order_id }}/documents/{{ proof_documents[p.id].id }}">Buka bukti transfer privat</a></p>{% else %}<p class="alert">Bukti transfer manual tidak ditemukan; jangan verifikasi pembayaran ini.</p>{% endif %}
         {% elif p.method == 'midtrans_snap' %}
         <p class="muted">Bukti transfer manual tidak berlaku untuk Midtrans. Cocokkan status transaksi melalui API provider dan rekonsiliasi Midtrans.</p>
         {% endif %}
