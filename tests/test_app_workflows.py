@@ -2681,9 +2681,24 @@ def test_order_chat_keeps_negotiation_on_platform_and_blocks_contact_details(cli
                 object_type="order", object_id=order.id,
                 details="PRIVATE_OPERATIONAL_AUDIT_DETAIL_MARKER",
             ),
+            OrderDocument(
+                order_id=order.id, uploaded_by_user_id=supplier_user.id,
+                uploaded_by_company_id=supplier_company.id,
+                original_name="surat-jalan.pdf", storage_name="finance-hidden-delivery-doc",
+                document_type="Surat jalan", size_bytes=100,
+            ),
+            OrderDocument(
+                order_id=order.id, uploaded_by_user_id=supplier_user.id,
+                uploaded_by_company_id=supplier_company.id,
+                original_name="invoice.pdf", storage_name="finance-visible-invoice",
+                document_type="Invoice", size_bytes=100,
+            ),
         ])
         db.session.commit()
         order_id = order.id
+        operational_document_id = OrderDocument.query.filter_by(
+            storage_name="finance-hidden-delivery-doc"
+        ).one().id
 
     finance_client = app.test_client()
     finance_client.post("/login", data={
@@ -2698,6 +2713,20 @@ def test_order_chat_keeps_negotiation_on_platform_and_blocks_contact_details(cli
     assert b"PRIVATE_OPERATIONAL_UPDATE_MARKER" not in finance_page.data
     assert b"PRIVATE_OPERATIONAL_AUDIT_MARKER" not in finance_page.data
     assert b"PRIVATE_OPERATIONAL_AUDIT_DETAIL_MARKER" not in finance_page.data
+    assert b"surat-jalan.pdf" not in finance_page.data
+    assert b"invoice.pdf" in finance_page.data
+    assert finance_client.get(
+        f"/orders/{order_id}/documents/{operational_document_id}"
+    ).status_code == 404
+    finance_upload = finance_client.post(
+        f"/orders/{order_id}/documents",
+        data={
+            "document_type": "Surat jalan",
+            "document": (BytesIO(b"%PDF-1.7 finance must not upload dispatch docs"), "surat-jalan.pdf"),
+        },
+        content_type="multipart/form-data",
+    )
+    assert finance_upload.status_code == 403
     owner_page = client.get(f"/orders/{order_id}")
     assert owner_page.status_code == 200
     assert b"PRIVATE_OPERATIONAL_UPDATE_MARKER" in owner_page.data
