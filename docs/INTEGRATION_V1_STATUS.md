@@ -829,3 +829,10 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Retried failed jobs for exact-head GitHub Actions run `49053578181` (attempt 2). GitHub again returned failure for runner preflight and both Python 3.11/3.12 jobs with `steps: null`; job logs were not available. No checkout, migration, schema validation, compile, or pytest step can be confirmed as executed.
 - This is an Actions job-initialization/runner blocker, not evidence that application tests passed or failed. Do not interpret the workflow conclusion as a test-suite result.
 - PR #48 remains a draft against `main`; do not merge or deploy until the runner can execute the full migration/schema and SQLite/PostgreSQL test matrix, followed by staging E2E acceptance.
+
+### Midtrans post-settlement reversal operations — 13 December 2026
+- Canonical Midtrans `deny`/`cancel` after a previously verified payment is retained as a provider reversal event; historical `paid_at` remains available for audit, and the order is not silently advanced or rolled back. Admin notification, audit log, and cycle-aware outbox keys cover repeated settlement/reversal cycles.
+- The admin payment reconciliation queue now surfaces `provider_reversal_after_paid` as the highest-priority alert, with explicit instructions to reconcile provider funds, order state, refunds, and fulfillment before treating the receipt as available cash.
+- Regression assertions cover a settlement-to-reversal cycle and the admin queue alert. Commits: `670e9380408659661c0c4517cdeae07fb813e235`, `a2ca5acfe5378f1d0c143779e1a1135327020eae`; notification-cycle coverage: `60620c8e9457ddc2cb6af5029fa2253dda662665`, `b669a9d9b0dc8624e62b7075c82cb086b88538ae`.
+- Exact-head Actions run `49075471227` did not create job steps (`steps: null`) for Python 3.11, Python 3.12, or runner preflight. This does not establish an application test pass or failure; migration, SQLite, PostgreSQL, and E2E execution remain unverified.
+- PR #48 remains a draft validation PR. Keep `main` unchanged and do not merge or deploy until executable CI, migration/schema checks, and sandbox E2E acceptance pass.
