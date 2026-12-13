@@ -5297,7 +5297,10 @@ def create_app(test_config=None):
             # canonical state became actionable again after a later transition.
             event = existing_event
             event.processing_result = result
-            event.processed_at = utcnow()
+        # This timestamp identifies each actionable transition of a reused
+        # canonical snapshot. It also gives the admin outbox a fresh key when
+        # the provider returns to the same reversal state after re-settlement.
+        event.processed_at = utcnow()
         if paid and payment.status != "verified":
             payment.status = "verified"
             payment.paid_at = utcnow()
@@ -5381,7 +5384,7 @@ def create_app(test_config=None):
             notify_admins("Reversal pembayaran Midtrans setelah terkonfirmasi",
                 f"Midtrans mengubah pembayaran #{payment.id} pada order #{order.id} dari terverifikasi menjadi {provider_transaction_status}. Periksa segera status dana, refund, dan pemenuhan order (status saat ini: {order.status}).",
                 url_for("admin_payments", status="all"))
-            enqueue_admin_email(f"midtrans-reversal-after-paid:{payment.id}:{provider_transaction_status}:{event_key}",
+            enqueue_admin_email(f"midtrans-reversal-after-paid:{payment.id}:{provider_transaction_status}:{event_key}:{event.processed_at.isoformat()}",
                 f"URGENT: reversal pembayaran · AlatHub #{order.id}",
                 f"Midtrans mengonfirmasi status {provider_transaction_status} untuk pembayaran #{payment.id} pada order #{order.id}, setelah pembayaran sebelumnya terverifikasi. Status order tidak diubah otomatis (saat ini: {order.status}); admin wajib segera memeriksa dana, refund, dan pemenuhan.",
                 url_for("admin_payments", status="all"))
