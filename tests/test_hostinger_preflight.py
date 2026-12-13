@@ -35,6 +35,9 @@ def _run_preflight(tmp_path, redis_password):
         "OBJECT_STORAGE_ACCESS_KEY": "test-access-key",
         "OBJECT_STORAGE_SECRET_KEY": "test-secret-key",
         "OBJECT_STORAGE_ENDPOINT_URL": "https://s3.ap-southeast-1.amazonaws.com",
+        "SMTP_HOST": "smtp.alathub.test",
+        "SMTP_PORT": "587",
+        "SMTP_FROM": "noreply@alathub.test",
     }
     (tmp_path / ".env").write_text(
         "".join(f"{key}={value}\n" for key, value in values.items())
