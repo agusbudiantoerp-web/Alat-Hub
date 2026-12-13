@@ -100,6 +100,15 @@ class CompanyServiceArea(db.Model):
 
 
 MAX_PASSWORD_LENGTH = 256
+# Finance members may handle payment/invoice paperwork, not general fulfillment
+# evidence. Normalize labels at every read/write boundary because this field is
+# user-supplied metadata rather than a trusted document classification.
+FINANCE_ORDER_DOCUMENT_TYPES = frozenset({
+    "bukti transfer", "bukti pembayaran", "invoice", "faktur pajak",
+    "kwitansi", "nota kredit", "credit note",
+})
+
+
 
 
 INDONESIAN_PROVINCES = ["Aceh","Sumatera Utara","Sumatera Barat","Riau","Kepulauan Riau","Jambi","Sumatera Selatan","Kepulauan Bangka Belitung","Bengkulu","Lampung","DKI Jakarta","Jawa Barat","Banten","Jawa Tengah","DI Yogyakarta","Jawa Timur","Bali","Nusa Tenggara Barat","Nusa Tenggara Timur","Kalimantan Barat","Kalimantan Tengah","Kalimantan Selatan","Kalimantan Timur","Kalimantan Utara","Sulawesi Utara","Gorontalo","Sulawesi Tengah","Sulawesi Barat","Sulawesi Selatan","Sulawesi Tenggara","Maluku","Maluku Utara","Papua Barat","Papua Barat Daya","Papua","Papua Selatan","Papua Tengah","Papua Pegunungan"]
@@ -4705,6 +4714,10 @@ def create_app(test_config=None):
         ).offset((update_page - 1) * update_page_size).limit(update_page_size).all()
 
         document_query = OrderDocument.query.filter_by(order_id=order.id)
+        if current_user.role != "admin" and current_user.company_role == "finance":
+            document_query = document_query.filter(
+                func.lower(OrderDocument.document_type).in_(FINANCE_ORDER_DOCUMENT_TYPES)
+            )
         document_page_size = 25
         document_page = max(1, request.args.get("document_page", 1, type=int) or 1)
         total_documents = document_query.count()
@@ -6425,6 +6438,8 @@ def create_app(test_config=None):
                 raise ValueError("Keterangan dokumen wajib diisi (maksimal 40 karakter).")
         except ValueError as exc:
             abort(400, description=str(exc))
+        if current_user.company_role == "finance" and document_type.casefold() not in FINANCE_ORDER_DOCUMENT_TYPES:
+            abort(403, description="Finance hanya dapat mengunggah dokumen pembayaran dan invoice.")
         try:
             scan_upload(raw, app.config)
         except ValueError as exc:
@@ -6496,6 +6511,9 @@ def create_app(test_config=None):
         # Scope the document lookup to the already-authorized parent order;
         # unrelated document IDs are indistinguishable from missing documents.
         doc = OrderDocument.query.filter_by(id=document_id, order_id=order.id).first_or_404()
+        if (current_user.role != "admin" and current_user.company_role == "finance"
+                and doc.document_type.casefold() not in FINANCE_ORDER_DOCUMENT_TYPES):
+            abort(404)
         try:
             raw = read_private_file(doc.storage_name, app.config)
         except FileNotFoundError:
