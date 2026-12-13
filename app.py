@@ -5322,7 +5322,7 @@ def create_app(test_config=None):
                 notify_admins("Dana diterima setelah order dibatalkan",
                     f"Midtrans mengonfirmasi dana untuk order #{order.id} setelah order dibatalkan. Tinjau pembayaran #{payment.id} dan proses rekonsiliasi/refund.",
                     url_for("admin_payments", status="all"))
-                enqueue_admin_email(f"midtrans-late-paid-cancelled:{payment.id}",
+                enqueue_admin_email(f"midtrans-late-paid-cancelled:{payment.id}:{event.processed_at.isoformat()}",
                     f"Perlu rekonsiliasi pembayaran · AlatHub #{order.id}",
                     f"Midtrans mengonfirmasi dana pembayaran #{payment.id} untuk order #{order.id} setelah order dibatalkan. Order tetap dibatalkan; admin perlu meninjau dan memproses rekonsiliasi/refund.",
                     url_for("admin_payments", status="all"))
@@ -5334,7 +5334,7 @@ def create_app(test_config=None):
                     notify_admins("Kemungkinan pembayaran ganda Midtrans",
                         f"Midtrans mengonfirmasi pembayaran #{payment.id} untuk order #{order.id} yang sudah dibatalkan, sementara pembayaran #{other_verified_payment.id} juga terverifikasi. Tinjau kedua penerimaan dan proses refund bila diperlukan.",
                         url_for("admin_payments", status="all"))
-                    enqueue_admin_email(f"midtrans-duplicate-paid:{payment.id}",
+                    enqueue_admin_email(f"midtrans-duplicate-paid:{payment.id}:{event.processed_at.isoformat()}",
                         f"Perlu pemeriksaan pembayaran ganda · AlatHub #{order.id}",
                         f"Pembayaran Midtrans #{payment.id} untuk order #{order.id} yang sudah dibatalkan terkonfirmasi setelah pembayaran #{other_verified_payment.id}. Admin wajib memeriksa kedua penerimaan dan memproses refund bila diperlukan.",
                         url_for("admin_payments", status="all"))
@@ -5346,7 +5346,7 @@ def create_app(test_config=None):
                 notify_admins("Kemungkinan pembayaran ganda Midtrans",
                     f"Midtrans mengonfirmasi pembayaran #{payment.id} untuk order #{order.id}, tetapi pembayaran #{other_verified_payment.id} sudah terverifikasi. Tinjau kedua penerimaan dan proses refund bila diperlukan.",
                     url_for("admin_payments", status="all"))
-                enqueue_admin_email(f"midtrans-duplicate-paid:{payment.id}",
+                enqueue_admin_email(f"midtrans-duplicate-paid:{payment.id}:{event.processed_at.isoformat()}",
                     f"Perlu pemeriksaan pembayaran ganda · AlatHub #{order.id}",
                     f"Pembayaran Midtrans #{payment.id} untuk order #{order.id} terkonfirmasi setelah pembayaran #{other_verified_payment.id} sudah terverifikasi. Admin wajib memeriksa kedua penerimaan dan memproses refund bila diperlukan.",
                     url_for("admin_payments", status="all"))
@@ -5360,11 +5360,11 @@ def create_app(test_config=None):
                 notify_company(order.supplier_company_id, "Pembayaran order terkonfirmasi",
                     f"Pembayaran order #{order.id} telah dikonfirmasi oleh Midtrans.",
                     url_for("order_detail", order_id=order.id))
-                enqueue_company_email(order.buyer_company_id, f"midtrans-paid:{payment.id}:buyer",
+                enqueue_company_email(order.buyer_company_id, f"midtrans-paid:{payment.id}:buyer:{event.processed_at.isoformat()}",
                     f"Pembayaran berhasil · AlatHub #{order.id}",
                     f"Midtrans telah mengonfirmasi pembayaran order #{order.id}.",
                     url_for("order_detail", order_id=order.id))
-                enqueue_company_email(order.supplier_company_id, f"midtrans-paid:{payment.id}:supplier",
+                enqueue_company_email(order.supplier_company_id, f"midtrans-paid:{payment.id}:supplier:{event.processed_at.isoformat()}",
                     f"Pembayaran diterima · AlatHub #{order.id}",
                     f"Pembayaran order #{order.id} telah dikonfirmasi oleh Midtrans.",
                     url_for("order_detail", order_id=order.id))
