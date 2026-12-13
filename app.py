@@ -5968,6 +5968,7 @@ def create_app(test_config=None):
             gateway_alert_rows = db.session.query(
                 PaymentGatewayEvent.payment_id,
                 func.max(case(
+                    (PaymentGatewayEvent.processing_result == "provider_reversal_after_paid", 3),
                     (PaymentGatewayEvent.processing_result == "duplicate_paid_receipt", 2),
                     (PaymentGatewayEvent.processing_result == "paid_after_cancelled_order", 1),
                     else_=0,
@@ -5975,13 +5976,14 @@ def create_app(test_config=None):
             ).filter(
                 PaymentGatewayEvent.payment_id.in_(page_payment_ids),
                 PaymentGatewayEvent.processing_result.in_(
-                    ("duplicate_paid_receipt", "paid_after_cancelled_order")
+                    ("provider_reversal_after_paid", "duplicate_paid_receipt", "paid_after_cancelled_order")
                 ),
             ).group_by(PaymentGatewayEvent.payment_id).all()
             for payment_id, alert_priority in gateway_alert_rows:
                 payment_alerts[payment_id] = (
-                    "duplicate_paid_receipt" if alert_priority == 2
-                    else "paid_after_cancelled_order"
+                    "provider_reversal_after_paid" if alert_priority == 3
+                    else ("duplicate_paid_receipt" if alert_priority == 2
+                    else "paid_after_cancelled_order")
                 )
             for payment in payments:
                 if payment.status == "verified" and "DUPLIKAT PEMBAYARAN" in (payment.admin_note or ""):
@@ -6052,6 +6054,8 @@ def create_app(test_config=None):
          <p class="alert"><strong>PERLU TINDAK LANJ:</strong> Transfer manual diverifikasi setelah order dibatalkan. Order tetap dibatalkan; admin harus memastikan dana dikembalikan dan mencatat bukti refund.</p>
         {% elif payment_alerts.get(p.id) == 'paid_after_cancelled_order' %}
         <p class="alert"><strong>PERLU TINDAK LANJ:</strong> Dana Midtrans diterima setelah order dibatalkan. Order tetap dibatalkan; admin harus merekonsiliasi penerimaan dan refund.</p>
+        {% elif payment_alerts.get(p.id) == 'provider_reversal_after_paid' %}
+        <p class="alert"><strong>PERLU TINDAK LANJ — REVERSAL PROVIDER MIDTRANS:</strong> Transaksi yang sebelumnya terkonfirmasi berubah menjadi deny/cancel. Segera cocokkan mutasi dana, status order, dan pemenuhan; jangan menganggap pembayaran masih diterima.</p>
         {% endif %}
         <p>Refund tercatat: Rp {{ refund_balances[p.id].refunded }} · Sisa yang dapat direfund: Rp {{ refund_balances[p.id].remaining }}</p>
         {% if p.method == 'bank_transfer_manual' %}
