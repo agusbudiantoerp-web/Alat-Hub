@@ -128,3 +128,10 @@ The historical CI runner-allocation notes earlier in this document (runs 4611736
 - PR #10 documentation-only update, head `4a1bcbc789b58b79854f87771bbfb9fc6924307b`: [run 47004614067](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/47004614067) passed on Python 3.11 and 3.12.
 
 These results supersede only the old runner-allocation status; they do **not** satisfy staging, concurrency, restore, security, legal, or operational acceptance. PR #6/#9/#10 are not evidence of an integrated release or deployment. Keep all applicable release checklist items unchecked until verified against the exact integrated release SHA in staging, with operator, timestamp, and evidence recorded. Public production remains **NO-GO**.
+
+### Midtrans reversal handling — 13 December 2026
+
+- Canonical Midtrans `deny` after a previously verified payment, and `cancel` after capture, are treated as provider reversals: the payment is no longer counted as verified funds, its historical `paid_at` is retained, and an urgent admin audit/notification/email is created. The order is not silently reopened or cancelled; an operator must review funds and fulfillment immediately.
+- Repeated provider snapshots remain idempotent, but a previously seen status is re-applied when the canonical transaction moves through an intervening state and later returns to that status (for example, settlement → deny → settlement → deny).
+- Regression coverage is added to `tests/test_app_workflows.py` for settlement, stale expire, reversal to deny, repeated status cycles, retained audit timestamp, and admin escalation.
+- This source/test change is committed on `integration/alathub-v1`; it remains unverified until the exact-head CI migration and SQLite/PostgreSQL suites execute and pass. Sandbox acceptance must explicitly exercise a reversal notification/status inquiry before live activation.
