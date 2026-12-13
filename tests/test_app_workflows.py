@@ -10897,16 +10897,23 @@ def test_scheduled_midtrans_cli_reconciles_only_stale_attempts(app, monkeypatch)
             transaction_reference="SCHEDULED-MIDTRANS-REJECTED-OLDER", status="rejected",
             provider_order_id=f"AH-{order.id}-REJECTED", provider_mode="sandbox",
             created_at=datetime.now(timezone.utc) - timedelta(days=3))
+        verified = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=250000, method="midtrans_snap",
+            transaction_reference="SCHEDULED-MIDTRANS-VERIFIED-REVERSAL", status="verified",
+            provider_order_id=f"AH-{order.id}-VERIFIED", provider_mode="sandbox",
+            paid_at=datetime.now(timezone.utc) - timedelta(days=4),
+            created_at=datetime.now(timezone.utc) - timedelta(days=4))
         fresh = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
             amount=250000, method="midtrans_snap",
             transaction_reference="SCHEDULED-MIDTRANS-FRESH", status="rejected",
             provider_order_id=f"AH-{order.id}-FRESH", provider_mode="sandbox",
             created_at=datetime.now(timezone.utc))
-        db.session.add_all([stale, fresh, rejected])
+        db.session.add_all([stale, fresh, rejected, verified])
         db.session.commit()
-        stale_id, fresh_id, rejected_id = stale.id, fresh.id, rejected.id
+        stale_id, fresh_id, rejected_id, verified_id = stale.id, fresh.id, rejected.id, verified.id
         provider_order_id = stale.provider_order_id
         rejected_provider_order_id = rejected.provider_order_id
+        verified_provider_order_id = verified.provider_order_id
 
     calls = []
     canonical = {"order_id": provider_order_id, "gross_amount": "250000.00",
@@ -10915,32 +10922,51 @@ def test_scheduled_midtrans_cli_reconciles_only_stale_attempts(app, monkeypatch)
     def fake_status(order_id, config=None):
         assert not db.session.in_transaction()
         calls.append(order_id)
-        return dict(canonical, order_id=order_id,
-            transaction_status="settlement" if order_id == provider_order_id else "pending")
+        status = (
+            "deny" if order_id == verified_provider_order_id
+            else ("settlement" if order_id == provider_order_id else "pending")
+        )
+        return dict(canonical, order_id=order_id, transaction_status=status)
 
     monkeypatch.setattr(app_module.payment_gateway, "fetch_midtrans_status", fake_status)
     result = app.test_cli_runner().invoke(args=[
         "reconcile-midtrans", "--older-than-minutes", "10", "--limit", "1"
     ])
     assert result.exit_code == 0, result.output
-    assert calls == [rejected_provider_order_id]
-    # The oldest unchecked submitted attempt must then be picked on the next
-    # one-item batch; the earlier rejected attempt cannot monopolize the queue.
+    assert calls == [verified_provider_order_id]
+    # A recent verified receipt is polled too: if its webhook was lost and the
+    # provider reversed settlement, scheduled reconciliation must reject it.
+    with app.app_context():
+        reversed_row = db.session.get(PaymentRecord, verified_id)
+        assert reversed_row.status == "rejected"
+        assert reversed_row.paid_at is not None
+        assert PaymentGatewayEvent.query.filter_by(
+            payment_id=verified_id, processing_result="provider_reversal_after_paid"
+        ).count() == 1
+
+    # The oldest unchecked rejected attempt is selected next, then the stale
+    # submitted attempt. A still-pending row cannot monopolize the queue.
     second = app.test_cli_runner().invoke(args=[
         "reconcile-midtrans", "--older-than-minutes", "10", "--limit", "1"
     ])
     assert second.exit_code == 0, second.output
-    assert calls == [rejected_provider_order_id, provider_order_id]
+    assert calls == [verified_provider_order_id, rejected_provider_order_id]
+    third = app.test_cli_runner().invoke(args=[
+        "reconcile-midtrans", "--older-than-minutes", "10", "--limit", "1"
+    ])
+    assert third.exit_code == 0, third.output
+    assert calls == [verified_provider_order_id, rejected_provider_order_id, provider_order_id]
     with app.app_context():
         assert db.session.get(PaymentRecord, stale_id).provider_checked_at is not None
         assert db.session.get(PaymentRecord, rejected_id).provider_checked_at is not None
+        assert db.session.get(PaymentRecord, verified_id).provider_checked_at is not None
         assert db.session.get(PaymentRecord, stale_id).status == "verified"
         assert db.session.get(PaymentRecord, fresh_id).status == "rejected"
         assert db.session.get(PaymentRecord, rejected_id).status == "rejected"
         assert PaymentGatewayEvent.query.filter_by(payment_id=stale_id).count() == 1
         assert PaymentGatewayEvent.query.filter_by(payment_id=rejected_id).count() == 1
         assert AuditLog.query.filter_by(event="MIDTRANS_PAYMENT_RECONCILED",
-            object_id=db.session.get(PaymentRecord, stale_id).order_id).count() == 2
+            object_id=db.session.get(PaymentRecord, stale_id).order_id).count() == 3
 
 def test_scheduled_midtrans_duplicate_snapshot_releases_database_transaction(app, monkeypatch):
     import json
