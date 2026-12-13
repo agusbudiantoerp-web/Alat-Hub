@@ -792,3 +792,12 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Runtime validation remains pending: GitHub Actions has not initialized test steps on recent runs. This change is committed to the integration branch only; no test pass is claimed.
 
 - Follow-up implementation commit: `a2333e2` uses portable descending ordering of the two eligible status values (`submitted` before `rejected`) rather than a SQL CASE expression; oldest-first ordering remains within each status. This avoids adding a dependency on an unverified SQL expression import.
+
+
+### Manual transfer proof binding and latest exact-head validation — 13 December 2026
+- Manual bank-transfer payment attempts now persist the exact buyer-uploaded `Bukti transfer` document ID they were submitted with. The admin payment queue resolves that exact document rather than silently switching to a newer upload.
+- Admin review revalidates the linked document at decision time: it must still exist, belong to the same order, have been uploaded by the buyer company, and retain the exact `Bukti transfer` category. Legacy payment rows without a proof link retain a deterministic fallback to the latest matching proof.
+- Added migration `0035_payment_transfer_proof_link`, PostgreSQL schema-gate coverage for the nullable foreign key, and a regression test proving that changing the linked document's category causes review to return HTTP 409 even when an older valid proof remains on the order.
+- Commits: `778543c` (link implementation), `f6106ee` (submission regression), `d9e11cd` (migration), `e57822f` and `3d0c2c9` (schema checks), `218e036` (review guard), `94bd220` (review regression).
+- Exact-head GitHub Actions run `49046262821` for `94bd2205f8da467131caca27165e4121464295f6` completed as failed. The runner-preflight and Python 3.11/3.12 jobs all returned `steps: null`; no application, migration, or schema-check step executed. This is not evidence of an application test pass or failure.
+- PR #48 remains draft and unmerged. Keep `main` unchanged; require executable CI, SQLite/PostgreSQL migration and test suites, and staging acceptance before promotion.
