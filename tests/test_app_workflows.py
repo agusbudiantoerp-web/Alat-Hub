@@ -12490,3 +12490,80 @@ def test_finance_members_cannot_view_rfq_site_visit_workspace(client, app):
         "password": buyer_owner_password,
     }).status_code == 302
     assert client.get(f"/rfq/{rfq_id}/site-visits").status_code == 200
+
+
+def test_finance_member_cannot_read_order_conversation_but_can_review_financial_order_data(client, app):
+    buyer_email = "order-finance-privacy-buyer@alathub.test"
+    register(client, "buyer", buyer_email, "PT Order Finance Privacy Buyer")
+
+    with app.app_context():
+        buyer = User.query.filter_by(email=buyer_email).one()
+        finance = User(
+            email="order-finance-privacy-member@alathub.test",
+            role="buyer",
+            company_id=buyer.company_id,
+            company_role="finance",
+            company_member_active=True,
+        )
+        finance.set_password("correct-horse-battery-staple")
+        supplier_company = Company(
+            name="PT Order Finance Privacy Supplier",
+            province="DKI Jakarta",
+            city="Jakarta",
+            verification_status="verified",
+        )
+        supplier = User(
+            email="order-finance-privacy-supplier@alathub.test",
+            role="supplier",
+            company=supplier_company,
+        )
+        supplier.set_password("correct-horse-battery-staple")
+        rfq = RFQ(
+            buyer_company_id=buyer.company_id,
+            title="Order finance privacy RFQ",
+            category="Spare Part",
+            description="Financial role access boundary",
+            quantity=1,
+            unit="unit",
+            province="DKI Jakarta",
+            city="Jakarta",
+        )
+        db.session.add_all([finance, supplier_company, supplier, rfq])
+        db.session.flush()
+        quote = Quote(
+            rfq_id=rfq.id,
+            supplier_company_id=supplier_company.id,
+            unit_price=1000000,
+            lead_time="3 hari",
+            valid_until=date.today() + timedelta(days=7),
+        )
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(
+            rfq_id=rfq.id,
+            quote_id=quote.id,
+            buyer_company_id=buyer.company_id,
+            supplier_company_id=supplier_company.id,
+        )
+        db.session.add(order)
+        db.session.flush()
+        db.session.add(OrderMessage(
+            order_id=order.id,
+            sender_user_id=buyer.id,
+            sender_company_id=buyer.company_id,
+            recipient_company_id=supplier_company.id,
+            body="INTERNAL_OPERATIONAL_DETAIL_SHOULD_NOT_BE_VISIBLE_TO_FINANCE",
+        ))
+        order_id = order.id
+        db.session.commit()
+
+    finance_client = app.test_client()
+    assert finance_client.post("/login", data={
+        "email": "order-finance-privacy-member@alathub.test",
+        "password": "correct-horse-battery-staple",
+    }).status_code == 302
+    response = finance_client.get(f"/orders/{order_id}")
+    assert response.status_code == 200
+    assert b"INTERNAL_OPERATIONAL_DETAIL_SHOULD_NOT_BE_VISIBLE_TO_FINANCE" not in response.data
+    assert b"Riwayat pembayaran" in response.data
+    assert b"Dokumen order (akses terbatas)" in response.data
