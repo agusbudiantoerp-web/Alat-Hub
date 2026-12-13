@@ -10310,6 +10310,23 @@ def test_admin_midtrans_reconciliation_recovers_settlement_without_webhook(clien
         assert AuditLog.query.filter_by(event="MIDTRANS_PAYMENT_RECONCILED",
             object_id=order_id).count() == 3
 
+    # Admin must be able to re-query an already verified payment too. This is
+    # the recovery path when Midtrans reverses a settlement but its webhook was
+    # not delivered to AlatHub.
+    canonical.update({"status_code": "200", "transaction_status": "deny"})
+    reversal = admin.post(f"/admin/payments/{payment_id}/midtrans/reconcile")
+    assert reversal.status_code == 302
+    with app.app_context():
+        reversed_payment = db.session.get(PaymentRecord, payment_id)
+        assert reversed_payment.status == "rejected"
+        assert reversed_payment.paid_at is not None
+        assert PaymentGatewayEvent.query.filter_by(
+            payment_id=payment_id, processing_result="provider_reversal_after_paid"
+        ).count() == 1
+        assert AuditLog.query.filter_by(
+            event="MIDTRANS_PAYMENT_REVERSED_AFTER_PAID", object_id=order_id
+        ).count() == 1
+
 
 def test_multi_item_order_invoice_payment_and_commission_snapshots_reconcile(app):
     with app.app_context():
