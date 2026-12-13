@@ -810,3 +810,9 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Commits: `bb0fe07` (authorization guard), `fcca06d` (regression test).
 - Exact-head push workflow run `49049873324` failed before job steps were created. Runner preflight and Python 3.11/3.12 jobs all returned `steps: null`; pytest and migration checks did not execute. No test pass is claimed.
 - PR #48 remains draft/unmerged; `main` is unchanged. Require executable CI and staging acceptance before promotion.
+
+
+### Company invitation redemption serialization — 13 December 2026
+- Invitation redemption now locks and refreshes the inviter account after locking the company and invitation rows. This serializes acceptance against concurrent platform/account suspension and company-member access revocation, preventing a stale inviter eligibility read from authorizing a new member.
+- Extended the regression test to submit both GET and POST redemption attempts after the inviter account or company membership is disabled; neither path may create the invited account.
+- Source-level change only. The current GitHub Actions runner initialization failure still prevents claiming pytest or PostgreSQL lock tests as executed.
