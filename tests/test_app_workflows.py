@@ -6835,6 +6835,14 @@ def test_midtrans_webhook_reconciles_settlement_and_is_idempotent(client, app, m
             event="MIDTRANS_PAYMENT_REVERSED_AFTER_PAID", object_id=order_id
         ).count() == 2
         assert EmailOutbox.query.filter(EmailOutbox.subject.like("%reversal pembayaran%")).count() == 2
+        # Each genuine settlement transition gets a fresh buyer/supplier
+        # notification key; duplicate snapshots remain idempotent.
+        assert EmailOutbox.query.filter(
+            EmailOutbox.idempotency_key.like(f"midtrans-paid:{payment_id}:buyer:%")
+        ).count() == 2
+        assert EmailOutbox.query.filter(
+            EmailOutbox.idempotency_key.like(f"midtrans-paid:{payment_id}:supplier:%")
+        ).count() == 2
 
 
 def test_late_midtrans_settlement_after_another_verified_receipt_alerts_admin(client, app, monkeypatch):
@@ -6915,8 +6923,8 @@ def test_late_midtrans_settlement_after_another_verified_receipt_alerts_admin(cl
         ).one()
         assert f"pembayaran #{first_payment_id}" in notice.body
         assert "status=all" in notice.target_url
-        email = EmailOutbox.query.filter_by(
-            idempotency_key=f"midtrans-duplicate-paid:{payment_id}"
+        email = EmailOutbox.query.filter(
+            EmailOutbox.idempotency_key.like(f"midtrans-duplicate-paid:{payment_id}:%")
         ).one()
         assert f"pembayaran #{first_payment_id}" in email.body
         assert Notification.query.filter(
