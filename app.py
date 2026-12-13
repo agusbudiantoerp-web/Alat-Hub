@@ -3608,6 +3608,10 @@ def create_app(test_config=None):
     @limiter.limit("20 per hour", methods=["POST"])
     def rfq_site_visits(rfq_id):
         require_active_company_membership()
+        # Site-visit schedules expose operational locations, agendas and
+        # supplier responses. Finance-only members may review commercial RFQ
+        # data, but this operational workspace is limited to delivery roles.
+        require_company_role("owner", "admin", "procurement", "staff")
         rfq = db.get_or_404(RFQ, rfq_id)
         is_buyer = current_user.role == "buyer" and current_user.company_id == rfq.buyer_company_id
         supplier_link = RFQInvitation.query.filter(
