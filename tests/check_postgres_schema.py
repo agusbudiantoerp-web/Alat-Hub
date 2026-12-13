@@ -34,7 +34,7 @@ required_tables = {
     "alembic_version",
 }
 required_user_columns = {"company_role", "company_member_active", "auth_version"}
-required_payment_columns = {"provider_order_id", "provider_redirect_url", "provider_mode", "paid_at", "provider_checked_at"}
+required_payment_columns = {"provider_order_id", "provider_redirect_url", "provider_mode", "paid_at", "provider_checked_at", "proof_document_id"}
 required_inventory_reservation_columns = {"order_id", "quote_item_id", "listing_id", "quantity", "status", "created_at", "released_at", "expires_at"}
 required_quote_item_columns = {"listing_id"}
 required_email_outbox_columns = {"idempotency_key", "recipient_email", "subject", "body", "status", "attempt_count", "next_attempt_at", "sent_at", "last_error", "created_at"}
@@ -243,10 +243,10 @@ with engine.connect() as connection:
         raise SystemExit("Missing RFQ site visit integrity constraints.")
 
     revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    if revision != "0034_midtrans_reconciliation_fair_queue":
+    if revision != "0035_payment_transfer_proof_link":
         raise SystemExit(f"Unexpected Alembic revision: {revision!r}")
 
 print("PostgreSQL migration schema check: PASS")
 print(f"Alembic revision: {revision}")
 print(f"Verified tables: {', '.join(sorted(required_tables - {'alembic_version'}))}")
-print("Verified company-member, rental contract/handover, pricing periods and confirmed-rate integrity, Midtrans payment/webhook, transactional email outbox, single-use password recovery tokens and session versioning, positive payment/refund amount constraints, spare-part reservations, stock-adjustment ledger, dispute discussion, private delivery and rental evidence, and unique paid commission receipt references, plus required indexes, including the single-submitted-attempt-per-order payment guard.")
+print("Verified company-member, rental contract/handover, pricing periods and confirmed-rate integrity, Midtrans payment/webhook with payment-specific transfer-proof linkage, transactional email outbox, single-use password recovery tokens and session versioning, positive payment/refund amount constraints, spare-part reservations, stock-adjustment ledger, dispute discussion, private delivery and rental evidence, and unique paid commission receipt references, plus required indexes, including the single-submitted-attempt-per-order payment guard.")
