@@ -836,3 +836,9 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Regression assertions cover a settlement-to-reversal cycle and the admin queue alert. Commits: `670e9380408659661c0c4517cdeae07fb813e235`, `a2ca5acfe5378f1d0c143779e1a1135327020eae`; notification-cycle coverage: `60620c8e9457ddc2cb6af5029fa2253dda662665`, `b669a9d9b0dc8624e62b7075c82cb086b88538ae`.
 - Exact-head Actions run `49075471227` did not create job steps (`steps: null`) for Python 3.11, Python 3.12, or runner preflight. This does not establish an application test pass or failure; migration, SQLite, PostgreSQL, and E2E execution remain unverified.
 - PR #48 remains a draft validation PR. Keep `main` unchanged and do not merge or deploy until executable CI, migration/schema checks, and sandbox E2E acceptance pass.
+
+### Midtrans verified-receipt reversal monitoring — 13 December 2026
+- Fixed a missed-reversal gap: the scheduled reconciliation query previously selected only `submitted` and `rejected` Midtrans attempts, so a verified settlement could never be re-queried if its later reversal webhook was lost.
+- The admin reconciliation action now permits a verified Midtrans receipt to be checked again. The scheduled worker also checks verified receipts for 30 days after `paid_at`, while submitted/rejected attempts remain eligible under the existing stale-attempt policy.
+- Reconciliation cursor throttling now requires `provider_checked_at` to be null or older than the configured CLI cutoff, preventing every worker cycle from immediately re-querying the same still-pending or verified rows. The partial index is widened in migration `0036_midtrans_verified_reversal_monitoring`.
+- Regression coverage exercises both worker-discovered settlement-to-deny reversal and admin-triggered reversal after a verified payment. These are source-level additions; CI still must execute the tests and migration before merge.
