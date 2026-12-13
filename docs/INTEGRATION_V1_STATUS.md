@@ -801,3 +801,12 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Commits: `778543c` (link implementation), `f6106ee` (submission regression), `d9e11cd` (migration), `e57822f` and `3d0c2c9` (schema checks), `218e036` (review guard), `94bd220` (review regression).
 - Exact-head GitHub Actions run `49046262821` for `94bd2205f8da467131caca27165e4121464295f6` completed as failed. The runner-preflight and Python 3.11/3.12 jobs all returned `steps: null`; no application, migration, or schema-check step executed. This is not evidence of an application test pass or failure.
 - PR #48 remains draft and unmerged. Keep `main` unchanged; require executable CI, SQLite/PostgreSQL migration and test suites, and staging acceptance before promotion.
+
+
+### RFQ site-visit operational-role isolation — 13 December 2026
+- Source review found that the RFQ site-visit workspace enforced active membership and RFQ tenant linkage but did not restrict read access by company role. Finance-only members could therefore read operational visit locations, agendas, and supplier responses even though comparable operational workspaces exclude finance-only roles.
+- The GET/POST workspace now applies the operational role allowlist: Owner, Admin, Procurement, and Staff. Existing buyer/supplier ownership checks and narrower mutation permissions remain unchanged.
+- Added regression coverage proving buyer-finance and supplier-finance members receive HTTP 403, while the buyer and supplier owners retain access.
+- Commits: `bb0fe07` (authorization guard), `fcca06d` (regression test).
+- Exact-head push workflow run `49049873324` failed before job steps were created. Runner preflight and Python 3.11/3.12 jobs all returned `steps: null`; pytest and migration checks did not execute. No test pass is claimed.
+- PR #48 remains draft/unmerged; `main` is unchanged. Require executable CI and staging acceptance before promotion.
