@@ -2510,6 +2510,20 @@ def test_buyer_payment_submission_and_admin_manual_review(client, app):
     assert f"/orders/{order_id}/documents/{linked_proof_id}".encode() in review_queue.data
     assert b"1 pembayaran sesuai filter" in review_queue.data
     assert admin_client.get("/admin/payments?status=invalid").status_code == 400
+    # An older valid transfer proof must not substitute for the exact proof
+    # linked to this payment attempt when an administrator verifies it.
+    with app.app_context():
+        linked_proof = db.session.get(OrderDocument, linked_proof_id)
+        linked_proof.document_type = "Surat jalan"
+        db.session.commit()
+    wrong_proof_review = admin_client.post(f"/admin/payments/{payment_id}/review", data={
+        "decision": "verified", "admin_note": "Jangan menerima bukti yang tidak terikat"
+    })
+    assert wrong_proof_review.status_code == 409
+    with app.app_context():
+        linked_proof = db.session.get(OrderDocument, linked_proof_id)
+        linked_proof.document_type = "Bukti transfer"
+        db.session.commit()
     with app.app_context():
         payment = db.session.get(PaymentRecord, payment_id)
         invoice = OrderInvoice.query.filter_by(order_id=order_id).one()
