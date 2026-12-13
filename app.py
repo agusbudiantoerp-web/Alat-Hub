@@ -4741,6 +4741,11 @@ def create_app(test_config=None):
             OrderDocument.created_at.desc(), OrderDocument.id.desc()
         ).offset((document_page - 1) * document_page_size).limit(document_page_size).all()
         message_query = OrderMessage.query.filter_by(order_id=order.id)
+        # Finance members can review payment records and financial documents,
+        # but order conversations may contain operational details and are not
+        # part of the finance workspace (consistent with RFQ message access).
+        if current_user.role != "admin" and current_user.company_role == "finance":
+            message_query = message_query.filter(db.false())
         message_page_size = 25
         message_page = max(1, request.args.get("message_page", 1, type=int) or 1)
         total_messages = message_query.count()
@@ -4837,6 +4842,7 @@ def create_app(test_config=None):
         <p>Estimasi total penawaran termasuk pajak dan mobilisasi: Rp {{ quote_items_subtotal(quote) + quote.tax_amount + quote.delivery_charge }}</p>
         <p>Pajak: Rp {{ quote.tax_amount }} · Mobilisasi/pengiriman: Rp {{ quote.delivery_charge }}</p>
         <p>Supplier: {{ quote.supplier_company.name }}</p><p>Buyer: {{ quote.rfq.buyer_company.name }}</p>
+        {% if current_user.role == 'admin' or current_user.company_role != 'finance' %}
         <h2>Percakapan order di AlatHub</h2>
         {% for message in messages %}<article class="item"><b>{{ current_user.role != 'admin' and message.sender_company_id == current_user.company_id and 'Anda' or 'Mitra transaksi' }}</b>
         <p>{{ message.body }}</p><small>{{ message.created_at }}</small></article>{% else %}<p>Belum ada percakapan order.</p>{% endfor %}
@@ -4849,6 +4855,7 @@ def create_app(test_config=None):
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>Kirim pesan kepada mitra transaksi (kontak eksternal dan tautan dibatasi)</label>
         <textarea name="body" maxlength="2000" required></textarea><button>Kirim pesan melalui AlatHub</button></form>{% endif %}
+        {% endif %}
         {% if current_user.company_role != 'finance' %}<h2>Riwayat aktivitas order</h2>{% for event in timeline %}<article class="item"><b>{{ event.event }}</b><p>{{ event.details or 'Aktivitas tercatat di AlatHub.' }}</p><small>{{ event.created_at }}</small></article>{% else %}<p>Belum ada aktivitas.</p>{% endfor %}
         <p>{{ total_timeline }} aktivitas · Halaman {{ timeline_page }} dari {{ total_timeline_pages }}.</p>
         {% if total_timeline_pages > 1 %}<nav aria-label="Navigasi aktivitas order">
