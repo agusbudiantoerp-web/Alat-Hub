@@ -10985,6 +10985,53 @@ def test_scheduled_midtrans_cli_reconciles_stale_attempts_and_recent_verified_re
         assert AuditLog.query.filter_by(event="MIDTRANS_PAYMENT_RECONCILED",
             object_id=db.session.get(PaymentRecord, stale_id).order_id).count() == 3
 
+
+    # A failed provider inquiry for a still-verified receipt must advance its
+    # cursor as well; otherwise the same unavailable receipt monopolizes the
+    # bounded queue and prevents other attempts from being checked.
+    with app.app_context():
+        retry_verified = PaymentRecord(
+            order_id=db.session.get(PaymentRecord, verified_id).order_id,
+            submitted_by_user_id=User.query.filter_by(
+                email="scheduled-reconcile@company.test"
+            ).one().id,
+            amount=250000, method="midtrans_snap",
+            transaction_reference="SCHEDULED-MIDTRANS-VERIFIED-RETRY",
+            status="verified",
+            provider_order_id=f"AH-{db.session.get(PaymentRecord, verified_id).order_id}-VERIFIED-RETRY",
+            provider_mode="sandbox",
+            paid_at=datetime.now(timezone.utc) - timedelta(days=2),
+            created_at=datetime.now(timezone.utc) - timedelta(days=2),
+        )
+        db.session.add(retry_verified)
+        db.session.commit()
+        retry_verified_id = retry_verified.id
+
+    failed_calls = []
+    def unavailable_status(order_id, config=None):
+        failed_calls.append(order_id)
+        raise app_module.payment_gateway.PaymentGatewayError("temporary provider outage")
+
+    monkeypatch.setattr(app_module.payment_gateway, "fetch_midtrans_status", unavailable_status)
+    failed = app.test_cli_runner().invoke(args=[
+        "reconcile-midtrans", "--older-than-minutes", "10", "--limit", "1"
+    ])
+    assert failed.exit_code != 0
+    assert failed_calls == [f"AH-{db.session.get(PaymentRecord, retry_verified_id).order_id}-VERIFIED-RETRY"]
+    with app.app_context():
+        checked_at = db.session.get(PaymentRecord, retry_verified_id).provider_checked_at
+        assert checked_at is not None
+        assert db.session.get(PaymentRecord, retry_verified_id).status == "verified"
+
+    # The failed row is not immediately eligible again, so the next worker
+    # cycle can proceed to another due item instead of retrying it in a tight loop.
+    failed_calls.clear()
+    second_attempt = app.test_cli_runner().invoke(args=[
+        "reconcile-midtrans", "--older-than-minutes", "10", "--limit", "1"
+    ])
+    assert second_attempt.exit_code == 0, second_attempt.output
+    assert failed_calls == []
+
 def test_scheduled_midtrans_duplicate_snapshot_releases_database_transaction(app, monkeypatch):
     import json
     from sqlalchemy.orm import Session
