@@ -5381,7 +5381,7 @@ def create_app(test_config=None):
             notify_admins("Reversal pembayaran Midtrans setelah terkonfirmasi",
                 f"Midtrans mengubah pembayaran #{payment.id} pada order #{order.id} dari terverifikasi menjadi {provider_transaction_status}. Periksa segera status dana, refund, dan pemenuhan order (status saat ini: {order.status}).",
                 url_for("admin_payments", status="all"))
-            enqueue_admin_email(f"midtrans-reversal-after-paid:{payment.id}:{provider_transaction_status}",
+            enqueue_admin_email(f"midtrans-reversal-after-paid:{payment.id}:{provider_transaction_status}:{event_key}",
                 f"URGENT: reversal pembayaran · AlatHub #{order.id}",
                 f"Midtrans mengonfirmasi status {provider_transaction_status} untuk pembayaran #{payment.id} pada order #{order.id}, setelah pembayaran sebelumnya terverifikasi. Status order tidak diubah otomatis (saat ini: {order.status}); admin wajib segera memeriksa dana, refund, dan pemenuhan.",
                 url_for("admin_payments", status="all"))
