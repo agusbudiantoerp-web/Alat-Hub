@@ -11006,6 +11006,7 @@ def test_scheduled_midtrans_cli_reconciles_stale_attempts_and_recent_verified_re
         db.session.add(retry_verified)
         db.session.commit()
         retry_verified_id = retry_verified.id
+        retry_verified_provider_id = retry_verified.provider_order_id
 
     failed_calls = []
     def unavailable_status(order_id, config=None):
@@ -11017,7 +11018,7 @@ def test_scheduled_midtrans_cli_reconciles_stale_attempts_and_recent_verified_re
         "reconcile-midtrans", "--older-than-minutes", "10", "--limit", "1"
     ])
     assert failed.exit_code != 0
-    assert failed_calls == [f"AH-{db.session.get(PaymentRecord, retry_verified_id).order_id}-VERIFIED-RETRY"]
+    assert failed_calls == [retry_verified_provider_id]
     with app.app_context():
         checked_at = db.session.get(PaymentRecord, retry_verified_id).provider_checked_at
         assert checked_at is not None
