@@ -12611,3 +12611,38 @@ def test_listing_photo_upload_strips_exif_metadata_before_publication(client, ap
     assert not sanitized.getexif()
     assert b"Private Camera Manufacturer" not in next(iter(stored.values()))
 
+def test_listing_png_upload_strips_text_metadata(client, app, monkeypatch):
+    from PIL.PngImagePlugin import PngInfo
+
+    register(client, "supplier", "listing-photo-png-meta@company.test", "PT Listing PNG Metadata")
+    with app.app_context():
+        supplier = User.query.filter_by(email="listing-photo-png-meta@company.test").one()
+        supplier.company.verification_status = "verified"
+        listing = Listing(company_id=supplier.company_id, listing_type="part",
+            title="PNG metadata listing", category="Spare Part",
+            description="PNG text chunks must not be published.",
+            province="DKI Jakarta", city="Jakarta", stock_qty=1, status="paused")
+        db.session.add(listing)
+        db.session.commit()
+        listing_id = listing.id
+
+    source = BytesIO()
+    metadata = PngInfo()
+    metadata.add_text("Comment", "Private supplier contact and location notes")
+    Image.new("RGBA", (10, 10), (20, 40, 60, 128)).save(
+        source, format="PNG", pnginfo=metadata
+    )
+    stored = {}
+    monkeypatch.setattr(app_module, "scan_upload", lambda raw, config: None)
+    monkeypatch.setattr(app_module, "save_private_file",
+        lambda name, raw, config: stored.__setitem__(name, raw))
+
+    response = client.post(f"/supplier/listing/{listing_id}/photos", data={
+        "photos": (BytesIO(source.getvalue()), "excavator.png"),
+    }, content_type="multipart/form-data")
+    assert response.status_code == 302
+    sanitized = Image.open(BytesIO(next(iter(stored.values()))))
+    assert sanitized.format == "PNG"
+    assert sanitized.mode == "RGBA"
+    assert "Comment" not in sanitized.info
+
