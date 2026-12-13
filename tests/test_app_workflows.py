@@ -2669,6 +2669,19 @@ def test_order_chat_keeps_negotiation_on_platform_and_blocks_contact_details(cli
         order = Order(rfq_id=rfq.id, quote_id=quote.id,
             buyer_company_id=buyer.company_id, supplier_company_id=supplier_company.id)
         db.session.add(order)
+        db.session.flush()
+        db.session.add_all([
+            OrderUpdate(
+                order_id=order.id, actor_user_id=supplier_user.id,
+                actor_company_id=supplier_company.id, milestone="mobilization",
+                description="PRIVATE_OPERATIONAL_UPDATE_MARKER",
+            ),
+            AuditLog(
+                actor_user_id=supplier_user.id, event="PRIVATE_OPERATIONAL_AUDIT_MARKER",
+                object_type="order", object_id=order.id,
+                details="PRIVATE_OPERATIONAL_AUDIT_DETAIL_MARKER",
+            ),
+        ])
         db.session.commit()
         order_id = order.id
 
@@ -2680,6 +2693,15 @@ def test_order_chat_keeps_negotiation_on_platform_and_blocks_contact_details(cli
     finance_page = finance_client.get(f"/orders/{order_id}")
     assert finance_page.status_code == 200
     assert b'action="/orders/' + str(order_id).encode() + b'/messages' not in finance_page.data
+    # Finance retains the order's commercial/payment view, but not operational
+    # milestone notes or the internal order activity audit trail.
+    assert b"PRIVATE_OPERATIONAL_UPDATE_MARKER" not in finance_page.data
+    assert b"PRIVATE_OPERATIONAL_AUDIT_MARKER" not in finance_page.data
+    assert b"PRIVATE_OPERATIONAL_AUDIT_DETAIL_MARKER" not in finance_page.data
+    owner_page = client.get(f"/orders/{order_id}")
+    assert owner_page.status_code == 200
+    assert b"PRIVATE_OPERATIONAL_UPDATE_MARKER" in owner_page.data
+    assert b"PRIVATE_OPERATIONAL_AUDIT_DETAIL_MARKER" in owner_page.data
     assert finance_client.post(f"/orders/{order_id}/messages", data={
         "body": "Mohon konfirmasi jadwal mobilisasi.",
     }).status_code == 403
