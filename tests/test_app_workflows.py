@@ -5472,13 +5472,21 @@ def test_inactive_inviter_cannot_redeem_outstanding_company_invitation(client, a
         inviter.is_active = False
         db.session.commit()
 
-    assert app.test_client().get(f"/company/invitation/{token}").status_code == 404
+    inactive_client = app.test_client()
+    assert inactive_client.get(f"/company/invitation/{token}").status_code == 404
+    assert inactive_client.post(f"/company/invitation/{token}", data={
+        "password": "new-member-password-very-long",
+    }).status_code == 404
     with app.app_context():
         inviter = User.query.filter_by(email="inactive-inviter@company.test").one()
         inviter.is_active = True
         inviter.company_member_active = False
         db.session.commit()
-    assert app.test_client().get(f"/company/invitation/{token}").status_code == 404
+    inactive_member_client = app.test_client()
+    assert inactive_member_client.get(f"/company/invitation/{token}").status_code == 404
+    assert inactive_member_client.post(f"/company/invitation/{token}", data={
+        "password": "new-member-password-very-long",
+    }).status_code == 404
     with app.app_context():
         assert User.query.filter_by(email="new-staff@company.test").count() == 0
 
