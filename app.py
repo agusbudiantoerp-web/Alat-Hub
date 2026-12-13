@@ -7958,6 +7958,13 @@ def create_app(test_config=None):
             OrderInventoryReservation.expires_at.isnot(None),
             OrderInventoryReservation.expires_at <= utcnow(),
             Order.status.in_(("created", "supplier_confirmed")),
+            # Exclude known active payment attempts before applying the batch
+            # limit. Otherwise the oldest paid/pending reservations are skipped
+            # below but keep occupying every bounded batch, starving unpaid orders.
+            ~db.session.query(PaymentRecord.id).filter(
+                PaymentRecord.order_id == OrderInventoryReservation.order_id,
+                PaymentRecord.status.in_(("submitted", "verified")),
+            ).exists(),
         ).distinct().order_by(OrderInventoryReservation.order_id.asc()).limit(limit).all()
         released_orders = 0
         released_lines = 0
