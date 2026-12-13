@@ -7,6 +7,7 @@ import secrets
 import hashlib
 import re
 import csv
+import warnings
 import calendar as calendar_module
 from pathlib import Path
 from io import BytesIO, StringIO
@@ -16,6 +17,7 @@ from functools import wraps
 from xml.sax.saxutils import escape as xml_escape
 
 import click
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 from flask import Flask, Response, abort, flash, redirect, render_template_string, request, url_for, send_file, current_app, has_request_context, session
 from flask_login import LoginManager, UserMixin, current_user, login_required, login_user, logout_user
@@ -42,6 +44,41 @@ migrate = Migrate()
 login_manager = LoginManager()
 csrf = CSRFProtect()
 limiter = Limiter(key_func=get_remote_address, default_limits=[])
+
+
+def sanitize_listing_image(raw: bytes, content_type: str) -> bytes:
+    """Decode and re-encode listing photos so private EXIF/XMP/text metadata never becomes public."""
+    expected_format = {"image/jpeg": "JPEG", "image/png": "PNG"}.get(content_type)
+    if expected_format is None:
+        raise ValueError("Format foto listing tidak didukung.")
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(BytesIO(raw)) as source:
+                if source.format != expected_format:
+                    raise ValueError("Isi gambar tidak sesuai dengan format file.")
+                if source.width * source.height > 40_000_000:
+                    raise ValueError("Resolusi foto terlalu besar; maksimal 40 megapiksel.")
+                source.verify()
+            with Image.open(BytesIO(raw)) as source:
+                image = ImageOps.exif_transpose(source)
+                if image.width * image.height > 40_000_000:
+                    raise ValueError("Resolusi foto terlalu besar; maksimal 40 megapiksel.")
+                output = BytesIO()
+                if expected_format == "JPEG":
+                    image.convert("RGB").save(output, format="JPEG", quality=90, optimize=True)
+                else:
+                    has_alpha = "A" in image.getbands() or "transparency" in source.info
+                    image.convert("RGBA" if has_alpha else "RGB").save(
+                        output, format="PNG", optimize=True
+                    )
+                sanitized = output.getvalue()
+                if not sanitized:
+                    raise ValueError("Foto tidak dapat diproses.")
+                return sanitized
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError,
+            Image.DecompressionBombWarning) as exc:
+        raise ValueError("Foto bukan gambar JPG/PNG yang valid atau resolusinya terlalu besar.") from exc
 
 
 def utcnow():
@@ -2959,6 +2996,9 @@ def create_app(test_config=None):
                     if not valid:
                         raise ValueError("Isi file tidak sesuai dengan format gambar.")
                     scan_upload(raw, app.config)
+                    # Listing photos are public after approval. Re-encode decoded pixels
+                    # so EXIF GPS/device data, XMP, and PNG text chunks cannot leak.
+                    raw = sanitize_listing_image(raw, content_type)
                     storage_name = secrets.token_hex(24) + extension
                     stored.append(storage_name)
                     save_private_file(storage_name, raw, app.config)
