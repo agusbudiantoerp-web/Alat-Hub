@@ -5883,7 +5883,10 @@ def create_app(test_config=None):
                     PaymentRecord.id == payment_id,
                     PaymentRecord.order_id == order_id,
                     PaymentRecord.provider_order_id == provider_order_id,
-                    PaymentRecord.status.in_(("submitted", "rejected")),
+                    # Failed inquiries must advance the polling cursor for verified
+                    # receipts too; otherwise one unavailable provider transaction
+                    # can monopolize every bounded reconciliation batch.
+                    PaymentRecord.status.in_(("submitted", "rejected", "verified")),
                 ).update(
                     {PaymentRecord.provider_checked_at: utcnow()},
                     synchronize_session=False,
