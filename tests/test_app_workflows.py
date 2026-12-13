@@ -10877,7 +10877,7 @@ def test_payment_attempt_index_upgrade_refuses_duplicate_submitted_attempts():
     engine.dispose()
 
 
-def test_scheduled_midtrans_cli_reconciles_only_stale_attempts(app, monkeypatch):
+def test_scheduled_midtrans_cli_reconciles_stale_attempts_and_recent_verified_receipts(app, monkeypatch):
     with app.app_context():
         buyer_company = Company(name="PT Scheduled Reconcile Buyer",
             province="DKI Jakarta", city="Jakarta", verification_status="verified")
