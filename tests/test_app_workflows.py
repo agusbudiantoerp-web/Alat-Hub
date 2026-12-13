@@ -12177,3 +12177,81 @@ def test_supplier_inventory_workspace_is_limited_to_operational_roles(client, ap
     response = procurement_client.get("/supplier/inventory")
     assert response.status_code == 200
     assert b"Operational Inventory Role Test" in response.data
+
+
+def test_finance_members_cannot_view_rfq_site_visit_workspace(client, app):
+    register(client, "buyer", "visit-buyer-owner@company.test", "PT Visit Buyer")
+    buyer_owner_password = "correct-horse-battery-staple"
+    register(client, "supplier", "visit-supplier-owner@company.test", "PT Visit Supplier")
+    supplier_owner_password = "correct-horse-battery-staple"
+
+    with app.app_context():
+        buyer_owner = User.query.filter_by(email="visit-buyer-owner@company.test").one()
+        supplier_owner = User.query.filter_by(email="visit-supplier-owner@company.test").one()
+        buyer_company = buyer_owner.company
+        supplier_company = supplier_owner.company
+        buyer_finance = User(
+            company_id=buyer_company.id,
+            email="visit-buyer-finance@company.test",
+            role="buyer",
+            company_role="finance",
+        )
+        supplier_finance = User(
+            company_id=supplier_company.id,
+            email="visit-supplier-finance@company.test",
+            role="supplier",
+            company_role="finance",
+        )
+        buyer_finance.set_password("finance-visit-password-long")
+        supplier_finance.set_password("supplier-finance-visit-password-long")
+        rfq = RFQ(
+            buyer_company_id=buyer_company.id,
+            title="Kebutuhan Excavator untuk kunjungan",
+            category="Excavator",
+            description="RFQ untuk pengujian hak akses jadwal kunjungan.",
+            quantity=Decimal("1"),
+            unit="unit",
+            province="Kalimantan Timur",
+            city="Balikpapan",
+            status="open",
+        )
+        db.session.add_all([buyer_finance, supplier_finance, rfq])
+        db.session.flush()
+        quote = Quote(
+            rfq_id=rfq.id,
+            supplier_company_id=supplier_company.id,
+            unit_price=Decimal("1000000"),
+            lead_time="3 hari",
+            valid_until=date.today() + timedelta(days=7),
+        )
+        db.session.add(quote)
+        db.session.commit()
+        rfq_id = rfq.id
+
+    client.post("/logout")
+    assert client.post("/login", data={
+        "email": "visit-buyer-finance@company.test",
+        "password": "finance-visit-password-long",
+    }).status_code == 302
+    assert client.get(f"/rfq/{rfq_id}/site-visits").status_code == 403
+
+    client.post("/logout")
+    assert client.post("/login", data={
+        "email": "visit-supplier-finance@company.test",
+        "password": "supplier-finance-visit-password-long",
+    }).status_code == 302
+    assert client.get(f"/rfq/{rfq_id}/site-visits").status_code == 403
+
+    client.post("/logout")
+    assert client.post("/login", data={
+        "email": "visit-supplier-owner@company.test",
+        "password": supplier_owner_password,
+    }).status_code == 302
+    assert client.get(f"/rfq/{rfq_id}/site-visits").status_code == 200
+
+    client.post("/logout")
+    assert client.post("/login", data={
+        "email": "visit-buyer-owner@company.test",
+        "password": buyer_owner_password,
+    }).status_code == 302
+    assert client.get(f"/rfq/{rfq_id}/site-visits").status_code == 200
