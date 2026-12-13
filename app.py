@@ -5827,14 +5827,17 @@ def create_app(test_config=None):
     @click.option("--older-than-minutes", type=click.IntRange(min=1, max=10080), default=10, show_default=True)
     @click.option("--limit", type=click.IntRange(min=1, max=1000), default=100, show_default=True)
     def reconcile_midtrans_command(older_than_minutes, limit):
-        """Reconcile stale submitted/rejected Midtrans attempts against canonical provider status."""
+        """Reconcile stale Midtrans attempts and monitor recent verified receipts for reversals."""
         cutoff = utcnow() - timedelta(minutes=older_than_minutes)
         rows = db.session.query(
             PaymentRecord.id, PaymentRecord.order_id, PaymentRecord.provider_order_id
         ).filter(
             PaymentRecord.method == "midtrans_snap",
             PaymentRecord.status.in_(("submitted", "rejected", "verified")),
-            PaymentRecord.provider_order_id.isnot(None), PaymentRecord.created_at <= cutoff,
+            PaymentRecord.provider_order_id.isnot(None),
+            PaymentRecord.created_at <= cutoff,
+            or_(PaymentRecord.provider_checked_at.is_(None),
+                PaymentRecord.provider_checked_at <= cutoff),
             # Continue monitoring recent verified receipts for provider-side reversals
             # even when the original webhook was lost. Bound the polling window to
             # avoid re-querying the entire historical payment ledger forever.
