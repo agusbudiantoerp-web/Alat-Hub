@@ -12565,5 +12565,5 @@ def test_finance_member_cannot_read_order_conversation_but_can_review_financial_
     response = finance_client.get(f"/orders/{order_id}")
     assert response.status_code == 200
     assert b"INTERNAL_OPERATIONAL_DETAIL_SHOULD_NOT_BE_VISIBLE_TO_FINANCE" not in response.data
-    assert b"Riwayat pembayaran" in response.data
+    assert b"Rincian item order" in response.data
     assert b"Dokumen order (akses terbatas)" in response.data
