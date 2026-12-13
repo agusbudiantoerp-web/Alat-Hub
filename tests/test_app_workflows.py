@@ -10783,6 +10783,19 @@ def test_payment_attempt_index_downgrade_refuses_multiple_verified_receipts_with
     engine.dispose()
 
 
+def test_midtrans_reconciliation_model_index_includes_verified_receipts():
+    index = next(
+        item for item in PaymentRecord.__table__.indexes
+        if item.name == "ix_payment_record_midtrans_reconcile_queue"
+    )
+    for dialect in ("sqlite", "postgresql"):
+        predicate = str(index.dialect_options[dialect]["where"]).lower()
+        assert "method = 'midtrans_snap'" in predicate
+        assert "submitted" in predicate
+        assert "rejected" in predicate
+        assert "verified" in predicate
+
+
 def test_payment_attempt_index_upgrade_allows_verified_history_and_one_submitted_retry():
     import importlib.util
     from pathlib import Path
