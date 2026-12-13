@@ -12567,3 +12567,9 @@ def test_finance_member_cannot_read_order_conversation_but_can_review_financial_
     assert b"INTERNAL_OPERATIONAL_DETAIL_SHOULD_NOT_BE_VISIBLE_TO_FINANCE" not in response.data
     assert b"Rincian item order" in response.data
     assert b"Dokumen order (akses terbatas)" in response.data
+    denied = finance_client.post(f"/orders/{order_id}/messages", data={
+        "body": "Finance tidak boleh mengirim pesan operasional."
+    })
+    assert denied.status_code == 403
+    with app.app_context():
+        assert OrderMessage.query.filter_by(order_id=order_id).count() == 1
