@@ -6053,12 +6053,26 @@ def create_app(test_config=None):
             abort(400, description="Keputusan dan catatan verifikasi wajib diisi.")
         if decision == "verified":
             if payment.method == "bank_transfer_manual":
-                proof = OrderDocument.query.filter_by(
-                    order_id=order.id,
-                    uploaded_by_company_id=order.buyer_company_id,
-                ).filter(func.lower(OrderDocument.document_type) == "bukti transfer").first()
+                if payment.proof_document_id:
+                    # New attempts must be reviewed against the exact document
+                    # captured at submission; another proof on the same order
+                    # must never silently substitute for it.
+                    proof = OrderDocument.query.filter_by(
+                        id=payment.proof_document_id,
+                        order_id=order.id,
+                        uploaded_by_company_id=order.buyer_company_id,
+                    ).filter(func.lower(OrderDocument.document_type) == "bukti transfer").first()
+                else:
+                    # Backward compatibility for historical rows created
+                    # before proof_document_id existed.
+                    proof = OrderDocument.query.filter_by(
+                        order_id=order.id,
+                        uploaded_by_company_id=order.buyer_company_id,
+                    ).filter(func.lower(OrderDocument.document_type) == "bukti transfer").order_by(
+                        OrderDocument.created_at.desc(), OrderDocument.id.desc()
+                    ).first()
                 if proof is None:
-                    abort(409, description="Bukti transfer privat dari perusahaan buyer wajib tersedia sebelum pembayaran manual dapat diverifikasi.")
+                    abort(409, description="Bukti transfer yang terikat pada pengajuan pembayaran ini wajib tersedia sebelum pembayaran manual dapat diverifikasi.")
             invoice = ensure_order_invoice(order, current_user.id)
             try:
                 payment_amount = Decimal(str(payment.amount))
