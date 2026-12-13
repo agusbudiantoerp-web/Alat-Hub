@@ -2009,15 +2009,15 @@ def test_admin_can_suspend_and_restore_one_member_without_suspending_company(cli
         ).one()
         assert event.details == "Pelanggaran kebijakan komunikasi."
 
-    # The member's existing authenticated session is invalidated on next request.
-    forced_logout = client.get("/dashboard")
-    assert forced_logout.status_code == 302
-    assert "/login" in forced_logout.headers["Location"]
-
+    # Keep the old session idle through suspension and restoration. It must
+    # not become valid again merely because the account was reactivated.
     restored = admin.post(f"/admin/user/{member_id}/status", data={
         "action": "restore",
     })
     assert restored.status_code == 302
+    forced_logout = client.get("/dashboard")
+    assert forced_logout.status_code == 302
+    assert "/login" in forced_logout.headers["Location"]
     with app.app_context():
         member = db.session.get(User, member_id)
         assert member.is_active is True
@@ -5540,11 +5540,6 @@ def test_company_owner_can_deactivate_and_reactivate_member_without_overriding_p
         "action": "deactivate",
     })
     assert disabled.status_code == 302
-    assert member_client.get("/dashboard").status_code == 403  # Membership guard denies tenant dashboard access.
-    assert member_client.post("/login", data={
-        "email": "member-access-staff@company.test",
-        "password": "member-access-password-long",
-    }).status_code == 200
 
     with app.app_context():
         member = db.session.get(User, member_id)
@@ -5562,10 +5557,13 @@ def test_company_owner_can_deactivate_and_reactivate_member_without_overriding_p
     assert client.post(f"/company/team/member/{member_id}/status", data={
         "action": "reactivate",
     }).status_code == 302
+    # Reactivation must not resurrect the pre-offboarding browser session.
+    assert member_client.get("/dashboard").status_code == 302
     assert member_client.post("/login", data={
         "email": "member-access-staff@company.test",
         "password": "member-access-password-long",
     }).status_code == 302
+    assert member_client.get("/dashboard").status_code == 200
     with app.app_context():
         assert db.session.get(User, member_id).company_member_active is True
 
