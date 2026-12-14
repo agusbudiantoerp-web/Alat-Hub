@@ -4380,6 +4380,13 @@ def create_app(test_config=None):
               <option value="rejected">Ditolak / tidak sesuai</option></select>
             <label>Catatan penerimaan</label><textarea name="notes" maxlength="1000" required></textarea>
             <button>Catat hasil penerimaan</button></form>
+          {% elif is_buyer and current_user.company_role in ['owner', 'admin', 'procurement'] and delivery.status == 'delivered' and receipts.get(delivery.id) and receipts[delivery.id].receipt_status in ['partial', 'rejected'] %}
+            <form method="post" action="/orders/{{ order.id }}/deliveries/{{ delivery.id }}/receipt" class="item">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="receipt_status" value="accepted">
+            <label>Catatan pemeriksaan ulang / tindak lanjut supplier</label>
+            <textarea name="notes" maxlength="500" required></textarea>
+            <button>Konfirmasi tindak lanjut dan terima barang</button></form>
           {% endif %}</article>
         {% else %}<p>Belum ada pengiriman yang dicatat.</p>{% endfor %}
         {% if is_supplier and current_user.company_role in ['owner', 'admin', 'procurement', 'staff'] and order.status in ['supplier_confirmed','in_progress'] %}
@@ -4734,34 +4741,65 @@ def create_app(test_config=None):
             abort(409, description="Penerimaan barang tidak dapat dicatat setelah order selesai atau dibatalkan.")
         if delivery.status != "delivered":
             abort(409, description="Buyer hanya dapat mencatat penerimaan setelah supplier menandai barang tiba.")
-        if GoodsReceipt.query.filter_by(delivery_id=delivery.id).first():
-            abort(409, description="Hasil penerimaan untuk pengiriman ini sudah dicatat.")
+        receipt = GoodsReceipt.query.filter_by(
+            delivery_id=delivery.id
+        ).with_for_update().populate_existing().first()
+        if receipt is not None and receipt.order_id != order.id:
+            abort(409, description="Catatan penerimaan tidak cocok dengan order pengiriman.")
         receipt_status = request.form.get("receipt_status", "")
         if receipt_status not in ("accepted", "partial", "rejected"):
             abort(400, description="Status penerimaan tidak valid.")
         notes = request.form.get("notes", "").strip()
         try:
-            notes = bounded_platform_text(notes, "Catatan penerimaan", 2000)
-        except ValueError:
-            flash("Catatan penerimaan tidak boleh berisi kontak pribadi atau tautan eksternal.")
-            return redirect(url_for("order_deliveries", order_id=order.id))
-        if not notes or len(notes) > 1000:
-            flash("Catatan penerimaan wajib diisi dan maksimal 1.000 karakter.")
-            return redirect(url_for("order_deliveries", order_id=order.id))
-        receipt = GoodsReceipt(delivery_id=delivery.id, order_id=order.id,
-            buyer_company_id=order.buyer_company_id, supplier_company_id=order.supplier_company_id,
-            received_by_user_id=current_user.id, receipt_status=receipt_status, notes=notes)
-        db.session.add(receipt)
-        db.session.add(OrderDeliveryEvent(delivery_id=delivery.id,
-            actor_user_id=current_user.id, event_type="goods_receipt_recorded",
-            from_status="delivered", to_status="received",
-            note=f"Hasil pemeriksaan: {receipt_status}."))
-        db.session.add(AuditLog(actor_user_id=current_user.id, event="GOODS_RECEIPT_RECORDED",
-            object_type="order", object_id=order.id,
-            details=f"Pengiriman #{delivery.id}; hasil penerimaan: {receipt_status}."))
-        notify_company(order.supplier_company_id, "Buyer mencatat penerimaan barang",
-            f"Buyer mencatat hasil penerimaan untuk order #{order.id}: {receipt_status}.",
-            url_for("order_deliveries", order_id=order.id))
+            notes = bounded_platform_text(
+                notes, "Catatan tindak lanjut" if receipt else "Catatan penerimaan",
+                500 if receipt else 1000, required=True
+            )
+        except ValueError as exc:
+            abort(400, description=str(exc))
+        if not notes:
+            abort(400, description="Catatan penerimaan wajib diisi.")
+        if receipt is not None:
+            # Partial/rejected receipts must not permanently dead-end an order.
+            # Only buyer management/procurement may confirm a documented
+            # follow-up; the original receipt remains visible and the amendment
+            # is retained in the delivery timeline and audit log.
+            require_company_role("owner", "admin", "procurement")
+            if receipt.receipt_status not in ("partial", "rejected") or receipt_status != "accepted":
+                abort(409, description="Catatan penerimaan hanya dapat ditindaklanjuti satu kali setelah hasil sebagian/ditolak.")
+            previous_receipt_status = receipt.receipt_status
+            receipt.receipt_status = "accepted"
+            db.session.add(OrderDeliveryEvent(
+                delivery_id=delivery.id, actor_user_id=current_user.id,
+                event_type="goods_receipt_reassessed",
+                from_status=previous_receipt_status, to_status="accepted",
+                note=f"Buyer mengonfirmasi tindak lanjut supplier: {notes}"[:500],
+            ))
+            db.session.add(AuditLog(
+                actor_user_id=current_user.id, event="GOODS_RECEIPT_REASSESSED",
+                object_type="order", object_id=order.id,
+                details=f"Pengiriman #{delivery.id}: {previous_receipt_status} menjadi accepted setelah pemeriksaan ulang.",
+            ))
+            notify_company(
+                order.supplier_company_id, "Tindak lanjut penerimaan dikonfirmasi",
+                f"Buyer mengonfirmasi tindak lanjut untuk pengiriman #{delivery.id} pada order #{order.id}.",
+                url_for("order_deliveries", order_id=order.id),
+            )
+        else:
+            receipt = GoodsReceipt(delivery_id=delivery.id, order_id=order.id,
+                buyer_company_id=order.buyer_company_id, supplier_company_id=order.supplier_company_id,
+                received_by_user_id=current_user.id, receipt_status=receipt_status, notes=notes)
+            db.session.add(receipt)
+            db.session.add(OrderDeliveryEvent(delivery_id=delivery.id,
+                actor_user_id=current_user.id, event_type="goods_receipt_recorded",
+                from_status="delivered", to_status="received",
+                note=f"Hasil pemeriksaan: {receipt_status}."))
+            db.session.add(AuditLog(actor_user_id=current_user.id, event="GOODS_RECEIPT_RECORDED",
+                object_type="order", object_id=order.id,
+                details=f"Pengiriman #{delivery.id}; hasil penerimaan: {receipt_status}."))
+            notify_company(order.supplier_company_id, "Buyer mencatat penerimaan barang",
+                f"Buyer mencatat hasil penerimaan untuk order #{order.id}: {receipt_status}.",
+                url_for("order_deliveries", order_id=order.id))
         try:
             db.session.commit()
         except IntegrityError:

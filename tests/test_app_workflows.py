@@ -12867,3 +12867,97 @@ def test_delivery_evidence_rejects_cross_order_delivery_association(client, app)
         },
     )
     assert warranty_response.status_code == 409
+
+
+@pytest.mark.parametrize("initial_receipt_status", ["partial", "rejected"])
+def test_buyer_can_confirm_supplier_follow_up_after_partial_or_rejected_receipt(
+    client, app, initial_receipt_status
+):
+    register(client, "buyer", "receipt-followup-buyer@company.test", "PT Receipt Followup Buyer")
+    register(client, "supplier", "receipt-followup-supplier@company.test", "PT Receipt Followup Supplier")
+    with app.app_context():
+        buyer = User.query.filter_by(email="receipt-followup-buyer@company.test").one()
+        supplier = User.query.filter_by(email="receipt-followup-supplier@company.test").one()
+        supplier_company = db.session.get(Company, supplier.company_id)
+        supplier_company.verification_status = "verified"
+        rfq = RFQ(
+            buyer_company_id=buyer.company_id,
+            title="Pengadaan komponen pengganti",
+            category="Spare Part",
+            description="Pengiriman tindak lanjut penerimaan",
+            quantity=1,
+            unit="pcs",
+            province="Kalimantan Timur",
+            city="Balikpapan",
+        )
+        db.session.add(rfq)
+        db.session.flush()
+        quote = Quote(
+            rfq_id=rfq.id,
+            supplier_company_id=supplier.company_id,
+            unit_price=1000000,
+            lead_time="2 hari",
+            valid_until=date.today() + timedelta(days=7),
+        )
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(
+            rfq_id=rfq.id,
+            quote_id=quote.id,
+            buyer_company_id=buyer.company_id,
+            supplier_company_id=supplier.company_id,
+            status="in_progress",
+        )
+        db.session.add(order)
+        db.session.flush()
+        delivery = OrderDelivery(
+            order_id=order.id,
+            carrier="Armada tindak lanjut",
+            status="delivered",
+            created_by_user_id=supplier.id,
+        )
+        db.session.add(delivery)
+        db.session.flush()
+        receipt = GoodsReceipt(
+            delivery_id=delivery.id,
+            order_id=order.id,
+            buyer_company_id=buyer.company_id,
+            supplier_company_id=supplier.company_id,
+            received_by_user_id=buyer.id,
+            receipt_status=initial_receipt_status,
+            notes="Pemeriksaan awal menemukan kekurangan.",
+        )
+        db.session.add(receipt)
+        db.session.commit()
+        order_id, delivery_id = order.id, delivery.id
+
+    response = client.get(f"/orders/{order_id}/deliveries")
+    assert response.status_code == 200
+    assert b"Konfirmasi tindak lanjut dan terima barang" in response.data
+    amended = client.post(
+        f"/orders/{order_id}/deliveries/{delivery_id}/receipt",
+        data={
+            "receipt_status": "accepted",
+            "notes": "Supplier telah melengkapi kekurangan dan buyer memeriksa ulang.",
+        },
+    )
+    assert amended.status_code == 302
+    with app.app_context():
+        receipt = GoodsReceipt.query.filter_by(delivery_id=delivery_id).one()
+        assert receipt.receipt_status == "accepted"
+        assert receipt.notes == "Pemeriksaan awal menemukan kekurangan."
+        event = OrderDeliveryEvent.query.filter_by(
+            delivery_id=delivery_id, event_type="goods_receipt_reassessed"
+        ).one()
+        assert event.from_status == initial_receipt_status
+        assert event.to_status == "accepted"
+        assert "memeriksa ulang" in event.note
+        assert AuditLog.query.filter_by(
+            event="GOODS_RECEIPT_REASSESSED", object_id=order_id
+        ).count() == 1
+
+    duplicate = client.post(
+        f"/orders/{order_id}/deliveries/{delivery_id}/receipt",
+        data={"receipt_status": "accepted", "notes": "Penerimaan tidak boleh diubah lagi."},
+    )
+    assert duplicate.status_code == 409
