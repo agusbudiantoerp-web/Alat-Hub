@@ -6855,6 +6855,7 @@ def create_app(test_config=None):
 
     @app.route("/orders/<int:order_id>/dispute", methods=["GET", "POST"])
     @login_required
+    @limiter.limit("20 per hour", methods=["POST"])
     def order_dispute(order_id):
         order = db.get_or_404(Order, order_id)
         is_buyer = current_user.role == "buyer" and current_user.company_id == order.buyer_company_id
@@ -6975,6 +6976,7 @@ def create_app(test_config=None):
 
     @app.post("/disputes/<int:dispute_id>/messages")
     @login_required
+    @limiter.limit("30 per hour")
     def add_dispute_message(dispute_id):
         dispute_ref = db.get_or_404(Dispute, dispute_id)
         order = Order.query.filter_by(id=dispute_ref.order_id).with_for_update().populate_existing().first()
@@ -7057,6 +7059,7 @@ def create_app(test_config=None):
 
     @app.post("/admin/dispute/<int:dispute_id>/resolve")
     @role_required("admin")
+    @limiter.limit("60 per hour")
     def resolve_dispute(dispute_id):
         dispute_ref = db.get_or_404(Dispute, dispute_id)
         # Use the same order-first lock order as payment/refund and lifecycle
