@@ -5755,6 +5755,7 @@ def create_app(test_config=None):
 
     @app.post("/admin/commission/rate")
     @role_required("admin")
+    @limiter.limit("30 per hour")
     def update_commission_rate():
         raw = request.form.get("rate_percent", "").strip()
         try:
@@ -5783,6 +5784,7 @@ def create_app(test_config=None):
 
     @app.post("/admin/commission/<int:ledger_id>/mark-paid")
     @role_required("admin")
+    @limiter.limit("30 per hour")
     def mark_commission_paid(ledger_id):
         ledger_ref = db.session.get(CommissionLedger, ledger_id)
         if ledger_ref is None:
@@ -5833,6 +5835,7 @@ def create_app(test_config=None):
         return redirect(url_for("admin_commission"))
     @app.post("/admin/commission/<int:ledger_id>/waive")
     @role_required("admin")
+    @limiter.limit("30 per hour")
     def waive_commission(ledger_id):
         ledger_ref = db.session.get(CommissionLedger, ledger_id)
         if ledger_ref is None:
@@ -7708,6 +7711,7 @@ def create_app(test_config=None):
 
     @app.post("/admin/company/<int:company_id>/verify")
     @role_required("admin")
+    @limiter.limit("30 per hour")
     def verify_company(company_id):
         company = Company.query.filter_by(id=company_id).with_for_update().populate_existing().first_or_404()
         if company.verification_status != "pending":
@@ -7732,6 +7736,7 @@ def create_app(test_config=None):
 
     @app.post("/admin/company/<int:company_id>/reject")
     @role_required("admin")
+    @limiter.limit("30 per hour")
     def reject_company(company_id):
         company = Company.query.filter_by(id=company_id).with_for_update().populate_existing().first_or_404()
         if company.verification_status != "pending":
@@ -7760,6 +7765,7 @@ def create_app(test_config=None):
 
     @app.post("/admin/company/<int:company_id>/suspend")
     @role_required("admin")
+    @limiter.limit("30 per hour")
     def suspend_company(company_id):
         company = Company.query.filter_by(id=company_id).with_for_update().populate_existing().first_or_404()
         reason = safe_form_text("reason")
@@ -7791,6 +7797,7 @@ def create_app(test_config=None):
 
     @app.post("/admin/company/<int:company_id>/restore")
     @role_required("admin")
+    @limiter.limit("30 per hour")
     def restore_company(company_id):
         company = Company.query.filter_by(id=company_id).with_for_update().populate_existing().first_or_404()
         if company.verification_status != "suspended":
@@ -7836,6 +7843,7 @@ def create_app(test_config=None):
 
     @app.post("/admin/user/<int:user_id>/status")
     @role_required("admin")
+    @limiter.limit("30 per hour")
     def set_user_account_status(user_id):
         # Match the company -> user lock order used by company suspension and
         # restoration. This prevents a member status change from racing a
@@ -7878,6 +7886,7 @@ def create_app(test_config=None):
 
     @app.post("/admin/listing/<int:listing_id>/reject")
     @role_required("admin")
+    @limiter.limit("30 per hour")
     def reject_listing(listing_id):
         listing = Listing.query.filter_by(id=listing_id).with_for_update().populate_existing().first_or_404()
         if listing.status != "pending_review":
@@ -7906,6 +7915,7 @@ def create_app(test_config=None):
 
     @app.post("/admin/listing/<int:listing_id>/publish")
     @role_required("admin")
+    @limiter.limit("30 per hour")
     def publish_listing(listing_id):
         listing = Listing.query.filter_by(id=listing_id).with_for_update().populate_existing().first_or_404()
         if listing.status != "pending_review":
