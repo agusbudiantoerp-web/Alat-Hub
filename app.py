@@ -2809,8 +2809,14 @@ def create_app(test_config=None):
         listings = listing_query.order_by(
             Listing.stock_qty.asc(), Listing.title.asc(), Listing.id.asc()
         ).offset((listing_page - 1) * listing_page_size).limit(listing_page_size).all()
-        adjustment_query = InventoryAdjustment.query.filter_by(
-            company_id=current_user.company_id
+        adjustment_query = InventoryAdjustment.query.filter(
+            InventoryAdjustment.company_id == current_user.company_id,
+            # Legacy or malformed rows must not expose another tenant's listing
+            # through the InventoryAdjustment.listing relationship.
+            InventoryAdjustment.listing.has(
+                Listing.company_id == current_user.company_id,
+                Listing.listing_type == "part",
+            ),
         )
         try:
             page_number = max(1, int(request.args.get("page", "1")))

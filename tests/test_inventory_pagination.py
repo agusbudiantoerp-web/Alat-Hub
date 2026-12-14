@@ -140,3 +140,39 @@ def test_supplier_inventory_adjustment_history_is_paginated_and_tenant_scoped(
     assert out_of_range.status_code == 200
     assert b"Halaman 2 dari 2" in out_of_range.data
     assert b"Spare Part 25" in out_of_range.data
+
+def test_inventory_history_hides_cross_tenant_listing_associations(inventory_history_context):
+    app, client = inventory_history_context
+    with app.app_context():
+        supplier_company = Company.query.filter_by(name="Inventory Supplier").one()
+        other_company = Company.query.filter_by(name="Other Supplier").one()
+        supplier = User.query.filter_by(email="inventory-supplier@test.invalid").one()
+        foreign_listing = Listing(
+            company_id=other_company.id,
+            listing_type="part",
+            title="PRIVATE OTHER TENANT STOCK ITEM",
+            category="Spare Part",
+            description="Must never appear in another tenant history",
+            province="DKI Jakarta",
+            city="Jakarta",
+            stock_qty=9,
+            status="published",
+        )
+        db.session.add(foreign_listing)
+        db.session.flush()
+        db.session.add(InventoryAdjustment(
+            listing_id=foreign_listing.id,
+            company_id=supplier_company.id,
+            actor_user_id=supplier.id,
+            quantity_before=1,
+            quantity_delta=1,
+            quantity_after=2,
+            reason="malformed cross-tenant association",
+        ))
+        db.session.commit()
+
+    login(client)
+    response = client.get("/supplier/inventory")
+    assert response.status_code == 200
+    assert b"PRIVATE OTHER TENANT STOCK ITEM" not in response.data
+    assert b"malformed cross-tenant association" not in response.data
