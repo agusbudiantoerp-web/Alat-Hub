@@ -2856,10 +2856,15 @@ def create_app(test_config=None):
     @company_role_required("owner", "admin", "procurement")
     @limiter.limit("30 per hour")
     def adjust_part_stock(listing_id):
-        listing = Listing.query.filter_by(
-            id=listing_id, company_id=current_user.company_id, listing_type="part"
+        # Keep the company -> listing lock order consistent with quote
+        # acceptance, which locks supplier compliance before stock rows.
+        # Reversing this order can deadlock an acceptance against a stock edit.
+        company = Company.query.filter_by(
+            id=current_user.company_id
         ).with_for_update().populate_existing().first_or_404()
-        company = Company.query.filter_by(id=current_user.company_id).with_for_update().populate_existing().first_or_404()
+        listing = Listing.query.filter_by(
+            id=listing_id, company_id=company.id, listing_type="part"
+        ).with_for_update().populate_existing().first_or_404()
         if company.verification_status != "verified" or listing.status not in ("published", "paused"):
             abort(409, description="Hanya supplier terverifikasi yang dapat mengubah stok listing spare part aktif atau jeda.")
         try:
