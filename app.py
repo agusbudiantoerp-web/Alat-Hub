@@ -7890,8 +7890,11 @@ def create_app(test_config=None):
         if current_user.is_authenticated:
             response.headers.setdefault("Cache-Control", "no-store, private")
             response.headers.setdefault("Pragma", "no-cache")
-        if request.endpoint in {"request_password_reset", "reset_password"}:
-            # Reset URLs contain bearer capabilities; never cache or send them as referrers.
+        if request.endpoint in {
+            "request_password_reset", "reset_password", "accept_company_invitation"
+        }:
+            # Password-reset and invitation URLs contain bearer capabilities;
+            # never cache them or disclose their paths through Referer headers.
             response.headers["Cache-Control"] = "no-store, private"
             response.headers["Pragma"] = "no-cache"
             response.headers["Referrer-Policy"] = "no-referrer"

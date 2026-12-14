@@ -12728,3 +12728,24 @@ def test_listing_png_upload_strips_text_metadata(client, app, monkeypatch):
     assert sanitized.mode == "RGBA"
     assert "Comment" not in sanitized.info
 
+
+
+
+def test_company_invitation_token_page_is_not_cached_or_sent_as_referrer(client):
+    import re
+
+    register(client, "buyer", "invite-header-owner@company.test", "PT Invite Header")
+    response = client.post("/company/team/invite", data={
+        "email": "invite-header-member@company.test",
+        "company_role": "staff",
+    }, follow_redirects=True)
+    match = re.search(
+        r"http://localhost/company/invitation/([A-Za-z0-9_-]+)",
+        response.get_data(as_text=True),
+    )
+    assert match
+    invitation_page = client.get(f"/company/invitation/{match.group(1)}")
+    assert invitation_page.status_code == 200
+    assert invitation_page.headers["Cache-Control"] == "no-store, private"
+    assert invitation_page.headers["Pragma"] == "no-cache"
+    assert invitation_page.headers["Referrer-Policy"] == "no-referrer"
