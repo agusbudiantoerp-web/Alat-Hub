@@ -12823,7 +12823,7 @@ def test_delivery_evidence_rejects_cross_order_delivery_association(client, app)
     client.post("/logout")
     login = client.post("/login", data={
         "email": "evidence-owner@company.test",
-        "password": "password123",
+        "password": "correct-horse-battery-staple",
     })
     assert login.status_code == 302
     assert client.get(f"/delivery-evidence/{evidence_id}").status_code == 404
