@@ -5009,6 +5009,11 @@ def test_create_admin_normalizes_email_and_creates_verified_admin(app):
         assert administrator.role == "admin"
         assert administrator.company.verification_status == "verified"
         assert administrator.check_password("admin-password-long-123")
+        audit = AuditLog.query.filter_by(
+            event="ADMIN_ACCOUNT_CREATED", object_id=administrator.id
+        ).one()
+        assert audit.actor_user_id is None
+        assert audit.object_type == "user"
 
 
 def test_supplier_cannot_decline_invitation_after_rfq_is_closed(client, app):
