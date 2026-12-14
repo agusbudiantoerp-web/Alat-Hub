@@ -25,13 +25,18 @@ def upgrade():
     inspector = sa.inspect(bind)
     checks = {item["name"] for item in inspector.get_check_constraints("rental_booking")}
     if "ck_rental_booking_pricing_period" not in checks:
-        op.create_check_constraint(
-            "ck_rental_booking_pricing_period",
-            "rental_booking",
-            "pricing_period IN ('daily','weekly','monthly')",
-        )
+        # SQLite does not support ALTER TABLE ADD CONSTRAINT; batch mode
+        # rebuilds the table and is compatible with both supported databases.
+        with op.batch_alter_table("rental_booking") as batch_op:
+            batch_op.create_check_constraint(
+                "ck_rental_booking_pricing_period",
+                "pricing_period IN ('daily','weekly','monthly')",
+            )
 
 
 def downgrade():
-    op.drop_constraint("ck_rental_booking_pricing_period", "rental_booking", type_="check")
-    op.drop_column("rental_booking", "pricing_period")
+    # Drop the constraint and its dependent column in one table rebuild so
+    # rollback works on SQLite as well as PostgreSQL.
+    with op.batch_alter_table("rental_booking") as batch_op:
+        batch_op.drop_constraint("ck_rental_booking_pricing_period", type_="check")
+        batch_op.drop_column("pricing_period")

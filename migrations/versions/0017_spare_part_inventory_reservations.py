@@ -22,7 +22,12 @@ def upgrade():
     inspector = sa.inspect(bind)
     foreign_keys = {item.get("name") for item in inspector.get_foreign_keys("quote_item")}
     if "fk_quote_item_listing_id_listing" not in foreign_keys:
-        op.create_foreign_key("fk_quote_item_listing_id_listing", "quote_item", "listing", ["listing_id"], ["id"])
+        # SQLite cannot ALTER TABLE to add a foreign key. Batch mode also
+        # keeps this migration portable to PostgreSQL and legacy SQLite files.
+        with op.batch_alter_table("quote_item") as batch_op:
+            batch_op.create_foreign_key(
+                "fk_quote_item_listing_id_listing", "listing", ["listing_id"], ["id"]
+            )
     indexes = {item["name"] for item in sa.inspect(bind).get_indexes("quote_item")}
     if "ix_quote_item_listing_id" not in indexes:
         op.create_index("ix_quote_item_listing_id", "quote_item", ["listing_id"])
@@ -49,11 +54,15 @@ def upgrade():
         if name not in indexes:
             op.create_index(name, "order_inventory_reservation", cols, unique=unique)
 
+
 def downgrade():
     op.drop_index("ix_order_inventory_reservation_listing_id", table_name="order_inventory_reservation")
     op.drop_index("ix_order_inventory_reservation_quote_item_id", table_name="order_inventory_reservation")
     op.drop_index("ix_order_inventory_reservation_order_id", table_name="order_inventory_reservation")
     op.drop_table("order_inventory_reservation")
     op.drop_index("ix_quote_item_listing_id", table_name="quote_item")
-    op.drop_constraint("fk_quote_item_listing_id_listing", "quote_item", type_="foreignkey")
-    op.drop_column("quote_item", "listing_id")
+    # SQLite cannot ALTER TABLE to drop a foreign key. Batch mode rebuilds
+    # quote_item while preserving its remaining columns and constraints.
+    with op.batch_alter_table("quote_item") as batch_op:
+        batch_op.drop_constraint("fk_quote_item_listing_id_listing", type_="foreignkey")
+        batch_op.drop_column("listing_id")
