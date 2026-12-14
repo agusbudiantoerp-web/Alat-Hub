@@ -4472,7 +4472,9 @@ def create_app(test_config=None):
             abort(400, description="Jenis bukti tidak sesuai dengan peran perusahaan.")
         if is_supplier and delivery.status not in ("prepared", "in_transit", "delivered"):
             abort(409)
-        if is_buyer and not GoodsReceipt.query.filter_by(delivery_id=delivery.id).first():
+        if is_buyer and not GoodsReceipt.query.filter_by(
+            order_id=order.id, delivery_id=delivery.id
+        ).first():
             abort(409, description="Bukti penerimaan hanya dapat diunggah setelah hasil penerimaan dicatat.")
         upload = request.files.get("evidence")
         if upload is None or not upload.filename:
@@ -6460,6 +6462,7 @@ def create_app(test_config=None):
                 delivery_ids = [row.id for row in deliveries]
                 receipts_by_delivery = {
                     row.delivery_id: row for row in GoodsReceipt.query.filter(
+                        GoodsReceipt.order_id == order.id,
                         GoodsReceipt.delivery_id.in_(delivery_ids)
                     ).all()
                 } if delivery_ids else {}

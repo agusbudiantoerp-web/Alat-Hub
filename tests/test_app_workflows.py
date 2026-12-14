@@ -12802,10 +12802,20 @@ def test_delivery_evidence_rejects_cross_order_delivery_association(client, app)
             db.session.flush()
             return order, delivery
 
-        owner_order, _ = make_order(owner, "owner")
-        _, other_delivery = make_order(other, "other")
-        # Simulate a malformed association: order_id belongs to this buyer,
-        # while delivery_id belongs to a different buyer's order.
+        owner_order, owner_delivery = make_order(owner, "owner")
+        other_order, other_delivery = make_order(other, "other")
+        # Simulate malformed cross-order rows that normal application routes
+        # must never authorize as proof for the wrong order.
+        malformed_receipt = GoodsReceipt(
+            delivery_id=owner_delivery.id,
+            order_id=other_order.id,
+            buyer_company_id=other.company_id,
+            supplier_company_id=supplier.company_id,
+            received_by_user_id=other.id,
+            receipt_status="accepted",
+            notes="Receipt belongs to another order",
+        )
+        db.session.add(malformed_receipt)
         evidence = DeliveryEvidence(
             delivery_id=other_delivery.id,
             order_id=owner_order.id,
@@ -12827,3 +12837,10 @@ def test_delivery_evidence_rejects_cross_order_delivery_association(client, app)
     })
     assert login.status_code == 302
     assert client.get(f"/delivery-evidence/{evidence_id}").status_code == 404
+    # A receipt attached to this delivery but owned by another order must not
+    # unlock buyer-only receipt evidence uploads.
+    response = client.post(
+        f"/orders/{owner_order.id}/deliveries/{owner_delivery.id}/evidence",
+        data={"evidence_type": "receipt"},
+    )
+    assert response.status_code == 409
