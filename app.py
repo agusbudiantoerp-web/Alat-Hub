@@ -6253,6 +6253,7 @@ def create_app(test_config=None):
 
     @app.post("/admin/payments/<int:payment_id>/review")
     @role_required("admin")
+    @limiter.limit("30 per hour")
     def review_payment(payment_id):
         # Lock the parent order first so payment submissions and admin reviews
         # serialize on the same row; then refresh/lock the payment record itself.
@@ -6386,6 +6387,7 @@ def create_app(test_config=None):
 
     @app.post("/admin/payments/<int:payment_id>/refund")
     @role_required("admin")
+    @limiter.limit("20 per hour")
     def record_payment_refund(payment_id):
         # Serialize refunds with payment review and other refund requests by
         # locking the parent order before refreshing/locking the payment row.
