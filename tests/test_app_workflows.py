@@ -803,17 +803,6 @@ def test_quote_award_rejects_quote_item_linked_to_another_rfq(client, app):
 
     response = client.post(f"/buyer/quote/{quote_id}/accept")
     assert response.status_code == 409
-    # A receipt with this order_id but another order's delivery cannot unlock
-    # the warranty claim workflow.
-    warranty_response = client.post(
-        f"/orders/{owner_order.id}/warranty",
-        data={
-            "action": "open_claim",
-            "category": "defect",
-            "description": "Barang mengalami cacat.",
-        },
-    )
-    assert warranty_response.status_code == 409
     with app.app_context():
         assert Order.query.filter_by(rfq_id=rfq_id).count() == 0
         assert db.session.get(RFQ, rfq_id).status == "open"
@@ -12867,3 +12856,14 @@ def test_delivery_evidence_rejects_cross_order_delivery_association(client, app)
         data={"evidence_type": "receipt"},
     )
     assert response.status_code == 409
+    # A receipt with this order_id but another order's delivery cannot unlock
+    # the warranty claim workflow.
+    warranty_response = client.post(
+        f"/orders/{owner_order.id}/warranty",
+        data={
+            "action": "open_claim",
+            "category": "defect",
+            "description": "Barang mengalami cacat.",
+        },
+    )
+    assert warranty_response.status_code == 409

@@ -4106,12 +4106,12 @@ def create_app(test_config=None):
                     abort(404)
             quote = db.session.get(Quote, order.quote_id)
             accepted_receipt = GoodsReceipt.query.join(
-            OrderDelivery, GoodsReceipt.delivery_id == OrderDelivery.id
-        ).filter(
-            GoodsReceipt.order_id == order.id,
-            OrderDelivery.order_id == order.id,
-            GoodsReceipt.receipt_status == "accepted",
-        ).first()
+                OrderDelivery, GoodsReceipt.delivery_id == OrderDelivery.id
+            ).filter(
+                GoodsReceipt.order_id == order.id,
+                OrderDelivery.order_id == order.id,
+                GoodsReceipt.receipt_status == "accepted",
+            ).first()
             can_open_claim = order.status == "completed" or accepted_receipt is not None
             action = request.form.get("action", "")
             if action == "open_claim":
