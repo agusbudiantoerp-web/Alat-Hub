@@ -4066,7 +4066,13 @@ def create_app(test_config=None):
             if supplier_company is None or supplier_company.verification_status == "suspended":
                 abort(404)
         quote = db.session.get(Quote, order.quote_id)
-        accepted_receipt = GoodsReceipt.query.filter_by(order_id=order.id, receipt_status="accepted").first()
+        accepted_receipt = GoodsReceipt.query.join(
+            OrderDelivery, GoodsReceipt.delivery_id == OrderDelivery.id
+        ).filter(
+            GoodsReceipt.order_id == order.id,
+            OrderDelivery.order_id == order.id,
+            GoodsReceipt.receipt_status == "accepted",
+        ).first()
         can_open_claim = order.status == "completed" or accepted_receipt is not None
         has_warranty = (quote.warranty_terms or "").strip().casefold() not in (
             "tidak ada", "tidak ada garansi", "none", "n/a", "tidak dicantumkan"
@@ -4099,7 +4105,13 @@ def create_app(test_config=None):
                 if supplier_company is None or supplier_company.verification_status == "suspended":
                     abort(404)
             quote = db.session.get(Quote, order.quote_id)
-            accepted_receipt = GoodsReceipt.query.filter_by(order_id=order.id, receipt_status="accepted").first()
+            accepted_receipt = GoodsReceipt.query.join(
+            OrderDelivery, GoodsReceipt.delivery_id == OrderDelivery.id
+        ).filter(
+            GoodsReceipt.order_id == order.id,
+            OrderDelivery.order_id == order.id,
+            GoodsReceipt.receipt_status == "accepted",
+        ).first()
             can_open_claim = order.status == "completed" or accepted_receipt is not None
             action = request.form.get("action", "")
             if action == "open_claim":

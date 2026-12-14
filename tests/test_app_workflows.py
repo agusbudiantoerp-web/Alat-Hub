@@ -803,6 +803,17 @@ def test_quote_award_rejects_quote_item_linked_to_another_rfq(client, app):
 
     response = client.post(f"/buyer/quote/{quote_id}/accept")
     assert response.status_code == 409
+    # A receipt with this order_id but another order's delivery cannot unlock
+    # the warranty claim workflow.
+    warranty_response = client.post(
+        f"/orders/{owner_order.id}/warranty",
+        data={
+            "action": "open_claim",
+            "category": "defect",
+            "description": "Barang mengalami cacat.",
+        },
+    )
+    assert warranty_response.status_code == 409
     with app.app_context():
         assert Order.query.filter_by(rfq_id=rfq_id).count() == 0
         assert db.session.get(RFQ, rfq_id).status == "open"
@@ -12816,6 +12827,18 @@ def test_delivery_evidence_rejects_cross_order_delivery_association(client, app)
             notes="Receipt belongs to another order",
         )
         db.session.add(malformed_receipt)
+        # The reverse mismatch must not unlock warranty claims either.
+        owner_quote = db.session.get(Quote, owner_order.quote_id)
+        owner_quote.warranty_terms = "Garansi 12 bulan"
+        db.session.add(GoodsReceipt(
+            delivery_id=other_delivery.id,
+            order_id=owner_order.id,
+            buyer_company_id=owner.company_id,
+            supplier_company_id=supplier.company_id,
+            received_by_user_id=owner.id,
+            receipt_status="accepted",
+            notes="Delivery belongs to another order",
+        ))
         evidence = DeliveryEvidence(
             delivery_id=other_delivery.id,
             order_id=owner_order.id,
