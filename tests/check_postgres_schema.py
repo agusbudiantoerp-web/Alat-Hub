@@ -254,13 +254,39 @@ with engine.connect() as connection:
     if not {"ck_rfq_site_visit_status", "ck_rfq_site_visit_distinct_companies"}.issubset(site_visit_checks):
         raise SystemExit("Missing RFQ site visit integrity constraints.")
 
-    reconcile_index_definition = connection.execute(text("""
-        SELECT indexdef FROM pg_indexes
-        WHERE schemaname = current_schema()
-          AND indexname = 'ix_payment_record_midtrans_reconcile_queue'
-    """)).scalar_one_or_none()
-    if not reconcile_index_definition or "verified" not in reconcile_index_definition:
-        raise SystemExit("Midtrans reconciliation index does not include verified receipts.")
+    reconcile_index = connection.execute(text("""
+        SELECT
+            i.indisunique,
+            pg_get_indexdef(i.indexrelid) AS index_definition,
+            pg_get_expr(i.indpred, i.indrelid) AS predicate
+        FROM pg_index AS i
+        JOIN pg_class AS index_class ON index_class.oid = i.indexrelid
+        JOIN pg_class AS table_class ON table_class.oid = i.indrelid
+        JOIN pg_namespace AS namespace ON namespace.oid = table_class.relnamespace
+        WHERE namespace.nspname = current_schema()
+          AND table_class.relname = 'payment_record'
+          AND index_class.relname = 'ix_payment_record_midtrans_reconcile_queue'
+    """)).one_or_none()
+    if reconcile_index is None:
+        raise SystemExit("Missing Midtrans reconciliation queue index.")
+    reconcile_unique, reconcile_definition, reconcile_predicate = reconcile_index
+    normalized_reconcile_definition = " ".join((reconcile_definition or "").lower().split())
+    normalized_reconcile_predicate = " ".join((reconcile_predicate or "").lower().split())
+    expected_reconcile_columns = "(method, status, provider_checked_at, created_at)"
+    if reconcile_unique or expected_reconcile_columns not in normalized_reconcile_definition:
+        raise SystemExit(
+            "Midtrans reconciliation queue index must be non-unique and ordered on "
+            "method, status, provider_checked_at, created_at; "
+            f"actual definition={reconcile_definition!r}"
+        )
+    if not all(token in normalized_reconcile_predicate for token in (
+        "method", "midtrans_snap", "status", "submitted", "rejected", "verified"
+    )):
+        raise SystemExit(
+            "Midtrans reconciliation queue predicate must include Midtrans submitted, "
+            "rejected, and verified receipts; "
+            f"actual predicate={reconcile_predicate!r}"
+        )
 
     revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
     if revision != "0036_midtrans_verified_reversal_monitoring":
