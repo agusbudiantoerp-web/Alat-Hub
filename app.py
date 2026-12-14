@@ -7947,6 +7947,14 @@ def create_app(test_config=None):
         administrator = User(email=email, role="admin", company=organization)
         administrator.set_password(password)
         db.session.add_all([organization, administrator])
+        db.session.flush()
+        db.session.add(AuditLog(
+            actor_user_id=None,
+            event="ADMIN_ACCOUNT_CREATED",
+            object_type="user",
+            object_id=administrator.id,
+            details="Akun administrator dibuat melalui perintah bootstrap CLI.",
+        ))
         db.session.commit()
         click.echo("Akun administrator berhasil dibuat.")
 
