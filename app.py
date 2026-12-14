@@ -364,6 +364,8 @@ def enqueue_admin_email(event_key, subject, message, target_path):
             or "\\" in target_path
             or any(ord(char) < 32 or ord(char) == 127 for char in target_path)):
         raise ValueError("Transactional email target must be a safe internal path.")
+    # Keep admin alert links under the same contact-screening rule as company emails.
+    safe_target_path = require_platform_safe_text(target_path)
     try:
         safe_subject = require_platform_safe_text(str(subject or "").strip())
         safe_message = require_platform_safe_text(str(message or "").strip())

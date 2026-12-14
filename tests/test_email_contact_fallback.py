@@ -97,3 +97,41 @@ def test_transactional_email_rejects_contact_details_in_internal_target_path():
         assert EmailOutbox.query.count() == 0
         db.session.remove()
         db.drop_all()
+
+
+def test_admin_transactional_email_queues_safe_internal_target():
+    application = create_app({
+        "TESTING": True,
+        "SECRET_KEY": "test-secret",
+        "SQLALCHEMY_DATABASE_URI": "sqlite://",
+        "WTF_CSRF_ENABLED": False,
+        "RATELIMIT_ENABLED": False,
+    })
+    with application.app_context():
+        db.create_all()
+        admin = User(
+            email="ops-admin@company.test",
+            role="admin",
+            company_member_active=True,
+        )
+        admin.set_password("correct-horse-battery-staple")
+        db.session.add(admin)
+        db.session.commit()
+
+        with application.test_request_context("/"):
+            app_module.enqueue_admin_email(
+                "admin-safe-link-regression:1",
+                "Pembaruan operasional AlatHub",
+                "Ada pembaruan operasional.",
+                "/admin/reports",
+            )
+
+        notice = EmailOutbox.query.filter_by(
+            recipient_email=admin.email,
+            status="pending",
+        ).one()
+        assert "Buka AlatHub:" in notice.body
+        assert "/admin/reports" in notice.body
+        assert notice.subject == "Pembaruan operasional AlatHub"
+        db.session.remove()
+        db.drop_all()
