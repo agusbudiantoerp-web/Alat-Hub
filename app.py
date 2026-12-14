@@ -5921,6 +5921,7 @@ def create_app(test_config=None):
 
     @app.post("/admin/email-outbox/<int:email_id>/retry")
     @role_required("admin")
+    @limiter.limit("30 per hour")
     def retry_email_outbox(email_id):
         row = EmailOutbox.query.filter_by(id=email_id).with_for_update().populate_existing().first_or_404()
         if row.status != "dead":
@@ -5942,6 +5943,7 @@ def create_app(test_config=None):
 
     @app.post("/admin/payments/<int:payment_id>/midtrans/reconcile")
     @role_required("admin")
+    @limiter.limit("30 per hour")
     def reconcile_midtrans_payment(payment_id):
         payment = PaymentRecord.query.filter_by(id=payment_id).first_or_404()
         payment_method = payment.method
