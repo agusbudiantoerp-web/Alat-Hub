@@ -4538,6 +4538,13 @@ def create_app(test_config=None):
     def view_delivery_evidence(evidence_id):
         evidence = db.get_or_404(DeliveryEvidence, evidence_id)
         order = db.get_or_404(Order, evidence.order_id)
+        # The evidence row carries both delivery_id and order_id. Validate the
+        # relationship before authorizing against order_id; otherwise a malformed
+        # cross-order association could expose another order's private evidence.
+        if OrderDelivery.query.filter_by(
+            id=evidence.delivery_id, order_id=order.id
+        ).first() is None:
+            abort(404)
         if current_user.role != "admin":
             is_buyer_member = current_user.role == "buyer" and current_user.company_id == order.buyer_company_id
             is_supplier_member = current_user.role == "supplier" and current_user.company_id == order.supplier_company_id

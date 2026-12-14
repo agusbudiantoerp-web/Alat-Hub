@@ -12749,3 +12749,81 @@ def test_company_invitation_token_page_is_not_cached_or_sent_as_referrer(client)
     assert invitation_page.headers["Cache-Control"] == "no-store, private"
     assert invitation_page.headers["Pragma"] == "no-cache"
     assert invitation_page.headers["Referrer-Policy"] == "no-referrer"
+
+
+def test_delivery_evidence_rejects_cross_order_delivery_association(client, app):
+    register(client, "buyer", "evidence-owner@company.test", "PT Evidence Owner")
+    register(client, "buyer", "evidence-other@company.test", "PT Evidence Other")
+    register(client, "supplier", "evidence-supplier@company.test", "PT Evidence Supplier")
+    with app.app_context():
+        owner = User.query.filter_by(email="evidence-owner@company.test").one()
+        other = User.query.filter_by(email="evidence-other@company.test").one()
+        supplier = User.query.filter_by(email="evidence-supplier@company.test").one()
+        supplier.company.verification_status = "verified"
+
+        def make_order(buyer, suffix):
+            rfq = RFQ(
+                buyer_company_id=buyer.company_id,
+                title=f"Evidence isolation {suffix}",
+                category="Excavator",
+                description="Delivery evidence tenant isolation",
+                quantity=1,
+                unit="unit",
+                province="DKI Jakarta",
+                city="Jakarta",
+            )
+            db.session.add(rfq)
+            db.session.flush()
+            quote = Quote(
+                rfq_id=rfq.id,
+                supplier_company_id=supplier.company_id,
+                unit_price=1000000,
+                lead_time="2 hari",
+                valid_until=date.today() + timedelta(days=7),
+            )
+            db.session.add(quote)
+            db.session.flush()
+            order = Order(
+                rfq_id=rfq.id,
+                quote_id=quote.id,
+                buyer_company_id=buyer.company_id,
+                supplier_company_id=supplier.company_id,
+                status="in_progress",
+            )
+            db.session.add(order)
+            db.session.flush()
+            delivery = OrderDelivery(
+                order_id=order.id,
+                carrier="Armada uji",
+                status="in_transit",
+                created_by_user_id=supplier.id,
+            )
+            db.session.add(delivery)
+            db.session.flush()
+            return order, delivery
+
+        owner_order, _ = make_order(owner, "owner")
+        _, other_delivery = make_order(other, "other")
+        # Simulate a malformed association: order_id belongs to this buyer,
+        # while delivery_id belongs to a different buyer's order.
+        evidence = DeliveryEvidence(
+            delivery_id=other_delivery.id,
+            order_id=owner_order.id,
+            uploaded_by_user_id=supplier.id,
+            evidence_type="dispatch",
+            storage_name="cross-order-evidence.pdf",
+            original_name="bukti-rahasia.pdf",
+            content_type="application/pdf",
+            size_bytes=12,
+        )
+        db.session.add(evidence)
+        db.session.commit()
+        evidence_id = evidence.id
+
+    client.post("/logout")
+    login = client.post("/login", data={
+        "email": "evidence-owner@company.test",
+        "password": "password123",
+    })
+    assert login.status_code == 302
+    assert client.get(f"/delivery-evidence/{evidence_id}").status_code == 404
