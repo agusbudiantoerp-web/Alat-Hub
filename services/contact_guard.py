@@ -20,6 +20,14 @@ SPOKEN_NUMBER_PATTERN = re.compile(
     r"(?i)\b(?:" + "|".join(SPOKEN_DIGITS) +
     r")(?:[\s,;:/-]+(?:" + "|".join(SPOKEN_DIGITS) + r")){7,15}\b"
 )
+# Recognize phone numbers that mix numeric groups and spoken digits, e.g.
+# "0812 tiga empat lima enam tujuh delapan sembilan nol". Candidates are
+# blocked only when they normalize to a plausible 8–15 digit phone number.
+PHONE_TOKEN_PATTERN = re.compile(
+    r"(?i)(?<![A-Za-z0-9])(?:\d{1,4}|" + "|".join(SPOKEN_DIGITS) +
+    r")(?:[\s,;:/().-]+(?:\d{1,4}|" + "|".join(SPOKEN_DIGITS) +
+    r")){1,15}(?![A-Za-z0-9])"
+)
 
 # Cover common country-code and newer generic TLDs, not only legacy .com/.net.
 # Keep the list explicit: a generic two-or-more-letter suffix would mistake
@@ -99,12 +107,19 @@ def scan_contact_text(value: str | None) -> ContactScan:
     normalized = _normalize_for_contact_scan(original)
     found = []
     masked = normalized
-    # Detect long phone numbers spelled out as Indonesian/English digit words.
-    # Require a plausible Indonesian/international prefix to reduce false positives.
-    for match in SPOKEN_NUMBER_PATTERN.finditer(normalized):
-        tokens = re.findall(r"(?i)\b(?:" + "|".join(SPOKEN_DIGITS) + r")\b", match.group())
-        digits = "".join(SPOKEN_DIGITS[token.casefold()] for token in tokens)
-        if digits.startswith(("0", "62")) and len(digits) >= 8:
+    # Detect phone numbers written in words or mixing numeric groups with
+    # spoken digits. Require an Indonesian/international prefix and plausible
+    # digit count to avoid blocking ordinary quantities in prose.
+    for match in PHONE_TOKEN_PATTERN.finditer(normalized):
+        tokens = re.findall(
+            r"(?i)\d{1,4}|(?:" + "|".join(SPOKEN_DIGITS) + r")",
+            match.group(),
+        )
+        digits = "".join(
+            token if token.isdigit() else SPOKEN_DIGITS[token.casefold()]
+            for token in tokens
+        )
+        if digits.startswith(("0", "62")) and 8 <= len(digits) <= 15:
             found.append("phone")
             masked = masked.replace(match.group(), "[kontak disembunyikan]")
     for category, pattern in PATTERNS:

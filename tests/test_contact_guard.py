@@ -75,6 +75,8 @@ def test_require_platform_safe_text_accepts_normal_message():
         ("Nomor ０８１２-３４５６-７８９０", "phone"),
         ("Nomor saya: nol delapan satu dua tiga empat lima enam tujuh delapan sembilan", "phone"),
         ("Kontak: enam dua delapan satu dua tiga empat lima enam tujuh delapan sembilan", "phone"),
+        ("Nomor 0812 tiga empat lima enam tujuh delapan sembilan nol", "phone"),
+        ("Kontak 62 delapan satu dua tiga empat lima enam tujuh delapan sembilan", "phone"),
     ],
 )
 def test_contact_guard_normalizes_common_evasion_formats(message, category):
