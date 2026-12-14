@@ -1770,6 +1770,7 @@ def create_app(test_config=None):
 
     @app.post("/rental-bookings/<int:booking_id>/cancel")
     @role_required("buyer")
+    @limiter.limit("20 per hour")
     @company_role_required("owner", "admin", "procurement")
     def cancel_rental_booking(booking_id):
         ref = db.session.get(RentalBooking, booking_id)
@@ -2084,6 +2085,7 @@ def create_app(test_config=None):
 
     @app.post("/supplier/rentals/<int:booking_id>/decision")
     @role_required("supplier")
+    @limiter.limit("30 per hour")
     @company_role_required("owner", "admin", "procurement")
     def decide_rental_booking(booking_id):
         ref = db.session.get(RentalBooking, booking_id)
@@ -3248,6 +3250,7 @@ def create_app(test_config=None):
 
     @app.post("/buyer/rfq/<int:rfq_id>/close")
     @role_required("buyer")
+    @limiter.limit("20 per hour")
     @company_role_required("owner", "admin", "procurement")
     def close_rfq(rfq_id):
         # Serialize closure with quote acceptance on the same RFQ row.
@@ -4423,6 +4426,7 @@ def create_app(test_config=None):
 
     @app.post("/orders/<int:order_id>/deliveries")
     @role_required("supplier")
+    @limiter.limit("30 per hour")
     @company_role_required("owner", "admin", "procurement", "staff")
     def create_order_delivery(order_id):
         # Serialize fulfillment writes with order cancellation/completion and
@@ -4656,6 +4660,7 @@ def create_app(test_config=None):
 
     @app.post("/orders/<int:order_id>/deliveries/<int:delivery_id>/status")
     @role_required("supplier")
+    @limiter.limit("30 per hour")
     @company_role_required("owner", "admin", "procurement", "staff")
     def update_order_delivery_status(order_id, delivery_id):
         # Always lock parent order before delivery rows; receipt and lifecycle
@@ -4728,6 +4733,7 @@ def create_app(test_config=None):
 
     @app.post("/orders/<int:order_id>/deliveries/<int:delivery_id>/receipt")
     @role_required("buyer")
+    @limiter.limit("20 per hour")
     @company_role_required("owner", "admin", "procurement", "staff")
     def record_goods_receipt(order_id, delivery_id):
         # Parent order first, then delivery: duplicate receipts and order
@@ -5022,6 +5028,7 @@ def create_app(test_config=None):
 
     @app.post("/buyer/quote/<int:quote_id>/decision")
     @role_required("buyer")
+    @limiter.limit("30 per hour")
     @company_role_required("owner", "admin", "procurement")
     def decide_quote(quote_id):
         quote_ref = db.get_or_404(Quote, quote_id)
@@ -5056,6 +5063,7 @@ def create_app(test_config=None):
 
     @app.post("/buyer/quote/<int:quote_id>/accept")
     @role_required("buyer")
+    @limiter.limit("10 per hour")
     @company_role_required("owner", "admin", "procurement")
     def accept_quote(quote_id):
         # Serialize quote acceptance per RFQ. On PostgreSQL this row lock ensures
@@ -6458,6 +6466,7 @@ def create_app(test_config=None):
 
     @app.post("/orders/<int:order_id>/status")
     @login_required
+    @limiter.limit("30 per hour")
     def update_order_status(order_id):
         # Serialize lifecycle transitions against payment/refund operations.
         order = Order.query.filter_by(id=order_id).with_for_update().populate_existing().first_or_404()
