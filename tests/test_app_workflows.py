@@ -7007,6 +7007,8 @@ def test_midtrans_webhook_reconciles_settlement_and_is_idempotent(client, app, m
     assert adjustment_queue.status_code == 200
     assert b"PENYESUAIAN PROVIDER MIDTRANS" in adjustment_queue.data
     assert b"belum otomatis memasukkan penyesuaian provider" in adjustment_queue.data
+    assert b"Tahan pencatatan refund manual" in adjustment_queue.data
+    assert f"/admin/payments/{payment_id}/refund".encode() not in adjustment_queue.data
 
 
 def test_late_midtrans_settlement_after_another_verified_receipt_alerts_admin(client, app, monkeypatch):
