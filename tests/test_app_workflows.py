@@ -6941,6 +6941,73 @@ def test_midtrans_webhook_reconciles_settlement_and_is_idempotent(client, app, m
     assert b"REVERSAL PROVIDER MIDTRANS" in reversal_queue.data
     assert b"jangan menganggap pembayaran masih diterima" in reversal_queue.data
 
+    # Midtrans may report a refund/partial refund or chargeback after settlement.
+    # Preserve the gross verified receipt and surface a separate provider
+    # adjustment; do not silently treat it as a manual bank refund.
+    canonical.update({"status_code": "200", "transaction_status": "settlement"})
+    restored_after_reversal = client.post(
+        "/payments/midtrans/notification",
+        json=signed_notification("200", "settlement"),
+    )
+    assert restored_after_reversal.status_code == 200
+    assert restored_after_reversal.json["paid"] is True
+
+    canonical.update({
+        "status_code": "200", "transaction_status": "partial_refund",
+        "refund_amount": "250000.00",
+        "refunds": [{"refund_amount": "250000.00", "refund_key": "MIDTRANS-REFUND-1",
+                     "bank_confirmed_at": "2026-12-15 10:00:00"}],
+    })
+    partial_refund = client.post(
+        "/payments/midtrans/notification",
+        json=signed_notification("200", "partial_refund"),
+    )
+    assert partial_refund.status_code == 200
+    assert partial_refund.json["paid"] is True
+    with app.app_context():
+        row = db.session.get(PaymentRecord, payment_id)
+        assert row.status == "verified"
+        assert "PENYESUAIAN PROVIDER" in row.admin_note
+        adjustment = PaymentGatewayEvent.query.filter_by(
+            payment_id=payment_id, provider_status="partial_refund",
+            processing_result="provider_adjustment_after_paid",
+        ).one()
+        assert adjustment.event_key
+        assert AuditLog.query.filter_by(
+            event="MIDTRANS_PROVIDER_ADJUSTMENT_AFTER_PAID", object_id=order_id
+        ).count() == 1
+        assert Notification.query.filter_by(
+            title="Penyesuaian pembayaran Midtrans perlu rekonsiliasi"
+        ).count() == 1
+
+    # The same provider status with a changed cumulative refund amount is a new
+    # canonical snapshot, not an idempotent duplicate of the earlier amount.
+    canonical.update({
+        "refund_amount": "400000.00",
+        "refunds": [{"refund_amount": "400000.00", "refund_key": "MIDTRANS-REFUND-1",
+                     "bank_confirmed_at": "2026-12-15 10:05:00"}],
+    })
+    increased_refund = client.post(
+        "/payments/midtrans/notification",
+        json=signed_notification("200", "partial_refund"),
+    )
+    assert increased_refund.status_code == 200
+    with app.app_context():
+        adjustments = PaymentGatewayEvent.query.filter_by(
+            payment_id=payment_id, provider_status="partial_refund",
+            processing_result="provider_adjustment_after_paid",
+        ).all()
+        assert len(adjustments) == 2
+        assert AuditLog.query.filter_by(
+            event="MIDTRANS_PROVIDER_ADJUSTMENT_AFTER_PAID", object_id=order_id
+        ).count() == 2
+        assert db.session.get(PaymentRecord, payment_id).status == "verified"
+
+    adjustment_queue = admin.get("/admin/payments?status=all")
+    assert adjustment_queue.status_code == 200
+    assert b"PENYESUAIAN PROVIDER MIDTRANS" in adjustment_queue.data
+    assert b"belum otomatis memasukkan penyesuaian provider" in adjustment_queue.data
+
 
 def test_late_midtrans_settlement_after_another_verified_receipt_alerts_admin(client, app, monkeypatch):
     register(client, "buyer", "midtrans-duplicate-settlement@company.test",
