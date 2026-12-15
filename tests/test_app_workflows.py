@@ -11148,15 +11148,11 @@ def test_scheduled_midtrans_cli_reconciles_stale_attempts_and_recent_verified_re
     # Submitted attempts take priority over rejected attempts; verified receipts
     # remain in the queue after both states so provider reversals are still found.
     with app.app_context():
-        reversed_row = db.session.get(PaymentRecord, verified_id)
-        assert reversed_row.status == "rejected"
-        assert reversed_row.paid_at is not None
-        assert PaymentGatewayEvent.query.filter_by(
-            payment_id=verified_id, processing_result="provider_reversal_after_paid"
-        ).count() == 1
+        assert db.session.get(PaymentRecord, stale_id).status == "verified"
+        assert PaymentGatewayEvent.query.filter_by(payment_id=stale_id).count() == 1
 
-    # The oldest unchecked rejected attempt is selected next, then the stale
-    # submitted attempt. A still-pending row cannot monopolize the queue.
+    # The oldest unchecked rejected attempt is selected next, followed by the
+    # verified receipt that is monitored for a provider-side reversal.
     second = app.test_cli_runner().invoke(args=[
         "reconcile-midtrans", "--older-than-minutes", "10", "--limit", "1"
     ])
@@ -11174,6 +11170,12 @@ def test_scheduled_midtrans_cli_reconciles_stale_attempts_and_recent_verified_re
         assert db.session.get(PaymentRecord, stale_id).status == "verified"
         assert db.session.get(PaymentRecord, fresh_id).status == "rejected"
         assert db.session.get(PaymentRecord, rejected_id).status == "rejected"
+        reversed_row = db.session.get(PaymentRecord, verified_id)
+        assert reversed_row.status == "rejected"
+        assert reversed_row.paid_at is not None
+        assert PaymentGatewayEvent.query.filter_by(
+            payment_id=verified_id, processing_result="provider_reversal_after_paid"
+        ).count() == 1
         assert PaymentGatewayEvent.query.filter_by(payment_id=stale_id).count() == 1
         assert PaymentGatewayEvent.query.filter_by(payment_id=rejected_id).count() == 1
         assert AuditLog.query.filter_by(event="MIDTRANS_PAYMENT_RECONCILED",
