@@ -71,7 +71,7 @@ def test_transactional_email_rejects_contact_details_in_internal_target_path():
             role="supplier",
             company=company,
         )
-        admin = User(email="link-privacy-admin@company.test", role="admin")
+        admin = User(email="link-privacy-admin@company.test", role="admin", company=company)
         member.set_password("correct-horse-battery-staple")
         admin.set_password("correct-horse-battery-staple")
         db.session.add_all([company, member, admin])
@@ -109,13 +109,20 @@ def test_admin_transactional_email_queues_safe_internal_target():
     })
     with application.app_context():
         db.create_all()
+        admin_company = Company(
+            name="PT Email Ops Admin",
+            province="DKI Jakarta",
+            city="Jakarta",
+            verification_status="verified",
+        )
         admin = User(
             email="ops-admin@company.test",
             role="admin",
+            company=admin_company,
             company_member_active=True,
         )
         admin.set_password("correct-horse-battery-staple")
-        db.session.add(admin)
+        db.session.add_all([admin_company, admin])
         db.session.commit()
 
         with application.test_request_context("/"):
