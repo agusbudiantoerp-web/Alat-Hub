@@ -379,10 +379,19 @@ def enqueue_admin_email(event_key, subject, message, target_path):
     body = safe_message[:5000] + "\n\nBuka AlatHub: " + base_url + safe_target_path
     # Platform administrators are not tenant members; company_member_active
     # must never suppress platform-level payment risk email alerts.
-    recipients = User.query.filter_by(role="admin", is_active=True).all()
+    recipients = User.query.filter_by(role="admin", is_active=True).order_by(User.id.asc()).all()
     for recipient in recipients:
-        digest = hashlib.sha256(f"{event_key}:{recipient.id}".encode("utf-8")).hexdigest()
-        _enqueue_email_once(digest, recipient.email, safe_subject[:200], body)
+        # Preserve the event key when there is one platform administrator so
+        # operational reconciliation can query the durable idempotency key.
+        # For multiple admins, derive a recipient-specific key without losing
+        # uniqueness across recipients.
+        if len(recipients) == 1 and len(event_key) <= 64:
+            idempotency_key = event_key
+        else:
+            suffix = f":{recipient.id}"
+            digest = hashlib.sha256(event_key.encode("utf-8")).hexdigest()[:16]
+            idempotency_key = f"{event_key[:64-len(suffix)-17]}:{digest}{suffix}"
+        _enqueue_email_once(idempotency_key, recipient.email, safe_subject[:200], body)
 
 
 
@@ -4320,7 +4329,12 @@ def create_app(test_config=None):
             # Finance members may inspect delivery progress as read-only context
             # for payment reconciliation. Mutation forms and receipt actions
             # remain restricted to operational roles below and on their POST routes.
-            require_company_role("owner", "admin", "procurement", "staff")
+            if request.method == "GET":
+                require_company_role("owner", "admin", "procurement", "staff", "finance")
+            else:
+                # Finance may inspect shipment progress but cannot create or
+                # mutate fulfillment records or upload delivery evidence.
+                require_company_role("owner", "admin", "procurement", "staff")
         # Keep a stable 24-row page so the last three records in a 27-row
         # history remain together on page two, matching the documented UI contract.
         page_size = 24
@@ -6130,6 +6144,9 @@ def create_app(test_config=None):
             PaymentRecord.created_at.desc(), PaymentRecord.id.desc()
         ).offset((page_number - 1) * page_size).limit(page_size).all()
         order_ids = [payment.order_id for payment in payments]
+        cancelled_order_ids = {row[0] for row in db.session.query(Order.id).filter(
+            Order.id.in_(order_ids), Order.status == "cancelled"
+        ).all()} if order_ids else set()
         # New manual-payment attempts retain the exact proof uploaded at
         # submission. Only legacy rows without a document link use the latest
         # proof on the order as a backward-compatible review fallback.
@@ -6275,9 +6292,9 @@ def create_app(test_config=None):
         <p>Metode: {{ p.method }} · Status catatan bruto: {{ p.status }} · Status efektif: {{ refund_balances[p.id].summary.effective_status }}</p>
         <p>Referensi: {{ p.transaction_reference }}</p>
         {% if p.method == 'midtrans_snap' %}<p>Midtrans: mode {{ p.provider_mode or 'belum tercatat' }} · ID transaksi {{ p.provider_order_id or 'belum tersedia' }}</p>{% endif %}
-        {% if payment_alerts.get(p.id) == 'duplicate_paid_receipt' or (p.admin_note and 'penerimaan kedua' in p.admin_note|lower and p.order and p.order.status == 'cancelled') %}
+        {% if payment_alerts.get(p.id) == 'duplicate_paid_receipt' or (p.admin_note and 'penerimaan kedua' in p.admin_note|lower and p.order_id in cancelled_order_ids) %}
         <p class="alert"><strong>PERLU TINDAK LANJ:</strong> Kemungkinan pembayaran ganda. Periksa penerimaan lain pada order ini dan proses refund bila diperlukan.
-        {% if p.order and p.order.status == 'cancelled' %} Order juga sudah dibatalkan; jangan aktifkan kembali pemenuhan order.{% endif %}</p>
+        {% if p.order_id in cancelled_order_ids %} Order juga sudah dibatalkan; jangan aktifkan kembali pemenuhan order.{% endif %}</p>
         <p>Pembayaran terverifikasi lain pada order ini:
         {% for sibling in duplicate_siblings.get(p.order_id, []) %}{% if sibling.id != p.id %}
         <a href="/orders/{{ p.order_id }}">Pembayaran #{{ sibling.id }} (Rp {{ sibling.amount }})</a>{% endif %}{% endfor %}
@@ -6316,7 +6333,8 @@ def create_app(test_config=None):
             payment_alerts=payment_alerts, duplicate_siblings=duplicate_siblings,
             duplicate_sibling_counts=duplicate_sibling_counts,
             status_filter=status_filter, total_payments=total_payments,
-            page_number=page_number, total_pages=total_pages, page_size=page_size)
+            page_number=page_number, total_pages=total_pages, page_size=page_size,
+            cancelled_order_ids=cancelled_order_ids)
 
     @app.post("/admin/payments/<int:payment_id>/review")
     @role_required("admin")
