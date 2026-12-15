@@ -43,7 +43,12 @@ def test_local_private_storage_rejects_symlinked_directory(tmp_path):
     outside = tmp_path / "outside"
     outside.mkdir()
     private = tmp_path / "private-link"
-    private.symlink_to(outside, target_is_directory=True)
+    try:
+        private.symlink_to(outside, target_is_directory=True)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) == 1314:
+            pytest.skip("Windows symlink privilege is not enabled.")
+        raise
     config = {"PRIVATE_UPLOAD_DIR": str(private)}
     with pytest.raises(RuntimeError, match="tidak aman"):
         save_private_file("dddddddddddddddddddddddddddddddddddddddddddddddd.pdf", b"secret", config)
@@ -58,7 +63,12 @@ def test_local_private_storage_refuses_symlink_object_on_read_and_delete(tmp_pat
     private = tmp_path / "private"
     private.mkdir()
     key = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee.pdf"
-    (private / key).symlink_to(outside)
+    try:
+        (private / key).symlink_to(outside)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) == 1314:
+            pytest.skip("Windows symlink privilege is not enabled.")
+        raise
     config = {"PRIVATE_UPLOAD_DIR": str(private)}
     with pytest.raises(FileNotFoundError):
         read_private_file(key, config)
