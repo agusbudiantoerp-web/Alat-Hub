@@ -11144,9 +11144,9 @@ def test_scheduled_midtrans_cli_reconciles_stale_attempts_and_recent_verified_re
         "reconcile-midtrans", "--older-than-minutes", "10", "--limit", "1"
     ])
     assert result.exit_code == 0, result.output
-    assert calls == [verified_provider_order_id]
-    # A recent verified receipt is polled too: if its webhook was lost and the
-    # provider reversed settlement, scheduled reconciliation must reject it.
+    assert calls == [provider_order_id]
+    # Submitted attempts take priority over rejected attempts; verified receipts
+    # remain in the queue after both states so provider reversals are still found.
     with app.app_context():
         reversed_row = db.session.get(PaymentRecord, verified_id)
         assert reversed_row.status == "rejected"
@@ -11161,12 +11161,12 @@ def test_scheduled_midtrans_cli_reconciles_stale_attempts_and_recent_verified_re
         "reconcile-midtrans", "--older-than-minutes", "10", "--limit", "1"
     ])
     assert second.exit_code == 0, second.output
-    assert calls == [verified_provider_order_id, rejected_provider_order_id]
+    assert calls == [provider_order_id, rejected_provider_order_id]
     third = app.test_cli_runner().invoke(args=[
         "reconcile-midtrans", "--older-than-minutes", "10", "--limit", "1"
     ])
     assert third.exit_code == 0, third.output
-    assert calls == [verified_provider_order_id, rejected_provider_order_id, provider_order_id]
+    assert calls == [provider_order_id, rejected_provider_order_id, verified_provider_order_id]
     with app.app_context():
         assert db.session.get(PaymentRecord, stale_id).provider_checked_at is not None
         assert db.session.get(PaymentRecord, rejected_id).provider_checked_at is not None
