@@ -4324,15 +4324,13 @@ def create_app(test_config=None):
         is_supplier = current_user.role == "supplier" and current_user.company_id == order.supplier_company_id
         if not (is_buyer or is_supplier or current_user.role == "admin"):
             abort(404)
+        is_finance = current_user.role != "admin" and current_user.company_role == "finance"
         if current_user.role != "admin":
             require_active_company_membership()
-            # Finance members may inspect delivery progress as read-only context
-            # for payment reconciliation. Mutation forms and receipt actions
-            # remain restricted to operational roles below and on their POST routes.
-            # Delivery history includes operational evidence metadata and
-            # receipt notes. Keep it restricted to operational company roles;
-            # Finance can use the order's financial and payment views instead.
-            require_company_role("owner", "admin", "procurement", "staff")
+            # Finance may read delivery progress for payment reconciliation,
+            # but private evidence metadata, receipt notes, and all mutations
+            # remain restricted to operational company roles.
+            require_company_role("owner", "admin", "procurement", "staff", "finance")
         # Keep a stable 24-row page so the last three records in a 27-row
         # history remain together on page two, matching the documented UI contract.
         page_size = 24
@@ -4380,9 +4378,11 @@ def create_app(test_config=None):
             <label>Alasan perubahan</label><input name="note" maxlength="500" required>
             <button>Simpan perubahan pengiriman</button></form></details>
           {% endif %}
-          {% for evidence in evidence_by_delivery.get(delivery.id, []) %}
-            <p><a href="{{ url_for('view_delivery_evidence', evidence_id=evidence.id) }}">Bukti {{ evidence.evidence_type }}: {{ evidence.original_name }}</a> · {{ evidence.size_bytes }} byte · {{ evidence.created_at }}</p>
-          {% endfor %}
+          {% if not is_finance %}
+            {% for evidence in evidence_by_delivery.get(delivery.id, []) %}
+              <p><a href="{{ url_for('view_delivery_evidence', evidence_id=evidence.id) }}">Bukti {{ evidence.evidence_type }}: {{ evidence.original_name }}</a> · {{ evidence.size_bytes }} byte · {{ evidence.created_at }}</p>
+            {% endfor %}
+          {% endif %}
           {% if is_supplier and current_user.company_role in ['owner', 'admin', 'procurement', 'staff'] and delivery.status in ['prepared', 'in_transit', 'delivered'] %}
             <form method="post" enctype="multipart/form-data" action="/orders/{{ order.id }}/deliveries/{{ delivery.id }}/evidence" class="item">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -4399,7 +4399,7 @@ def create_app(test_config=None):
           {% endif %}
           {% if receipts.get(delivery.id) %}
             <p><b>Penerimaan: {{ receipts[delivery.id].receipt_status }}</b> · {{ receipts[delivery.id].received_at }}</p>
-            <p>{{ receipts[delivery.id].notes }}</p>
+            {% if not is_finance %}<p>{{ receipts[delivery.id].notes }}</p>{% endif %}
           {% endif %}
           {% if is_supplier and current_user.company_role in ['owner', 'admin', 'procurement', 'staff'] and not receipts.get(delivery.id) %}
             {% if delivery.status == 'prepared' %}
@@ -4446,7 +4446,7 @@ def create_app(test_config=None):
         </nav>{% endif %}
         <h2>Riwayat status pengiriman pada halaman ini</h2>
         {% for event in events %}<article class="item"><b>{{ event.event_type }}</b>
-          <p>{{ event.from_status or '—' }} → {{ event.to_status }} · {{ event.note }}</p>
+          <p>{{ event.from_status or '—' }} → {{ event.to_status }}{% if not is_finance %} · {{ event.note }}{% endif %}</p>
           <small>{{ event.created_at }}</small></article>
         {% else %}<p>Belum ada riwayat.</p>{% endfor %}
         <p><a href="/orders/{{ order.id }}">Kembali ke detail order</a></p></div>
@@ -4455,7 +4455,8 @@ def create_app(test_config=None):
             quote=db.session.get(Quote, order.quote_id), deliveries=deliveries,
             events=events, receipts=receipts, evidence_by_delivery=evidence_by_delivery,
             deliveries_total=deliveries_total, page_number=page_number,
-            deliveries_pages=deliveries_pages, is_buyer=is_buyer, is_supplier=is_supplier)
+            deliveries_pages=deliveries_pages, is_buyer=is_buyer, is_supplier=is_supplier,
+            is_finance=is_finance)
 
     @app.post("/orders/<int:order_id>/deliveries")
     @role_required("supplier")
@@ -5501,14 +5502,10 @@ def create_app(test_config=None):
             else ("paid" if paid else ("provider_reversal_after_paid" if provider_reversal_after_paid
             else ("ignored_terminal" if ignored_terminal_failure
             else ("terminal_failure" if terminal_failure else "not_paid"))))))
-        # A terminal failure snapshot first seen while checkout was pending is
-        # not the same reconciliation event when it is replayed after a paid
-        # transition. Give the ignored-after-paid observation its own durable
-        # idempotency key; repeated copies of that observation remain idempotent.
-        if ignored_terminal_failure:
-            event_key = hashlib.sha256(
-                f"{event_key}:ignored_terminal_after_{payment.status}".encode("utf-8")
-            ).hexdigest()
+        # Keep one durable event per canonical provider snapshot. If the same
+        # snapshot is replayed after an intervening state transition, update its
+        # processing result rather than creating a second row; the unique key
+        # remains stable and repeated stale notifications stay idempotent.
         existing_event = PaymentGatewayEvent.query.filter_by(event_key=event_key).first()
         needs_state_transition = (
             (paid and payment.status != "verified")
