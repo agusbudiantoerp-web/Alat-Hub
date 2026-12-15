@@ -5652,7 +5652,7 @@ def create_app(test_config=None):
                 "Status bruto pembayaran tetap verified. Cocokkan detail refund/chargeback "
                 "dan konfirmasi bank/provider sebelum memperbarui catatan dana bersih."
             )
-            payment.admin_note = ((payment.admin_note or "") + "\n" + adjustment_note)[:500]
+            payment.admin_note = (adjustment_note + "\n" + (payment.admin_note or ""))[:500]
             event.processing_result = "provider_adjustment_after_paid"
             db.session.add(AuditLog(actor_user_id=None,
                 event="MIDTRANS_PROVIDER_ADJUSTMENT_AFTER_PAID", object_type="order",
