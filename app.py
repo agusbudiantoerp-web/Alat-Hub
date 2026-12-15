@@ -5449,7 +5449,8 @@ def create_app(test_config=None):
         """Apply one canonical provider snapshot under the same order/payment locks."""
         semantic_status = {key: canonical.get(key) for key in (
             "order_id", "gross_amount", "currency", "status_code",
-            "transaction_status", "fraud_status",
+            "transaction_status", "fraud_status", "refund_amount", "refunds",
+            "chargeback_amount", "chargeback_id",
         )}
         event_key = hashlib.sha256(json.dumps({
             "payment_id": payment_id, "canonical_status": semantic_status,
@@ -5483,6 +5484,16 @@ def create_app(test_config=None):
             provider_transaction_status in {"deny", "cancel"}
             and payment.status == "verified"
         )
+        # Midtrans can also move a settled receipt into refund/partial_refund
+        # or chargeback/partial_chargeback. Keep the gross receipt lifecycle
+        # verified; these provider-side adjustments need their own reconciliation
+        # and must not be misrepresented as a bank refund recorded by an admin.
+        provider_adjustment_after_paid = (
+            provider_transaction_status in {
+                "refund", "partial_refund", "chargeback", "partial_chargeback"
+            }
+            and payment.status == "verified"
+        )
         # A rejected attempt can settle after a newer attempt has already been
         # verified. Preserve both provider-confirmed receipts, but route the
         # second receipt to admin reconciliation instead of silently presenting
@@ -5500,8 +5511,9 @@ def create_app(test_config=None):
         result = ("duplicate_paid_receipt" if duplicate_paid_receipt
             else ("paid_after_cancelled_order" if paid and order.status == "cancelled"
             else ("paid" if paid else ("provider_reversal_after_paid" if provider_reversal_after_paid
+            else ("provider_adjustment_after_paid" if provider_adjustment_after_paid
             else ("ignored_terminal" if ignored_terminal_failure
-            else ("terminal_failure" if terminal_failure else "not_paid"))))))
+            else ("terminal_failure" if terminal_failure else "not_paid")))))))
         # Keep one durable event per canonical provider snapshot. If the same
         # snapshot is replayed after an intervening state transition, update its
         # processing result rather than creating a second row; the unique key
@@ -5510,6 +5522,7 @@ def create_app(test_config=None):
         needs_state_transition = (
             (paid and payment.status != "verified")
             or provider_reversal_after_paid
+            or (provider_adjustment_after_paid and existing_event is None)
             or (terminal_failure and payment.status == "submitted")
         )
         if existing_event is not None and not needs_state_transition:
@@ -5627,6 +5640,31 @@ def create_app(test_config=None):
             enqueue_admin_email(f"midtrans-reversal-after-paid:{payment.id}:{provider_transaction_status}:{event_key}:{event.processed_at.isoformat()}",
                 f"URGENT: reversal pembayaran · AlatHub #{order.id}",
                 f"Midtrans mengonfirmasi status {provider_transaction_status} untuk pembayaran #{payment.id} pada order #{order.id}, setelah pembayaran sebelumnya terverifikasi. Status order tidak diubah otomatis (saat ini: {order.status}); admin wajib segera memeriksa dana, refund, dan pemenuhan.",
+                _internal_path("admin_payments", status="all"))
+        elif provider_adjustment_after_paid:
+            adjustment_amount = canonical.get("refund_amount")
+            if adjustment_amount is None:
+                adjustment_amount = canonical.get("chargeback_amount")
+            adjustment_note = (
+                f"PERINGATAN PENYESUAIAN PROVIDER: Midtrans melaporkan status "
+                f"{provider_transaction_status}; nominal penyesuaian provider "
+                f"{adjustment_amount if adjustment_amount is not None else 'belum tersedia'}. "
+                "Status bruto pembayaran tetap verified. Cocokkan detail refund/chargeback "
+                "dan konfirmasi bank/provider sebelum memperbarui catatan dana bersih."
+            )
+            payment.admin_note = ((payment.admin_note or "") + "\n" + adjustment_note)[:500]
+            event.processing_result = "provider_adjustment_after_paid"
+            db.session.add(AuditLog(actor_user_id=None,
+                event="MIDTRANS_PROVIDER_ADJUSTMENT_AFTER_PAID", object_type="order",
+                object_id=order.id,
+                details=f"Midtrans melaporkan {provider_transaction_status} untuk pembayaran #{payment.id}; refund_amount={canonical.get('refund_amount')}; chargeback_amount={canonical.get('chargeback_amount')}; detail refund={json.dumps(canonical.get('refunds') or [], ensure_ascii=True)[:1200]}. Status bruto verified dipertahankan; rekonsiliasi dana bersih diperlukan."))
+            notify_admins("Penyesuaian pembayaran Midtrans perlu rekonsiliasi",
+                f"Midtrans melaporkan {provider_transaction_status} untuk pembayaran #{payment.id} pada order #{order.id}. Status bruto pembayaran tetap verified. Periksa nominal refund/chargeback dan konfirmasi bank/provider sebelum mengubah catatan dana bersih.",
+                _internal_path("admin_payments", status="all"))
+            enqueue_admin_email(
+                f"midtrans-provider-adjustment:{payment.id}:{event_key}",
+                f"Perlu rekonsiliasi penyesuaian pembayaran provider · AlatHub #{order.id}",
+                f"Midtrans melaporkan status {provider_transaction_status} untuk pembayaran #{payment.id} pada order #{order.id}. Nominal refund={canonical.get('refund_amount')}; chargeback={canonical.get('chargeback_amount')}. Status bruto tetap verified; periksa detail provider dan konfirmasi bank sebelum mencatat dana bersih.",
                 _internal_path("admin_payments", status="all"))
         elif terminal_failure and payment.status == "submitted":
             payment.status = "rejected"
@@ -6240,7 +6278,8 @@ def create_app(test_config=None):
             gateway_alert_rows = db.session.query(
                 PaymentGatewayEvent.payment_id,
                 func.max(case(
-                    (PaymentGatewayEvent.processing_result == "provider_reversal_after_paid", 3),
+                    (PaymentGatewayEvent.processing_result == "provider_reversal_after_paid", 4),
+                    (PaymentGatewayEvent.processing_result == "provider_adjustment_after_paid", 3),
                     (PaymentGatewayEvent.processing_result == "duplicate_paid_receipt", 2),
                     (PaymentGatewayEvent.processing_result == "paid_after_cancelled_order", 1),
                     else_=0,
@@ -6248,14 +6287,16 @@ def create_app(test_config=None):
             ).filter(
                 PaymentGatewayEvent.payment_id.in_(page_payment_ids),
                 PaymentGatewayEvent.processing_result.in_(
-                    ("provider_reversal_after_paid", "duplicate_paid_receipt", "paid_after_cancelled_order")
+                    ("provider_reversal_after_paid", "provider_adjustment_after_paid",
+                     "duplicate_paid_receipt", "paid_after_cancelled_order")
                 ),
             ).group_by(PaymentGatewayEvent.payment_id).all()
             for payment_id, alert_priority in gateway_alert_rows:
                 payment_alerts[payment_id] = (
-                    "provider_reversal_after_paid" if alert_priority == 3
+                    "provider_reversal_after_paid" if alert_priority == 4
+                    else ("provider_adjustment_after_paid" if alert_priority == 3
                     else ("duplicate_paid_receipt" if alert_priority == 2
-                    else "paid_after_cancelled_order")
+                    else "paid_after_cancelled_order"))
                 )
             for payment in payments:
                 if payment.status == "verified" and "DUPLIKAT PEMBAYARAN" in (payment.admin_note or ""):
@@ -6328,6 +6369,8 @@ def create_app(test_config=None):
         <p class="alert"><strong>PERLU TINDAK LANJ:</strong> Dana Midtrans diterima setelah order dibatalkan. Order juga sudah dibatalkan; jangan aktifkan kembali pemenuhan order. Admin harus merekonsiliasi penerimaan dan refund.</p>
         {% elif payment_alerts.get(p.id) == 'provider_reversal_after_paid' %}
         <p class="alert"><strong>PERLU TINDAK LANJ — REVERSAL PROVIDER MIDTRANS:</strong> Transaksi yang sebelumnya terkonfirmasi berubah menjadi deny/cancel. Segera cocokkan mutasi dana, status order, dan pemenuhan; jangan menganggap pembayaran masih diterima.</p>
+        {% elif payment_alerts.get(p.id) == 'provider_adjustment_after_paid' %}
+        <p class="alert"><strong>PERLU TINDAK LANJ — PENYESUAIAN PROVIDER MIDTRANS:</strong> Midtrans melaporkan refund/partial refund/chargeback setelah pembayaran terverifikasi. Status bruto tetap verified; angka refund manual di bawah belum otomatis memasukkan penyesuaian provider. Cocokkan refund_amount, detail refund/chargeback, dan konfirmasi bank/provider sebelum menetapkan dana bersih atau melakukan refund tambahan.</p>
         {% endif %}
         <p>Refund tercatat: Rp {{ refund_balances[p.id].refunded }} · Sisa yang dapat direfund: Rp {{ refund_balances[p.id].remaining }}</p>
         {% if p.method == 'bank_transfer_manual' %}
