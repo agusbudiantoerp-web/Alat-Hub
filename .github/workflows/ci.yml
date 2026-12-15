@@ -17,7 +17,7 @@ concurrency:
 jobs:
   runner-preflight:
     name: GitHub runner preflight
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     timeout-minutes: 5
     steps:
       - name: Checkout source
@@ -30,7 +30,7 @@ jobs:
 
   contact-guard-tests:
     name: Python ${{ matrix.python-version }} · migration + tests
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     timeout-minutes: 20
     services:
       postgres:
