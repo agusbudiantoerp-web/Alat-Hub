@@ -842,3 +842,9 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - The admin reconciliation action now permits a verified Midtrans receipt to be checked again. The scheduled worker also checks verified receipts for 30 days after `paid_at`, while submitted/rejected attempts remain eligible under the existing stale-attempt policy.
 - Reconciliation cursor throttling now requires `provider_checked_at` to be null or older than the configured CLI cutoff, preventing every worker cycle from immediately re-querying the same still-pending or verified rows. The partial index is widened in migration `0036_midtrans_verified_reversal_monitoring`.
 - Regression coverage exercises both worker-discovered settlement-to-deny reversal and admin-triggered reversal after a verified payment. These are source-level additions; CI still must execute the tests and migration before merge.
+
+### Rate-limit regression test and latest CI checkpoint — 15 December 2026
+- Commit `4eda025054f92b56c585139a7470120e29dcc087` adds an executable Flask-Limiter regression test: ten invalid login POSTs from one client IP remain within the configured limit and the eleventh must return HTTP 429.
+- Exact-head pull-request workflow run `49426784277` was created for that commit and completed as failed. GitHub returned all three jobs (runner preflight, Python 3.11, and Python 3.12) with `steps: null`; the run started at 00:11:57Z and ended at 00:12:00Z. No checkout, migration, schema, or pytest step ran.
+- Therefore the new rate-limit test and the full application suite remain unexecuted; no pass or application failure is inferred from this run. The failure is still at Actions job initialization.
+- PR #48 remains draft and unmerged. Keep `main` unchanged; require actual runner execution, migration/schema validation, SQLite/PostgreSQL tests, and staging E2E acceptance before promotion.
