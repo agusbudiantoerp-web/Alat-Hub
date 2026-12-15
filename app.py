@@ -6284,7 +6284,7 @@ def create_app(test_config=None):
         {% if duplicate_sibling_counts.get(p.order_id, 0) > 5 %}<span class="muted">Menampilkan 5 pembayaran terverifikasi terbaru dari {{ duplicate_sibling_counts[p.order_id] }}; buka riwayat order untuk seluruhnya.</span>{% endif %}</p>
         {% elif p.status == 'verified' and p.admin_note and p.admin_note.startswith('DANA DITERIMA SETELAH ORDER DIBATALKAN') %}
          <p class="alert"><strong>PERLU TINDAK LANJ:</strong> Transfer manual diverifikasi setelah order dibatalkan. Order tetap dibatalkan; admin harus memastikan dana dikembalikan dan mencatat bukti refund.</p>
-        {% elif payment_alerts.get(p.id) == 'paid_after_cancelled_order' %}
+        {% elif payment_alerts.get(p.id) == 'paid_after_cancelled_order' or (p.status == 'verified' and p.admin_note and 'dana midtrans terkonfirmasi setelah order dibatalkan' in p.admin_note|lower) %}
         <p class="alert"><strong>PERLU TINDAK LANJ:</strong> Dana Midtrans diterima setelah order dibatalkan. Order juga sudah dibatalkan; jangan aktifkan kembali pemenuhan order. Admin harus merekonsiliasi penerimaan dan refund.</p>
         {% elif payment_alerts.get(p.id) == 'provider_reversal_after_paid' %}
         <p class="alert"><strong>PERLU TINDAK LANJ — REVERSAL PROVIDER MIDTRANS:</strong> Transaksi yang sebelumnya terkonfirmasi berubah menjadi deny/cancel. Segera cocokkan mutasi dana, status order, dan pemenuhan; jangan menganggap pembayaran masih diterima.</p>
