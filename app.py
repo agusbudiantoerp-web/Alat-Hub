@@ -281,9 +281,10 @@ def notify_company(company_id, title, body, target_url, exclude_user_id=None):
 
 def notify_admins(title, body, target_url):
     title, body, target_url = _safe_notification_payload(title, body, target_url)
-    recipients = User.query.filter_by(
-        role="admin", is_active=True, company_member_active=True
-    ).all()
+    # Platform administrators are not tenant members. Their platform
+    # notification eligibility must depend on the platform account being
+    # active, not on the tenant-membership switch used for buyer/supplier staff.
+    recipients = User.query.filter_by(role="admin", is_active=True).all()
     for recipient in recipients:
         db.session.add(Notification(recipient_user_id=recipient.id, title=title,
             body=body, target_url=target_url))
