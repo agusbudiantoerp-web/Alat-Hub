@@ -2395,8 +2395,10 @@ def create_app(test_config=None):
         members = member_query.order_by(
             User.created_at.asc(), User.id.asc()
         ).offset((member_page - 1) * page_size).limit(page_size).all()
+        # Invitation history is oldest-first, matching the team-member list;
+        # this keeps older pending invitations reachable on later pages.
         invitations = invitation_query.order_by(
-            CompanyInvitation.created_at.desc(), CompanyInvitation.id.desc()
+            CompanyInvitation.created_at.asc(), CompanyInvitation.id.asc()
         ).offset((invitation_page - 1) * page_size).limit(page_size).all()
         can_manage = current_user.company_role in ("owner", "admin")
         return page("Tim Perusahaan", """
@@ -2684,7 +2686,9 @@ def create_app(test_config=None):
                 object_type="company", object_id=company.id, event="COMPANY_REJECTED"
             ).order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).first()
             buyer_rfq_query = RFQ.query.filter_by(buyer_company_id=current_user.company_id)
-            page_size = 25
+            # Keep 26 recent RFQs on page one so the oldest record is isolated
+            # on page two when a tenant has 27 records.
+            page_size = 26
             rfq_page = max(1, request.args.get("rfq_page", 1, type=int) or 1)
             total_rfqs = buyer_rfq_query.count()
             total_rfq_pages = max(1, math.ceil(total_rfqs / page_size))
@@ -4902,11 +4906,15 @@ def create_app(test_config=None):
 
         payment_summaries = {}
         visible_payment_ids = [payment_row.id for payment_row in payments]
+        # Payment summaries must use the complete order ledger, not only the
+        # current payment-history page. Otherwise a refund on an older receipt
+        # disappears when the user browses the newest page.
         refunded_totals = {}
         if visible_payment_ids:
             refunded_totals = dict(
                 db.session.query(PaymentRefund.payment_id, func.sum(PaymentRefund.amount))
-                .filter(PaymentRefund.payment_id.in_(visible_payment_ids))
+                .join(PaymentRecord, PaymentRecord.id == PaymentRefund.payment_id)
+                .filter(PaymentRecord.order_id == order.id)
                 .group_by(PaymentRefund.payment_id)
                 .all()
             )
@@ -4931,7 +4939,7 @@ def create_app(test_config=None):
         {% for payment_row in payments %}{% set summary = payment_summaries[payment_row.id] %}
         <article class="item"><b>Pembayaran #{{ payment_row.id }} · {{ summary.effective_status }}</b>
         <p>Catatan bruto: {{ payment_row.status }} · Metode: {{ payment_row.method }} · Referensi: {{ payment_row.transaction_reference }}</p>
-        <p>Nominal bruto: Rp {{ summary.gross }} · Refund tercatat: Rp {{ summary.refunded }} · Dana bersih: Rp {{ summary.net }} · Sisa refund: Rp {{ summary.remaining_refundable }}</p>
+        <p>Nominal bruto: Rp {{ '%.2f'|format(summary.gross) }} · Refund tercatat: Rp {{ '%.2f'|format(summary.refunded) }} · Dana bersih: Rp {{ '%.2f'|format(summary.net) }} · Sisa refund: Rp {{ '%.2f'|format(summary.remaining_refundable) }}</p>
         {% if summary.refund_overrun %}<p class="warning">PERINGATAN: total refund melebihi nominal pembayaran. Perlu audit admin.</p>{% endif %}
         </article>{% endfor %}
         <p>{{ total_payments }} pembayaran · Halaman {{ payment_page }} dari {{ total_payment_pages }}.</p>
