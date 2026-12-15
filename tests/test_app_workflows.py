@@ -6907,6 +6907,10 @@ def test_midtrans_webhook_reconciles_settlement_and_is_idempotent(client, app, m
     )
     assert resettled.status_code == 200
     assert resettled.json["paid"] is True
+    # The webhook is only accepted when its signed transaction status matches
+    # the provider's current canonical status. Re-settlement above changed the
+    # canonical snapshot, so restore deny before replaying the reversal event.
+    canonical.update({"status_code": "200", "transaction_status": "deny"})
     repeated_reversal = client.post(
         "/payments/midtrans/notification", json=denied_notification
     )
