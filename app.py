@@ -6387,12 +6387,13 @@ def create_app(test_config=None):
         <button name="decision" value="rejected">Tolak / tidak cocok</button></form>
         {% else %}<p>{{ p.admin_note }}</p>{% endif %}
         {% for refund in refunds.get(p.id, []) %}<p>Refund tercatat: Rp {{ refund.amount }} · Ref {{ refund.transaction_reference }} · {{ refund.created_at }} · {{ refund.admin_note }}</p>{% endfor %}
-        {% if p.status == 'verified' and refund_balances[p.id].remaining > 0 %}<form method="post" action="/admin/payments/{{ p.id }}/refund" class="item">
+        {% if p.status == 'verified' and refund_balances[p.id].remaining > 0 and payment_alerts.get(p.id) != 'provider_adjustment_after_paid' %}<form method="post" action="/admin/payments/{{ p.id }}/refund" class="item">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>Nominal refund yang sudah benar-benar ditransfer (Rp)</label><input name="amount" type="number" min="1" max="{{ refund_balances[p.id].remaining }}" step="1" required>
         <label>Referensi transfer refund bank</label><input name="transaction_reference" maxlength="120" required>
         <label>Catatan / alasan refund</label><input name="admin_note" maxlength="500" required>
         <button>Catat refund yang telah ditransfer</button></form>
+        {% elif p.status == 'verified' and payment_alerts.get(p.id) == 'provider_adjustment_after_paid' %}<p class="alert">Tahan pencatatan refund manual dan jangan mengirim refund tambahan sampai seluruh penyesuaian Midtrans pada transaksi ini direkonsiliasi.</p>
         {% elif p.status == 'verified' %}<p class="muted">Seluruh nominal pembayaran sudah tercatat direfund.</p>{% endif %}</article>{% else %}<p>Belum ada pengajuan pembayaran.</p>{% endfor %}</section>"""
         return page("Rekonsiliasi Pembayaran", body, payments=payments, proof_documents=proof_documents,
             refunds=refunds, refund_balances=refund_balances,
