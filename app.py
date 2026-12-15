@@ -2815,10 +2815,10 @@ def create_app(test_config=None):
             InventoryAdjustment.company_id == current_user.company_id,
             # Legacy or malformed rows must not expose another tenant's listing
             # through the InventoryAdjustment.listing relationship.
-            InventoryAdjustment.listing.has(
+            InventoryAdjustment.listing.has(and_(
                 Listing.company_id == current_user.company_id,
                 Listing.listing_type == "part",
-            ),
+            )),
         )
         try:
             page_number = max(1, int(request.args.get("page", "1")))
