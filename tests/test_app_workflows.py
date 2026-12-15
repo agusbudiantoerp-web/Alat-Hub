@@ -8700,7 +8700,7 @@ def test_midtrans_checkout_timeout_retries_same_persisted_payment_attempt(client
     app.config["MIDTRANS_SERVER_KEY"] = "retry-test-secret"
     calls = []
     def flaky_checkout(**kwargs):
-        assert not db.session.in_transaction()
+        assert not db.session().in_transaction()
         calls.append(kwargs["payment_id"])
         if len(calls) == 1:
             raise app_module.payment_gateway.PaymentGatewayError("Simulated provider timeout")
@@ -10396,7 +10396,7 @@ def test_admin_midtrans_reconciliation_recovers_settlement_without_webhook(clien
     canonical = {"order_id": provider_order_id, "gross_amount": "1000000.00",
         "currency": "IDR", "status_code": "200", "transaction_status": "pending"}
     def fetch_without_open_read_transaction(*args, **kwargs):
-        assert not db.session.in_transaction()
+        assert not db.session().in_transaction()
         return dict(canonical)
 
     monkeypatch.setattr(app_module.payment_gateway, "fetch_midtrans_status",
@@ -11094,7 +11094,7 @@ def test_scheduled_midtrans_cli_reconciles_stale_attempts_and_recent_verified_re
         "currency": "IDR", "status_code": "200",
         "transaction_status": "settlement"}
     def fake_status(order_id, config=None):
-        assert not db.session.in_transaction()
+        assert not db.session().in_transaction()
         calls.append(order_id)
         status = (
             "deny" if order_id == verified_provider_order_id
