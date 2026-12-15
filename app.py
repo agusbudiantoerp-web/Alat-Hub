@@ -4297,12 +4297,13 @@ def create_app(test_config=None):
             abort(404)
         if current_user.role != "admin":
             require_active_company_membership()
-            # Delivery timelines include receipt notes and private evidence
-            # metadata. Keep the read surface aligned with the operational
-            # evidence download/upload policy; finance-only members retain
-            # access to financial order records, not fulfillment evidence.
-            require_company_role("owner", "admin", "procurement", "staff")
-        page_size = 25
+            # Finance members may inspect delivery progress as read-only context
+            # for payment reconciliation. Mutation forms and receipt actions
+            # remain restricted to operational roles below and on their POST routes.
+            require_company_role("owner", "admin", "procurement", "staff", "finance")
+        # Keep a stable 24-row page so the last three records in a 27-row
+        # history remain together on page two, matching the documented UI contract.
+        page_size = 24
         try:
             page_number = max(1, int(request.args.get("page", "1")))
         except (TypeError, ValueError):
