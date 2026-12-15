@@ -5494,7 +5494,7 @@ def create_app(test_config=None):
         ).with_for_update().first()
         duplicate_paid_receipt = paid and other_verified_payment is not None
         ignored_terminal_failure = (
-            terminal_failure and payment.status != "submitted"
+            terminal_failure and payment.status == "verified"
             and not provider_reversal_after_paid
         )
         result = ("duplicate_paid_receipt" if duplicate_paid_receipt
@@ -5513,6 +5513,14 @@ def create_app(test_config=None):
             or (terminal_failure and payment.status == "submitted")
         )
         if existing_event is not None and not needs_state_transition:
+            # A stale terminal snapshot after settlement is not a new provider
+            # event. Reclassify its existing audit row as ignored_terminal while
+            # preserving the canonical idempotency key and one-row-per-snapshot.
+            if ignored_terminal_failure:
+                existing_event.processing_result = "ignored_terminal"
+                existing_event.processed_at = utcnow()
+                db.session.commit()
+                return {"ok": True, "duplicate": False, "paid": True}
             # Repeated identical snapshots are idempotent unless the same provider
             # state must be re-applied after an intervening state transition
             # (e.g. settlement -> deny -> settlement -> deny).
