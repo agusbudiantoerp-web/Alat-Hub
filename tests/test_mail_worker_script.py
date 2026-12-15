@@ -1,6 +1,7 @@
 """Regression tests for the Hostinger background worker heartbeat and schedules."""
 import os
 import subprocess
+import shutil
 import time
 from pathlib import Path
 
@@ -9,6 +10,11 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKER = ROOT / "scripts" / "mail_worker.sh"
+
+pytestmark = pytest.mark.skipif(
+    os.name == "nt" and shutil.which("sh") is None,
+    reason="Background worker is a POSIX shell script; run this test on Linux/macOS or with sh installed.",
+)
 
 
 def _start_worker(tmp_path, flask_exit, interval="30", *, smtp_configured=True, heartbeat_path=None):
