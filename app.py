@@ -6094,11 +6094,18 @@ def create_app(test_config=None):
                 ),
             ),
         ).order_by(
-            # Unchecked attempts go first. Every provider inquiry stamps the row,
-            # preventing a still-pending attempt from starving other attempts.
+            # Process unresolved submitted attempts first, then rejected attempts,
+            # then monitor verified receipts for provider-side reversals. Within
+            # each state, unchecked/oldest rows go first; every inquiry stamps the
+            # row so a still-pending attempt rotates behind the rest of its state.
+            case(
+                (PaymentRecord.status == "submitted", 0),
+                (PaymentRecord.status == "rejected", 1),
+                else_=2,
+            ),
             PaymentRecord.provider_checked_at.asc().nullsfirst(),
             PaymentRecord.created_at.asc(),
-            PaymentRecord.status.desc(), PaymentRecord.id.asc(),
+            PaymentRecord.id.asc(),
         ).limit(limit).all()
         # Snapshot only immutable identifiers, then release the read transaction
         # before waiting on Midtrans. Each attempt is revalidated under row locks
