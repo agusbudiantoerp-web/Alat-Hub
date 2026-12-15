@@ -8459,7 +8459,8 @@ def test_demo_seed_preserves_existing_company_status_and_blocks_production(monke
         company_id = demo_supplier.id
 
     monkeypatch.setenv("FLASK_ENV", "development")
-    seed_demo(app)
+    with pytest.raises(RuntimeError, match="Nama PT Demo Alat sudah digunakan perusahaan lain"):
+        seed_demo(app)
     with app.app_context():
         assert db.session.get(Company, company_id).verification_status == "suspended"
 
@@ -10659,7 +10660,18 @@ def test_admin_operational_report_adds_order_level_settlement_reconciliation(cli
         ])
         # A separate overpaid order verifies that receivable and excess cash
         # are reported in separate non-overlapping columns.
-        overpaid_order = Order(rfq_id=rfq.id, quote_id=quote.id,
+        overpaid_rfq = RFQ(buyer_company_id=buyer_company.id,
+            title="Settlement overpaid RFQ", category="Spare Part",
+            description="Separate order for excess cash reporting",
+            quantity=1, unit="lot", province="DKI Jakarta", city="Jakarta")
+        db.session.add(overpaid_rfq)
+        db.session.flush()
+        overpaid_quote = Quote(rfq_id=overpaid_rfq.id,
+            supplier_company_id=supplier_company.id, unit_price=800000,
+            lead_time="3 hari", valid_until=date.today() + timedelta(days=7))
+        db.session.add(overpaid_quote)
+        db.session.flush()
+        overpaid_order = Order(rfq_id=overpaid_rfq.id, quote_id=overpaid_quote.id,
             buyer_company_id=buyer_company.id, supplier_company_id=supplier_company.id,
             status="completed")
         db.session.add(overpaid_order)
@@ -10853,7 +10865,8 @@ def test_manual_transfer_second_verified_receipt_is_recorded_and_flagged(client,
             event="MANUAL_DUPLICATE_PAYMENT_REQUIRES_REFUND",
             object_type="order", object_id=order_id,
         ).count() == 1
-        admin_user = db.session.get(User, admin_user.id)
+        admin_user_id = admin_user.id
+        admin_user = db.session.get(User, admin_user_id)
         notice = Notification.query.filter_by(
             recipient_user_id=admin_user.id,
             title="Kemungkinan pembayaran ganda transfer manual",
@@ -10973,7 +10986,7 @@ def test_payment_attempt_index_upgrade_allows_verified_history_and_one_submitted
 
         indexes = {item["name"]: item for item in inspect(connection).get_indexes("payment_record")}
         assert migration.INDEX_NAME in indexes
-        assert indexes[migration.INDEX_NAME]["unique"] is True
+        assert bool(indexes[migration.INDEX_NAME]["unique"]) is True
         assert "submitted" in str(indexes[migration.INDEX_NAME].get("dialect_options", {})).lower()
 
         # Multiple historical verified receipts are retained; only one new
