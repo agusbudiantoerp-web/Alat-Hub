@@ -4329,12 +4329,10 @@ def create_app(test_config=None):
             # Finance members may inspect delivery progress as read-only context
             # for payment reconciliation. Mutation forms and receipt actions
             # remain restricted to operational roles below and on their POST routes.
-            if request.method == "GET":
-                require_company_role("owner", "admin", "procurement", "staff", "finance")
-            else:
-                # Finance may inspect shipment progress but cannot create or
-                # mutate fulfillment records or upload delivery evidence.
-                require_company_role("owner", "admin", "procurement", "staff")
+            # Delivery history includes operational evidence metadata and
+            # receipt notes. Keep it restricted to operational company roles;
+            # Finance can use the order's financial and payment views instead.
+            require_company_role("owner", "admin", "procurement", "staff")
         # Keep a stable 24-row page so the last three records in a 27-row
         # history remain together on page two, matching the documented UI contract.
         page_size = 24
@@ -5494,10 +5492,23 @@ def create_app(test_config=None):
             PaymentRecord.status == "verified",
         ).with_for_update().first()
         duplicate_paid_receipt = paid and other_verified_payment is not None
+        ignored_terminal_failure = (
+            terminal_failure and payment.status != "submitted"
+            and not provider_reversal_after_paid
+        )
         result = ("duplicate_paid_receipt" if duplicate_paid_receipt
             else ("paid_after_cancelled_order" if paid and order.status == "cancelled"
             else ("paid" if paid else ("provider_reversal_after_paid" if provider_reversal_after_paid
-            else ("terminal_failure" if terminal_failure else "not_paid")))))
+            else ("ignored_terminal" if ignored_terminal_failure
+            else ("terminal_failure" if terminal_failure else "not_paid"))))))
+        # A terminal failure snapshot first seen while checkout was pending is
+        # not the same reconciliation event when it is replayed after a paid
+        # transition. Give the ignored-after-paid observation its own durable
+        # idempotency key; repeated copies of that observation remain idempotent.
+        if ignored_terminal_failure:
+            event_key = hashlib.sha256(
+                f"{event_key}:ignored_terminal_after_{payment.status}".encode("utf-8")
+            ).hexdigest()
         existing_event = PaymentGatewayEvent.query.filter_by(event_key=event_key).first()
         needs_state_transition = (
             (paid and payment.status != "verified")
