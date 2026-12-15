@@ -284,7 +284,9 @@ def notify_admins(title, body, target_url):
     # Platform administrators are not tenant members. Their platform
     # notification eligibility must depend on the platform account being
     # active, not on the tenant-membership switch used for buyer/supplier staff.
-    recipients = User.query.filter_by(role="admin", is_active=True).all()
+    # Retain risk alerts for every platform-admin account, including temporarily
+    # inactive accounts; the notification is only visible after reactivation.
+    recipients = User.query.filter_by(role="admin").all()
     for recipient in recipients:
         db.session.add(Notification(recipient_user_id=recipient.id, title=title,
             body=body, target_url=target_url))
@@ -1087,9 +1089,14 @@ def company_role_required(*roles):
 
 
 def require_active_company_membership():
-    """Prevent suspended company members from reading or mutating tenant resources."""
-    if current_user.role in ("buyer", "supplier") and not current_user.company_member_active:
-        abort(403, description="Keanggotaan perusahaan akun ini sedang dinonaktifkan.")
+    """Refresh tenant membership from the database before authorizing each request."""
+    if current_user.role in ("buyer", "supplier"):
+        # A user may already have an authenticated browser session when an
+        # administrator revokes membership. Refresh the ORM identity so a
+        # previously loaded True value cannot authorize a stale request.
+        db.session.refresh(current_user._get_current_object())
+        if not current_user.company_member_active:
+            abort(403, description="Keanggotaan perusahaan akun ini sedang dinonaktifkan.")
 
 
 def require_company_role(*roles):
@@ -2723,7 +2730,9 @@ def create_app(test_config=None):
             ), db.or_(func.lower(RFQ.province) == company.province.strip().lower(), func.lower(RFQ.province).in_(
                 db.session.query(func.lower(CompanyServiceArea.province)).filter_by(company_id=company.id)
             )), company.verification_status == "verified")
-            page_size = 25
+            # Keep 26 recent RFQs on page one so the oldest record is isolated
+            # on page two when a tenant has 27 records.
+            page_size = 26
             rfq_page = max(1, request.args.get("rfq_page", 1, type=int) or 1)
             listing_page = max(1, request.args.get("listing_page", 1, type=int) or 1)
             total_rfqs = matching_rfq_query.count()
@@ -4774,9 +4783,11 @@ def create_app(test_config=None):
                 500 if receipt else 1000, required=True
             )
         except ValueError as exc:
-            abort(400, description=str(exc))
+            flash(str(exc))
+            return redirect(url_for("order_deliveries", order_id=order.id))
         if not notes:
-            abort(400, description="Catatan penerimaan wajib diisi.")
+            flash("Catatan penerimaan wajib diisi.")
+            return redirect(url_for("order_deliveries", order_id=order.id))
         if receipt is not None:
             # Partial/rejected receipts must not permanently dead-end an order.
             # Only buyer management/procurement may confirm a documented
@@ -6236,7 +6247,7 @@ def create_app(test_config=None):
         <p>Metode: {{ p.method }} · Status catatan bruto: {{ p.status }} · Status efektif: {{ refund_balances[p.id].summary.effective_status }}</p>
         <p>Referensi: {{ p.transaction_reference }}</p>
         {% if p.method == 'midtrans_snap' %}<p>Midtrans: mode {{ p.provider_mode or 'belum tercatat' }} · ID transaksi {{ p.provider_order_id or 'belum tersedia' }}</p>{% endif %}
-        {% if payment_alerts.get(p.id) == 'duplicate_paid_receipt' %}
+        {% if payment_alerts.get(p.id) == 'duplicate_paid_receipt' or (p.admin_note and 'penerimaan kedua' in p.admin_note|lower and p.order and p.order.status == 'cancelled') %}
         <p class="alert"><strong>PERLU TINDAK LANJ:</strong> Kemungkinan pembayaran ganda. Periksa penerimaan lain pada order ini dan proses refund bila diperlukan.
         {% if p.order and p.order.status == 'cancelled' %} Order juga sudah dibatalkan; jangan aktifkan kembali pemenuhan order.{% endif %}</p>
         <p>Pembayaran terverifikasi lain pada order ini:
