@@ -5377,13 +5377,13 @@ def create_app(test_config=None):
 
 
     def _internal_path(endpoint, **values):
-    """Build a relative app URL in both HTTP requests and background CLI jobs."""
-    if has_request_context():
-        return url_for(endpoint, **values)
-    return current_app.url_map.bind("localhost").build(endpoint, values, force_external=False)
+        """Build a relative app URL in both HTTP requests and background CLI jobs."""
+        if has_request_context():
+            return url_for(endpoint, **values)
+        return current_app.url_map.bind("localhost").build(endpoint, values, force_external=False)
 
 
-def apply_midtrans_provider_status(payment_id, order_id, provider_order_id, canonical, *, source):
+    def apply_midtrans_provider_status(payment_id, order_id, provider_order_id, canonical, *, source):
         """Apply one canonical provider snapshot under the same order/payment locks."""
         semantic_status = {key: canonical.get(key) for key in (
             "order_id", "gross_amount", "currency", "status_code",
