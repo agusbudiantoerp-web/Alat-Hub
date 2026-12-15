@@ -841,6 +841,13 @@ def test_suspended_buyer_company_cannot_award_existing_quote(client, app):
         buyer.is_active = True
         db.session.commit()
 
+    # Company suspension revokes the pre-existing auth_version; establish a
+    # fresh session so the request reaches the company-level compliance guard.
+    client.post("/logout")
+    client.post("/login", data={
+        "email": "suspended-award-buyer@company.test",
+        "password": "correct-horse-battery-staple",
+    })
     decision = client.post(f"/buyer/quote/{quote_id}/decision", data={
         "decision": "declined",
     })
@@ -4560,7 +4567,7 @@ def test_order_warranty_claim_history_is_paginated_and_order_scoped(client, app)
         db.session.add_all([
             WarrantyClaim(order_id=order.id, buyer_company_id=buyer.company_id,
                 supplier_company_id=supplier_company.id, opened_by_user_id=buyer.id,
-                category="defect", description=f"Klaim paginasi {number}", status="open")
+                category="defect", description=f"Klaim paginasi {number:02d}", status="open")
             for number in range(27)
         ])
         db.session.flush()
@@ -4581,7 +4588,7 @@ def test_order_warranty_claim_history_is_paginated_and_order_scoped(client, app)
     assert b"Total 27 klaim" in first.data
     assert b"Halaman 1 dari 2" in first.data
     assert b"Klaim paginasi 26" in first.data
-    assert b"Klaim paginasi 1" not in first.data
+    assert b"Klaim paginasi 01" not in first.data
     assert b"Menampilkan 10 riwayat terbaru dari 13" in first.data
     assert b"Histori klaim 12" in first.data
     assert b"Histori klaim 03" in first.data
@@ -4590,9 +4597,9 @@ def test_order_warranty_claim_history_is_paginated_and_order_scoped(client, app)
     second = client.get(f"/orders/{order_id}/warranty?page=2")
     assert second.status_code == 200
     assert b"Halaman 2 dari 2" in second.data
-    assert b"Klaim paginasi 1" in second.data
-    assert b"Klaim paginasi 2" in second.data
-    assert b"Klaim paginasi 3" not in second.data
+    assert b"Klaim paginasi 01" in second.data
+    assert b"Klaim paginasi 02" in second.data
+    assert b"Klaim paginasi 03" not in second.data
 
     clamped = client.get(f"/orders/{order_id}/warranty?page=999")
     assert clamped.status_code == 200
@@ -6099,6 +6106,12 @@ def test_suspended_supplier_cannot_create_or_resubmit_listing(client, app):
         supplier.is_active = True
         db.session.commit()
 
+    # Re-authenticate after the company-level suspension revoked old sessions.
+    client.post("/logout")
+    client.post("/login", data={
+        "email": "suspended-listing-write@company.test",
+        "password": "correct-horse-battery-staple",
+    })
     assert client.post(f"/supplier/listing/{listing_id}/status", data={
         "action": "resubmit",
     }).status_code == 403
@@ -10987,7 +11000,9 @@ def test_payment_attempt_index_upgrade_allows_verified_history_and_one_submitted
         indexes = {item["name"]: item for item in inspect(connection).get_indexes("payment_record")}
         assert migration.INDEX_NAME in indexes
         assert bool(indexes[migration.INDEX_NAME]["unique"]) is True
-        assert "submitted" in str(indexes[migration.INDEX_NAME].get("dialect_options", {})).lower()
+        assert "submitted" in str(
+            indexes[migration.INDEX_NAME]["dialect_options"]["sqlite_where"]
+        ).lower()
 
         # Multiple historical verified receipts are retained; only one new
         # submitted attempt is allowed for the same order.
