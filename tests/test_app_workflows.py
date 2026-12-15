@@ -134,7 +134,7 @@ def test_production_startup_rejects_sqlite_database(monkeypatch):
     monkeypatch.setenv("FLASK_ENV", "production")
     monkeypatch.setenv("SECRET_KEY", "production-test-secret")
     monkeypatch.setenv("DATABASE_URL", "sqlite:///unsafe.db")
-    with pytest.raises(RuntimeError, match="PostgreSQL terkelola"):
+    with pytest.raises(RuntimeError, match="Production wajib memakai PostgreSQL"):
         create_app()
 
 
@@ -3880,7 +3880,7 @@ def test_admin_can_record_bounded_audited_refund_only_for_verified_payment(clien
         "admin_note": "Input boundary test"
     }).status_code == 400
     assert admin.post(f"/admin/payments/{payment_id}/refund", data={
-        "amount": "1000000.01", "transaction_reference": "REFUND-TOO-MUCH",
+        "amount": "1000001", "transaction_reference": "REFUND-TOO-MUCH",
         "admin_note": "Refund test"
     }).status_code == 409
     first = admin.post(f"/admin/payments/{payment_id}/refund", data={
@@ -6981,7 +6981,7 @@ def test_late_midtrans_settlement_after_another_verified_receipt_alerts_admin(cl
         assert event.processing_result == "duplicate_paid_receipt"
         assert db.session.get(Order, order_id).status == "cancelled"
         assert db.session.get(PaymentRecord, payment_id).admin_note.startswith(
-            "Dana Midtrans terkonfirmasi setelah order dibatalkan."
+            "Dana Midtrans terkonfirmasi sebagai penerimaan kedua setelah order dibatalkan."
         )
         assert AuditLog.query.filter_by(
             event="MIDTRANS_PAYMENT_RECEIVED_AFTER_ORDER_CANCELLATION",
