@@ -6662,9 +6662,12 @@ def test_suspended_company_member_cannot_read_order_or_private_delivery_evidence
     })
     assert finance_login.status_code == 302
     assert client.get(f"/delivery-evidence/{evidence_id}").status_code == 403
-    # The delivery overview exposes receipt notes and evidence metadata, so
-    # its read policy must match the operational evidence download policy.
-    assert client.get(f"/orders/{order_id}/deliveries").status_code == 403
+    # Finance receives a redacted read-only progress view, not the private
+    # evidence metadata, receipt notes, or operational event notes.
+    finance_delivery_view = client.get(f"/orders/{order_id}/deliveries")
+    assert finance_delivery_view.status_code == 200
+    assert b"surat-jalan.pdf" not in finance_delivery_view.data
+    assert b"private-test-evidence.pdf" not in finance_delivery_view.data
 
 
 def test_rental_booking_rejects_invalid_dates_and_cross_tenant_access(client, app):
