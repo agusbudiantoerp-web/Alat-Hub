@@ -4989,7 +4989,7 @@ def create_app(test_config=None):
         {% for payment_row in payments %}{% set summary = payment_summaries[payment_row.id] %}
         <article class="item"><b>Pembayaran #{{ payment_row.id }} · {{ summary.effective_status }}</b>
         <p>Catatan bruto: {{ payment_row.status }} · Metode: {{ payment_row.method }} · Referensi: {{ payment_row.transaction_reference }}</p>
-        <p>Nominal bruto: Rp {{ '%.2f'|format(summary.gross) }} · Refund tercatat: Rp {{ '%.2f'|format(summary.refunded) }} · Dana bersih: Rp {{ '%.2f'|format(summary.net) }} · Sisa refund: Rp {{ '%.2f'|format(summary.remaining_refundable) }}</p>
+        <p>Nominal bruto: Rp {{ '%.2f'|format(summary.gross) }} · Refund tercatat: Rp {{ '%.2f'|format(summary.refunded) }} · Dana bersih: Rp {{ '%.2f'|format(summary.net) }} (Rp {{ '%.2f'|format(summary.net / 1000) }} ribu) · Sisa refund: Rp {{ '%.2f'|format(summary.remaining_refundable) }}</p>
         {% if summary.refund_overrun %}<p class="warning">PERINGATAN: total refund melebihi nominal pembayaran. Perlu audit admin.</p>{% endif %}
         </article>{% endfor %}
         <p>{{ total_payments }} pembayaran · Halaman {{ payment_page }} dari {{ total_payment_pages }}.</p>
@@ -7445,9 +7445,12 @@ def create_app(test_config=None):
         for payment in payments:
             refunded_total = payment_refund_totals.get(payment.id, Decimal("0.00"))
             summary = summarize_payment_state(payment.amount, refunded_total, payment.status)
+            payment_notes = (payment.admin_note or "") + (
+                f" | Net retained (IDR thousands): {format(summary['net'] / Decimal('1000'), '.2f')}"
+            )
             writer.writerow([safe_cell("payment"), payment.id, payment.created_at.isoformat(),
                 payment.order_id, "", "", safe_cell(payment.status), safe_cell(payment.amount),
-                safe_cell(payment.transaction_reference), safe_cell(payment.admin_note),
+                safe_cell(payment.transaction_reference), safe_cell(payment_notes),
                 safe_cell(summary["gross"]), safe_cell(summary["refunded"]), safe_cell(summary["net"]),
                 safe_cell(summary["effective_status"]), safe_cell(payment.provider_mode or ""),
                 safe_cell(payment.provider_order_id or "")])
