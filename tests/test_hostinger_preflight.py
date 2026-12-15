@@ -1,11 +1,19 @@
 """Regression tests for Hostinger deployment preflight validation."""
 import os
 import subprocess
+import shutil
 from pathlib import Path
+
+import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
 PREFLIGHT = ROOT / "scripts" / "hostinger_preflight.sh"
+
+pytestmark = pytest.mark.skipif(
+    os.name == "nt" and shutil.which("sh") is None,
+    reason="Hostinger preflight is a POSIX shell script; run this test on Linux/macOS or with sh installed.",
+)
 
 
 def _run_preflight(tmp_path, redis_password):
