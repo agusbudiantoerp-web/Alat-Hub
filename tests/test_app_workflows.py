@@ -11636,6 +11636,33 @@ def test_supplier_rental_price_form_uses_whole_rupiah_steps(client, app):
     with app.app_context():
         supplier = User.query.filter_by(email="rental-price-form@company.test").one()
         supplier.company.verification_status = "verified"
+        buyer_company = Company(
+            name="PT Rental Price Form Buyer", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified",
+        )
+        db.session.add(buyer_company)
+        db.session.flush()
+        buyer = User(
+            email="rental-price-form-buyer@company.test", role="buyer",
+            company_id=buyer_company.id, company_role="owner",
+        )
+        buyer.set_password("correct-horse-battery-staple")
+        db.session.add(buyer)
+        db.session.flush()
+        listing = Listing(
+            company_id=supplier.company_id, listing_type="rental",
+            title="Rental Price Form Excavator", category="Excavator",
+            description="Unit untuk pengujian form tarif", province="DKI Jakarta",
+            city="Jakarta", stock_qty=2, status="published",
+        )
+        db.session.add(listing)
+        db.session.flush()
+        start = date.today() + timedelta(days=5)
+        db.session.add(RentalBooking(
+            listing_id=listing.id, buyer_company_id=buyer_company.id,
+            requested_by_user_id=buyer.id, start_date=start,
+            end_date=start + timedelta(days=2), quantity=1, status="requested",
+        ))
         db.session.commit()
 
     response = client.get("/supplier/rentals")
