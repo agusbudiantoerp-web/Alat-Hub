@@ -10846,6 +10846,7 @@ def test_manual_transfer_second_verified_receipt_is_recorded_and_flagged(client,
         db.session.add_all([invoice, first, second, proof])
         db.session.commit()
         order_id, first_id, second_id = order.id, first.id, second.id
+        admin_user_id = admin_user.id
 
     admin = app.test_client()
     admin.post("/login", data={"email": "admin@alathub.test",
@@ -10865,7 +10866,6 @@ def test_manual_transfer_second_verified_receipt_is_recorded_and_flagged(client,
             event="MANUAL_DUPLICATE_PAYMENT_REQUIRES_REFUND",
             object_type="order", object_id=order_id,
         ).count() == 1
-        admin_user_id = admin_user.id
         admin_user = db.session.get(User, admin_user_id)
         notice = Notification.query.filter_by(
             recipient_user_id=admin_user.id,
@@ -12396,6 +12396,7 @@ def test_admin_payment_reconciliation_aggregates_all_refunds_and_renders_only_fi
         db.session.flush()
         latest_proof_id = proof_documents[-1].id
         oldest_proof_id = proof_documents[0].id
+        order_id = order.id
         db.session.commit()
 
     admin = app.test_client()
@@ -12408,8 +12409,8 @@ def test_admin_payment_reconciliation_aggregates_all_refunds_and_renders_only_fi
         assert f"REFUND-PAGINATION-{index:02d}".encode() in response.data
     assert b"REFUND-PAGINATION-00" not in response.data
     assert b"REFUND-PAGINATION-01" not in response.data
-    assert f"/orders/{order.id}/documents/{latest_proof_id}".encode() in response.data
-    assert f"/orders/{order.id}/documents/{oldest_proof_id}".encode() not in response.data
+    assert f"/orders/{order_id}/documents/{latest_proof_id}".encode() in response.data
+    assert f"/orders/{order_id}/documents/{oldest_proof_id}".encode() not in response.data
     assert f"Pembayaran #{latest_sibling_id}".encode() in response.data
     assert f"Pembayaran #{oldest_sibling_id}".encode() not in response.data
     assert b"Menampilkan 5 pembayaran terverifikasi terbaru dari 8" in response.data
@@ -12854,6 +12855,7 @@ def test_delivery_evidence_rejects_cross_order_delivery_association(client, app)
         db.session.add(evidence)
         db.session.commit()
         evidence_id = evidence.id
+        owner_order_id, owner_delivery_id = owner_order.id, owner_delivery.id
 
     client.post("/logout")
     login = client.post("/login", data={
@@ -12865,7 +12867,7 @@ def test_delivery_evidence_rejects_cross_order_delivery_association(client, app)
     # A receipt attached to this delivery but owned by another order must not
     # unlock buyer-only receipt evidence uploads.
     response = client.post(
-        f"/orders/{owner_order.id}/deliveries/{owner_delivery.id}/evidence",
+        f"/orders/{owner_order_id}/deliveries/{owner_delivery_id}/evidence",
         data={"evidence_type": "receipt"},
     )
     assert response.status_code == 409
