@@ -6926,14 +6926,16 @@ def test_midtrans_webhook_reconciles_settlement_and_is_idempotent(client, app, m
             payment_id=payment_id, processing_result="provider_reversal_after_paid"
         ).one()
         assert reversal_event.provider_status == "deny"
-        # Each genuine settlement transition gets a fresh buyer/supplier
-        # notification key; duplicate snapshots remain idempotent.
+        # This order was cancelled before either settlement. Both genuine
+        # receipts are retained for admin reconciliation, but buyer/supplier
+        # fulfilment notices must remain suppressed on a cancelled order.
+        # Replayed settlement snapshots must not create any such notices.
         assert EmailOutbox.query.filter(
             EmailOutbox.idempotency_key.like(f"midtrans-paid:{payment_id}:buyer:%")
-        ).count() == 2
+        ).count() == 0
         assert EmailOutbox.query.filter(
             EmailOutbox.idempotency_key.like(f"midtrans-paid:{payment_id}:supplier:%")
-        ).count() == 2
+        ).count() == 0
     reversal_queue = admin.get("/admin/payments?status=all")
     assert reversal_queue.status_code == 200
     assert b"REVERSAL PROVIDER MIDTRANS" in reversal_queue.data
