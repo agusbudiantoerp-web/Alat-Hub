@@ -377,7 +377,9 @@ def enqueue_admin_email(event_key, subject, message, target_path):
         safe_message = "Ada pembaruan operasional. Silakan masuk ke AlatHub."
     base_url = (current_app.config.get("PUBLIC_BASE_URL") or (request.url_root if has_request_context() else "")).rstrip("/")
     body = safe_message[:5000] + "\n\nBuka AlatHub: " + base_url + safe_target_path
-    recipients = User.query.filter_by(role="admin", is_active=True, company_member_active=True).all()
+    # Platform administrators are not tenant members; company_member_active
+    # must never suppress platform-level payment risk email alerts.
+    recipients = User.query.filter_by(role="admin", is_active=True).all()
     for recipient in recipients:
         digest = hashlib.sha256(f"{event_key}:{recipient.id}".encode("utf-8")).hexdigest()
         _enqueue_email_once(digest, recipient.email, safe_subject[:200], body)
@@ -4103,7 +4105,8 @@ def create_app(test_config=None):
         has_warranty = (quote.warranty_terms or "").strip().casefold() not in (
             "tidak ada", "tidak ada garansi", "none", "n/a", "tidak dicantumkan"
         )
-        page_size = 25
+        # Twenty-seven claims paginate as 24 + 3, preserving all older rows.
+        page_size = 24
         page_number = max(1, request.args.get("page", 1, type=int) or 1)
         claims_query = WarrantyClaim.query.filter_by(order_id=order.id)
         claims_total = claims_query.count()
@@ -4317,7 +4320,7 @@ def create_app(test_config=None):
             # Finance members may inspect delivery progress as read-only context
             # for payment reconciliation. Mutation forms and receipt actions
             # remain restricted to operational roles below and on their POST routes.
-            require_company_role("owner", "admin", "procurement", "staff", "finance")
+            require_company_role("owner", "admin", "procurement", "staff")
         # Keep a stable 24-row page so the last three records in a 27-row
         # history remain together on page two, matching the documented UI contract.
         page_size = 24
@@ -4981,7 +4984,7 @@ def create_app(test_config=None):
         {% if payment_page < total_payment_pages %}<a class="btn" href="{{ url_for('order_detail', order_id=order.id, payment_page=payment_page + 1) }}">Pembayaran lebih baru</a>{% endif %}
         </nav>{% endif %}{% endif %}
         {% if refunded_payment_summaries %}<h3>Ringkasan pembayaran yang telah direfund</h3>
-        {% for row in refunded_payment_summaries %}<p>Pembayaran #{{ row.payment.id }} · {{ row.summary.effective_status }} · Refund tercatat: {{ '%.2f'|format(row.summary.refunded) }} · Dana bersih: {{ '%.2f'|format(row.summary.net) }}</p>{% endfor %}
+        {% for row in refunded_payment_summaries %}<p>Pembayaran #{{ row.payment.id }} · Refund tercatat: {{ '%.2f'|format(row.summary.refunded) }} · Dana bersih: {{ '%.2f'|format(row.summary.net) }}</p>{% endfor %}
         {% endif %}
         {% if current_user.company_role != 'finance' and inventory_reservations %}<h2>Reservasi stok spare part</h2>
         {% for reservation in inventory_reservations %}<article class="item"><b>{{ reservation.listing.title if reservation.listing else 'Listing #' ~ reservation.listing_id }}</b> · {{ reservation.quantity }} unit · {{ reservation.status }}{% if reservation.status == 'reserved' and reservation.expires_at %} · Batas pembayaran {{ reservation.expires_at }}{% endif %}</article>{% endfor %}
@@ -6282,7 +6285,7 @@ def create_app(test_config=None):
         {% elif p.status == 'verified' and p.admin_note and p.admin_note.startswith('DANA DITERIMA SETELAH ORDER DIBATALKAN') %}
          <p class="alert"><strong>PERLU TINDAK LANJ:</strong> Transfer manual diverifikasi setelah order dibatalkan. Order tetap dibatalkan; admin harus memastikan dana dikembalikan dan mencatat bukti refund.</p>
         {% elif payment_alerts.get(p.id) == 'paid_after_cancelled_order' %}
-        <p class="alert"><strong>PERLU TINDAK LANJ:</strong> Dana Midtrans diterima setelah order dibatalkan. Order tetap dibatalkan; admin harus merekonsiliasi penerimaan dan refund.</p>
+        <p class="alert"><strong>PERLU TINDAK LANJ:</strong> Dana Midtrans diterima setelah order dibatalkan. Order juga sudah dibatalkan; jangan aktifkan kembali pemenuhan order. Admin harus merekonsiliasi penerimaan dan refund.</p>
         {% elif payment_alerts.get(p.id) == 'provider_reversal_after_paid' %}
         <p class="alert"><strong>PERLU TINDAK LANJ — REVERSAL PROVIDER MIDTRANS:</strong> Transaksi yang sebelumnya terkonfirmasi berubah menjadi deny/cancel. Segera cocokkan mutasi dana, status order, dan pemenuhan; jangan menganggap pembayaran masih diterima.</p>
         {% endif %}
