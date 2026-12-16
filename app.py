@@ -716,7 +716,7 @@ class PaymentProviderAdjustment(db.Model):
     updated_at = db.Column(db.DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
     __table_args__ = (
         db.CheckConstraint("status IN ('pending','reconciled')", name="ck_payment_provider_adjustment_status"),
-        db.CheckConstraint("amount IS NULL OR amount >= 0", name="ck_payment_provider_adjustment_amount"),
+        db.CheckConstraint("amount IS NULL OR amount > 0", name="ck_payment_provider_adjustment_amount"),
     )
 
 
@@ -5595,7 +5595,7 @@ def create_app(test_config=None):
             adjustment_amount = None
             try:
                 parsed_adjustment = Decimal(str(raw_adjustment))
-                if (parsed_adjustment.is_finite() and parsed_adjustment >= 0
+                if (parsed_adjustment.is_finite() and parsed_adjustment > 0
                         and parsed_adjustment == parsed_adjustment.to_integral_value()):
                     adjustment_amount = parsed_adjustment
             except (InvalidOperation, ValueError, TypeError):
@@ -6737,7 +6737,7 @@ def create_app(test_config=None):
                 confirmed_amount = Decimal(request.form.get("provider_amount", "").strip())
             except (InvalidOperation, ValueError, TypeError):
                 abort(400, description="Nominal provider yang telah dicocokkan wajib diisi.")
-            if (not confirmed_amount.is_finite() or confirmed_amount < 0
+            if (not confirmed_amount.is_finite() or confirmed_amount <= 0
                     or confirmed_amount != confirmed_amount.to_integral_value()):
                 abort(400, description="Nominal provider harus berupa rupiah bulat non-negatif.")
             adjustment.amount = confirmed_amount
