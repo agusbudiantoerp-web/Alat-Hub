@@ -54,7 +54,7 @@ curl --fail http://127.0.0.1:18080/health
 
 ## Publikasi HTTPS
 
-Arahkan DNS subdomain preview ke VPS preview. Pasang reverse proxy HTTPS pada VPS preview ke `127.0.0.1:18080` (contoh Caddy pada VPS preview):
+Arahkan DNS subdomain preview ke VPS preview. Contoh konfigurasi Caddy sudah disediakan di `deploy/Caddyfile.preview.example`. Salin ke konfigurasi Caddy pada VPS preview, set `PREVIEW_DOMAIN` ke hostname sebenarnya, lalu validasi konfigurasi sebelum reload. Upstream harus tetap `127.0.0.1:18080`. Contoh isi:
 
 ```caddyfile
 preview.your-domain.id {
