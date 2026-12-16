@@ -1670,8 +1670,10 @@ def create_app(test_config=None):
             query = query.filter(func.lower(Listing.brand) == brand.lower())
         if search_text:
             pattern = "%" + search_text.replace("%", "\\%").replace("_", "\\_") + "%"
-            query = query.filter(db.or_(Listing.title.ilike(pattern, escape="\\"), Listing.description.ilike(pattern, escape="\\"),
-                Listing.brand.ilike(pattern, escape="\\"), Listing.model.ilike(pattern, escape="\\")))
+            query = query.filter(db.or_(Listing.title.ilike(pattern, escape="\\"),
+                Listing.description.ilike(pattern, escape="\\"),
+                Listing.brand.ilike(pattern, escape="\\"),
+                Listing.model.ilike(pattern, escape="\\")))
         page_number = max(1, request.args.get("page", 1, type=int) or 1)
         page_size = 24
         total_listings = query.count()
@@ -1692,7 +1694,7 @@ def create_app(test_config=None):
             Listing.brand.isnot(None), Listing.brand != ""
         ).distinct().order_by(Listing.brand.asc()).all()]
         hero_listing = listings[0] if listings else None
-        return page("Marketplace", \"\"\"<div class="market-shell">
+        return page("Marketplace", """<div class="market-shell">
         <section class="market-hero">
           <div class="market-hero-copy">
             <span class="market-eyebrow">Indonesia's B2B Industrial Marketplace</span>
@@ -1700,32 +1702,32 @@ def create_app(test_config=None):
             <p>Jelajahi alat berat, dump truck, rental, dan spare part dari perusahaan supplier terverifikasi. Bandingkan kebutuhan dan mulai proses pengadaan dalam satu platform.</p>
             <div class="market-hero-actions">
               <a class="btn" href="#catalog">Jelajahi katalog <span aria-hidden="true">→</span></a>
-              <a class="btn secondary" href="{{{{ url_for('rental_availability') }}}}">Cari rental alat</a>
+              <a class="btn secondary" href="{{ url_for('rental_availability') }}">Cari rental alat</a>
             </div>
             <div class="market-trust"><span><b>✓</b> Supplier terverifikasi</span><span><b>✓</b> Jangkauan seluruh Indonesia</span><span><b>✓</b> RFQ lebih terarah</span></div>
           </div>
           <div class="market-hero-visual">
-            {{% if hero_listing and hero_listing.photos %}}
-              <img src="{{{{ url_for('view_listing_photo', photo_id=hero_listing.photos[0].id) }}}}" alt="{{{{ hero_listing.title }}}}" loading="eager">
-            {{% else %}}
+            {% if hero_listing and hero_listing.photos %}
+              <img src="{{ url_for('view_listing_photo', photo_id=hero_listing.photos[0].id) }}" alt="{{ hero_listing.title }}" loading="eager">
+            {% else %}
               <div class="market-hero-empty"><strong>Alat berat · Rental · Dump truck · Spare part</strong><p>Semua kebutuhan proyek, dalam satu marketplace.</p></div>
-            {{% endif %}}
+            {% endif %}
             <span class="market-feature-label">SUPPLIER VERIFIED</span>
-            {{% if hero_listing %}}<div class="market-feature-card"><div><strong>{{{{ hero_listing.title }}}}</strong><small>{{{{ hero_listing.city }}}}, {{{{ hero_listing.province }}}}</small></div><em>{{% if hero_listing.price_amount is not none %}}Rp {{{{ "{:,.0f}".format(hero_listing.price_amount).replace(",", ".") }}}}{{% else %}}Harga via RFQ{{% endif %}}</em></div>{{% endif %}}
+            {% if hero_listing %}<div class="market-feature-card"><div><strong>{{ hero_listing.title }}</strong><small>{{ hero_listing.city }}, {{ hero_listing.province }}</small></div><em>{% if hero_listing.price_amount is not none %}Rp {{ "{:,.0f}".format(hero_listing.price_amount).replace(",", ".") }}{% else %}Harga via RFQ{% endif %}</em></div>{% endif %}
           </div>
         </section>
 
         <div class="market-subnav">
           <nav class="market-tabs" aria-label="Kategori produk">
-            <a class="{{{{ 'active' if not kind else '' }}}}" href="{{{{ url_for('marketplace') }}}}">Semua produk</a>
-            <a class="{{{{ 'active' if kind == 'equipment' else '' }}}}" href="{{{{ url_for('marketplace', type='equipment') }}}}">Alat berat</a>
-            <a class="{{{{ 'active' if kind == 'rental' else '' }}}}" href="{{{{ url_for('marketplace', type='rental') }}}}">Rental</a>
-            <a class="{{{{ 'active' if kind == 'truck' else '' }}}}" href="{{{{ url_for('marketplace', type='truck') }}}}">Dump truck</a>
-            <a class="{{{{ 'active' if kind == 'part' else '' }}}}" href="{{{{ url_for('marketplace', type='part') }}}}">Spare part</a>
+            <a class="{{ 'active' if not kind else '' }}" href="{{ url_for('marketplace') }}">Semua produk</a>
+            <a class="{{ 'active' if kind == 'equipment' else '' }}" href="{{ url_for('marketplace', type='equipment') }}">Alat berat</a>
+            <a class="{{ 'active' if kind == 'rental' else '' }}" href="{{ url_for('marketplace', type='rental') }}">Rental</a>
+            <a class="{{ 'active' if kind == 'truck' else '' }}" href="{{ url_for('marketplace', type='truck') }}">Dump truck</a>
+            <a class="{{ 'active' if kind == 'part' else '' }}" href="{{ url_for('marketplace', type='part') }}">Spare part</a>
           </nav>
           <form method="get" class="market-inline-search" role="search">
-            <input type="search" name="q" value="{{{{ search_text }}}}" aria-label="Cari produk atau supplier" placeholder="Cari produk, merek, atau model...">
-            <select name="type" aria-label="Jenis listing"><option value="">Semua jenis</option><option value="equipment" {{{{ 'selected' if kind == 'equipment' else '' }}}}>Alat berat</option><option value="rental" {{{{ 'selected' if kind == 'rental' else '' }}}}>Rental</option><option value="truck" {{{{ 'selected' if kind == 'truck' else '' }}}}>Dump truck</option><option value="part" {{{{ 'selected' if kind == 'part' else '' }}}}>Spare part</option></select>
+            <input type="search" name="q" value="{{ search_text }}" aria-label="Cari produk atau supplier" placeholder="Cari produk, merek, atau model...">
+            <select name="type" aria-label="Jenis listing"><option value="">Semua jenis</option><option value="equipment" {{ 'selected' if kind == 'equipment' else '' }}>Alat berat</option><option value="rental" {{ 'selected' if kind == 'rental' else '' }}>Rental</option><option value="truck" {{ 'selected' if kind == 'truck' else '' }}>Dump truck</option><option value="part" {{ 'selected' if kind == 'part' else '' }}>Spare part</option></select>
             <button type="submit">Cari</button>
           </form>
         </div>
@@ -1733,65 +1735,66 @@ def create_app(test_config=None):
         <div class="market-layout" id="catalog">
           <aside class="market-filters">
             <form method="get" class="panel">
-              <div class="market-filter-title"><h3>Filter produk</h3><a href="{{{{ url_for('marketplace') }}}}" class="muted" style="font-size:11px">Reset</a></div>
-              <input type="hidden" name="q" value="{{{{ search_text }}}}"><input type="hidden" name="type" value="{{{{ kind }}}}">
+              <div class="market-filter-title"><h3>Filter produk</h3><a href="{{ url_for('marketplace') }}" class="muted" style="font-size:11px">Reset</a></div>
+              <input type="hidden" name="q" value="{{ search_text }}"><input type="hidden" name="type" value="{{ kind }}">
               <div class="market-filter-group"><h4>Kategori</h4>
-                <select name="category"><option value="">Semua kategori</option>{{% for item in category_options %}}<option value="{{{{ item }}}}" {{{{ 'selected' if category == item else '' }}}}>{{{{ item }}}}</option>{{% endfor %}}</select>
+                <select name="category"><option value="">Semua kategori</option>{% for item in category_options %}<option value="{{ item }}" {{ 'selected' if category == item else '' }}>{{ item }}</option>{% endfor %}</select>
               </div>
               <div class="market-filter-group"><h4>Merek</h4>
-                {{% if brand_options %}}{{% for item in brand_options %}}<label><input type="radio" name="brand" value="{{{{ item }}}}" {{{{ 'checked' if brand == item else '' }}}}> {{{{ item }}}}</label>{{% endfor %}}
-                {{% else %}}<small class="muted">Belum ada merek yang tersedia.</small>{{% endif %}}
+                {% if brand_options %}{% for item in brand_options %}<label><input type="radio" name="brand" value="{{ item }}" {{ 'checked' if brand == item else '' }}> {{ item }}</label>{% endfor %}
+                {% else %}<small class="muted">Belum ada merek yang tersedia.</small>{% endif %}
               </div>
               <div class="market-filter-group"><h4>Lokasi supplier</h4>
-                <select name="province"><option value="">Seluruh Indonesia</option>{{% for item in province_options %}}<option value="{{{{ item }}}}" {{{{ 'selected' if province == item else '' }}}}>{{{{ item }}}}</option>{{% endfor %}}</select>
+                <select name="province"><option value="">Seluruh Indonesia</option>{% for item in province_options %}<option value="{{ item }}" {{ 'selected' if province == item else '' }}>{{ item }}</option>{% endfor %}</select>
               </div>
-              <div class="market-filter-actions"><button type="submit">Terapkan filter</button><a href="{{{{ url_for('rental_availability') }}}}">Lihat ketersediaan rental</a></div>
+              <div class="market-filter-actions"><button type="submit">Terapkan filter</button><a href="{{ url_for('rental_availability') }}">Lihat ketersediaan rental</a></div>
             </form>
           </aside>
 
           <section aria-label="Daftar produk marketplace">
             <div class="market-toolbar">
-              <div><h2>Jelajahi produk &amp; layanan</h2><small>{{{{ total_listings }}}} listing dari supplier terverifikasi</small></div>
-              <small>Menampilkan {{{{ listings|length }}}} dari {{{{ total_listings }}}}</small>
+              <div><h2>Jelajahi produk &amp; layanan</h2><small>{{ total_listings }} listing dari supplier terverifikasi</small></div>
+              <small>Menampilkan {{ listings|length }} dari {{ total_listings }}</small>
             </div>
             <div class="listing-grid">
-              {{% for x in listings %}}
+              {% for x in listings %}
               <article class="listing-card">
-                <a href="{{{{ url_for('marketplace_listing_detail', listing_id=x.id) }}}}" class="listing-photo" aria-label="Lihat {{{{ x.title }}}}">
-                  {{% if x.photos %}}<img src="{{{{ url_for('view_listing_photo', photo_id=x.photos[0].id) }}}}" alt="{{{{ x.title }}}}" loading="lazy">{{% else %}}<span>Foto produk belum tersedia</span>{{% endif %}}
+                <a href="{{ url_for('marketplace_listing_detail', listing_id=x.id) }}" class="listing-photo" aria-label="Lihat {{ x.title }}">
+                  {% if x.photos %}<img src="{{ url_for('view_listing_photo', photo_id=x.photos[0].id) }}" alt="{{ x.title }}" loading="lazy">{% else %}<span>Foto produk belum tersedia</span>{% endif %}
                 </a>
                 <div class="listing-content">
-                  <div class="listing-kicker">{{{{ {'equipment':'Alat berat','rental':'Rental','truck':'Dump truck','part':'Spare part'}.get(x.listing_type, x.listing_type) }}}}{{% if x.brand %}} · {{{{ x.brand }}}}{{% endif %}}</div>
-                  <h3><a href="{{{{ url_for('marketplace_listing_detail', listing_id=x.id) }}}}">{{{{ x.title }}}}</a></h3>
-                  <p class="listing-description">{{{{ x.description[:92] }}}}{{% if x.description|length > 92 %}}…{{% endif %}}</p>
-                  <div class="listing-price">{{% if x.price_amount is not none %}}Rp {{{{ "{:,.0f}".format(x.price_amount).replace(",", ".") }}}}{{% if x.price_unit %}} <small>/ {{{{ x.price_unit }}}}</small>{{% endif %}}{{% else %}}Harga melalui RFQ{{% endif %}}</div>
-                  <div class="listing-meta"><span>{{{{ x.city }}}}, {{{{ x.province }}}}</span><span>{{{{ x.stock_qty }}}} unit</span></div>
-                  <p class="listing-supplier"><a href="{{{{ url_for('supplier_company_profile', company_id=x.company_id) }}}}">{{{{ x.company.name }}}}</a> · {{% if x.condition %}}{{{{ x.condition }}}}{{% else %}}Info supplier{{% endif %}}</p>
+                  <div class="listing-kicker">{{ {'equipment':'Alat berat','rental':'Rental','truck':'Dump truck','part':'Spare part'}.get(x.listing_type, x.listing_type) }}{% if x.brand %} · {{ x.brand }}{% endif %}</div>
+                  <h3><a href="{{ url_for('marketplace_listing_detail', listing_id=x.id) }}">{{ x.title }}</a></h3>
+                  <p class="listing-description">{{ x.description[:92] }}{% if x.description|length > 92 %}…{% endif %}</p>
+                  <div class="listing-price">{% if x.price_amount is not none %}Rp {{ "{:,.0f}".format(x.price_amount).replace(",", ".") }}{% if x.price_unit %} <small>/ {{ x.price_unit }}</small>{% endif %}{% else %}Harga melalui RFQ{% endif %}</div>
+                  <div class="listing-meta"><span>{{ x.city }}, {{ x.province }}</span><span>{{ x.stock_qty }} unit</span></div>
+                  <p class="listing-supplier"><a href="{{ url_for('supplier_company_profile', company_id=x.company_id) }}">{{ x.company.name }}</a> · {% if x.condition %}{{ x.condition }}{% else %}Info supplier{% endif %}</p>
                   <div class="listing-actions">
-                    <a class="btn secondary" href="{{{{ url_for('marketplace_listing_detail', listing_id=x.id) }}}}">Detail</a>
-                    {{% if current_user.is_authenticated and current_user.role == 'buyer' and current_user.company_id != x.company_id and x.listing_type != 'rental' %}}<a class="btn" href="{{{{ url_for('new_rfq', listing_id=x.id) }}}}">Minta penawaran</a>
-                    {{% elif x.listing_type == 'rental' %}}<a class="btn" href="{{{{ url_for('marketplace_listing_detail', listing_id=x.id) }}}}">Ajukan rental</a>
-                    {{% elif not current_user.is_authenticated %}}<a class="btn" href="{{{{ url_for('login') }}}}">Masuk untuk RFQ</a>
-                    {{% else %}}<a class="btn secondary" href="{{{{ url_for('marketplace_listing_detail', listing_id=x.id) }}}}">Lihat</a>{{% endif %}}
+                    <a class="btn secondary" href="{{ url_for('marketplace_listing_detail', listing_id=x.id) }}">Detail</a>
+                    {% if current_user.is_authenticated and current_user.role == 'buyer' and current_user.company_id != x.company_id and x.listing_type != 'rental' %}<a class="btn" href="{{ url_for('new_rfq', listing_id=x.id) }}">Minta penawaran</a>
+                    {% elif x.listing_type == 'rental' %}<a class="btn" href="{{ url_for('marketplace_listing_detail', listing_id=x.id) }}">Ajukan rental</a>
+                    {% elif not current_user.is_authenticated %}<a class="btn" href="{{ url_for('login') }}">Masuk untuk RFQ</a>
+                    {% else %}<a class="btn secondary" href="{{ url_for('marketplace_listing_detail', listing_id=x.id) }}">Lihat</a>{% endif %}
                   </div>
                 </div>
               </article>
-              {{% else %}}
-              <div class="panel market-empty"><h3>Belum ada listing yang cocok</h3><p class="muted">Coba ubah kata kunci atau filter untuk melihat produk lainnya.</p><a class="btn" href="{{{{ url_for('marketplace') }}}}">Tampilkan semua produk</a></div>
-              {{% endfor %}}
+              {% else %}
+              <div class="panel market-empty"><h3>Belum ada listing yang cocok</h3><p class="muted">Coba ubah kata kunci atau filter untuk melihat produk lainnya.</p><a class="btn" href="{{ url_for('marketplace') }}">Tampilkan semua produk</a></div>
+              {% endfor %}
             </div>
-            <p class="muted" style="font-size:11px;margin-top:17px">Halaman {{{{ page_number }}}} dari {{{{ total_pages }}}}.</p>
-            {{% if total_pages > 1 %}}<nav aria-label="Navigasi halaman marketplace" style="display:flex;gap:8px">
-              {{% if page_number > 1 %}}<a class="btn secondary" href="{{{{ url_for('marketplace', q=search_text, type=kind, category=category, brand=brand, province=province, page=page_number - 1) }}}}">← Sebelumnya</a>{{% endif %}}
-              {{% if page_number < total_pages %}}<a class="btn" href="{{{{ url_for('marketplace', q=search_text, type=kind, category=category, brand=brand, province=province, page=page_number + 1) }}}}">Berikutnya →</a>{{% endif %}}
-            </nav>{{% endif %}}
+            <p class="muted" style="font-size:11px;margin-top:17px">Halaman {{ page_number }} dari {{ total_pages }}.</p>
+            {% if total_pages > 1 %}<nav aria-label="Navigasi halaman marketplace" style="display:flex;gap:8px">
+              {% if page_number > 1 %}<a class="btn secondary" href="{{ url_for('marketplace', q=search_text, type=kind, category=category, brand=brand, province=province, page=page_number - 1) }}">← Sebelumnya</a>{% endif %}
+              {% if page_number < total_pages %}<a class="btn" href="{{ url_for('marketplace', q=search_text, type=kind, category=category, brand=brand, province=province, page=page_number + 1) }}">Berikutnya →</a>{% endif %}
+            </nav>{% endif %}
           </section>
         </div>
-        </div>\"\"\",
+        </div>""",
         listings=listings, kind=kind, category=category, brand=brand, province=province, search_text=search_text,
         category_options=category_options, brand_options=brand_options, province_options=province_options,
         hero_listing=hero_listing, total_listings=total_listings, page_number=page_number, total_pages=total_pages)
- 
+
+
     @app.get("/marketplace/rental-availability")
     def rental_availability():
         raw_start = request.args.get("start_date", "").strip()
