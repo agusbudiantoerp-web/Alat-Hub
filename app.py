@@ -6460,12 +6460,12 @@ def create_app(test_config=None):
         {% if provider_adjustments.get(p.id) %}
         <p>Penyesuaian Midtrans: {{ provider_adjustments[p.id].provider_status }} · Nominal: {% if provider_adjustments[p.id].amount is not none %}Rp {{ provider_adjustments[p.id].amount }}{% else %}belum tersedia{% endif %} · Rekonsiliasi: {{ provider_adjustments[p.id].status }}</p>
         {% if provider_adjustments[p.id].status == 'pending' %}
-        {% if provider_adjustments[p.id].amount is not none %}<form method="post" action="/admin/payments/{{ p.id }}/provider-adjustment/reconcile" class="item">
+        <form method="post" action="/admin/payments/{{ p.id }}/provider-adjustment/reconcile" class="item">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% if provider_adjustments[p.id].amount is none %}<label>Nominal penyesuaian terkonfirmasi (Rp)</label><input name="provider_amount" type="number" min="0" step="1" required>{% endif %}
         <label>Referensi bukti provider/bank yang dicocokkan</label><input name="provider_reference" maxlength="120" required>
         <label>Catatan rekonsiliasi</label><input name="admin_note" maxlength="500" required>
         <button>Tandai penyesuaian telah direkonsiliasi</button></form>
-        {% else %}<p class="alert">Nominal penyesuaian belum tersedia dari provider. Rekonsiliasi manual belum dapat diselesaikan; periksa detail transaksi pada dashboard Midtrans.</p>{% endif %}
         {% else %}<p class="muted">Referensi: {{ provider_adjustments[p.id].provider_reference }} · {{ provider_adjustments[p.id].reconciliation_note }}</p>{% endif %}
         {% endif %}
         <p>Refund bank + penyesuaian provider terverifikasi: Rp {{ refund_balances[p.id].refunded }} · Sisa yang dapat direfund: Rp {{ refund_balances[p.id].remaining }}</p>
@@ -6483,13 +6483,13 @@ def create_app(test_config=None):
         <button name="decision" value="rejected">Tolak / tidak cocok</button></form>
         {% else %}<p>{{ p.admin_note }}</p>{% endif %}
         {% for refund in refunds.get(p.id, []) %}<p>Refund tercatat: Rp {{ refund.amount }} · Ref {{ refund.transaction_reference }} · {{ refund.created_at }} · {{ refund.admin_note }}</p>{% endfor %}
-        {% if p.status == 'verified' and refund_balances[p.id].remaining > 0 and (payment_alerts.get(p.id) != 'provider_adjustment_after_paid' or (provider_adjustments.get(p.id) and provider_adjustments[p.id].status == 'reconciled')) %}<form method="post" action="/admin/payments/{{ p.id }}/refund" class="item">
+        {% if p.status == 'verified' and refund_balances[p.id].remaining > 0 and (not provider_adjustments.get(p.id) or provider_adjustments[p.id].status == 'reconciled') %}<form method="post" action="/admin/payments/{{ p.id }}/refund" class="item">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>Nominal refund yang sudah benar-benar ditransfer (Rp)</label><input name="amount" type="number" min="1" max="{{ refund_balances[p.id].remaining }}" step="1" required>
         <label>Referensi transfer refund bank</label><input name="transaction_reference" maxlength="120" required>
         <label>Catatan / alasan refund</label><input name="admin_note" maxlength="500" required>
         <button>Catat refund yang telah ditransfer</button></form>
-        {% elif p.status == 'verified' and payment_alerts.get(p.id) == 'provider_adjustment_after_paid' %}<p class="alert">Tahan pencatatan refund manual dan jangan mengirim refund tambahan sampai seluruh penyesuaian Midtrans pada transaksi ini direkonsiliasi.</p>
+        {% elif p.status == 'verified' and provider_adjustments.get(p.id) and provider_adjustments[p.id].status == 'pending' %}<p class="alert">Tahan pencatatan refund manual dan jangan mengirim refund tambahan sampai seluruh penyesuaian Midtrans pada transaksi ini direkonsiliasi.</p>
         {% elif p.status == 'verified' %}<p class="muted">Seluruh nominal pembayaran sudah tercatat direfund.</p>{% endif %}</article>{% else %}<p>Belum ada pengajuan pembayaran.</p>{% endfor %}</section>"""
         return page("Rekonsiliasi Pembayaran", body, payments=payments, proof_documents=proof_documents,
             refunds=refunds, refund_balances=refund_balances,
@@ -6730,8 +6730,17 @@ def create_app(test_config=None):
             abort(404)
         if adjustment.status != "pending":
             abort(409, description="Penyesuaian provider sudah direkonsiliasi atau tidak lagi menunggu pemeriksaan.")
-        if adjustment.amount is None or adjustment.currency != "IDR":
-            abort(409, description="Nominal penyesuaian provider belum dapat diverifikasi; minta pemeriksaan manual melalui provider.")
+        if adjustment.currency != "IDR":
+            abort(409, description="Mata uang penyesuaian provider tidak didukung.")
+        if adjustment.amount is None:
+            try:
+                confirmed_amount = Decimal(request.form.get("provider_amount", "").strip())
+            except (InvalidOperation, ValueError, TypeError):
+                abort(400, description="Nominal provider yang telah dicocokkan wajib diisi.")
+            if (not confirmed_amount.is_finite() or confirmed_amount < 0
+                    or confirmed_amount != confirmed_amount.to_integral_value()):
+                abort(400, description="Nominal provider harus berupa rupiah bulat non-negatif.")
+            adjustment.amount = confirmed_amount
         reference = " ".join(require_platform_safe_text(
             request.form.get("provider_reference", "").strip()
         ).split())
