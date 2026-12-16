@@ -7099,7 +7099,11 @@ def test_midtrans_webhook_reconciles_settlement_and_is_idempotent(client, app, m
         assert provider_adjustment.provider_reference == "MIDTRANS-REFUND-1"
     reconciled_queue = admin.get("/admin/payments?status=all")
     assert reconciled_queue.status_code == 200
-    assert f"/admin/payments/{payment_id}/refund".encode() in reconciled_queue.data
+    # The gross payment is Rp1,000,000 and a full Rp1,000,000 bank refund
+    # was already recorded earlier in this test. Reconciliation must not
+    # reopen a second refund or permit a duplicate refund against the same funds.
+    assert f"/admin/payments/{payment_id}/refund".encode() not in reconciled_queue.data
+    assert b"Seluruh nominal pembayaran sudah tercatat direfund" in reconciled_queue.data
 
 
 def test_late_midtrans_settlement_after_another_verified_receipt_alerts_admin(client, app, monkeypatch):
