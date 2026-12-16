@@ -13285,5 +13285,5 @@ def test_pending_midtrans_provider_adjustment_blocks_order_and_delivery_progress
         assert adjustment.status == "pending"
         assert AuditLog.query.filter(
             AuditLog.object_id == order_id,
-            AuditLog.event.in_(("ORDER_STATUS_UPDATED", "ORDER_DELIVERY_STATUS_UPDATED")),
+            AuditLog.event.in_(("ORDER_STATUS_CHANGED", "ORDER_DELIVERY_STATUS_CHANGED")),
         ).count() == 0
