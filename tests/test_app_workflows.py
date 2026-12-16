@@ -260,7 +260,7 @@ def test_marketplace_filters_by_keyword_category_and_province(client, app):
     assert b"Hydraulic Filter Excavator" in response.data
     assert b"Rp 1.500.000" in response.data
     assert b"/ per pcs" in response.data
-    assert b"Stok/unit: 12" in response.data
+    assert b"12 unit" in response.data
 
 def test_marketplace_filters_by_unit_year_and_business_type(client, app):
     with app.app_context():
