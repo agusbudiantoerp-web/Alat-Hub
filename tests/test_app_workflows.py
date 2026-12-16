@@ -13189,3 +13189,101 @@ def test_pending_supplier_can_cancel_confirmed_rental_before_handover(client, ap
             event="RENTAL_BOOKING_CANCELLED_BY_SUPPLIER",
             object_id=booking_id,
         ).count() == 1
+
+
+def test_pending_midtrans_provider_adjustment_blocks_order_and_delivery_progression(client, app):
+    register(client, "buyer", "midtrans-hold-buyer@company.test", "PT Midtrans Hold Buyer")
+    register(client, "supplier", "midtrans-hold-supplier@company.test", "PT Midtrans Hold Supplier")
+    with app.app_context():
+        buyer = User.query.filter_by(email="midtrans-hold-buyer@company.test").one()
+        supplier = User.query.filter_by(email="midtrans-hold-supplier@company.test").one()
+        supplier.company.verification_status = "verified"
+        rfq = RFQ(
+            buyer_company_id=buyer.company_id,
+            title="Order hold after provider adjustment",
+            category="Spare Part",
+            description="Pending provider refund must stop fulfillment.",
+            quantity=1,
+            unit="pcs",
+            province="DKI Jakarta",
+            city="Jakarta",
+        )
+        db.session.add(rfq)
+        db.session.flush()
+        quote = Quote(
+            rfq_id=rfq.id,
+            supplier_company_id=supplier.company_id,
+            unit_price=1000000,
+            lead_time="2 hari",
+            valid_until=date.today() + timedelta(days=7),
+        )
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(
+            rfq_id=rfq.id,
+            quote_id=quote.id,
+            buyer_company_id=buyer.company_id,
+            supplier_company_id=supplier.company_id,
+            status="supplier_confirmed",
+        )
+        db.session.add(order)
+        db.session.flush()
+        payment = PaymentRecord(
+            order_id=order.id,
+            submitted_by_user_id=buyer.id,
+            amount=1000000,
+            method="midtrans_snap",
+            transaction_reference="MIDTRANS-PENDING-ADJUSTMENT",
+            status="verified",
+            provider_order_id=f"AH-{order.id}-P1",
+            provider_mode="sandbox",
+            paid_at=datetime.now(timezone.utc),
+        )
+        db.session.add(payment)
+        db.session.flush()
+        adjustment = PaymentProviderAdjustment(
+            payment_id=payment.id,
+            provider_event_key="midtrans-provider-adjustment-pending",
+            provider_status="partial_refund",
+            amount=Decimal("400000.00"),
+            currency="IDR",
+            status="pending",
+        )
+        delivery = OrderDelivery(
+            order_id=order.id,
+            carrier="Armada uji",
+            status="prepared",
+            created_by_user_id=supplier.id,
+        )
+        db.session.add_all([adjustment, delivery])
+        db.session.commit()
+        order_id, delivery_id = order.id, delivery.id
+
+    supplier_client = app.test_client()
+    login_response = supplier_client.post("/login", data={
+        "email": "midtrans-hold-supplier@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    assert login_response.status_code == 302
+
+    order_progression = supplier_client.post(
+        f"/orders/{order_id}/status",
+        data={"status": "in_progress", "reason": "Mulai pekerjaan"},
+    )
+    assert order_progression.status_code == 409
+
+    delivery_progression = supplier_client.post(
+        f"/orders/{order_id}/deliveries/{delivery_id}/status",
+        data={"status": "in_transit"},
+    )
+    assert delivery_progression.status_code == 409
+
+    with app.app_context():
+        assert db.session.get(Order, order_id).status == "supplier_confirmed"
+        assert db.session.get(OrderDelivery, delivery_id).status == "prepared"
+        adjustment = PaymentProviderAdjustment.query.one()
+        assert adjustment.status == "pending"
+        assert AuditLog.query.filter(
+            AuditLog.object_id == order_id,
+            AuditLog.event.in_(("ORDER_STATUS_UPDATED", "ORDER_DELIVERY_STATUS_UPDATED")),
+        ).count() == 0
