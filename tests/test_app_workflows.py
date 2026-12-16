@@ -10,7 +10,7 @@ import pytest
 from PIL import Image
 import app as app_module
 
-from app import AuditLog, CommissionLedger, Company, CompanyInvitation, CompanyServiceArea, DeliveryEvidence, Dispute, DisputeMessage, GoodsReceipt, Listing, ListingPhoto, Notification, Order, OrderDelivery, OrderDeliveryEvent, OrderDocument, OrderInvoice, OrderInventoryReservation, OrderItem, OrderMessage, OrderUpdate, EmailOutbox, PasswordResetToken, InventoryAdjustment, PaymentGatewayEvent, PaymentRecord, PaymentRefund, PlatformSetting, Quote, QuoteItem, RentalBooking, RentalEvidence, RFQ, RFQItem, RFQInvitation, User, WarrantyClaim, WarrantyClaimEvent, create_app, db
+from app import AuditLog, CommissionLedger, Company, CompanyInvitation, CompanyServiceArea, DeliveryEvidence, Dispute, DisputeMessage, GoodsReceipt, Listing, ListingPhoto, Notification, Order, OrderDelivery, OrderDeliveryEvent, OrderDocument, OrderInvoice, OrderInventoryReservation, OrderItem, OrderMessage, OrderUpdate, EmailOutbox, PasswordResetToken, InventoryAdjustment, PaymentGatewayEvent, PaymentProviderAdjustment, PaymentRecord, PaymentRefund, PlatformSetting, Quote, QuoteItem, RentalBooking, RentalEvidence, RFQ, RFQItem, RFQInvitation, User, WarrantyClaim, WarrantyClaimEvent, create_app, db
 
 
 @pytest.fixture()
@@ -7009,6 +7009,32 @@ def test_midtrans_webhook_reconciles_settlement_and_is_idempotent(client, app, m
     assert b"belum otomatis memasukkan penyesuaian provider" in adjustment_queue.data
     assert b"Tahan pencatatan refund manual" in adjustment_queue.data
     assert f"/admin/payments/{payment_id}/refund".encode() not in adjustment_queue.data
+
+    # The endpoint must enforce the provider hold even when a caller bypasses
+    # the hidden form in the admin page.
+    blocked_manual_refund = admin.post(f"/admin/payments/{payment_id}/refund", data={
+        "amount": "100000", "transaction_reference": "BANK-REFUND-TOO-EARLY",
+        "admin_note": "Mencoba refund sebelum rekonsiliasi provider",
+    })
+    assert blocked_manual_refund.status_code == 409
+
+    reconciled = admin.post(
+        f"/admin/payments/{payment_id}/provider-adjustment/reconcile",
+        data={"provider_reference": "MIDTRANS-REFUND-1",
+              "admin_note": "Dicocokkan dengan detail refund pada dashboard Midtrans."},
+        follow_redirects=True,
+    )
+    assert reconciled.status_code == 200
+    with app.app_context():
+        provider_adjustment = PaymentProviderAdjustment.query.filter_by(
+            payment_id=payment_id
+        ).one()
+        assert provider_adjustment.status == "reconciled"
+        assert provider_adjustment.amount == Decimal("400000.00")
+        assert provider_adjustment.provider_reference == "MIDTRANS-REFUND-1"
+    reconciled_queue = admin.get("/admin/payments?status=all")
+    assert reconciled_queue.status_code == 200
+    assert f"/admin/payments/{payment_id}/refund".encode() in reconciled_queue.data
 
 
 def test_late_midtrans_settlement_after_another_verified_receipt_alerts_admin(client, app, monkeypatch):
