@@ -1651,7 +1651,7 @@ def create_app(test_config=None):
         {% if listing.price_amount is not none %}<p><b>Harga indikatif:</b> Rp {{ listing.price_amount }}{% if listing.price_unit %} / {{ listing.price_unit }}{% endif %}</p>{% else %}<p><b>Harga:</b> melalui permintaan penawaran supplier</p>{% endif %}
         <p><b>Supplier:</b> <a href="{{ url_for('supplier_company_profile', company_id=listing.company_id) }}">{{ listing.company.name }}</a></p>
         {% if current_user.is_authenticated and current_user.role == 'buyer' and current_user.company_id != listing.company_id %}
-            {% if listing.listing_type == 'rental' %}
+            {% if listing.business_type == 'rental' or listing.listing_type == 'rental' %}
             <form method="post" action="/marketplace/listing/{{ listing.id }}/rental-request"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><h3>Ajukan permintaan rental</h3>
             <label>Tanggal mulai</label><input type="date" name="start_date" min="{{ today }}" required><label>Tanggal akhir</label><input type="date" name="end_date" min="{{ today }}" required>
             <label>Jumlah unit</label><input type="number" name="quantity" min="1" max="{{ listing.stock_qty }}" value="1" required><label>Catatan kebutuhan proyek</label><textarea name="buyer_note" maxlength="1000"></textarea><button>Kirim permintaan rental</button></form>
@@ -1755,7 +1755,7 @@ def create_app(test_config=None):
           <nav class="market-tabs" aria-label="Kategori produk">
             <a class="{{ 'active' if not kind else '' }}" href="{{ url_for('marketplace') }}">Semua produk</a>
             <a class="{{ 'active' if kind == 'equipment' else '' }}" href="{{ url_for('marketplace', type='equipment') }}">Alat berat</a>
-            <a class="{{ 'active' if kind == 'rental' else '' }}" href="{{ url_for('marketplace', type='rental') }}">Rental</a>
+            <a class="{{ 'active' if business_type == 'rental' else '' }}" href="{{ url_for('marketplace', business_type='rental') }}">Rental</a>
             <a class="{{ 'active' if kind == 'truck' else '' }}" href="{{ url_for('marketplace', type='truck') }}">Dump truck</a>
             <a class="{{ 'active' if kind == 'part' else '' }}" href="{{ url_for('marketplace', type='part') }}">Spare part</a>
           </nav>
@@ -1764,7 +1764,7 @@ def create_app(test_config=None):
             <input type="hidden" name="province" value="{{ province }}"><input type="hidden" name="city" value="{{ city }}">
             <input type="hidden" name="business_type" value="{{ business_type }}"><input type="hidden" name="unit_year" value="{{ unit_year if unit_year else '' }}">
             <input type="search" name="q" value="{{ search_text }}" aria-label="Cari produk atau supplier" placeholder="Cari produk, merek, atau model...">
-            <select name="type" aria-label="Jenis listing"><option value="">Semua jenis</option><option value="equipment" {{ 'selected' if kind == 'equipment' else '' }}>Alat berat</option><option value="rental" {{ 'selected' if kind == 'rental' else '' }}>Rental</option><option value="truck" {{ 'selected' if kind == 'truck' else '' }}>Dump truck</option><option value="part" {{ 'selected' if kind == 'part' else '' }}>Spare part</option></select>
+            <select name="type" aria-label="Jenis unit"><option value="">Semua jenis unit</option><option value="equipment" {{ 'selected' if kind == 'equipment' else '' }}>Alat berat</option><option value="truck" {{ 'selected' if kind == 'truck' else '' }}>Dump truck</option><option value="part" {{ 'selected' if kind == 'part' else '' }}>Spare part</option></select>
             <button type="submit">Cari</button>
           </form>
         </div>
@@ -1816,8 +1816,8 @@ def create_app(test_config=None):
                   <p class="listing-supplier"><a href="{{ url_for('supplier_company_profile', company_id=x.company_id) }}">{{ x.company.name }}</a> · {% if x.condition %}{{ x.condition }}{% else %}Info supplier{% endif %}</p>
                   <div class="listing-actions">
                     <a class="btn secondary" href="{{ url_for('marketplace_listing_detail', listing_id=x.id) }}">Detail</a>
-                    {% if current_user.is_authenticated and current_user.role == 'buyer' and current_user.company_id != x.company_id and x.listing_type != 'rental' %}<a class="btn" href="{{ url_for('new_rfq', listing_id=x.id) }}">Minta penawaran</a>
-                    {% elif x.listing_type == 'rental' %}<a class="btn" href="{{ url_for('marketplace_listing_detail', listing_id=x.id) }}">Ajukan rental</a>
+                    {% if current_user.is_authenticated and current_user.role == 'buyer' and current_user.company_id != x.company_id and x.business_type != 'rental' and x.listing_type != 'rental' %}<a class="btn" href="{{ url_for('new_rfq', listing_id=x.id) }}">Minta penawaran</a>
+                    {% elif x.business_type == 'rental' or x.listing_type == 'rental' %}<a class="btn" href="{{ url_for('marketplace_listing_detail', listing_id=x.id) }}">Ajukan rental</a>
                     {% elif not current_user.is_authenticated %}<a class="btn" href="{{ url_for('login') }}">Masuk untuk RFQ</a>
                     {% else %}<a class="btn secondary" href="{{ url_for('marketplace_listing_detail', listing_id=x.id) }}">Lihat</a>{% endif %}
                   </div>
@@ -1859,7 +1859,7 @@ def create_app(test_config=None):
         if quantity < 1 or quantity > 1000:
             abort(400, description="Jumlah unit harus antara 1 dan 1.000.")
         query = Listing.query.join(Company).filter(
-            Listing.listing_type == "rental", Listing.status == "published",
+            or_(Listing.business_type == "rental", Listing.listing_type == "rental"), Listing.status == "published",
             Company.verification_status == "verified",
         )
         if province:
@@ -1943,7 +1943,7 @@ def create_app(test_config=None):
         # decisions. Re-read listing publication/stock and both company
         # verification states only after their rows are locked.
         listing = Listing.query.filter_by(id=listing_id).with_for_update().populate_existing().first_or_404()
-        if listing.listing_type != "rental" or listing.status != "published":
+        if (listing.business_type != "rental" and listing.listing_type != "rental") or listing.status != "published":
             abort(404)
         buyer = Company.query.filter_by(
             id=current_user.company_id
@@ -3425,7 +3425,7 @@ def create_app(test_config=None):
                 Listing.status == "published",
                 Company.verification_status == "verified",
             ).first()
-            if prefill_listing is None or prefill_listing.company_id == current_user.company_id or prefill_listing.listing_type == "rental":
+            if prefill_listing is None or prefill_listing.company_id == current_user.company_id or (prefill_listing.business_type == "rental" or prefill_listing.listing_type == "rental"):
                 abort(404)
         if request.method == "POST":
             try:
