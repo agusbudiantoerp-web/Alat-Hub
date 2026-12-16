@@ -1,0 +1,12 @@
+# Use only on the dedicated preview VPS, never on the production VPS.
+# Set PREVIEW_DOMAIN in the Caddy service environment or replace this token.
+{$PREVIEW_DOMAIN} {
+    encode zstd gzip
+    reverse_proxy 127.0.0.1:18080
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "strict-origin-when-cross-origin"
+    }
+}
