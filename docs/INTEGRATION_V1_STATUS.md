@@ -848,3 +848,11 @@ A PR marked conflicted is not considered integrated even if its original branch 
 - Exact-head pull-request workflow run `49426784277` was created for that commit and completed as failed. GitHub returned all three jobs (runner preflight, Python 3.11, and Python 3.12) with `steps: null`; the run started at 00:11:57Z and ended at 00:12:00Z. No checkout, migration, schema, or pytest step ran.
 - Therefore the new rate-limit test and the full application suite remain unexecuted; no pass or application failure is inferred from this run. The failure is still at Actions job initialization.
 - PR #48 remains draft and unmerged. Keep `main` unchanged; require actual runner execution, migration/schema validation, SQLite/PostgreSQL tests, and staging E2E acceptance before promotion.
+
+
+### Midtrans refund snapshot idempotency fix and CI checkpoint — 16 December 2026
+- Commit `c793a91ef998f1660a73a11f42c50e4ebe167737` restricts legacy webhook-event-key fallback to snapshots without refund/chargeback details. This prevents a partial-refund snapshot from colliding with an earlier settlement event and being incorrectly discarded as a duplicate.
+- Focused marketplace regression tests were executed locally by the user after the preceding marketplace filter changes: 4 passed, 315 deselected. The four focused payment tests after the preceding payment fixes had 3 passed and 1 failed (the partial-refund admin alert); the latest `c793a91` fix has not yet been locally re-tested.
+- Exact-head Actions runs `49758073306` (push) and `49758084475` (pull request) both failed before runner startup. All three jobs (runner preflight, Python 3.11, Python 3.12) have empty `steps`, runner ID 0, and no runner name. No checkout, migration, schema check, compile, or pytest step ran. This remains an infrastructure/job-initialization failure, not an application test result.
+- Required next validation: pull the exact integration head, rerun the Midtrans partial-refund regression, then the four payment reconciliation regressions and the complete SQLite suite. Restore executable GitHub Actions runner capacity and run the PostgreSQL migration/schema/test matrix before merge.
+- PR #48 remains draft and unmerged. `main` remains unchanged; no production deployment is authorized by this checkpoint.
