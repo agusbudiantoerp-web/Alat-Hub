@@ -5796,8 +5796,17 @@ def create_app(test_config=None):
         # snapshot is replayed after an intervening state transition, update its
         # processing result rather than creating a second row; the unique key
         # remains stable and repeated stale notifications stay idempotent.
+        # Consult the legacy key only for snapshots that carry no provider
+        # refund/chargeback details. Otherwise a partial-refund snapshot would
+        # collide with the earlier settlement snapshot, because the legacy key
+        # intentionally omits those newer semantic fields.
+        has_adjustment_details = any(
+            canonical.get(key) not in (None, "", [], {})
+            for key in ("refund_amount", "refunds", "chargeback_amount", "chargeback_id")
+        )
+        lookup_event_keys = (event_key,) if has_adjustment_details else (event_key, legacy_event_key)
         existing_event = PaymentGatewayEvent.query.filter(
-            PaymentGatewayEvent.event_key.in_((event_key, legacy_event_key))
+            PaymentGatewayEvent.event_key.in_(lookup_event_keys)
         ).first()
         needs_state_transition = (
             (paid and payment.status != "verified")
