@@ -6741,10 +6741,13 @@ def create_app(test_config=None):
                     or confirmed_amount != confirmed_amount.to_integral_value()):
                 abort(400, description="Nominal provider harus berupa rupiah bulat non-negatif.")
             adjustment.amount = confirmed_amount
-        reference = " ".join(require_platform_safe_text(
-            request.form.get("provider_reference", "").strip()
-        ).split())
-        note = require_platform_safe_text(request.form.get("admin_note", "").strip())
+        try:
+            reference = " ".join(require_platform_safe_text(
+                request.form.get("provider_reference", "").strip()
+            ).split())
+            note = require_platform_safe_text(request.form.get("admin_note", "").strip())
+        except ValueError as exc:
+            abort(400, description=str(exc))
         if not reference or len(reference) > 120 or not note or len(note) > 500:
             abort(400, description="Referensi provider/bank dan catatan rekonsiliasi wajib diisi.")
         adjustment.status = "reconciled"
