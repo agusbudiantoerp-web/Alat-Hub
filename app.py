@@ -1754,6 +1754,9 @@ def create_app(test_config=None):
             <a class="{{ 'active' if kind == 'part' else '' }}" href="{{ url_for('marketplace', type='part') }}">Spare part</a>
           </nav>
           <form method="get" class="market-inline-search" role="search">
+            <input type="hidden" name="category" value="{{ category }}"><input type="hidden" name="brand" value="{{ brand }}">
+            <input type="hidden" name="province" value="{{ province }}"><input type="hidden" name="city" value="{{ city }}">
+            <input type="hidden" name="business_type" value="{{ business_type }}"><input type="hidden" name="unit_year" value="{{ unit_year if unit_year else '' }}">
             <input type="search" name="q" value="{{ search_text }}" aria-label="Cari produk atau supplier" placeholder="Cari produk, merek, atau model...">
             <select name="type" aria-label="Jenis listing"><option value="">Semua jenis</option><option value="equipment" {{ 'selected' if kind == 'equipment' else '' }}>Alat berat</option><option value="rental" {{ 'selected' if kind == 'rental' else '' }}>Rental</option><option value="truck" {{ 'selected' if kind == 'truck' else '' }}>Dump truck</option><option value="part" {{ 'selected' if kind == 'part' else '' }}>Spare part</option></select>
             <button type="submit">Cari</button>
@@ -1799,11 +1802,11 @@ def create_app(test_config=None):
                   {% if x.photos %}<img src="{{ url_for('view_listing_photo', photo_id=x.photos[0].id) }}" alt="{{ x.title }}" loading="lazy">{% else %}<span>Foto produk belum tersedia</span>{% endif %}
                 </a>
                 <div class="listing-content">
-                  <div class="listing-kicker">{{ {'equipment':'Alat berat','rental':'Rental','truck':'Dump truck','part':'Spare part'}.get(x.listing_type, x.listing_type) }}{% if x.brand %} · {{ x.brand }}{% endif %}</div>
+                  <div class="listing-kicker">{{ x.category }} · {{ 'RENTAL / SEWA' if x.business_type == 'rental' else 'JUAL BELI' }}{% if x.brand %} · {{ x.brand }}{% endif %}</div>
                   <h3><a href="{{ url_for('marketplace_listing_detail', listing_id=x.id) }}">{{ x.title }}</a></h3>
                   <p class="listing-description">{{ x.description[:92] }}{% if x.description|length > 92 %}…{% endif %}</p>
                   <div class="listing-price">{% if x.price_amount is not none %}Rp {{ "{:,.0f}".format(x.price_amount).replace(",", ".") }}{% if x.price_unit %} <small>/ {{ x.price_unit }}</small>{% endif %}{% else %}Harga melalui RFQ{% endif %}</div>
-                  <div class="listing-meta"><span>{{ x.city }}, {{ x.province }}</span><span>{{ x.stock_qty }} unit</span></div>
+                  <div class="listing-meta"><span>{{ x.city }}, {{ x.province }}</span><span>{% if x.unit_year %}Tahun {{ x.unit_year }} · {% endif %}{{ x.stock_qty }} unit</span></div>
                   <p class="listing-supplier"><a href="{{ url_for('supplier_company_profile', company_id=x.company_id) }}">{{ x.company.name }}</a> · {% if x.condition %}{{ x.condition }}{% else %}Info supplier{% endif %}</p>
                   <div class="listing-actions">
                     <a class="btn secondary" href="{{ url_for('marketplace_listing_detail', listing_id=x.id) }}">Detail</a>
