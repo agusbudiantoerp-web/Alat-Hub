@@ -37,7 +37,7 @@ services:
     # Bind only to loopback. An existing reverse proxy or a separate VPS
     # must publish HTTPS; this service never claims public 80/443 ports.
     ports: ["127.0.0.1:${PREVIEW_HTTP_PORT:-18080}:8000"]
-    networks: [preview_backend]
+    networks: [preview_backend, preview_egress]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=5)"]
       interval: 30s
