@@ -403,7 +403,11 @@ class Listing(db.Model):
     photos = db.relationship("ListingPhoto", backref="listing", cascade="all, delete-orphan",
         order_by="ListingPhoto.id")
     listing_type = db.Column(db.String(20), nullable=False)  # equipment, rental, truck, part
-    business_type = db.Column(db.String(12), nullable=False, default="sale", server_default="sale")
+    business_type = db.Column(
+        db.String(12), nullable=False,
+        default=lambda context: "rental" if context.get_current_parameters().get("listing_type") == "rental" else "sale",
+        server_default="sale",
+    )
     title = db.Column(db.String(180), nullable=False)
     category = db.Column(db.String(100), nullable=False)
     description = db.Column(db.Text, nullable=False)
@@ -3181,8 +3185,16 @@ def create_app(test_config=None):
                 model = bounded_platform_text(request.form.get("model"), "Model", 100)
                 capacity = bounded_platform_text(request.form.get("capacity"), "Kapasitas", 100)
                 condition = bounded_platform_text(request.form.get("condition"), "Kondisi", 40)
-                unit_listing_kind = request.form.get("listing_type")
-                business_type = request.form.get("business_type", "sale").strip().lower()
+                submitted_listing_kind = request.form.get("listing_type")
+                business_type_raw = request.form.get("business_type", "").strip().lower()
+                # Accept the pre-upgrade form payload during rollout: older
+                # clients posted listing_type="rental" without business_type.
+                if submitted_listing_kind == "rental" and not business_type_raw:
+                    unit_listing_kind = "equipment"
+                    business_type = "rental"
+                else:
+                    unit_listing_kind = submitted_listing_kind
+                    business_type = business_type_raw or "sale"
                 if unit_listing_kind not in ("equipment", "truck", "part"):
                     raise ValueError("Jenis unit listing tidak valid.")
                 if business_type not in ("sale", "rental"):
