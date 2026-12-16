@@ -6642,7 +6642,10 @@ def create_app(test_config=None):
             # provider refund/chargeback. Keep the admin warning visible even if
             # an older or repaired gateway-event row is missing its alert marker.
             for payment_id, adjustment in provider_adjustments.items():
-                if adjustment.status == "pending" and payment_alerts.get(payment_id) != "provider_reversal_after_paid":
+                # A pending adjustment is the latest unresolved provider state.
+                # Historical reversal events remain in the audit trail, but must
+                # not mask a later settlement followed by a refund/chargeback.
+                if adjustment.status == "pending":
                     payment_alerts[payment_id] = "provider_adjustment_after_paid"
             for payment in payments:
                 if payment.status == "verified" and "DUPLIKAT PEMBAYARAN" in (payment.admin_note or ""):
