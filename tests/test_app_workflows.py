@@ -261,6 +261,46 @@ def test_marketplace_filters_by_keyword_category_and_province(client, app):
     assert b"Harga indikatif: Rp 1500000.00 / per pcs" in response.data
     assert b"Stok/unit: 12" in response.data
 
+def test_marketplace_filters_by_unit_year_and_business_type(client, app):
+    with app.app_context():
+        jakarta = Company(name="PT Unit Filter Jakarta", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        balikpapan = Company(name="PT Unit Filter Balikpapan", province="Kalimantan Timur",
+            city="Balikpapan", verification_status="verified")
+        db.session.add_all([jakarta, balikpapan])
+        db.session.flush()
+        db.session.add_all([
+            Listing(company_id=jakarta.id, listing_type="equipment", business_type="sale",
+                title="Excavator Sale 2021", category="Excavator", brand="Komatsu",
+                unit_year=2021, description="Unit jual beli", province="DKI Jakarta",
+                city="Jakarta", status="published"),
+            Listing(company_id=jakarta.id, listing_type="rental", business_type="rental",
+                title="Excavator Rental 2020", category="Excavator", brand="Komatsu",
+                unit_year=2020, description="Unit rental", province="DKI Jakarta",
+                city="Jakarta", status="published"),
+            Listing(company_id=balikpapan.id, listing_type="equipment", business_type="sale",
+                title="Dozer Sale 2018", category="Bulldozer", brand="Caterpillar",
+                unit_year=2018, description="Unit jual beli", province="Kalimantan Timur",
+                city="Balikpapan", status="published"),
+        ])
+        db.session.commit()
+
+    response = client.get("/marketplace", query_string={
+        "category": "Excavator",
+        "brand": "Komatsu",
+        "province": "DKI Jakarta",
+        "city": "Jakarta",
+        "unit_year": "2020",
+        "business_type": "rental",
+    })
+    assert response.status_code == 200
+    assert b"Excavator Rental 2020" in response.data
+    assert b"Excavator Sale 2021" not in response.data
+    assert b"Dozer Sale 2018" not in response.data
+    assert b"RENTAL / SEWA" in response.data
+    assert b"Tahun 2020" in response.data
+
+
 def test_marketplace_paginates_all_matching_listings_and_preserves_filters(client, app):
     with app.app_context():
         company = Company(name="PT Marketplace Pagination", province="DKI Jakarta",
