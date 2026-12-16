@@ -403,12 +403,14 @@ class Listing(db.Model):
     photos = db.relationship("ListingPhoto", backref="listing", cascade="all, delete-orphan",
         order_by="ListingPhoto.id")
     listing_type = db.Column(db.String(20), nullable=False)  # equipment, rental, truck, part
+    business_type = db.Column(db.String(12), nullable=False, default="sale", server_default="sale")
     title = db.Column(db.String(180), nullable=False)
     category = db.Column(db.String(100), nullable=False)
     description = db.Column(db.Text, nullable=False)
     brand = db.Column(db.String(100))
     model = db.Column(db.String(100))
     capacity = db.Column(db.String(100))
+    unit_year = db.Column(db.Integer)
     condition = db.Column(db.String(40))
     province = db.Column(db.String(100), nullable=False)
     city = db.Column(db.String(100), nullable=False)
@@ -1638,8 +1640,9 @@ def create_app(test_config=None):
         <p><a href="{{ url_for('marketplace') }}">← Kembali ke marketplace</a></p>
         <section class="panel"><span class="pill">{{ listing.listing_type }}</span><h1>{{ listing.title }}</h1>
         {% if listing.photos %}<div class="grid">{% for photo in listing.photos %}<a href="{{ url_for('view_listing_photo', photo_id=photo.id) }}"><img src="{{ url_for('view_listing_photo', photo_id=photo.id) }}" alt="Foto {{ listing.title }} {{ loop.index }}" loading="lazy" style="width:100%;max-height:300px;object-fit:contain;border-radius:8px"></a>{% endfor %}</div>{% endif %}
-        <p>{{ listing.description }}</p><p><b>Kategori:</b> {{ listing.category }} · <b>Lokasi:</b> {{ listing.city }}, {{ listing.province }}</p>
+        <p>{{ listing.description }}</p><p><b>Jenis unit:</b> {{ listing.category }} · <b>Jenis bisnis:</b> {{ 'Rental / sewa' if listing.business_type == 'rental' else 'Jual beli' }} · <b>Lokasi:</b> {{ listing.city }}, {{ listing.province }}</p>
         {% if listing.brand %}<p><b>Merek:</b> {{ listing.brand }}{% if listing.model %} · <b>Model:</b> {{ listing.model }}{% endif %}</p>{% endif %}
+        {% if listing.unit_year %}<p><b>Tahun unit:</b> {{ listing.unit_year }}</p>{% endif %}
         {% if listing.condition %}<p><b>Kondisi:</b> {{ listing.condition }}</p>{% endif %}<p><b>Ketersediaan stok/unit:</b> {{ listing.stock_qty }}</p>
         {% if listing.price_amount is not none %}<p><b>Harga indikatif:</b> Rp {{ listing.price_amount }}{% if listing.price_unit %} / {{ listing.price_unit }}{% endif %}</p>{% else %}<p><b>Harga:</b> melalui permintaan penawaran supplier</p>{% endif %}
         <p><b>Supplier:</b> <a href="{{ url_for('supplier_company_profile', company_id=listing.company_id) }}">{{ listing.company.name }}</a></p>
@@ -1664,8 +1667,25 @@ def create_app(test_config=None):
             query = query.filter(Listing.listing_type == kind)
         if category:
             query = query.filter(func.lower(Listing.category) == category.lower())
+        business_type = request.args.get("business_type", "").strip().lower()
+        city = request.args.get("city", "").strip()[:100]
+        unit_year_raw = request.args.get("unit_year", "").strip()
+        unit_year = None
+        if unit_year_raw:
+            try:
+                unit_year = int(unit_year_raw)
+            except ValueError:
+                abort(400, description="Tahun unit tidak valid.")
+            if unit_year < 1900 or unit_year > date.today().year + 1:
+                abort(400, description="Tahun unit harus antara 1900 dan tahun depan.")
+        if business_type in ("sale", "rental"):
+            query = query.filter(Listing.business_type == business_type)
         if province:
             query = query.filter(func.lower(Listing.province) == province.lower())
+        if city:
+            query = query.filter(func.lower(Listing.city) == city.lower())
+        if unit_year is not None:
+            query = query.filter(Listing.unit_year == unit_year)
         if brand:
             query = query.filter(func.lower(Listing.brand) == brand.lower())
         if search_text:
@@ -1693,6 +1713,14 @@ def create_app(test_config=None):
             Listing.status == "published", Company.verification_status == "verified",
             Listing.brand.isnot(None), Listing.brand != ""
         ).distinct().order_by(Listing.brand.asc()).all()]
+        city_options = [row[0] for row in db.session.query(Listing.city).join(Company).filter(
+            Listing.status == "published", Company.verification_status == "verified",
+            Listing.city.isnot(None), Listing.city != ""
+        ).distinct().order_by(Listing.city.asc()).all()]
+        unit_year_options = [row[0] for row in db.session.query(Listing.unit_year).join(Company).filter(
+            Listing.status == "published", Company.verification_status == "verified",
+            Listing.unit_year.isnot(None)
+        ).distinct().order_by(Listing.unit_year.desc()).all()]
         hero_listing = listings[0] if listings else None
         return page("Marketplace", """<div class="market-shell">
         <section class="market-hero">
@@ -1737,17 +1765,25 @@ def create_app(test_config=None):
             <form method="get" class="panel">
               <div class="market-filter-title"><h3>Filter produk</h3><a href="{{ url_for('marketplace') }}" class="muted" style="font-size:11px">Reset</a></div>
               <input type="hidden" name="q" value="{{ search_text }}"><input type="hidden" name="type" value="{{ kind }}">
-              <div class="market-filter-group"><h4>Kategori</h4>
-                <select name="category"><option value="">Semua kategori</option>{% for item in category_options %}<option value="{{ item }}" {{ 'selected' if category == item else '' }}>{{ item }}</option>{% endfor %}</select>
+              <div class="market-filter-group"><h4>Jenis bisnis</h4>
+                <select name="business_type"><option value="">Semua jenis bisnis</option><option value="sale" {{ 'selected' if business_type == 'sale' else '' }}>Jual beli</option><option value="rental" {{ 'selected' if business_type == 'rental' else '' }}>Rental / sewa</option></select>
               </div>
-              <div class="market-filter-group"><h4>Merek</h4>
-                {% if brand_options %}{% for item in brand_options %}<label><input type="radio" name="brand" value="{{ item }}" {{ 'checked' if brand == item else '' }}> {{ item }}</label>{% endfor %}
-                {% else %}<small class="muted">Belum ada merek yang tersedia.</small>{% endif %}
+              <div class="market-filter-group"><h4>Jenis unit</h4>
+                <select name="category"><option value="">Semua jenis unit</option>{% for item in category_options %}<option value="{{ item }}" {{ 'selected' if category == item else '' }}>{{ item }}</option>{% endfor %}</select>
               </div>
-              <div class="market-filter-group"><h4>Lokasi supplier</h4>
-                <select name="province"><option value="">Seluruh Indonesia</option>{% for item in province_options %}<option value="{{ item }}" {{ 'selected' if province == item else '' }}>{{ item }}</option>{% endfor %}</select>
+              <div class="market-filter-group"><h4>Merek unit</h4>
+                <select name="brand"><option value="">Semua merek</option>{% for item in brand_options %}<option value="{{ item }}" {{ 'selected' if brand == item else '' }}>{{ item }}</option>{% endfor %}</select>
               </div>
-              <div class="market-filter-actions"><button type="submit">Terapkan filter</button><a href="{{ url_for('rental_availability') }}">Lihat ketersediaan rental</a></div>
+              <div class="market-filter-group"><h4>Tahun unit</h4>
+                <select name="unit_year"><option value="">Semua tahun</option>{% for item in unit_year_options %}<option value="{{ item }}" {{ 'selected' if unit_year == item else '' }}>{{ item }}</option>{% endfor %}</select>
+              </div>
+              <div class="market-filter-group"><h4>Provinsi</h4>
+                <select name="province"><option value="">Semua provinsi</option>{% for item in province_options %}<option value="{{ item }}" {{ 'selected' if province == item else '' }}>{{ item }}</option>{% endfor %}</select>
+              </div>
+              <div class="market-filter-group"><h4>Kota / Kabupaten</h4>
+                <select name="city"><option value="">Semua kota</option>{% for item in city_options %}<option value="{{ item }}" {{ 'selected' if city == item else '' }}>{{ item }}</option>{% endfor %}</select>
+              </div>
+              <div class="market-filter-actions"><button type="submit">Terapkan filter</button><a href="{{ url_for('marketplace') }}">Hapus semua filter</a></div>
             </form>
           </aside>
 
@@ -1784,14 +1820,16 @@ def create_app(test_config=None):
             </div>
             <p class="muted" style="font-size:11px;margin-top:17px">Halaman {{ page_number }} dari {{ total_pages }}.</p>
             {% if total_pages > 1 %}<nav aria-label="Navigasi halaman marketplace" style="display:flex;gap:8px">
-              {% if page_number > 1 %}<a class="btn secondary" href="{{ url_for('marketplace', q=search_text, type=kind, category=category, brand=brand, province=province, page=page_number - 1) }}">← Sebelumnya</a>{% endif %}
-              {% if page_number < total_pages %}<a class="btn" href="{{ url_for('marketplace', q=search_text, type=kind, category=category, brand=brand, province=province, page=page_number + 1) }}">Berikutnya →</a>{% endif %}
+              {% if page_number > 1 %}<a class="btn secondary" href="{{ url_for('marketplace', q=search_text, type=kind, category=category, brand=brand, province=province, city=city, business_type=business_type, unit_year=unit_year, page=page_number - 1) }}">← Sebelumnya</a>{% endif %}
+              {% if page_number < total_pages %}<a class="btn" href="{{ url_for('marketplace', q=search_text, type=kind, category=category, brand=brand, province=province, city=city, business_type=business_type, unit_year=unit_year, page=page_number + 1) }}">Berikutnya →</a>{% endif %}
             </nav>{% endif %}
           </section>
         </div>
         </div>""",
-        listings=listings, kind=kind, category=category, brand=brand, province=province, search_text=search_text,
+        listings=listings, kind=kind, category=category, brand=brand, province=province, city=city,
+        business_type=business_type, unit_year=unit_year, search_text=search_text,
         category_options=category_options, brand_options=brand_options, province_options=province_options,
+        city_options=city_options, unit_year_options=unit_year_options,
         hero_listing=hero_listing, total_listings=total_listings, page_number=page_number, total_pages=total_pages)
 
 
@@ -3140,9 +3178,20 @@ def create_app(test_config=None):
                 model = bounded_platform_text(request.form.get("model"), "Model", 100)
                 capacity = bounded_platform_text(request.form.get("capacity"), "Kapasitas", 100)
                 condition = bounded_platform_text(request.form.get("condition"), "Kondisi", 40)
-                kind = request.form.get("listing_type")
-                if kind not in ("equipment", "rental", "truck", "part"):
-                    raise ValueError("Jenis listing tidak valid.")
+                unit_listing_kind = request.form.get("listing_type")
+                business_type = request.form.get("business_type", "sale").strip().lower()
+                if unit_listing_kind not in ("equipment", "truck", "part"):
+                    raise ValueError("Jenis unit listing tidak valid.")
+                if business_type not in ("sale", "rental"):
+                    raise ValueError("Jenis bisnis harus jual beli atau rental.")
+                kind = "rental" if business_type == "rental" else unit_listing_kind
+                year_raw = request.form.get("unit_year", "").strip()
+                try:
+                    unit_year = int(year_raw) if year_raw else None
+                except ValueError as exc:
+                    raise ValueError("Tahun unit harus berupa angka.") from exc
+                if unit_year is not None and (unit_year < 1900 or unit_year > date.today().year + 1):
+                    raise ValueError("Tahun unit harus antara 1900 dan tahun depan.")
                 price_raw = request.form.get("price_amount", "").strip()
                 try:
                     price_amount = None if not price_raw else Decimal(price_raw)
@@ -3159,9 +3208,9 @@ def create_app(test_config=None):
                 if stock_qty < 1 or stock_qty > 10_000_000:
                     raise ValueError("Jumlah unit/stok harus antara 1 dan 10.000.000.")
                 item = Listing(company_id=supplier_company.id, title=title, description=description,
-                    listing_type=kind, category=category,
+                    listing_type=kind, business_type=business_type, category=category,
                     province=supplier_company.province, city=supplier_company.city,
-                    brand=brand, model=model, capacity=capacity, condition=condition,
+                    brand=brand, model=model, capacity=capacity, unit_year=unit_year, condition=condition,
                     price_amount=price_amount, price_unit=price_unit or None, stock_qty=stock_qty)
                 if not item.category:
                     raise ValueError("Kategori wajib diisi.")
@@ -3175,8 +3224,13 @@ def create_app(test_config=None):
                 db.session.rollback()
                 flash(str(exc))
         body = """<div class="panel"><h1>Tambah listing</h1><form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <label>Nama listing</label><input name="title" required><label>Jenis</label><select name="listing_type"><option value="equipment">Jual alat berat</option><option value="rental">Rental alat berat</option><option value="truck">Dump truck</option><option value="part">Spare part</option></select>
-        <label>Kategori</label><input name="category" required><label>Brand</label><input name="brand"><label>Model</label><input name="model"><label>Kapasitas</label><input name="capacity"><label>Kondisi</label><input name="condition"><label>Harga indikatif (IDR, opsional)</label><input name="price_amount" type="number" min="0" step="1"><label>Satuan harga (contoh: per hari, per unit, per pcs)</label><input name="price_unit"><label>Jumlah unit / stok tersedia</label><input name="stock_qty" type="number" min="1" max="10000000" value="1" required><label>Deskripsi</label><textarea name="description" required></textarea><button>Kirim untuk review</button></form></div>"""
+        <label>Nama listing</label><input name="title" required>
+        <label>Jenis bisnis</label><select name="business_type" required><option value="sale">Jual beli</option><option value="rental">Rental / sewa</option></select>
+        <label>Jenis unit</label><select name="listing_type" required><option value="equipment">Alat berat</option><option value="truck">Dump truck / truk</option><option value="part">Spare part</option></select>
+        <label>Jenis unit / kategori spesifik (contoh: Excavator, Bulldozer, Wheel Loader)</label><input name="category" required>
+        <label>Merek unit</label><input name="brand" placeholder="Contoh: Caterpillar, Komatsu, Hitachi">
+        <label>Model</label><input name="model"><label>Tahun unit</label><input name="unit_year" type="number" min="1900" max="{{ today.year + 1 }}" placeholder="Contoh: 2022">
+        <label>Kapasitas</label><input name="capacity"><label>Kondisi</label><input name="condition"><label>Harga indikatif (IDR, opsional)</label><input name="price_amount" type="number" min="0" step="1"><label>Satuan harga (contoh: per hari, per unit, per pcs)</label><input name="price_unit"><label>Jumlah unit / stok tersedia</label><input name="stock_qty" type="number" min="1" max="10000000" value="1" required><label>Deskripsi</label><textarea name="description" required></textarea><button>Kirim untuk review</button></form></div>"""
         return page("Tambah listing", body)
 
     @app.route("/supplier/listing/<int:listing_id>/photos", methods=["GET", "POST"])
