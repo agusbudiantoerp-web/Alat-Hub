@@ -1162,14 +1162,74 @@ small,.muted{color:#66788b}.flash{background:#fff4d8;color:#76510b;padding:12px 
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
 label{font-weight:650;font-size:13px;color:#34485d}.pill{display:inline-flex;align-items:center;font-size:11px;font-weight:750;letter-spacing:.3px;text-transform:uppercase;background:#eaf3fb;color:#155b91;padding:6px 10px;border-radius:999px}
 h1,h2,h3{letter-spacing:-.5px;color:#172b40}h1{font-size:clamp(27px,4vw,38px);line-height:1.12}h2{font-size:24px}p{line-height:1.65}
-.market-hero{background:linear-gradient(120deg,#102b46 0%,#174c70 58%,#23769a 100%);color:#fff;padding:42px;border-radius:22px;position:relative;overflow:hidden;margin-bottom:24px}
-.market-hero:after{content:"";position:absolute;width:310px;height:310px;border:1px solid #ffffff20;border-radius:50%;right:-70px;top:-115px;box-shadow:0 0 0 35px #ffffff09,0 0 0 75px #ffffff06}
-.market-hero h1{color:#fff;max-width:650px;margin:10px 0}.market-hero p{color:#d8e8f3;max-width:620px}.market-search{display:grid;grid-template-columns:minmax(0,1fr) 160px auto;gap:10px;max-width:850px;background:#fff;padding:10px;border-radius:13px;position:relative;z-index:1}.market-search input,.market-search select{margin:0;border:0;background:#f5f8fb}.market-search button{white-space:nowrap}
-.market-layout{display:grid;grid-template-columns:235px minmax(0,1fr);gap:22px;align-items:start}.market-filters{position:sticky;top:18px}.market-filters .panel{margin:0}.market-categories{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 22px}.market-categories a{padding:8px 12px;border:1px solid #dce6ef;background:#fff;border-radius:999px;font-size:13px;font-weight:650;color:#37536d}.market-categories a.active,.market-categories a:hover{background:#e7f2fb;border-color:#9fc7e5;color:#12598e}
-.market-toolbar{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:4px 0 14px}.listing-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px}.listing-card{background:#fff;border:1px solid #e2eaf1;border-radius:15px;overflow:hidden;transition:transform .18s,box-shadow .18s}.listing-card:hover{transform:translateY(-3px);box-shadow:0 12px 28px #18344b16}.listing-photo{height:180px;background:#edf2f6;display:grid;place-items:center;overflow:hidden;color:#8293a3;font-size:13px}.listing-photo img{width:100%;height:100%;object-fit:cover}.listing-content{padding:15px}.listing-content h3{font-size:17px;line-height:1.35;margin:10px 0 7px}.listing-description{font-size:13px;color:#627488;min-height:42px;margin:0 0 10px}.listing-price{font-size:16px;font-weight:800;color:#174d72;margin:10px 0}.listing-meta{font-size:12px;color:#708194;display:flex;justify-content:space-between;gap:8px;border-top:1px solid #edf1f5;padding-top:11px}.listing-actions{display:flex;gap:8px;margin-top:13px}.listing-actions a{flex:1;text-align:center;font-size:12px;padding:9px 8px}.listing-actions .btn.secondary{border:1px solid #dce6ef}
-@media(max-width:900px){.listing-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.market-layout{grid-template-columns:200px minmax(0,1fr)}}
-@media(max-width:650px){header{gap:12px;padding:13px 16px}header a{font-size:12px}.brand{width:100%;margin:0}.market-hero{padding:27px 21px}.market-search{grid-template-columns:1fr}.market-layout{grid-template-columns:1fr}.market-filters{position:static}.listing-grid{grid-template-columns:1fr 1fr;gap:10px}.listing-photo{height:135px}.listing-content{padding:11px}.listing-content h3{font-size:14px}.listing-description{font-size:12px}.listing-meta{display:block}.listing-actions{flex-direction:column}.market-toolbar{align-items:flex-start;flex-direction:column}main{padding:0 14px;margin-top:18px}}
-@media(max-width:390px){.listing-grid{grid-template-columns:1fr}}
+.market-shell{max-width:1320px;margin:0 auto}
+body:has(.market-shell){background:#f7f8fa}
+body:has(.market-shell) header{position:sticky;top:0;z-index:40;background:#fff;color:#233447;padding:14px max(22px,calc((100% - 1320px)/2));gap:23px;border-bottom:1px solid #e8edf2;box-shadow:0 3px 15px #1d354709}
+body:has(.market-shell) header a{color:#3e5061;font-size:13px;font-weight:650}
+body:has(.market-shell) header .brand{color:#173f5e;font-size:25px!important;letter-spacing:-1px}
+body:has(.market-shell) header button{background:#f1a928;color:#172b40;padding:9px 14px;font-size:13px;font-weight:800}
+body:has(.market-shell) main{max-width:1364px;margin:0 auto 64px;padding:0 22px}
+.market-hero{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(300px,.92fr);align-items:center;gap:28px;min-height:330px;padding:42px 46px;margin:24px 0 22px;border-radius:17px;background:linear-gradient(112deg,#102b40 0%,#173d58 58%,#285b75 100%);color:#fff;position:relative;overflow:hidden}
+.market-hero:before{content:"";position:absolute;width:450px;height:450px;border:1px solid #ffffff16;border-radius:50%;right:18%;top:-280px;box-shadow:0 0 0 45px #ffffff08,0 0 0 95px #ffffff05;pointer-events:none}
+.market-hero-copy{position:relative;z-index:2}
+.market-eyebrow{display:inline-flex;align-items:center;gap:9px;color:#ffce69;font-size:11px;font-weight:850;letter-spacing:1.8px;text-transform:uppercase}
+.market-eyebrow:before{content:"";width:24px;height:2px;background:#ffbf47}
+.market-hero h1{color:#fff;font-size:clamp(32px,4vw,49px);line-height:1.08;max-width:640px;margin:15px 0}
+.market-hero p{color:#d5e1ea;font-size:15px;line-height:1.7;max-width:600px;margin:0 0 21px}
+.market-hero-actions{display:flex;gap:10px;flex-wrap:wrap}
+.market-hero-actions .btn{background:#f4b331;color:#172b40;padding:12px 18px;font-size:13px;font-weight:850;border-radius:7px}
+.market-hero-actions .btn.secondary{background:#ffffff12;color:#fff;border:1px solid #ffffff45}
+.market-trust{display:flex;gap:18px;flex-wrap:wrap;margin-top:25px;color:#e2edf4;font-size:11px;font-weight:650}
+.market-trust span{display:flex;align-items:center;gap:7px}.market-trust b{color:#ffc653;font-size:14px}
+.market-hero-visual{position:relative;z-index:1;min-height:240px;border:1px solid #ffffff2a;border-radius:13px;background:#ffffff0b;overflow:hidden;display:flex;align-items:center;justify-content:center}
+.market-hero-visual img{width:100%;height:290px;object-fit:cover;display:block;opacity:.88}
+.market-hero-visual:after{content:"";position:absolute;inset:35% 0 0;background:linear-gradient(transparent,#0c2437a8);pointer-events:none}
+.market-hero-empty{padding:38px;text-align:center;color:#dce8f0;font-size:14px}
+.market-feature-label{position:absolute;z-index:2;left:17px;top:17px;background:#f6b83f;color:#1b3041;border-radius:4px;padding:7px 10px;font-size:10px;font-weight:900;letter-spacing:.8px}
+.market-feature-card{position:absolute;z-index:3;left:17px;right:17px;bottom:15px;padding:13px 15px;border-radius:9px;background:#fff;color:#1d3447;display:flex;justify-content:space-between;align-items:center;gap:10px;box-shadow:0 10px 30px #07182730}
+.market-feature-card strong{display:block;font-size:13px;line-height:1.35}.market-feature-card small{font-size:10px;color:#718091}
+.market-feature-card em{font-style:normal;font-size:12px;font-weight:850;color:#1c5578;white-space:nowrap}
+.market-subnav{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:13px 0 15px;border-bottom:1px solid #e3e8ed;margin-bottom:20px}
+.market-tabs{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.market-tabs a{padding:9px 12px;border-radius:6px;font-size:12px;font-weight:750;color:#536779;white-space:nowrap}
+.market-tabs a.active,.market-tabs a:hover{background:#eaf1f6;color:#153f5e;text-decoration:none}
+.market-inline-search{display:flex;align-items:center;gap:7px;min-width:min(380px,44%)}
+.market-inline-search input,.market-inline-search select{margin:0;height:39px;border:1px solid #e0e6ec;background:#fff;font-size:12px;padding:8px 11px}
+.market-inline-search input{min-width:0;flex:1}.market-inline-search select{width:125px}
+.market-inline-search button{height:39px;padding:0 14px;border-radius:6px;background:#173f5e;font-size:12px}
+.market-layout{display:grid;grid-template-columns:235px minmax(0,1fr);gap:22px;align-items:start}
+.market-filters{position:sticky;top:88px}.market-filters .panel{margin:0;padding:19px;border-radius:10px;border:1px solid #e5e9ed;box-shadow:0 3px 14px #20374b08}
+.market-filter-title{display:flex;justify-content:space-between;align-items:center;margin-bottom:13px}.market-filter-title h3{font-size:15px;margin:0}
+.market-filter-group{padding:14px 0;border-top:1px solid #edf0f3}.market-filter-group:first-of-type{border-top:0}
+.market-filter-group h4{font-size:12px;color:#263c50;margin:0 0 11px;font-weight:800}
+.market-filter-group label{display:flex;align-items:center;gap:9px;margin:9px 0;font-size:12px;font-weight:550;color:#5d6d7c;cursor:pointer}
+.market-filter-group input[type=radio]{width:14px;height:14px;margin:0;accent-color:#1a557b}
+.market-filter-group select{margin:0;font-size:12px;padding:10px}
+.market-filter-actions{display:grid;gap:8px;margin-top:14px}.market-filter-actions button,.market-filter-actions a{width:100%;font-size:12px;padding:10px;border-radius:6px}
+.market-filter-actions button{background:#173f5e}.market-filter-actions a{border:1px solid #dce4eb}
+.market-toolbar{display:flex;justify-content:space-between;align-items:end;gap:12px;margin:1px 0 14px}
+.market-toolbar h2{font-size:20px;margin:0 0 4px;color:#1c3448}.market-toolbar small{font-size:11px;color:#7a8793}
+.listing-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.listing-card{background:#fff;border:1px solid #e6eaee;border-radius:10px;overflow:hidden;transition:transform .18s,box-shadow .18s}
+.listing-card:hover{transform:translateY(-3px);box-shadow:0 12px 25px #1c324311}
+.listing-photo{height:176px;background:#f2f4f6;display:grid;place-items:center;overflow:hidden;color:#8293a3;font-size:12px}
+.listing-photo img{width:100%;height:100%;object-fit:cover;transition:transform .25s}.listing-card:hover .listing-photo img{transform:scale(1.035)}
+.listing-content{padding:14px}
+.listing-kicker{font-size:10px;font-weight:800;letter-spacing:.5px;color:#81909c;text-transform:uppercase}
+.listing-content h3{font-size:14px;line-height:1.4;margin:7px 0;color:#1b3348;min-height:40px}
+.listing-content h3 a{color:inherit}.listing-description{font-size:11px;color:#72808c;line-height:1.5;min-height:34px;margin:0 0 9px}
+.listing-price{font-size:14px;font-weight:850;color:#1a4f71;margin:10px 0}
+.listing-price small{font-size:10px;font-weight:550;color:#7a8995}
+.listing-meta{font-size:10px;color:#788793;display:flex;justify-content:space-between;gap:8px;border-top:1px solid #eef1f3;padding-top:10px}
+.listing-supplier{font-size:10px;color:#6a7b89;margin:9px 0 0}
+.listing-supplier a{font-weight:750;color:#315c78}
+.listing-actions{display:flex;gap:7px;margin-top:12px}
+.listing-actions a{flex:1;text-align:center;font-size:10px;padding:9px 7px;border-radius:6px}
+.listing-actions .btn{background:#173f5e}.listing-actions .btn.secondary{background:#fff;color:#244b68;border:1px solid #dce4eb}
+.market-empty{grid-column:1/-1;text-align:center;padding:40px 18px}.market-empty h3{font-size:17px}
+@media(max-width:980px){.listing-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.market-layout{grid-template-columns:210px minmax(0,1fr)}.market-subnav{align-items:stretch;flex-direction:column}.market-inline-search{min-width:0;width:100%}}
+@media(max-width:700px){body:has(.market-shell) header{gap:11px;padding:12px 15px}body:has(.market-shell) header .brand{width:auto;margin-right:auto;font-size:23px!important}body:has(.market-shell) header a{font-size:11px}body:has(.market-shell) main{padding:0 13px;margin-top:0}.market-hero{grid-template-columns:1fr;padding:27px 22px;gap:22px;margin:15px 0}.market-hero h1{font-size:34px}.market-hero-visual{min-height:180px}.market-hero-visual img{height:205px}.market-trust{gap:10px}.market-subnav{gap:11px}.market-tabs{gap:2px}.market-tabs a{padding:8px 9px;font-size:11px}.market-layout{grid-template-columns:1fr}.market-filters{position:static}.market-filters .panel{padding:14px}.market-toolbar{align-items:flex-start;flex-direction:column}.listing-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.listing-photo{height:135px}.listing-content{padding:10px}.listing-content h3{font-size:12px;min-height:34px}.listing-description{font-size:10px;min-height:30px}.listing-meta{display:block;line-height:1.7}.listing-actions{flex-direction:column}.market-inline-search{display:grid;grid-template-columns:minmax(0,1fr) 112px auto}.market-inline-search button{padding:0 10px} }
+@media(max-width:390px){.listing-grid{grid-template-columns:1fr}.market-inline-search{grid-template-columns:1fr}.market-inline-search select{width:100%}}
 </style></head><body><header><a class="brand" href="/">AlatHub</a><a href="/marketplace">Marketplace</a>
 {% if current_user.is_authenticated %}<a href="/dashboard">Dashboard</a><a href="/company/team">Tim perusahaan</a>{% if current_user.role == "admin" %}<a href="/admin/verifications">Verifikasi perusahaan</a><a href="/admin/payments">Verifikasi pembayaran</a><a href="/admin/email-outbox">Antrean email</a><a href="/admin/commission">Komisi AlatHub</a>{% endif %}{% if current_user.role == 'supplier' %}<a href="/supplier/service-areas">Cakupan layanan</a><a href="/supplier/rentals">Kelola rental</a>{% elif current_user.role == 'buyer' %}<a href="/rental-bookings">Rental saya</a>{% endif %}<a href="/notifications">Notifikasi{% if unread_notifications %} ({{ unread_notifications }}){% endif %}</a><form method="post" action="/logout" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Keluar</button></form>{% else %}<a href="/login">Masuk</a><a href="/register">Daftar</a>{% endif %}</header>
 <main>{% for message in get_flashed_messages() %}<div class="flash">{{ message }}</div>{% endfor %}{{ body|safe }}</main></body></html>
@@ -1598,6 +1658,7 @@ def create_app(test_config=None):
         kind = request.args.get("type", "").strip()
         category = request.args.get("category", "").strip()[:100]
         province = request.args.get("province", "").strip()[:100]
+        brand = request.args.get("brand", "").strip()[:100]
         search_text = request.args.get("q", "").strip()[:100]
         if kind in ("equipment", "rental", "truck", "part"):
             query = query.filter(Listing.listing_type == kind)
@@ -1605,6 +1666,8 @@ def create_app(test_config=None):
             query = query.filter(func.lower(Listing.category) == category.lower())
         if province:
             query = query.filter(func.lower(Listing.province) == province.lower())
+        if brand:
+            query = query.filter(func.lower(Listing.brand) == brand.lower())
         if search_text:
             pattern = "%" + search_text.replace("%", "\\%").replace("_", "\\_") + "%"
             query = query.filter(db.or_(Listing.title.ilike(pattern, escape="\\"), Listing.description.ilike(pattern, escape="\\"),
@@ -1624,50 +1687,111 @@ def create_app(test_config=None):
             Listing.status == "published", Company.verification_status == "verified",
             Listing.province.isnot(None), Listing.province != ""
         ).distinct().order_by(Listing.province.asc()).all()]
-        return page("Marketplace", """<section class="market-hero">
-        <span class="pill">B2B PROCUREMENT INDONESIA</span><h1>Temukan alat berat &amp; kebutuhan proyek, lebih mudah.</h1>
-        <p>Hubungkan kebutuhan pengadaan Anda dengan supplier terverifikasi di seluruh Indonesia. Cari unit, rental, dump truck, dan spare part dalam satu platform.</p>
-        <form method="get" class="market-search">
-        <input name="q" value="{{ search_text }}" aria-label="Cari produk" placeholder="Cari excavator, dump truck, hydraulic filter...">
-        <select name="type" aria-label="Jenis listing"><option value="">Semua kebutuhan</option><option value="equipment" {% if kind == 'equipment' %}selected{% endif %}>Alat berat</option><option value="rental" {% if kind == 'rental' %}selected{% endif %}>Rental</option><option value="truck" {% if kind == 'truck' %}selected{% endif %}>Dump truck</option><option value="part" {% if kind == 'part' %}selected{% endif %}>Spare part</option></select>
-        <button type="submit">Cari sekarang →</button></form></section>
-        <nav class="market-categories" aria-label="Kategori cepat">
-        <a class="{% if not kind %}active{% endif %}" href="{{ url_for('marketplace') }}">Semua</a>
-        <a class="{% if kind == 'equipment' %}active{% endif %}" href="{{ url_for('marketplace', type='equipment') }}">Alat berat</a>
-        <a class="{% if kind == 'rental' %}active{% endif %}" href="{{ url_for('marketplace', type='rental') }}">Rental</a>
-        <a class="{% if kind == 'truck' %}active{% endif %}" href="{{ url_for('marketplace', type='truck') }}">Dump truck</a>
-        <a class="{% if kind == 'part' %}active{% endif %}" href="{{ url_for('marketplace', type='part') }}">Spare part</a>
-        <a href="/marketplace/rental-availability">Cek ketersediaan rental ↗</a></nav>
-        <div class="market-layout"><aside class="market-filters"><form method="get" class="panel">
-        <h3>Filter pencarian</h3><input type="hidden" name="q" value="{{ search_text }}"><input type="hidden" name="type" value="{{ kind }}">
-        <label>Kategori</label><select name="category"><option value="">Semua kategori</option>{% for item in category_options %}<option value="{{ item }}" {% if category == item %}selected{% endif %}>{{ item }}</option>{% endfor %}</select>
-        <label>Lokasi supplier</label><select name="province"><option value="">Seluruh Indonesia</option>{% for item in province_options %}<option value="{{ item }}" {% if province == item %}selected{% endif %}>{{ item }}</option>{% endfor %}</select>
-        <button type="submit" style="width:100%">Terapkan filter</button><a href="/marketplace" class="btn secondary" style="width:100%;margin-top:8px">Hapus filter</a>
-        </form></aside><section><div class="market-toolbar"><div><h2 style="margin:0">Listing pilihan supplier</h2><small>{{ total_listings }} produk &amp; layanan tersedia</small></div><small>Menampilkan {{ listings|length }} dari {{ total_listings }}</small></div>
-        <div class="listing-grid">{% for x in listings %}<article class="listing-card">
-        <a href="{{ url_for('marketplace_listing_detail', listing_id=x.id) }}" class="listing-photo" aria-label="Lihat {{ x.title }}">
-        {% if x.photos %}<img src="{{ url_for('view_listing_photo', photo_id=x.photos[0].id) }}" alt="{{ x.title }}" loading="lazy">{% else %}<span>Foto produk belum tersedia</span>{% endif %}</a>
-        <div class="listing-content"><span class="pill">{{ {'equipment':'Alat berat','rental':'Rental','truck':'Dump truck','part':'Spare part'}.get(x.listing_type, x.listing_type) }}</span>
-        <h3><a href="{{ url_for('marketplace_listing_detail', listing_id=x.id) }}">{{ x.title }}</a></h3>
-        <p class="listing-description">{{ x.description[:105] }}{% if x.description|length > 105 %}…{% endif %}</p>
-        <div class="listing-price">{% if x.price_amount is not none %}Rp {{ "{:,.0f}".format(x.price_amount).replace(",", ".") }}{% if x.price_unit %} <small>/ {{ x.price_unit }}</small>{% endif %}{% else %}Harga melalui RFQ{% endif %}</div>
-        <div class="listing-meta"><span>{{ x.city }}, {{ x.province }}</span><span>{{ x.stock_qty }} unit</span></div>
-        <p style="font-size:12px;margin:10px 0 0"><a href="{{ url_for('supplier_company_profile', company_id=x.company_id) }}">{{ x.company.name }}</a> · {{ x.condition or 'Kondisi sesuai penawaran' }}</p>
-        <div class="listing-actions"><a class="btn secondary" href="{{ url_for('marketplace_listing_detail', listing_id=x.id) }}">Detail</a>
-        {% if current_user.is_authenticated and current_user.role == 'buyer' and current_user.company_id != x.company_id and x.listing_type != 'rental' %}<a class="btn" href="{{ url_for('new_rfq', listing_id=x.id) }}">Minta penawaran</a>
-        {% elif x.listing_type == 'rental' %}<a class="btn" href="{{ url_for('marketplace_listing_detail', listing_id=x.id) }}">Ajukan rental</a>
-        {% elif not current_user.is_authenticated %}<a class="btn" href="{{ url_for('login') }}">Masuk untuk transaksi</a>{% else %}<a class="btn secondary" href="{{ url_for('marketplace_listing_detail', listing_id=x.id) }}">Lihat</a>{% endif %}</div></div></article>
-        {% else %}<div class="panel"><h3>Belum ada listing yang cocok</h3><p class="muted">Coba ubah kata kunci atau hapus sebagian filter untuk melihat produk lainnya.</p><a class="btn" href="/marketplace">Tampilkan semua listing</a></div>{% endfor %}</div>
-        <p class="muted" style="margin-top:18px">Halaman {{ page_number }} dari {{ total_pages }}.</p>
-        {% if total_pages > 1 %}<nav aria-label="Navigasi halaman marketplace">
-        {% if page_number > 1 %}<a class="btn secondary" href="{{ url_for('marketplace', q=search_text, type=kind, category=category, province=province, page=page_number - 1) }}">← Sebelumnya</a>{% endif %}
-        {% if page_number < total_pages %}<a class="btn" href="{{ url_for('marketplace', q=search_text, type=kind, category=category, province=province, page=page_number + 1) }}">Berikutnya →</a>{% endif %}</nav>{% endif %}</section></div>""",
-        listings=listings, kind=kind, category=category, province=province, search_text=search_text,
-        category_options=category_options, province_options=province_options,
-        today=date.today().isoformat(), total_listings=total_listings, page_number=page_number, total_pages=total_pages)
+        brand_options = [row[0] for row in db.session.query(Listing.brand).join(Company).filter(
+            Listing.status == "published", Company.verification_status == "verified",
+            Listing.brand.isnot(None), Listing.brand != ""
+        ).distinct().order_by(Listing.brand.asc()).all()]
+        hero_listing = listings[0] if listings else None
+        return page("Marketplace", \"\"\"<div class="market-shell">
+        <section class="market-hero">
+          <div class="market-hero-copy">
+            <span class="market-eyebrow">Indonesia's B2B Industrial Marketplace</span>
+            <h1>Temukan peralatan proyek. Bangun kemitraan yang tepat.</h1>
+            <p>Jelajahi alat berat, dump truck, rental, dan spare part dari perusahaan supplier terverifikasi. Bandingkan kebutuhan dan mulai proses pengadaan dalam satu platform.</p>
+            <div class="market-hero-actions">
+              <a class="btn" href="#catalog">Jelajahi katalog <span aria-hidden="true">→</span></a>
+              <a class="btn secondary" href="{{{{ url_for('rental_availability') }}}}">Cari rental alat</a>
+            </div>
+            <div class="market-trust"><span><b>✓</b> Supplier terverifikasi</span><span><b>✓</b> Jangkauan seluruh Indonesia</span><span><b>✓</b> RFQ lebih terarah</span></div>
+          </div>
+          <div class="market-hero-visual">
+            {{% if hero_listing and hero_listing.photos %}}
+              <img src="{{{{ url_for('view_listing_photo', photo_id=hero_listing.photos[0].id) }}}}" alt="{{{{ hero_listing.title }}}}" loading="eager">
+            {{% else %}}
+              <div class="market-hero-empty"><strong>Alat berat · Rental · Dump truck · Spare part</strong><p>Semua kebutuhan proyek, dalam satu marketplace.</p></div>
+            {{% endif %}}
+            <span class="market-feature-label">SUPPLIER VERIFIED</span>
+            {{% if hero_listing %}}<div class="market-feature-card"><div><strong>{{{{ hero_listing.title }}}}</strong><small>{{{{ hero_listing.city }}}}, {{{{ hero_listing.province }}}}</small></div><em>{{% if hero_listing.price_amount is not none %}}Rp {{{{ "{:,.0f}".format(hero_listing.price_amount).replace(",", ".") }}}}{{% else %}}Harga via RFQ{{% endif %}}</em></div>{{% endif %}}
+          </div>
+        </section>
 
+        <div class="market-subnav">
+          <nav class="market-tabs" aria-label="Kategori produk">
+            <a class="{{{{ 'active' if not kind else '' }}}}" href="{{{{ url_for('marketplace') }}}}">Semua produk</a>
+            <a class="{{{{ 'active' if kind == 'equipment' else '' }}}}" href="{{{{ url_for('marketplace', type='equipment') }}}}">Alat berat</a>
+            <a class="{{{{ 'active' if kind == 'rental' else '' }}}}" href="{{{{ url_for('marketplace', type='rental') }}}}">Rental</a>
+            <a class="{{{{ 'active' if kind == 'truck' else '' }}}}" href="{{{{ url_for('marketplace', type='truck') }}}}">Dump truck</a>
+            <a class="{{{{ 'active' if kind == 'part' else '' }}}}" href="{{{{ url_for('marketplace', type='part') }}}}">Spare part</a>
+          </nav>
+          <form method="get" class="market-inline-search" role="search">
+            <input type="search" name="q" value="{{{{ search_text }}}}" aria-label="Cari produk atau supplier" placeholder="Cari produk, merek, atau model...">
+            <select name="type" aria-label="Jenis listing"><option value="">Semua jenis</option><option value="equipment" {{{{ 'selected' if kind == 'equipment' else '' }}}}>Alat berat</option><option value="rental" {{{{ 'selected' if kind == 'rental' else '' }}}}>Rental</option><option value="truck" {{{{ 'selected' if kind == 'truck' else '' }}}}>Dump truck</option><option value="part" {{{{ 'selected' if kind == 'part' else '' }}}}>Spare part</option></select>
+            <button type="submit">Cari</button>
+          </form>
+        </div>
 
+        <div class="market-layout" id="catalog">
+          <aside class="market-filters">
+            <form method="get" class="panel">
+              <div class="market-filter-title"><h3>Filter produk</h3><a href="{{{{ url_for('marketplace') }}}}" class="muted" style="font-size:11px">Reset</a></div>
+              <input type="hidden" name="q" value="{{{{ search_text }}}}"><input type="hidden" name="type" value="{{{{ kind }}}}">
+              <div class="market-filter-group"><h4>Kategori</h4>
+                <select name="category"><option value="">Semua kategori</option>{{% for item in category_options %}}<option value="{{{{ item }}}}" {{{{ 'selected' if category == item else '' }}}}>{{{{ item }}}}</option>{{% endfor %}}</select>
+              </div>
+              <div class="market-filter-group"><h4>Merek</h4>
+                {{% if brand_options %}}{{% for item in brand_options %}}<label><input type="radio" name="brand" value="{{{{ item }}}}" {{{{ 'checked' if brand == item else '' }}}}> {{{{ item }}}}</label>{{% endfor %}}
+                {{% else %}}<small class="muted">Belum ada merek yang tersedia.</small>{{% endif %}}
+              </div>
+              <div class="market-filter-group"><h4>Lokasi supplier</h4>
+                <select name="province"><option value="">Seluruh Indonesia</option>{{% for item in province_options %}}<option value="{{{{ item }}}}" {{{{ 'selected' if province == item else '' }}}}>{{{{ item }}}}</option>{{% endfor %}}</select>
+              </div>
+              <div class="market-filter-actions"><button type="submit">Terapkan filter</button><a href="{{{{ url_for('rental_availability') }}}}">Lihat ketersediaan rental</a></div>
+            </form>
+          </aside>
 
+          <section aria-label="Daftar produk marketplace">
+            <div class="market-toolbar">
+              <div><h2>Jelajahi produk &amp; layanan</h2><small>{{{{ total_listings }}}} listing dari supplier terverifikasi</small></div>
+              <small>Menampilkan {{{{ listings|length }}}} dari {{{{ total_listings }}}}</small>
+            </div>
+            <div class="listing-grid">
+              {{% for x in listings %}}
+              <article class="listing-card">
+                <a href="{{{{ url_for('marketplace_listing_detail', listing_id=x.id) }}}}" class="listing-photo" aria-label="Lihat {{{{ x.title }}}}">
+                  {{% if x.photos %}}<img src="{{{{ url_for('view_listing_photo', photo_id=x.photos[0].id) }}}}" alt="{{{{ x.title }}}}" loading="lazy">{{% else %}}<span>Foto produk belum tersedia</span>{{% endif %}}
+                </a>
+                <div class="listing-content">
+                  <div class="listing-kicker">{{{{ {'equipment':'Alat berat','rental':'Rental','truck':'Dump truck','part':'Spare part'}.get(x.listing_type, x.listing_type) }}}}{{% if x.brand %}} · {{{{ x.brand }}}}{{% endif %}}</div>
+                  <h3><a href="{{{{ url_for('marketplace_listing_detail', listing_id=x.id) }}}}">{{{{ x.title }}}}</a></h3>
+                  <p class="listing-description">{{{{ x.description[:92] }}}}{{% if x.description|length > 92 %}}…{{% endif %}}</p>
+                  <div class="listing-price">{{% if x.price_amount is not none %}}Rp {{{{ "{:,.0f}".format(x.price_amount).replace(",", ".") }}}}{{% if x.price_unit %}} <small>/ {{{{ x.price_unit }}}}</small>{{% endif %}}{{% else %}}Harga melalui RFQ{{% endif %}}</div>
+                  <div class="listing-meta"><span>{{{{ x.city }}}}, {{{{ x.province }}}}</span><span>{{{{ x.stock_qty }}}} unit</span></div>
+                  <p class="listing-supplier"><a href="{{{{ url_for('supplier_company_profile', company_id=x.company_id) }}}}">{{{{ x.company.name }}}}</a> · {{% if x.condition %}}{{{{ x.condition }}}}{{% else %}}Info supplier{{% endif %}}</p>
+                  <div class="listing-actions">
+                    <a class="btn secondary" href="{{{{ url_for('marketplace_listing_detail', listing_id=x.id) }}}}">Detail</a>
+                    {{% if current_user.is_authenticated and current_user.role == 'buyer' and current_user.company_id != x.company_id and x.listing_type != 'rental' %}}<a class="btn" href="{{{{ url_for('new_rfq', listing_id=x.id) }}}}">Minta penawaran</a>
+                    {{% elif x.listing_type == 'rental' %}}<a class="btn" href="{{{{ url_for('marketplace_listing_detail', listing_id=x.id) }}}}">Ajukan rental</a>
+                    {{% elif not current_user.is_authenticated %}}<a class="btn" href="{{{{ url_for('login') }}}}">Masuk untuk RFQ</a>
+                    {{% else %}}<a class="btn secondary" href="{{{{ url_for('marketplace_listing_detail', listing_id=x.id) }}}}">Lihat</a>{{% endif %}}
+                  </div>
+                </div>
+              </article>
+              {{% else %}}
+              <div class="panel market-empty"><h3>Belum ada listing yang cocok</h3><p class="muted">Coba ubah kata kunci atau filter untuk melihat produk lainnya.</p><a class="btn" href="{{{{ url_for('marketplace') }}}}">Tampilkan semua produk</a></div>
+              {{% endfor %}}
+            </div>
+            <p class="muted" style="font-size:11px;margin-top:17px">Halaman {{{{ page_number }}}} dari {{{{ total_pages }}}}.</p>
+            {{% if total_pages > 1 %}}<nav aria-label="Navigasi halaman marketplace" style="display:flex;gap:8px">
+              {{% if page_number > 1 %}}<a class="btn secondary" href="{{{{ url_for('marketplace', q=search_text, type=kind, category=category, brand=brand, province=province, page=page_number - 1) }}}}">← Sebelumnya</a>{{% endif %}}
+              {{% if page_number < total_pages %}}<a class="btn" href="{{{{ url_for('marketplace', q=search_text, type=kind, category=category, brand=brand, province=province, page=page_number + 1) }}}}">Berikutnya →</a>{{% endif %}}
+            </nav>{{% endif %}}
+          </section>
+        </div>
+        </div>\"\"\",
+        listings=listings, kind=kind, category=category, brand=brand, province=province, search_text=search_text,
+        category_options=category_options, brand_options=brand_options, province_options=province_options,
+        hero_listing=hero_listing, total_listings=total_listings, page_number=page_number, total_pages=total_pages)
+ 
     @app.get("/marketplace/rental-availability")
     def rental_availability():
         raw_start = request.args.get("start_date", "").strip()
