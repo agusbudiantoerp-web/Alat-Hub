@@ -18,6 +18,39 @@ INDEX_NAME = "uq_payment_record_transaction_reference_normalized"
 ACTIVE_ORDER_INDEX = "uq_payment_record_active_order"
 
 
+def _index_names(bind, table_name):
+    """Return index names, including SQLite expression indexes.
+
+    SQLAlchemy's SQLite inspector may omit expression-based indexes. Query the
+    catalog directly so rerunning a partially applied migration is idempotent.
+    """
+    names = {
+        item["name"]
+        for item in sa.inspect(bind).get_indexes(table_name)
+        if item.get("name")
+    }
+    dialect = bind.dialect.name
+    if dialect == "sqlite":
+        rows = bind.execute(
+            sa.text(
+                "SELECT name FROM sqlite_master "
+                "WHERE type = 'index' AND tbl_name = :table_name"
+            ),
+            {"table_name": table_name},
+        ).fetchall()
+        names.update(row[0] for row in rows)
+    elif dialect == "postgresql":
+        rows = bind.execute(
+            sa.text(
+                "SELECT indexname FROM pg_indexes "
+                "WHERE schemaname = current_schema() AND tablename = :table_name"
+            ),
+            {"table_name": table_name},
+        ).fetchall()
+        names.update(row[0] for row in rows)
+    return names
+
+
 def upgrade():
     bind = op.get_bind()
     inspector = sa.inspect(bind)
@@ -38,7 +71,7 @@ def upgrade():
             "Review payment_record rows manually before retrying migration. Examples: " + examples
         )
 
-    existing = {item["name"] for item in inspector.get_indexes("payment_record")}
+    existing = _index_names(bind, "payment_record")
     if INDEX_NAME not in existing:
         op.create_index(
             INDEX_NAME,
@@ -73,10 +106,9 @@ def upgrade():
 
 
 def downgrade():
-    inspector = sa.inspect(op.get_bind())
-    if inspector.has_table("payment_record"):
-        existing = {item["name"] for item in inspector.get_indexes("payment_record")}
-        if ACTIVE_ORDER_INDEX in existing:
-            op.drop_index(ACTIVE_ORDER_INDEX, table_name="payment_record")
-        if INDEX_NAME in existing:
-            op.drop_index(INDEX_NAME, table_name="payment_record")
+    bind = op.get_bind()
+    existing = _index_names(bind, "payment_record") if sa.inspect(bind).has_table("payment_record") else set()
+    if ACTIVE_ORDER_INDEX in existing:
+        op.drop_index(ACTIVE_ORDER_INDEX, table_name="payment_record")
+    if INDEX_NAME in existing:
+        op.drop_index(INDEX_NAME, table_name="payment_record")
