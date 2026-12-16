@@ -699,6 +699,27 @@ class PaymentGatewayEvent(db.Model):
     processed_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
 
 
+class PaymentProviderAdjustment(db.Model):
+    """Latest cumulative Midtrans refund/chargeback snapshot, separate from bank refunds."""
+    __tablename__ = "payment_provider_adjustment"
+    id = db.Column(db.Integer, primary_key=True)
+    payment_id = db.Column(db.Integer, db.ForeignKey("payment_record.id"), nullable=False, unique=True, index=True)
+    provider_event_key = db.Column(db.String(64), nullable=False)
+    provider_status = db.Column(db.String(40), nullable=False)
+    amount = db.Column(db.Numeric(18, 2))
+    currency = db.Column(db.String(3), nullable=False, default="IDR")
+    status = db.Column(db.String(16), nullable=False, default="pending")
+    provider_reference = db.Column(db.String(120), nullable=False, default="")
+    reconciliation_note = db.Column(db.String(500), nullable=False, default="")
+    reviewed_by_user_id = db.Column(db.Integer, db.ForeignKey("user.id"))
+    reviewed_at = db.Column(db.DateTime(timezone=True))
+    updated_at = db.Column(db.DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+    __table_args__ = (
+        db.CheckConstraint("status IN ('pending','reconciled')", name="ck_payment_provider_adjustment_status"),
+        db.CheckConstraint("amount IS NULL OR amount >= 0", name="ck_payment_provider_adjustment_amount"),
+    )
+
+
 class PaymentRefund(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     payment_id = db.Column(db.Integer, db.ForeignKey("payment_record.id"), nullable=False, index=True)
@@ -4728,6 +4749,19 @@ def create_app(test_config=None):
                 ).filter(PaymentRefund.payment_id.in_(verified_payment_ids))
                 .group_by(PaymentRefund.payment_id).all()
             ) if verified_payment_ids else {}
+            provider_adjustments = PaymentProviderAdjustment.query.filter(
+                PaymentProviderAdjustment.payment_id.in_(verified_payment_ids)
+            ).all() if verified_payment_ids else []
+            pending_adjustments = [row for row in provider_adjustments if row.status != "reconciled"]
+            if pending_adjustments:
+                abort(409, description="Pemenuhan diblokir: ada penyesuaian refund/chargeback Midtrans yang belum direkonsiliasi admin.")
+            for provider_adjustment in provider_adjustments:
+                if provider_adjustment.amount is None or provider_adjustment.currency != "IDR":
+                    abort(409, description="Ledger penyesuaian Midtrans tidak lengkap; pemenuhan diblokir sampai nominal diverifikasi.")
+                refund_totals[provider_adjustment.payment_id] = (
+                    Decimal(str(refund_totals.get(provider_adjustment.payment_id, 0)))
+                    + Decimal(str(provider_adjustment.amount))
+                )
             active_verified_payments = []
             partial_refund_on_active_receipt = False
             for verified_payment in verified_payments:
@@ -5554,6 +5588,45 @@ def create_app(test_config=None):
         # canonical snapshot. It also gives the admin outbox a fresh key when
         # the provider returns to the same reversal state after re-settlement.
         event.processed_at = utcnow()
+        if provider_adjustment_after_paid:
+            raw_adjustment = (canonical.get("refund_amount")
+                if provider_transaction_status in {"refund", "partial_refund"}
+                else canonical.get("chargeback_amount"))
+            adjustment_amount = None
+            try:
+                parsed_adjustment = Decimal(str(raw_adjustment))
+                if (parsed_adjustment.is_finite() and parsed_adjustment >= 0
+                        and parsed_adjustment == parsed_adjustment.to_integral_value()):
+                    adjustment_amount = parsed_adjustment
+            except (InvalidOperation, ValueError, TypeError):
+                pass
+            adjustment = PaymentProviderAdjustment.query.filter_by(
+                payment_id=payment.id
+            ).with_for_update().first()
+            changed_snapshot = (
+                adjustment is None
+                or adjustment.provider_event_key != event_key
+                or adjustment.provider_status != provider_transaction_status
+                or adjustment.amount != adjustment_amount
+            )
+            if adjustment is None:
+                adjustment = PaymentProviderAdjustment(
+                    payment_id=payment.id, provider_event_key=event_key,
+                    provider_status=provider_transaction_status,
+                    amount=adjustment_amount, currency=str(canonical.get("currency") or "IDR")[:3],
+                    status="pending",
+                )
+                db.session.add(adjustment)
+            elif changed_snapshot:
+                adjustment.provider_event_key = event_key
+                adjustment.provider_status = provider_transaction_status
+                adjustment.amount = adjustment_amount
+                adjustment.currency = str(canonical.get("currency") or "IDR")[:3]
+                adjustment.status = "pending"
+                adjustment.provider_reference = ""
+                adjustment.reconciliation_note = ""
+                adjustment.reviewed_by_user_id = None
+                adjustment.reviewed_at = None
         if paid and payment.status != "verified":
             payment.status = "verified"
             payment.paid_at = utcnow()
@@ -6554,6 +6627,16 @@ def create_app(test_config=None):
             abort(404)
         if payment.status != "verified":
             abort(409, description="Refund hanya dapat dicatat untuk pembayaran yang sudah diverifikasi.")
+        provider_adjustment = PaymentProviderAdjustment.query.filter_by(
+            payment_id=payment.id
+        ).with_for_update().first()
+        if provider_adjustment and provider_adjustment.status != "reconciled":
+            abort(409, description="Refund manual ditahan sampai penyesuaian Midtrans direkonsiliasi oleh admin.")
+        provider_adjustment_amount = (
+            Decimal(str(provider_adjustment.amount))
+            if provider_adjustment and provider_adjustment.amount is not None
+            else Decimal("0")
+        )
         try:
             paid_amount = Decimal(str(payment.amount))
         except (InvalidOperation, ValueError, TypeError):
@@ -6584,8 +6667,8 @@ def create_app(test_config=None):
         refunded_total = db.session.query(func.coalesce(func.sum(PaymentRefund.amount), 0)).filter_by(
             payment_id=payment.id
         ).scalar()
-        if Decimal(str(refunded_total)) + amount > Decimal(str(payment.amount)):
-            abort(409, description="Total refund tidak boleh melebihi nominal pembayaran terverifikasi.")
+        if Decimal(str(refunded_total)) + provider_adjustment_amount + amount > Decimal(str(payment.amount)):
+            abort(409, description="Total refund bank dan penyesuaian provider tidak boleh melebihi nominal pembayaran terverifikasi.")
         refund = PaymentRefund(payment_id=payment.id, recorded_by_user_id=current_user.id,
             amount=amount, transaction_reference=reference, admin_note=note)
         db.session.add(refund)
@@ -6603,6 +6686,45 @@ def create_app(test_config=None):
             f"Admin mencatat refund Rp {amount} untuk order #{order.id}.", url_for("order_detail", order_id=order.id))
         db.session.commit()
         flash("Catatan refund tersimpan. Pastikan dana benar-benar telah dikirim melalui bank.")
+        return redirect(url_for("admin_payments", status="all"))
+
+    @app.post("/admin/payments/<int:payment_id>/provider-adjustment/reconcile")
+    @role_required("admin")
+    @limiter.limit("20 per hour")
+    def reconcile_provider_adjustment(payment_id):
+        payment_ref = db.session.get(PaymentRecord, payment_id)
+        if payment_ref is None:
+            abort(404)
+        order = Order.query.filter_by(id=payment_ref.order_id).with_for_update().populate_existing().first()
+        if order is None:
+            abort(404)
+        payment = PaymentRecord.query.filter_by(id=payment_id).with_for_update().populate_existing().first()
+        adjustment = PaymentProviderAdjustment.query.filter_by(
+            payment_id=payment_id
+        ).with_for_update().first()
+        if payment is None or adjustment is None:
+            abort(404)
+        if adjustment.status != "pending":
+            abort(409, description="Penyesuaian provider sudah direkonsiliasi atau tidak lagi menunggu pemeriksaan.")
+        if adjustment.amount is None or adjustment.currency != "IDR":
+            abort(409, description="Nominal penyesuaian provider belum dapat diverifikasi; minta pemeriksaan manual melalui provider.")
+        reference = " ".join(require_platform_safe_text(
+            request.form.get("provider_reference", "").strip()
+        ).split())
+        note = require_platform_safe_text(request.form.get("admin_note", "").strip())
+        if not reference or len(reference) > 120 or not note or len(note) > 500:
+            abort(400, description="Referensi provider/bank dan catatan rekonsiliasi wajib diisi.")
+        adjustment.status = "reconciled"
+        adjustment.provider_reference = reference
+        adjustment.reconciliation_note = note
+        adjustment.reviewed_by_user_id = current_user.id
+        adjustment.reviewed_at = utcnow()
+        db.session.add(AuditLog(actor_user_id=current_user.id,
+            event="MIDTRANS_PROVIDER_ADJUSTMENT_RECONCILED",
+            object_type="order", object_id=order.id,
+            details=f"Penyesuaian provider pembayaran #{payment.id}: status={adjustment.provider_status}; amount={adjustment.amount}; ref={reference}; {note}"[:500]))
+        db.session.commit()
+        flash("Penyesuaian provider direkonsiliasi. Nilainya tetap dihitung sebagai pengurang dana bersih; tindakan ini bukan perintah transfer bank.")
         return redirect(url_for("admin_payments", status="all"))
 
     @app.post("/orders/<int:order_id>/status")
@@ -6695,6 +6817,19 @@ def create_app(test_config=None):
                 ).filter(PaymentRefund.payment_id.in_(verified_payment_ids))
                 .group_by(PaymentRefund.payment_id).all()
             ) if verified_payment_ids else {}
+            provider_adjustments = PaymentProviderAdjustment.query.filter(
+                PaymentProviderAdjustment.payment_id.in_(verified_payment_ids)
+            ).all() if verified_payment_ids else []
+            pending_adjustments = [row for row in provider_adjustments if row.status != "reconciled"]
+            if pending_adjustments:
+                abort(409, description="Order diblokir: penyesuaian refund/chargeback Midtrans belum direkonsiliasi admin.")
+            for provider_adjustment in provider_adjustments:
+                if provider_adjustment.amount is None or provider_adjustment.currency != "IDR":
+                    abort(409, description="Ledger penyesuaian Midtrans tidak lengkap; order diblokir sampai nominal diverifikasi.")
+                refund_totals[provider_adjustment.payment_id] = (
+                    Decimal(str(refund_totals.get(provider_adjustment.payment_id, 0)))
+                    + Decimal(str(provider_adjustment.amount))
+                )
             active_verified_payment_count = 0
             for verified_payment in verified_payments:
                 refunded_total = Decimal(str(refund_totals.get(verified_payment.id, 0)))
