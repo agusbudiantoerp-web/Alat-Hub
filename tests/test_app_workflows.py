@@ -301,6 +301,29 @@ def test_marketplace_filters_by_unit_year_and_business_type(client, app):
     assert b"Tahun 2020" in response.data
 
 
+def test_rental_business_type_works_for_equipment_category(client, app):
+    with app.app_context():
+        supplier = Company(name="PT Rental Equipment", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        db.session.add(supplier)
+        db.session.flush()
+        db.session.add(Listing(company_id=supplier.id, listing_type="equipment",
+            business_type="rental", title="Excavator Rental Equipment Category",
+            category="Excavator", description="Unit excavator untuk disewa",
+            province="DKI Jakarta", city="Jakarta", brand="Komatsu",
+            unit_year=2022, stock_qty=2, status="published"))
+        db.session.commit()
+
+    marketplace = client.get("/marketplace?business_type=rental")
+    assert marketplace.status_code == 200
+    assert b"Excavator Rental Equipment Category" in marketplace.data
+    assert b"Ajukan rental" in marketplace.data
+
+    availability = client.get("/marketplace/rental-availability")
+    assert availability.status_code == 200
+    assert b"Excavator Rental Equipment Category" in availability.data
+
+
 def test_marketplace_paginates_all_matching_listings_and_preserves_filters(client, app):
     with app.app_context():
         company = Company(name="PT Marketplace Pagination", province="DKI Jakarta",
