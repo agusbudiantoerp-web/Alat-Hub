@@ -30,7 +30,6 @@ def upgrade():
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
         sa.CheckConstraint("status IN ('pending','reconciled')", name="ck_payment_provider_adjustment_status"),
         sa.CheckConstraint("amount IS NULL OR amount >= 0", name="ck_payment_provider_adjustment_amount"),
-        sa.UniqueConstraint("payment_id", name="uq_payment_provider_adjustment_payment"),
     )
     op.create_index(
         "ix_payment_provider_adjustment_payment_id",
