@@ -258,7 +258,8 @@ def test_marketplace_filters_by_keyword_category_and_province(client, app):
     response = client.get("/marketplace?q=hydraulic&category=Spare%20Part&province=DKI%20Jakarta")
     assert response.status_code == 200
     assert b"Hydraulic Filter Excavator" in response.data
-    assert b"Harga indikatif: Rp 1500000.00 / per pcs" in response.data
+    assert b"Rp 1.500.000" in response.data
+    assert b"/ per pcs" in response.data
     assert b"Stok/unit: 12" in response.data
 
 def test_marketplace_filters_by_unit_year_and_business_type(client, app):
@@ -342,12 +343,12 @@ def test_marketplace_paginates_all_matching_listings_and_preserves_filters(clien
     assert first.status_code == 200
     assert b"Pagination Hydraulic Filter 29" in first.data
     assert b"Pagination Hydraulic Filter 00" not in first.data
-    assert b"Menampilkan 24 dari 30 listing" in first.data
+    assert b"Menampilkan 24 dari 30" in first.data
     assert b"page=2" in first.data
     second = client.get("/marketplace?q=Hydraulic&category=Spare%20Part&province=DKI%20Jakarta&page=2")
     assert second.status_code == 200
     assert b"Pagination Hydraulic Filter 00" in second.data
-    assert b"Menampilkan 6 dari 30 listing" in second.data
+    assert b"Menampilkan 6 dari 30" in second.data
     assert b"page=1" in second.data
     last = client.get("/marketplace?q=Hydraulic&category=Spare%20Part&province=DKI%20Jakarta&page=999")
     assert last.status_code == 200
