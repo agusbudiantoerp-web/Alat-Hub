@@ -1682,7 +1682,9 @@ def create_app(test_config=None):
                 abort(400, description="Tahun unit tidak valid.")
             if unit_year < 1900 or unit_year > date.today().year + 1:
                 abort(400, description="Tahun unit harus antara 1900 dan tahun depan.")
-        if business_type in ("sale", "rental"):
+        if business_type and business_type not in ("sale", "rental"):
+            abort(400, description="Jenis bisnis tidak valid.")
+        if business_type:
             query = query.filter(Listing.business_type == business_type)
         if province:
             query = query.filter(func.lower(Listing.province) == province.lower())
