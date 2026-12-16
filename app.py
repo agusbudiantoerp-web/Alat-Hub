@@ -5724,6 +5724,15 @@ def create_app(test_config=None):
         event_key = hashlib.sha256(json.dumps({
             "payment_id": payment_id, "canonical_status": semantic_status,
         }, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+        # Backward compatibility: earlier deployments generated snapshot keys
+        # before refund/chargeback fields were added to the canonical payload.
+        legacy_semantic_status = {key: canonical.get(key) for key in (
+            "order_id", "gross_amount", "currency", "status_code",
+            "transaction_status", "fraud_status",
+        )}
+        legacy_event_key = hashlib.sha256(json.dumps({
+            "payment_id": payment_id, "canonical_status": legacy_semantic_status,
+        }, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
         try:
             canonical_amount = Decimal(str(canonical.get("gross_amount")))
         except (InvalidOperation, ValueError, TypeError):
@@ -5787,7 +5796,9 @@ def create_app(test_config=None):
         # snapshot is replayed after an intervening state transition, update its
         # processing result rather than creating a second row; the unique key
         # remains stable and repeated stale notifications stay idempotent.
-        existing_event = PaymentGatewayEvent.query.filter_by(event_key=event_key).first()
+        existing_event = PaymentGatewayEvent.query.filter(
+            PaymentGatewayEvent.event_key.in_((event_key, legacy_event_key))
+        ).first()
         needs_state_transition = (
             (paid and payment.status != "verified")
             or provider_reversal_after_paid
@@ -6618,6 +6629,12 @@ def create_app(test_config=None):
                     else ("duplicate_paid_receipt" if alert_priority == 2
                     else "paid_after_cancelled_order"))
                 )
+            # The adjustment ledger is the durable source of truth for a pending
+            # provider refund/chargeback. Keep the admin warning visible even if
+            # an older or repaired gateway-event row is missing its alert marker.
+            for payment_id, adjustment in provider_adjustments.items():
+                if adjustment.status == "pending" and payment_alerts.get(payment_id) != "provider_reversal_after_paid":
+                    payment_alerts[payment_id] = "provider_adjustment_after_paid"
             for payment in payments:
                 if payment.status == "verified" and "DUPLIKAT PEMBAYARAN" in (payment.admin_note or ""):
                     payment_alerts[payment.id] = "duplicate_paid_receipt"
@@ -6703,7 +6720,7 @@ def create_app(test_config=None):
         <button>Tandai penyesuaian telah direkonsiliasi</button></form>
         {% else %}<p class="muted">Referensi: {{ provider_adjustments[p.id].provider_reference }} · {{ provider_adjustments[p.id].reconciliation_note }}</p>{% endif %}
         {% endif %}
-        <p>Refund bank + penyesuaian provider terverifikasi: Rp {{ refund_balances[p.id].refunded }} · Sisa yang dapat direfund: Rp {{ refund_balances[p.id].remaining }}</p>
+        <p>Refund tercatat: Rp {{ '%.2f'|format(refund_balances[p.id].refunded) }} · Refund bank + penyesuaian provider terverifikasi · Sisa yang dapat direfund: Rp {{ '%.2f'|format(refund_balances[p.id].remaining) }}</p>
         {% if p.method == 'bank_transfer_manual' %}
         {% if proof_documents.get(p.id) %}<p><a href="/orders/{{ p.order_id }}/documents/{{ proof_documents[p.id].id }}">Buka bukti transfer privat</a></p>{% else %}<p class="alert">Bukti transfer manual tidak ditemukan; jangan verifikasi pembayaran ini.</p>{% endif %}
         {% elif p.method == 'midtrans_snap' %}
