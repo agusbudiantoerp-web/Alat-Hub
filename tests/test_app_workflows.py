@@ -367,6 +367,7 @@ def test_supplier_listing_accepts_indicative_price_and_stock(client, app):
         assert float(listing.price_amount) == 2500000
         assert listing.price_unit == "per hari"
         assert listing.stock_qty == 3
+        assert listing.business_type == "rental"
         assert listing.status == "pending_review"
 
 
