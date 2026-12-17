@@ -387,8 +387,23 @@ def render_transactions():
             st.write(f"Nilai PO: {rupiah(order['amount'])} · Komisi indikatif 1%: {rupiah(order['commission'])}")
             st.write('Pembayaran: '+order['payment']+' · Pengiriman: '+order['delivery'])
             if user['role'] == 'supplier':
-                status = st.selectbox('Status order',['Menunggu konfirmasi supplier','Dikonfirmasi supplier','Dalam proses','Selesai'],key='status_'+order['id'])
-                if st.button('Simpan status',key='save_'+order['id']): order['status']=status; st.rerun()
+                allowed = ['Menunggu konfirmasi supplier','Dikonfirmasi supplier']
+                if order['payment'] == 'Diverifikasi (simulasi)': allowed += ['Dalam proses','Siap dikirim','Selesai']
+                current = order['status'] if order['status'] in allowed else allowed[0]
+                status = st.selectbox('Status order',allowed,index=allowed.index(current),key='status_'+order['id'])
+                delivery = st.selectbox('Status pengiriman',['Belum dijadwalkan','Disiapkan','Dalam pengiriman','Terkirim'],key='delivery_'+order['id'])
+                if st.button('Simpan status order',key='save_'+order['id']): order['status']=status; order['delivery']=delivery; st.rerun()
+            elif user['role'] == 'buyer':
+                proof = st.file_uploader('Bukti pembayaran demo (PDF/JPG/PNG)',type=['pdf','jpg','jpeg','png'],key='proof_'+order['id'])
+                if proof and st.button('Kirim bukti pembayaran demo',key='send_proof_'+order['id']):
+                    order['payment']='Menunggu verifikasi admin'; order['payment_doc']=proof.name
+                    st.success('Nama dokumen dicatat di sesi demo. Tidak ada file yang dikirim ke server transaksi.'); st.rerun()
+                if order['delivery'] == 'Terkirim' and st.button('Konfirmasi penerimaan demo',key='received_'+order['id']):
+                    order['status']='Selesai'; st.success('Order ditandai selesai pada simulasi.'); st.rerun()
+            elif user['role'] == 'admin':
+                payment = st.selectbox('Status pembayaran',['Belum dibayar','Menunggu verifikasi admin','Diverifikasi (simulasi)','Ditolak (simulasi)'],index=['Belum dibayar','Menunggu verifikasi admin','Diverifikasi (simulasi)','Ditolak (simulasi)'].index(order['payment']),key='admin_payment_'+order['id'])
+                delivery = st.selectbox('Status pengiriman',['Belum dijadwalkan','Disiapkan','Dalam pengiriman','Terkirim'],index=['Belum dijadwalkan','Disiapkan','Dalam pengiriman','Terkirim'].index(order['delivery']),key='admin_delivery_'+order['id'])
+                if st.button('Simpan verifikasi dan tracking demo',key='admin_save_'+order['id']): order['payment']=payment; order['delivery']=delivery; st.success('Status pembayaran dan pengiriman diperbarui pada simulasi.'); st.rerun()
 
 def render_featured_listing():
     user = st.session_state.get('demo_user')
