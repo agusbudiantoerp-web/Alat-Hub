@@ -19,6 +19,8 @@ def main() -> None:
     app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "streamlit_app.py")).run(timeout=30)
     assert not app.exception, [element.message for element in app.exception]
     assert page_contains(app, "Temukan alat berat")
+    click_label(app, "Spare Part")
+    assert page_contains(app, "Spare Part &amp; Komponen"), "Spare-part page did not open"
     click_label(app, "Rental")
     assert page_contains(app, "Rental Alat Berat"), "Rental page did not open"
     click_label(app, "Komoditas")
