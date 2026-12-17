@@ -1,38 +1,35 @@
-# AlatHub Streamlit development console
+# AlatHub Streamlit development preview
 
-This branch adds an isolated Streamlit Community Cloud entry point for development and testing.
+This isolated branch provides an interactive Streamlit preview for product review and workflow simulation. It is not the production AlatHub backend.
 
-## Current scope
+## Demo features
 
-- Read-only marketplace view backed by the existing Flask SQLAlchemy models.
-- Filters for keyword, business type (sale/rental), unit category, brand, province, and unit year.
-- Only published listings from verified companies are visible.
-- Does not create tables, run migrations, or mutate business data.
+- Marketplace navigation: heavy equipment, spare parts, rental, commodities, and professional/operational services.
+- Search and filters for equipment listings, including business type, category, brand, year, and location.
+- Commodity categories include coal, nickel, fill material, river sand, mountain sand, sugarcane, paddy, grain, rice, corn, coconut, and extensible supplier-defined categories.
+- Services include survey and mapping, design and engineering calculations, construction, hauling, and freight/expedition.
+- Demo registration and login with buyer and supplier roles.
+- Suppliers can add temporary demo listings.
+- Buyers can create temporary requests for quotation against listings.
+- All demo accounts, listings, and RFQ activity are held in Streamlit session state and are not durable.
 
-## Not yet implemented
+## Demo accounts
 
-Registration/login, company profile editing, supplier listing submission, RFQ, orders,
-admin verification, notifications, private uploads, and Midtrans are intentionally
-not exposed through this first Streamlit slice. They must be implemented through
-reviewed service/API adapters and tested against the existing Flask authorization
-rules before being enabled.
+- Buyer: `buyer@alathub.demo` / `BuyerDemo123!`
+- Supplier: `supplier@alathub.demo` / `SupplierDemo123!`
+
+Users can also register a new account inside the demo session. Do not reuse real passwords.
+
+## Important limitations
+
+Demo authentication is separate from Flask authentication. It does not create a real AlatHub account, verify a company, send email, persist a listing, submit a real RFQ, create an order, or process a payment. Session data may be lost when the app restarts or the session expires.
+
+When a test database is configured, the preview additionally displays published listings from verified companies. Static sample commodity and service listings remain clearly marked DEMO. It does not modify database records or run migrations.
 
 ## Deploy to Streamlit Community Cloud
 
 1. Select repository `agusbudiantoerp-web/Alat-Hub`.
 2. Select branch `streamlit-dev`.
-3. Set the main file path to `streamlit_app.py`.
-4. Add the secrets below, using a dedicated test database:
-
-```toml
-DATABASE_URL = "postgresql://USER:PASSWORD@HOST:5432/DBNAME"
-SECRET_KEY = "replace-with-a-long-random-secret"
-FLASK_ENV = "development"
-```
-
-5. Apply the repository's reviewed Alembic migrations to that test database before
-   opening the app.
-
-Never use production credentials or real customer/payment data. Streamlit Cloud's
-local filesystem is not a durable database. Keep credentials in Streamlit Secrets,
-not in Git.
+3. Set main file path to `streamlit_app.py`.
+4. For a database-backed preview, add a dedicated test database URL and a long random secret in Streamlit Secrets. For demo-only mode, no secrets are required.
+5. Never use production credentials or real customer/payment data.
