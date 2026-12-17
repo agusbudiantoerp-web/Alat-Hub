@@ -2,7 +2,7 @@ name: AlatHub checks
 
 on:
   push:
-    branches: [main, integration/alathub-v1]
+    branches: [main]
   pull_request:
     branches: [main, feature/rfq-site-visits, integration/alathub-v1]
   workflow_dispatch:
@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: alathub-ci-${{ github.workflow }}-${{ github.ref }}
+  group: alathub-ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
