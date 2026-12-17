@@ -9,7 +9,7 @@ from decimal import Decimal
 import streamlit as st
 
 st.set_page_config(
-    page_title="AlatHub | Marketplace Alat Berat",
+    page_title="AlatHub | B2B Procurement & Business Marketplace",
     page_icon="🏗️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -80,7 +80,8 @@ div[data-testid="stButton"] button { border-radius:8px; font-weight:700; }
 div[data-testid="stButton"] button { min-height:42px; border:1px solid #dce4ee; background:#fff; color:#1b304b; transition:all .18s ease; box-shadow:0 2px 7px rgba(15,35,60,.04); }
 div[data-testid="stButton"] button:hover { border-color:#ef7d22; color:#d96712; box-shadow:0 7px 18px rgba(25,45,70,.10); transform:translateY(-1px); }
 div[data-testid="stButton"] button[kind="primary"] { background:linear-gradient(135deg,#f28a2e,#e96b12); color:white; border:0; }
-.ah-brand { font-size:30px; letter-spacing:-1.4px; }
+.ah-brand { font-size:30px; letter-spacing:-1.4px; line-height:1.05; }
+.ah-brand-tagline { color:#7b8797; font-size:9px; font-weight:700; letter-spacing:.45px; margin-top:4px; white-space:nowrap; }
 .ah-hero { min-height:360px; display:grid; grid-template-columns: .95fr 1.05fr; align-items:center; gap:22px; padding:40px 42px; background:linear-gradient(112deg,#10243d 0%,#183956 62%,#24516a 100%); box-shadow:0 18px 44px rgba(17,39,65,.18); }
 .ah-hero:after { right:-120px; top:-210px; }
 .ah-hero h1 { font-size:clamp(30px,3.3vw,43px); }
@@ -318,11 +319,11 @@ def render_page(items: list[dict], total: int, verified: int, demo: bool) -> Non
 
     nav1, nav2, nav3, nav4, nav5, nav6, nav7, nav8 = st.columns([1.45, 1.0, 1.0, 1.15, 1.2, 0.9, 0.85, 0.85])
     with nav1:
-        st.markdown('<div class="ah-brand" style="padding-top:7px">Alat<span>Hub</span></div>', unsafe_allow_html=True)
+        st.markdown('<div style="padding-top:4px"><div class="ah-brand">Alat<span>Hub</span></div><div class="ah-brand-tagline">B2B PROCUREMENT & BUSINESS MARKETPLACE</div></div>', unsafe_allow_html=True)
     for col, label, page in [
-        (nav2, "Alat Berat", "equipment"), (nav3, "Spare Part", "parts"),
-        (nav4, "Rental", "rental"), (nav5, "Komoditas", "commodities"),
-        (nav6, "Jasa", "services"), (nav7, "Masuk" if not user else "Akun", "login" if not user else "dashboard"),
+        (nav2, "Alat & Parts", "equipment"), (nav3, "Spare Part", "parts"),
+        (nav4, "Rental & Armada", "rental"), (nav5, "Komoditas", "commodities"),
+        (nav6, "Jasa Bisnis", "services"), (nav7, "Masuk" if not user else "Akun", "login" if not user else "dashboard"),
         (nav8, "Daftar", "register"),
     ]:
         with col:
@@ -399,9 +400,9 @@ def render_page(items: list[dict], total: int, verified: int, demo: bool) -> Non
         st.markdown("""
         <div class="ah-hero">
           <div class="ah-hero-copy">
-            <div class="ah-kicker">B2B PROCUREMENT MARKETPLACE</div>
-            <h1>Temukan alat berat, komoditas &amp; jasa profesional.</h1>
-            <p>Lebih mudah, lebih terukur. Satu platform untuk kebutuhan pertambangan, konstruksi, dan pertanian di seluruh Indonesia.</p>
+            <div class="ah-kicker">B2B PROCUREMENT & BUSINESS MARKETPLACE</div>
+            <h1>Satu platform untuk seluruh kebutuhan bisnis Anda.</h1>
+            <p>Temukan alat berat dan spare part, rental armada, komoditas pertambangan dan pertanian, serta jasa profesional dalam satu ekosistem pengadaan di Indonesia.</p>
           </div>
           <div class="ah-hero-visual">
             <div class="ah-hero-photo mine"><img src="https://elpilon2024.s3.us-west-2.amazonaws.com/2025/07/PIB-del-Cesar-entre-campo-y-la-mineria-de-carbon.jpg" alt="Alat berat bekerja di area tambang batu bara"/></div>
@@ -422,16 +423,16 @@ def render_page(items: list[dict], total: int, verified: int, demo: bool) -> Non
                 st.rerun()
         quick = st.columns(4)
         for col, label, icon, target in [
-            (quick[0], "Alat Berat & Spare Part", "🚜", "equipment"),
-            (quick[1], "Rental", "🚛", "rental"),
-            (quick[2], "Komoditas", "⛏️", "commodities"),
+            (quick[0], "Equipment & Spare Parts", "🚜", "equipment"),
+            (quick[1], "Rental & Fleet", "🚛", "rental"),
+            (quick[2], "Komoditas & Agrikultur", "🌾", "commodities"),
             (quick[3], "Jasa Profesional", "🧑‍🔧", "services"),
         ]:
             with col:
                 if st.button(f"{icon}  {label}", use_container_width=True):
                     go(target); st.rerun()
-        st.markdown('<div class="ah-section-title">Satu marketplace untuk kebutuhan bisnis Anda</div>', unsafe_allow_html=True)
-        st.caption("Pilih kategori untuk mulai mencari pemasok atau penyedia jasa.")
+        st.markdown('<div class="ah-section-title">Empat pilar kebutuhan bisnis dalam satu marketplace</div>', unsafe_allow_html=True)
+        st.caption("Cari produk, armada, komoditas, atau mitra jasa dari berbagai wilayah Indonesia.")
         page_title = "Penawaran terbaru"
         market_items = all_items
 
@@ -525,7 +526,7 @@ def render_page(items: list[dict], total: int, verified: int, demo: bool) -> Non
     st.markdown('<div class="ah-bottom"><div><h3>Jual produk, komoditas, atau tawarkan jasa Anda</h3><p>Bergabung sebagai supplier atau penyedia jasa di AlatHub.</p></div></div>', unsafe_allow_html=True)
     if st.button("Daftar / Masuk sebagai Supplier", type="primary"):
         go("register"); st.rerun()
-    st.markdown('<div class="ah-footer"><span>© 2026 AlatHub · B2B Procurement Marketplace</span><span>Alat Berat · Rental · Komoditas · Jasa</span></div>', unsafe_allow_html=True)
+    st.markdown('<div class="ah-footer"><span>© 2026 AlatHub · B2B Procurement & Business Marketplace</span><span>Equipment & Parts · Rental & Fleet · Commodities · Business Services</span></div>', unsafe_allow_html=True)
 
 def read_secret(name: str, default: str = "") -> str:
     try:
