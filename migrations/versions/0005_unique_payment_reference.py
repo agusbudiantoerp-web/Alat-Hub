@@ -106,9 +106,9 @@ def upgrade():
 
 
 def downgrade():
-    bind = op.get_bind()
-    existing = _index_names(bind, "payment_record") if sa.inspect(bind).has_table("payment_record") else set()
-    if ACTIVE_ORDER_INDEX in existing:
-        op.drop_index(ACTIVE_ORDER_INDEX, table_name="payment_record")
-    if INDEX_NAME in existing:
-        op.drop_index(INDEX_NAME, table_name="payment_record")
+    # These indexes are payment-ledger integrity guards, not disposable
+    # migration artifacts. Existing installations may already rely on them,
+    # and dropping them would permit duplicate transaction references or
+    # multiple active payments for one order after rollback.
+    # Keep both guards; removal requires a separately reviewed data migration.
+    pass
