@@ -96,7 +96,8 @@ def rupiah(value) -> str:
 
 def render_product_card(item: dict) -> None:
     business = item.get("business_type", "sale")
-    label = "RENTAL / SEWA" if business == "rental" else "JUAL BELI"
+    market_type = item.get("market_type", "equipment")
+    label = "JASA" if market_type == "service" else "KOMODITAS" if market_type == "commodity" else "RENTAL / SEWA" if business == "rental" else "JUAL BELI"
     icon = item.get("icon", "🏗️")
     price = item.get("price", "Hubungi supplier")
     price_unit = str(item.get("price_unit") or "hari").strip()
@@ -109,7 +110,7 @@ def render_product_card(item: dict) -> None:
       </div>
       <div class="ah-card-body">
         <div class="ah-card-title">{esc(item.get('title'))}</div>
-        <div class="ah-specs">{esc(item.get('brand'))} · {esc(item.get('model'))} · Tahun {esc(item.get('year'))}</div>
+        <div class="ah-specs">{esc(item.get('category'))} · {esc(item.get('brand'))} · {esc(item.get('model'))}{' · Tahun ' + esc(item.get('year')) if item.get('year') else ''}</div>
         <div class="ah-price">{price_text}</div>
         <div class="ah-card-foot"><span>⌖ {esc(item.get('location'))}</span><span class="ah-supplier">{esc(item.get('supplier'))}</span></div>
       </div>
@@ -391,6 +392,23 @@ if not database_url or not secret_key:
         {"title":"Genset 500 kVA","business_type":"rental","category":"Genset","brand":"Perkins","model":"500 kVA","year":2024,"location":"Bekasi, Jawa Barat","province":"Jawa Barat","price":"Rp 2.000.000","supplier":"CV Demo Energi","icon":"⚙️"},
         {"title":"Bulldozer D6","business_type":"sale","category":"Bulldozer","brand":"Caterpillar","model":"D6","year":2022,"location":"Balikpapan, Kalimantan Timur","province":"Kalimantan Timur","price":"Rp 2.100.000.000","supplier":"PT Demo Alat","icon":"🚜"},
     ]
+    demo_rows.extend([
+        {"title":"Batu Bara GAR 4.200","business_type":"sale","market_type":"commodity","category":"Batu Bara","brand":"Tambang Demo","model":"GAR 4.200","year":None,"location":"Samarinda, Kalimantan Timur","price":"Hubungi pemasok","supplier":"PT Komoditas Demo","icon":"⛏️"},
+        {"title":"Bijih Nikel","business_type":"sale","market_type":"commodity","category":"Nikel","brand":"Mineral Demo","model":"Ore / saprolite","year":None,"location":"Morowali, Sulawesi Tengah","price":"Harga sesuai kadar dan hasil assay","supplier":"CV Mineral Nusantara","icon":"🪨"},
+        {"title":"Tanah Urug Pilihan","business_type":"sale","market_type":"commodity","category":"Material Konstruksi","brand":"Quarry Demo","model":"Per rit / m³","year":None,"location":"Bekasi, Jawa Barat","price":"Hubungi pemasok","supplier":"PT Material Demo","icon":"🟫"},
+        {"title":"Pasir Sungai","business_type":"sale","market_type":"commodity","category":"Pasir","brand":"Agregat Demo","model":"Pasir sungai","year":None,"location":"Banjarmasin, Kalimantan Selatan","price":"Hubungi pemasok","supplier":"CV Pasir Sejahtera","icon":"🏖️"},
+        {"title":"Pasir Gunung","business_type":"sale","market_type":"commodity","category":"Pasir","brand":"Agregat Demo","model":"Pasir gunung","year":None,"location":"Bogor, Jawa Barat","price":"Hubungi pemasok","supplier":"PT Agregat Demo","icon":"🏖️"},
+        {"title":"Tebu","business_type":"sale","market_type":"commodity","category":"Hasil Pertanian","brand":"Agri Demo","model":"Tebu tebang","year":None,"location":"Lampung Tengah, Lampung","price":"Hubungi pemasok","supplier":"Koperasi Tani Demo","icon":"🌾"},
+        {"title":"Padi / Gabah","business_type":"sale","market_type":"commodity","category":"Hasil Pertanian","brand":"Agri Demo","model":"Gabah kering panen","year":None,"location":"Sragen, Jawa Tengah","price":"Hubungi pemasok","supplier":"UD Pangan Demo","icon":"🌾"},
+        {"title":"Beras Premium","business_type":"sale","market_type":"commodity","category":"Hasil Pertanian","brand":"Agri Demo","model":"Beras premium","year":None,"location":"Karawang, Jawa Barat","price":"Hubungi pemasok","supplier":"CV Pangan Demo","icon":"🍚"},
+        {"title":"Jagung Pipilan","business_type":"sale","market_type":"commodity","category":"Hasil Pertanian","brand":"Agri Demo","model":"Jagung pipilan kering","year":None,"location":"Gorontalo, Gorontalo","price":"Hubungi pemasok","supplier":"PT Jagung Demo","icon":"🌽"},
+        {"title":"Kelapa","business_type":"sale","market_type":"commodity","category":"Hasil Pertanian","brand":"Agri Demo","model":"Kelapa butir / kopra","year":None,"location":"Indragiri Hilir, Riau","price":"Hubungi pemasok","supplier":"Koperasi Kelapa Demo","icon":"🥥"},
+        {"title":"Konsultan Survey & Pemetaan","business_type":"sale","market_type":"service","category":"Konsultan Survey","brand":"Engineering Demo","model":"Topografi / drone / geoteknik","year":None,"location":"Nasional","price":"Berdasarkan ruang lingkup","supplier":"PT Survey Konsultan Demo","icon":"🧭"},
+        {"title":"Konsultan Design & Perhitungan","business_type":"sale","market_type":"service","category":"Konsultan Desain & Engineering","brand":"Engineering Demo","model":"DED / struktur / estimasi","year":None,"location":"Jakarta, DKI Jakarta","price":"Berdasarkan proyek","supplier":"CV Design Engineering Demo","icon":"📐"},
+        {"title":"Jasa Pembangunan Konstruksi","business_type":"sale","market_type":"service","category":"Jasa Konstruksi","brand":"Kontraktor Demo","model":"Civil / infrastruktur / plant","year":None,"location":"Balikpapan, Kalimantan Timur","price":"Berdasarkan BOQ","supplier":"PT Konstruksi Demo","icon":"🏗️"},
+        {"title":"Jasa Hauling Batubara","business_type":"sale","market_type":"service","category":"Hauling & Transportasi","brand":"Logistik Demo","model":"Hauling / dump truck","year":None,"location":"Kutai Kartanegara, Kalimantan Timur","price":"Berdasarkan jarak dan tonase","supplier":"PT Hauling Demo","icon":"🚛"},
+        {"title":"Jasa Ekspedisi & Pengiriman","business_type":"sale","market_type":"service","category":"Ekspedisi & Logistik","brand":"Logistik Demo","model":"Darat / laut / project cargo","year":None,"location":"Nasional","price":"Berdasarkan rute dan muatan","supplier":"CV Ekspedisi Demo","icon":"🚚"},
+    ])
     render_page(demo_rows, len(demo_rows), 4, True)
     st.stop()
 
@@ -433,6 +451,17 @@ with flask_app.app_context():
                 "supplier": row.company.name,
                 "icon": "🚜" if "excav" in str(row.category).lower() else "🚛" if "truck" in str(row.category).lower() else "🏗️",
             })
+        items.extend([
+            {"title":"Batu Bara GAR 4.200","business_type":"sale","market_type":"commodity","category":"Batu Bara","brand":"Pemasok Demo","model":"GAR 4.200","location":"Samarinda, Kalimantan Timur","price":"Hubungi pemasok","supplier":"PT Komoditas Demo","icon":"⛏️"},
+            {"title":"Bijih Nikel","business_type":"sale","market_type":"commodity","category":"Nikel","brand":"Pemasok Demo","model":"Ore / saprolite","location":"Morowali, Sulawesi Tengah","price":"Hubungi pemasok","supplier":"CV Mineral Nusantara","icon":"🪨"},
+            {"title":"Tanah Urug","business_type":"sale","market_type":"commodity","category":"Material Konstruksi","brand":"Pemasok Demo","model":"Per rit / m³","location":"Bekasi, Jawa Barat","price":"Hubungi pemasok","supplier":"PT Material Demo","icon":"🟫"},
+            {"title":"Pasir Sungai & Pasir Gunung","business_type":"sale","market_type":"commodity","category":"Pasir","brand":"Pemasok Demo","model":"Agregat konstruksi","location":"Kalimantan / Jawa","price":"Hubungi pemasok","supplier":"CV Pasir Demo","icon":"🏖️"},
+            {"title":"Tebu, Padi, Gabah, Beras, Jagung & Kelapa","business_type":"sale","market_type":"commodity","category":"Hasil Pertanian","brand":"Pemasok Demo","model":"Hasil pertanian","location":"Berbagai wilayah Indonesia","price":"Hubungi pemasok","supplier":"Koperasi Tani Demo","icon":"🌾"},
+            {"title":"Konsultan Survey & Pemetaan","business_type":"sale","market_type":"service","category":"Konsultan Survey","brand":"Penyedia Jasa Demo","model":"Topografi / drone / geoteknik","location":"Nasional","price":"Berdasarkan ruang lingkup","supplier":"PT Survey Demo","icon":"🧭"},
+            {"title":"Konsultan Design & Perhitungan","business_type":"sale","market_type":"service","category":"Konsultan Desain & Engineering","brand":"Penyedia Jasa Demo","model":"DED / struktur / estimasi","location":"Nasional","price":"Berdasarkan proyek","supplier":"CV Engineering Demo","icon":"📐"},
+            {"title":"Jasa Pembangunan","business_type":"sale","market_type":"service","category":"Jasa Konstruksi","brand":"Kontraktor Demo","model":"Civil / infrastruktur / plant","location":"Nasional","price":"Berdasarkan BOQ","supplier":"PT Konstruksi Demo","icon":"🏗️"},
+            {"title":"Jasa Hauling & Ekspedisi","business_type":"sale","market_type":"service","category":"Hauling & Ekspedisi","brand":"Penyedia Logistik Demo","model":"Angkutan material / project cargo","location":"Nasional","price":"Berdasarkan rute dan tonase","supplier":"PT Logistik Demo","icon":"🚛"},
+        ])
         render_page(items, all_count, verified_count, False)
     except Exception as exc:
         st.error("Database belum siap. Pastikan migrasi Alembic sudah diterapkan pada database pengujian.")
