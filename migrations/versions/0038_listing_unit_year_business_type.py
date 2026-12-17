@@ -49,12 +49,10 @@ def upgrade():
 
 
 def downgrade():
-    bind = op.get_bind()
-    inspector = sa.inspect(bind)
-    if not inspector.has_table(TABLE):
-        return
-    columns = {column["name"] for column in inspector.get_columns(TABLE)}
-    if "unit_year" in columns:
-        op.drop_column(TABLE, "unit_year")
-    if "business_type" in columns:
-        op.drop_column(TABLE, "business_type")
+    # This revision conditionally adopts columns that may already exist on an
+    # installation outside Alembic's recorded history. We cannot safely tell
+    # whether this revision created them or whether they contain pre-existing
+    # listing metadata. Retain both columns on downgrade rather than risk
+    # deleting unit-year or sale/rental classification data.
+    # A future explicit archival migration can remove them after review.
+    pass
