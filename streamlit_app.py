@@ -196,16 +196,14 @@ def render_auth(page: str) -> None:
     is_login = page == "login"
     title = "Selamat datang kembali" if is_login else "Mulai bergabung dengan AlatHub"
     subtitle = "Masuk untuk mengelola kebutuhan pengadaan dan penawaran bisnis Anda." if is_login else "Buat akun pembeli atau supplier dan jelajahi peluang bisnis dalam satu platform."
-    st.markdown(f'''
-    <div class="ah-auth-grid">
-      <section class="ah-auth-promo"><div><div class="eyebrow">ALATHUB · B2B PROCUREMENT</div>
-      <h2>Bangun koneksi bisnis. Sederhanakan pengadaan.</h2>
-      <p>Marketplace untuk alat berat, spare part, rental, komoditas, dan jasa profesional di Indonesia.</p></div>
-      <div class="ah-auth-points">✓ Jelajahi penawaran lintas kategori<br/>✓ Temukan supplier dan mitra proyek<br/>✓ Kelola permintaan penawaran dalam satu tempat</div></section>
-      <section class="ah-form-panel"><h3>{title}</h3><p>{subtitle}</p>
-      <div style="font-size:12px;color:#78869a">Akses workspace bisnis Anda melalui formulir di bawah.</div></section>
-    </div>''', unsafe_allow_html=True)
-    with st.container(border=True):
+    left, right = st.columns([0.92, 1.08], gap="large")
+    with left:
+        st.markdown('''<section class="ah-auth-promo"><div><div class="eyebrow">ALATHUB · B2B PROCUREMENT</div>
+        <h2>Bangun koneksi bisnis. Sederhanakan pengadaan.</h2>
+        <p>Marketplace untuk alat berat, spare part, rental, komoditas, dan jasa profesional di Indonesia.</p></div>
+        <div class="ah-auth-points">✓ Jelajahi penawaran lintas kategori<br/>✓ Temukan supplier dan mitra proyek<br/>✓ Kelola permintaan penawaran dalam satu tempat</div></section>''', unsafe_allow_html=True)
+    with right:
+        st.markdown(f'<div class="ah-form-panel"><h3>{title}</h3><p>{subtitle}</p></div>', unsafe_allow_html=True)
         st.info("MODE SIMULASI DEMO — akun dan aktivitas hanya tersimpan sementara di sesi browser ini. Tidak ada transaksi atau pembayaran sungguhan.")
         if is_login:
             st.caption("Akun simulasi: buyer@alathub.demo / BuyerDemo123! · supplier@alathub.demo / SupplierDemo123!")
@@ -220,10 +218,8 @@ def render_auth(page: str) -> None:
                     st.success(f"Berhasil masuk sebagai {account['role'].upper()} demo.")
                     st.session_state["page"] = "dashboard"
                     st.rerun()
-                else:
-                    st.error("Email atau password simulasi tidak cocok. Gunakan akun demo atau daftar akun baru.")
-            if st.button("Belum punya akun? Daftar gratis", use_container_width=True):
-                go("register"); st.rerun()
+                else: st.error("Email atau password simulasi tidak cocok. Gunakan akun demo atau daftar akun baru.")
+            if st.button("Belum punya akun? Daftar gratis", use_container_width=True): go("register"); st.rerun()
         else:
             with st.form("demo_register_form"):
                 name = st.text_input("Nama lengkap")
@@ -245,8 +241,7 @@ def render_auth(page: str) -> None:
                     st.session_state["page"] = "dashboard"
                     st.success("Pendaftaran simulasi berhasil. Selamat datang di AlatHub!")
                     st.rerun()
-            if st.button("Sudah punya akun? Masuk", use_container_width=True):
-                go("login"); st.rerun()
+            if st.button("Sudah punya akun? Masuk", use_container_width=True): go("login"); st.rerun()
 
 def render_supplier_listing() -> None:
     user = st.session_state.get("demo_user")
