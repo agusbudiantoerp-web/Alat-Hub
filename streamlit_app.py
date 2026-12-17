@@ -223,18 +223,19 @@ def render_page(items: list[dict], total: int, verified: int, demo: bool) -> Non
     seed_demo_accounts()
     st.session_state.setdefault("page", "home")
     st.session_state.setdefault("demo_listings", [])
+    st.session_state.setdefault("demo_rfqs", [])
     st.session_state.setdefault("demo_user", None)
     all_items = list(items) + list(st.session_state["demo_listings"])
     user = st.session_state.get("demo_user")
 
-    nav1, nav2, nav3, nav4, nav5, nav6, nav7 = st.columns([1.6, 1.1, 1.0, 1.2, 1.3, 1.0, 1.0])
+    nav1, nav2, nav3, nav4, nav5, nav6, nav7, nav8 = st.columns([1.45, 1.0, 1.0, 1.15, 1.2, 0.9, 0.85, 0.85])
     with nav1:
         st.markdown('<div class="ah-brand" style="padding-top:7px">Alat<span>Hub</span></div>', unsafe_allow_html=True)
     for col, label, page in [
-        (nav2, "Alat Berat", "equipment"), (nav3, "Rental", "rental"),
-        (nav4, "Komoditas", "commodities"), (nav5, "Jasa", "services"),
-        (nav6, "Masuk", "login" if not user else "dashboard"),
-        (nav7, "Daftar", "register"),
+        (nav2, "Alat Berat", "equipment"), (nav3, "Spare Part", "parts"),
+        (nav4, "Rental", "rental"), (nav5, "Komoditas", "commodities"),
+        (nav6, "Jasa", "services"), (nav7, "Masuk" if not user else "Akun", "login" if not user else "dashboard"),
+        (nav8, "Daftar", "register"),
     ]:
         with col:
             if st.button(label if page != "dashboard" else "Akun", key="nav_"+page, use_container_width=True):
@@ -260,7 +261,14 @@ def render_page(items: list[dict], total: int, verified: int, demo: bool) -> Non
         d1, d2, d3 = st.columns(3)
         d1.metric("Penawaran demo Anda", len([x for x in st.session_state["demo_listings"] if x.get("supplier") == user["company"]]))
         d2.metric("Peran akun", user["role"].upper())
-        d3.metric("Status", "SIMULASI")
+        d3.metric("Permintaan penawaran", len(st.session_state["demo_rfqs"]))
+        if user["role"] == "buyer":
+            st.markdown("**Permintaan penawaran demo Anda**")
+            if st.session_state["demo_rfqs"]:
+                for request_item in st.session_state["demo_rfqs"]:
+                    st.write(f"• {request_item['listing']} — {request_item['supplier']} ({request_item['status']})")
+            else:
+                st.caption("Belum ada permintaan penawaran.")
         if user["role"] == "supplier":
             if st.button("Pasang penawaran baru", type="primary"):
                 go("supplier"); st.rerun()
@@ -282,6 +290,9 @@ def render_page(items: list[dict], total: int, verified: int, demo: bool) -> Non
     if page == "rental":
         market_items = [x for x in all_items if x.get("business_type") == "rental"]
         page_title, page_desc = "Rental Alat Berat & Armada", "Sewa excavator, dump truck, wheel loader, genset, dan armada proyek."
+    elif page == "parts":
+        market_items = [x for x in all_items if x.get("market_type", "equipment") == "equipment" and ("part" in str(x.get("category", "")).lower() or "spare" in str(x.get("title", "")).lower())]
+        page_title, page_desc = "Spare Part & Komponen", "Temukan suku cadang, filter, hydraulic, undercarriage, engine parts, dan komponen alat berat."
     elif page == "commodities":
         market_items = [x for x in all_items if x.get("market_type") == "commodity"]
         page_title, page_desc = "Jual Beli Komoditas", "Hubungkan pembeli dan pemasok komoditas pertambangan, material, dan hasil pertanian."
@@ -361,6 +372,16 @@ def render_page(items: list[dict], total: int, verified: int, demo: bool) -> Non
             for col, item in zip(cols, selected[start:start+3]):
                 with col:
                     render_product_card(item)
+                    if st.button("Minta penawaran", key="rfq_"+page+"_"+str(start)+"_"+str(item.get("title")), use_container_width=True):
+                        if not st.session_state.get("demo_user"):
+                            st.session_state["page"] = "login"
+                            st.info("Masuk sebagai pembeli untuk menyimpan permintaan penawaran demo.")
+                            st.rerun()
+                        elif st.session_state["demo_user"].get("role") != "buyer":
+                            st.warning("Gunakan akun Pembeli untuk membuat permintaan penawaran.")
+                        else:
+                            st.session_state["demo_rfqs"].append({"listing": item.get("title"), "supplier": item.get("supplier"), "status": "Draft demo"})
+                            st.success("Permintaan penawaran demo berhasil dicatat di sesi ini.")
                     if item.get("demo_created"):
                         st.caption("DEMO · Listing sesi ini")
     st.markdown('<div class="ah-bottom"><div><h3>Jual produk, komoditas, atau tawarkan jasa Anda</h3><p>Bergabung sebagai supplier atau penyedia jasa di AlatHub.</p></div></div>', unsafe_allow_html=True)
