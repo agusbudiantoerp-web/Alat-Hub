@@ -500,6 +500,8 @@ def render_page(items: list[dict], total: int, verified: int, demo: bool) -> Non
             for col, item in zip(cols, selected[start:start+3]):
                 with col:
                     render_product_card(item)
+                    if item.get("distance_km") is not None:
+                        st.caption(f"📍 Perkiraan jarak: {item['distance_km']:.1f} km dari lokasi buyer")
                     if st.button("Minta penawaran", key="rfq_"+page+"_"+str(start)+"_"+str(item.get("title")), use_container_width=True):
                         if not st.session_state.get("demo_user"):
                             st.session_state["page"] = "login"
