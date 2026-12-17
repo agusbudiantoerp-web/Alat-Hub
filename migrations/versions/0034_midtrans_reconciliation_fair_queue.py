@@ -39,13 +39,6 @@ def upgrade():
 
 
 def downgrade():
-    bind = op.get_bind()
-    inspector = sa.inspect(bind)
-    if not inspector.has_table(TABLE):
-        return
-    existing = {item["name"] for item in inspector.get_indexes(TABLE)}
-    if INDEX in existing:
-        op.drop_index(INDEX, table_name=TABLE)
-    columns = {item["name"] for item in sa.inspect(bind).get_columns(TABLE)}
-    if COLUMN in columns:
-        op.drop_column(TABLE, COLUMN)
+    # provider_checked_at and its index may pre-date this revision.
+    # Preserve reconciliation history and adopted schema on downgrade.
+    pass
