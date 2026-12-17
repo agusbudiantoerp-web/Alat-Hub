@@ -117,106 +117,255 @@ def render_product_card(item: dict) -> None:
     """
     st.markdown(markup, unsafe_allow_html=True)
 
+def seed_demo_accounts() -> dict:
+    if "demo_accounts" not in st.session_state:
+        st.session_state.demo_accounts = {
+            "buyer@alathub.demo": {"password": "BuyerDemo123!", "name": "Demo Buyer", "role": "buyer", "company": "PT Pembeli Demo"},
+            "supplier@alathub.demo": {"password": "SupplierDemo123!", "name": "Demo Supplier", "role": "supplier", "company": "PT Supplier Demo"},
+        }
+    return st.session_state.demo_accounts
+
+
+def go(page: str) -> None:
+    st.session_state["page"] = page
+
+
+def render_auth(page: str) -> None:
+    st.markdown('<div class="ah-section-title">' + ("Masuk ke AlatHub" if page == "login" else "Daftar akun AlatHub") + '</div>', unsafe_allow_html=True)
+    st.info("MODE SIMULASI DEMO — akun dan aktivitas hanya tersimpan sementara di sesi browser ini. Tidak ada transaksi atau pembayaran sungguhan.")
+    if page == "login":
+        st.caption("Akun simulasi: buyer@alathub.demo / BuyerDemo123! · supplier@alathub.demo / SupplierDemo123!")
+        with st.form("demo_login_form"):
+            email = st.text_input("Email", placeholder="nama@perusahaan.co.id")
+            password = st.text_input("Password", type="password")
+            submitted = st.form_submit_button("Masuk", type="primary", use_container_width=True)
+        if submitted:
+            account = seed_demo_accounts().get(email.strip().lower())
+            if account and account["password"] == password:
+                st.session_state["demo_user"] = {k: account[k] for k in ("name", "role", "company")}
+                st.success(f"Berhasil masuk sebagai {account['role'].upper()} demo.")
+                st.session_state["page"] = "dashboard"
+                st.rerun()
+            else:
+                st.error("Email atau password simulasi tidak cocok. Gunakan akun demo atau daftar akun baru.")
+        if st.button("Belum punya akun? Daftar gratis", use_container_width=True):
+            go("register")
+            st.rerun()
+    else:
+        with st.form("demo_register_form"):
+            name = st.text_input("Nama lengkap")
+            company = st.text_input("Nama perusahaan")
+            email = st.text_input("Email perusahaan")
+            role = st.selectbox("Daftar sebagai", ["buyer", "supplier"], format_func=lambda x: "Pembeli" if x == "buyer" else "Supplier")
+            password = st.text_input("Buat password", type="password")
+            confirm = st.text_input("Ulangi password", type="password")
+            submitted = st.form_submit_button("Buat akun demo", type="primary", use_container_width=True)
+        if submitted:
+            key = email.strip().lower()
+            if not name.strip() or not company.strip() or "@" not in key:
+                st.error("Nama, perusahaan, dan email yang valid wajib diisi.")
+            elif len(password) < 8:
+                st.error("Password simulasi minimal 8 karakter.")
+            elif password != confirm:
+                st.error("Konfirmasi password belum sama.")
+            elif key in seed_demo_accounts():
+                st.error("Email sudah digunakan dalam sesi demo ini.")
+            else:
+                seed_demo_accounts()[key] = {"password": password, "name": name.strip(), "role": role, "company": company.strip()}
+                st.session_state["demo_user"] = {"name": name.strip(), "role": role, "company": company.strip()}
+                st.session_state["page"] = "dashboard"
+                st.success("Pendaftaran simulasi berhasil. Selamat datang di AlatHub!")
+                st.rerun()
+        if st.button("Sudah punya akun? Masuk", use_container_width=True):
+            go("login")
+            st.rerun()
+
+
+def render_supplier_listing() -> None:
+    user = st.session_state.get("demo_user")
+    if not user or user.get("role") != "supplier":
+        st.warning("Fitur pasang penawaran simulasi tersedia setelah masuk sebagai Supplier.")
+        if st.button("Masuk / Daftar Supplier"):
+            go("login")
+            st.rerun()
+        return
+    st.markdown('<div class="ah-section-title">Pasang penawaran</div>', unsafe_allow_html=True)
+    st.info("Listing yang dibuat di sini hanya contoh sesi demo dan tidak dipublikasikan ke marketplace nyata.")
+    with st.form("demo_listing_form"):
+        market = st.selectbox("Jenis penawaran", ["Alat berat / Spare part", "Komoditas", "Jasa"])
+        title = st.text_input("Nama produk / jasa")
+        category = st.text_input("Kategori", placeholder="Contoh: Excavator, Batu bara, Jasa hauling")
+        business = st.selectbox("Model bisnis", ["Jual beli", "Rental / sewa", "Jasa"])
+        brand = st.text_input("Merek / perusahaan (opsional)")
+        model = st.text_input("Model / spesifikasi (opsional)")
+        year = st.number_input("Tahun unit (isi 0 jika tidak relevan)", min_value=0, max_value=2100, value=0)
+        location = st.text_input("Kota, Provinsi")
+        price = st.text_input("Harga indikatif (contoh: Rp 250.000.000 / ton)")
+        description = st.text_area("Deskripsi penawaran")
+        submitted = st.form_submit_button("Simpan penawaran demo", type="primary")
+    if submitted:
+        if not title.strip() or not category.strip() or not location.strip():
+            st.error("Nama penawaran, kategori, dan lokasi wajib diisi.")
+        else:
+            record = {"title": title.strip(), "business_type": "rental" if business == "Rental / sewa" else "sale",
+                "market_type": "commodity" if market == "Komoditas" else "service" if market == "Jasa" else "equipment",
+                "category": category.strip(), "brand": brand.strip() or user["company"], "model": model.strip(),
+                "year": year or None, "location": location.strip(), "price": price.strip() or "Hubungi penyedia",
+                "supplier": user["company"], "icon": "🧰" if market == "Alat berat / Spare part" else "🌾" if market == "Komoditas" else "🧑‍🔧",
+                "description": description.strip(), "demo_created": True}
+            st.session_state.setdefault("demo_listings", []).insert(0, record)
+            st.success("Penawaran tersimpan pada sesi demo.")
+            st.rerun()
+
+
 def render_page(items: list[dict], total: int, verified: int, demo: bool) -> None:
-    st.markdown("""
-    <div class="ah-nav">
-      <div class="ah-brand">Alat<span>Hub</span></div>
-      <div class="ah-links"><b>Beranda</b><span>Alat Berat</span><span>Spare Part</span><span>Cara Kerja</span></div>
-      <div class="ah-actions"><span class="ah-login">Masuk</span><span class="ah-join">Daftar Gratis ↗</span></div>
-    </div>
-    """, unsafe_allow_html=True)
+    seed_demo_accounts()
+    st.session_state.setdefault("page", "home")
+    st.session_state.setdefault("demo_listings", [])
+    st.session_state.setdefault("demo_user", None)
+    all_items = list(items) + list(st.session_state["demo_listings"])
+    user = st.session_state.get("demo_user")
+
+    nav1, nav2, nav3, nav4, nav5, nav6, nav7 = st.columns([1.6, 1.1, 1.0, 1.2, 1.3, 1.0, 1.0])
+    with nav1:
+        st.markdown('<div class="ah-brand" style="padding-top:7px">Alat<span>Hub</span></div>', unsafe_allow_html=True)
+    for col, label, page in [
+        (nav2, "Alat Berat", "equipment"), (nav3, "Rental", "rental"),
+        (nav4, "Komoditas", "commodities"), (nav5, "Jasa", "services"),
+        (nav6, "Masuk", "login" if not user else "dashboard"),
+        (nav7, "Daftar", "register"),
+    ]:
+        with col:
+            if st.button(label if page != "dashboard" else "Akun", key="nav_"+page, use_container_width=True):
+                go(page)
+                st.rerun()
+    st.divider()
     if demo:
-        st.markdown('<div class="ah-demo">PREVIEW DEVELOPMENT · DATA DEMO</div>', unsafe_allow_html=True)
-    st.markdown("""
-    <div class="ah-hero">
-      <div class="ah-kicker">PROCUREMENT, SIMPLIFIED</div>
-      <h1>Temukan alat berat &amp; spare part. Lebih mudah, lebih terukur.</h1>
-      <p>Platform pengadaan B2B untuk kebutuhan konstruksi dan pertambangan. Jelajahi unit, bandingkan penawaran, dan temukan mitra pengadaan dalam satu tempat.</p>
-      <span class="ah-cta">Jelajahi Marketplace&nbsp; ↗</span>
-      <span class="ah-cta alt">Daftar sebagai Supplier</span>
-    </div>
-    """, unsafe_allow_html=True)
-    m1, m2, m3 = st.columns(3)
-    m1.metric("Total listing", f"{total:,}")
-    m2.metric("Supplier terverifikasi", f"{verified:,}")
-    m3.metric("Hasil pencarian", f"{len(items):,}")
-    st.markdown("""
-    <div class="ah-section-head"><div><div class="ah-eyebrow">KATEGORI UTAMA</div>
-    <div class="ah-section-title">Apa yang Anda butuhkan?</div>
-    <div class="ah-section-sub">Temukan unit dan komponen untuk mendukung operasional proyek Anda.</div></div></div>
-    <div class="ah-categories">
-      <div class="ah-category"><div class="ah-cat-icon">🚜</div><div><div class="ah-cat-name">Excavator</div><div class="ah-cat-desc">Unit &amp; rental</div></div></div>
-      <div class="ah-category"><div class="ah-cat-icon">🚛</div><div><div class="ah-cat-name">Dump Truck</div><div class="ah-cat-desc">Angkutan material</div></div></div>
-      <div class="ah-category"><div class="ah-cat-icon">⚙️</div><div><div class="ah-cat-name">Spare Part</div><div class="ah-cat-desc">Komponen &amp; suku cadang</div></div></div>
-      <div class="ah-category"><div class="ah-cat-icon">🏗️</div><div><div class="ah-cat-name">Alat Konstruksi</div><div class="ah-cat-desc">Peralatan proyek</div></div></div>
-    </div>
-    """, unsafe_allow_html=True)
-    st.markdown("""
-    <div class="ah-section-head"><div><div class="ah-eyebrow">MARKETPLACE</div>
-    <div class="ah-section-title">Temukan unit pilihan</div>
-    <div class="ah-section-sub">Gunakan filter untuk menemukan penawaran yang sesuai kebutuhan.</div></div></div>
-    """, unsafe_allow_html=True)
-    f1, f2, f3, f4, f5 = st.columns([2.2, 1.2, 1.2, 1.3, 1.1])
-    with f1:
-        keyword = st.text_input("Cari unit / merek / model", placeholder="Contoh: Excavator Komatsu PC200", key="filter_keyword")
-    with f2:
-        kind = st.selectbox("Jenis bisnis", ["Semua", "Jual beli", "Rental"])
-    with f3:
-        categories = ["Semua"] + sorted({str(x.get("category") or "Lainnya") for x in items})
-        category = st.selectbox("Jenis unit", categories)
-    with f4:
-        brands = ["Semua"] + sorted({str(x.get("brand") or "Lainnya") for x in items})
-        brand = st.selectbox("Merek", brands)
-    with f5:
-        years = ["Semua"] + sorted({str(x.get("year")) for x in items if x.get("year")}, reverse=True)
-        year = st.selectbox("Tahun", years)
-    f6, f7, f8 = st.columns([1.3, 1.2, 3.3])
-    with f6:
-        locations = ["Semua"] + sorted({str(x.get("location") or x.get("province") or "Lainnya") for x in items})
-        location = st.selectbox("Lokasi", locations)
-    with f7:
-        st.write("")
-        st.write("")
-        st.caption("Menampilkan penawaran")
-    with f8:
-        st.write("")
-        st.write("")
-        st.caption("Supplier terverifikasi · Informasi harga bersifat indikatif")
-    selected = []
-    for item in items:
-        haystack = " ".join(str(item.get(k, "")) for k in ("title", "brand", "model", "category", "location", "supplier")).lower()
-        if keyword and keyword.lower() not in haystack:
-            continue
-        if kind == "Jual beli" and item.get("business_type") == "rental":
-            continue
-        if kind == "Rental" and item.get("business_type") != "rental":
-            continue
-        if category != "Semua" and str(item.get("category") or "Lainnya") != category:
-            continue
-        if brand != "Semua" and str(item.get("brand") or "Lainnya") != brand:
-            continue
-        if year != "Semua" and str(item.get("year")) != year:
-            continue
-        if location != "Semua" and str(item.get("location") or item.get("province") or "Lainnya") != location:
-            continue
-        selected.append(item)
-    st.markdown('<div class="ah-section-head"><div><div class="ah-eyebrow">PENAWARAN TERBARU</div><div class="ah-section-title">Listing pilihan</div></div></div>', unsafe_allow_html=True)
+        st.markdown('<div class="ah-demo">PREVIEW DEVELOPMENT · MODE SIMULASI · DATA CONTOH</div>', unsafe_allow_html=True)
+
+    page = st.session_state.get("page", "home")
+    if page in ("login", "register"):
+        render_auth(page)
+        return
+    if page == "dashboard":
+        if not user:
+            st.warning("Silakan masuk terlebih dahulu.")
+            if st.button("Menuju login"):
+                go("login"); st.rerun()
+            return
+        st.markdown(f'<div class="ah-section-title">Dashboard {esc(user["role"].title())}</div>', unsafe_allow_html=True)
+        st.success(f"Anda masuk sebagai {esc(user['name'])} · {esc(user['company'])} (DEMO)")
+        st.write("Di simulasi ini Anda dapat mencoba alur dasar marketplace tanpa menghubungi supplier atau melakukan pembayaran nyata.")
+        d1, d2, d3 = st.columns(3)
+        d1.metric("Penawaran demo Anda", len([x for x in st.session_state["demo_listings"] if x.get("supplier") == user["company"]]))
+        d2.metric("Peran akun", user["role"].upper())
+        d3.metric("Status", "SIMULASI")
+        if user["role"] == "supplier":
+            if st.button("Pasang penawaran baru", type="primary"):
+                go("supplier"); st.rerun()
+        else:
+            if st.button("Jelajahi marketplace"):
+                go("home"); st.rerun()
+        if st.button("Keluar"):
+            st.session_state["demo_user"] = None
+            go("home")
+            st.rerun()
+        return
+    if page == "supplier":
+        render_supplier_listing()
+        return
+
+    market_items = all_items
+    page_title = "Marketplace Alat Berat & Spare Part"
+    page_desc = "Temukan unit, dump truck, spare part, dan kebutuhan proyek."
+    if page == "rental":
+        market_items = [x for x in all_items if x.get("business_type") == "rental"]
+        page_title, page_desc = "Rental Alat Berat & Armada", "Sewa excavator, dump truck, wheel loader, genset, dan armada proyek."
+    elif page == "commodities":
+        market_items = [x for x in all_items if x.get("market_type") == "commodity"]
+        page_title, page_desc = "Jual Beli Komoditas", "Hubungkan pembeli dan pemasok komoditas pertambangan, material, dan hasil pertanian."
+    elif page == "services":
+        market_items = [x for x in all_items if x.get("market_type") == "service"]
+        page_title, page_desc = "Jasa Profesional & Operasional", "Temukan konsultan, kontraktor, penyedia hauling, dan jasa ekspedisi."
+    elif page == "equipment":
+        market_items = [x for x in all_items if x.get("market_type", "equipment") == "equipment"]
+        page_title, page_desc = "Jual Beli Alat Berat & Spare Part", "Cari unit dan komponen dari supplier."
+    else:
+        st.markdown("""
+        <div class="ah-hero">
+          <div class="ah-kicker">B2B PROCUREMENT MARKETPLACE</div>
+          <h1>Temukan alat berat &amp; spare part. Lebih mudah, lebih terukur.</h1>
+          <p>Satu platform untuk alat berat, rental, komoditas, material proyek, dan jasa profesional untuk konstruksi serta pertambangan.</p>
+        </div>
+        """, unsafe_allow_html=True)
+        quick = st.columns(4)
+        for col, label, icon, target in [
+            (quick[0], "Alat Berat & Spare Part", "🚜", "equipment"),
+            (quick[1], "Rental", "🚛", "rental"),
+            (quick[2], "Komoditas", "⛏️", "commodities"),
+            (quick[3], "Jasa Profesional", "🧑‍🔧", "services"),
+        ]:
+            with col:
+                if st.button(f"{icon}  {label}", use_container_width=True):
+                    go(target); st.rerun()
+        st.markdown('<div class="ah-section-title">Satu marketplace untuk kebutuhan bisnis Anda</div>', unsafe_allow_html=True)
+        st.caption("Pilih kategori untuk mulai mencari pemasok atau penyedia jasa.")
+        page_title = "Penawaran terbaru"
+        market_items = all_items
+
+    st.markdown(f'<div class="ah-section-head"><div><div class="ah-eyebrow">ALATHUB MARKETPLACE</div><div class="ah-section-title">{esc(page_title)}</div><div class="ah-section-sub">{esc(page_desc)}</div></div></div>', unsafe_allow_html=True)
+    if page in ("commodities", "services"):
+        f1, f2, f3 = st.columns([2, 1.5, 1.5])
+        with f1:
+            keyword = st.text_input("Cari produk / jasa", key="market_keyword_"+page)
+        with f2:
+            categories = ["Semua"] + sorted({str(x.get("category") or "Lainnya") for x in market_items})
+            category = st.selectbox("Kategori", categories, key="category_"+page)
+        with f3:
+            location = st.text_input("Lokasi", key="location_"+page)
+        selected = [x for x in market_items if (not keyword or keyword.lower() in " ".join(str(x.get(k,"")) for k in ("title","category","brand","description","supplier")).lower()) and (category == "Semua" or x.get("category") == category) and (not location or location.lower() in str(x.get("location","")).lower())]
+    else:
+        f1, f2, f3, f4, f5 = st.columns([2.1, 1.2, 1.3, 1.2, 1.0])
+        with f1:
+            keyword = st.text_input("Cari unit / merek / model", placeholder="Contoh: Excavator Komatsu PC200", key="filter_keyword_"+page)
+        with f2:
+            kind = st.selectbox("Jenis bisnis", ["Semua", "Jual beli", "Rental"], key="kind_"+page)
+        with f3:
+            categories = ["Semua"] + sorted({str(x.get("category") or "Lainnya") for x in market_items})
+            category = st.selectbox("Jenis unit", categories, key="category_"+page)
+        with f4:
+            brands = ["Semua"] + sorted({str(x.get("brand") or "Lainnya") for x in market_items})
+            brand = st.selectbox("Merek", brands, key="brand_"+page)
+        with f5:
+            years = ["Semua"] + sorted({str(x.get("year")) for x in market_items if x.get("year")}, reverse=True)
+            year = st.selectbox("Tahun", years, key="year_"+page)
+        location = st.text_input("Lokasi / kota / provinsi", key="location_"+page)
+        selected = []
+        for item in market_items:
+            haystack = " ".join(str(item.get(k, "")) for k in ("title", "brand", "model", "category", "location", "supplier")).lower()
+            if keyword and keyword.lower() not in haystack: continue
+            if kind == "Jual beli" and item.get("business_type") == "rental": continue
+            if kind == "Rental" and item.get("business_type") != "rental": continue
+            if category != "Semua" and str(item.get("category") or "Lainnya") != category: continue
+            if brand != "Semua" and str(item.get("brand") or "Lainnya") != brand: continue
+            if year != "Semua" and str(item.get("year")) != year: continue
+            if location and location.lower() not in str(item.get("location", "")).lower(): continue
+            selected.append(item)
+    st.caption(f"{len(selected)} penawaran ditemukan · Data simulasi ditandai DEMO.")
     if not selected:
-        st.markdown('<div class="ah-empty">Belum ada listing yang sesuai dengan filter Anda.</div>', unsafe_allow_html=True)
+        st.markdown('<div class="ah-empty">Belum ada penawaran pada kategori ini. Supplier dapat menambahkan listing melalui akun demo.</div>', unsafe_allow_html=True)
     else:
         for start in range(0, len(selected), 3):
             cols = st.columns(3, gap="medium")
             for col, item in zip(cols, selected[start:start+3]):
                 with col:
                     render_product_card(item)
-    st.markdown("""
-    <div class="ah-bottom"><div><h3>Perlu penawaran untuk kebutuhan proyek?</h3>
-    <p>Jangkau supplier dan temukan solusi pengadaan untuk operasional Anda.</p></div>
-    <span class="ah-cta">Jadi Supplier AlatHub&nbsp; ↗</span></div>
-    <div class="ah-footer"><span>© 2026 AlatHub · B2B Procurement Marketplace</span><span>Alat Berat &nbsp;·&nbsp; Spare Part &nbsp;·&nbsp; Rental</span></div>
-    """, unsafe_allow_html=True)
-    if demo:
-        st.caption("Catatan: ini adalah pratinjau pengembangan dengan data contoh. Registrasi, login, RFQ, dan transaksi belum aktif di versi ini.")
+                    if item.get("demo_created"):
+                        st.caption("DEMO · Listing sesi ini")
+    st.markdown('<div class="ah-bottom"><div><h3>Jual produk, komoditas, atau tawarkan jasa Anda</h3><p>Bergabung sebagai supplier atau penyedia jasa di AlatHub.</p></div></div>', unsafe_allow_html=True)
+    if st.button("Daftar / Masuk sebagai Supplier", type="primary"):
+        go("register"); st.rerun()
+    st.markdown('<div class="ah-footer"><span>© 2026 AlatHub · B2B Procurement Marketplace</span><span>Alat Berat · Rental · Komoditas · Jasa</span></div>', unsafe_allow_html=True)
 
 def read_secret(name: str, default: str = "") -> str:
     try:
