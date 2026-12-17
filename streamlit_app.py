@@ -172,7 +172,7 @@ def render_page(items: list[dict], total: int, verified: int, demo: bool) -> Non
         year = st.selectbox("Tahun", years)
     f6, f7, f8 = st.columns([1.3, 1.2, 3.3])
     with f6:
-        locations = ["Semua"] + sorted({str(x.get("province") or x.get("location") or "Lainnya") for x in items})
+        locations = ["Semua"] + sorted({str(x.get("location") or x.get("province") or "Lainnya") for x in items})
         location = st.selectbox("Lokasi", locations)
     with f7:
         st.write("")
@@ -197,7 +197,7 @@ def render_page(items: list[dict], total: int, verified: int, demo: bool) -> Non
             continue
         if year != "Semua" and str(item.get("year")) != year:
             continue
-        if location != "Semua" and location not in str(item.get("province") or item.get("location")):
+        if location != "Semua" and str(item.get("location") or item.get("province") or "Lainnya") != location:
             continue
         selected.append(item)
     st.markdown('<div class="ah-section-head"><div><div class="ah-eyebrow">PENAWARAN TERBARU</div><div class="ah-section-title">Listing pilihan</div></div></div>', unsafe_allow_html=True)
@@ -261,18 +261,18 @@ except Exception as exc:
 
 with flask_app.app_context():
     try:
-        all_count = Listing.query.count()
         query = Listing.query.join(Company).filter(
             Listing.status == "published",
             Company.verification_status == "verified",
         )
+        all_count = query.count()
         verified_count = db.session.query(Company.id).filter(Company.verification_status == "verified").count()
         rows = query.order_by(Listing.created_at.desc()).limit(300).all()
         items = []
         for row in rows:
             items.append({
                 "title": row.title,
-                "business_type": row.business_type,
+                "business_type": "rental" if row.business_type == "rental" or row.listing_type == "rental" else "sale",
                 "category": row.category,
                 "brand": row.brand,
                 "model": row.model,
