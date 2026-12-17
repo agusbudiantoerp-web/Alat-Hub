@@ -73,11 +73,6 @@ def upgrade():
 
 
 def downgrade():
-    bind = op.get_bind()
-    if not sa.inspect(bind).has_table(TABLE):
-        return
-    present_indexes = {item["name"] for item in sa.inspect(bind).get_indexes(TABLE)}
-    for name in reversed(list(INDEXES)):
-        if name in present_indexes:
-            op.drop_index(name, table_name=TABLE)
-    op.drop_table(TABLE)
+    # This revision can adopt a table bootstrapped from application metadata.
+    # Preserve live site-visit records and indexes on downgrade.
+    pass
