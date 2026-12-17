@@ -56,13 +56,7 @@ def upgrade():
 
 
 def downgrade():
-    op.drop_index("ix_order_inventory_reservation_listing_id", table_name="order_inventory_reservation")
-    op.drop_index("ix_order_inventory_reservation_quote_item_id", table_name="order_inventory_reservation")
-    op.drop_index("ix_order_inventory_reservation_order_id", table_name="order_inventory_reservation")
-    op.drop_table("order_inventory_reservation")
-    op.drop_index("ix_quote_item_listing_id", table_name="quote_item")
-    # SQLite cannot ALTER TABLE to drop a foreign key. Batch mode rebuilds
-    # quote_item while preserving its remaining columns and constraints.
-    with op.batch_alter_table("quote_item") as batch_op:
-        batch_op.drop_constraint("fk_quote_item_listing_id_listing", type_="foreignkey")
-        batch_op.drop_column("listing_id")
+    # This migration may adopt pre-existing inventory schema and live reservations.
+    # Without durable ownership metadata, destructive rollback could erase data.
+    # Preserve schema and data; removal requires a separately reviewed migration.
+    pass
