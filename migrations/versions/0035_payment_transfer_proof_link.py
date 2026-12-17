@@ -29,11 +29,6 @@ def upgrade():
 
 
 def downgrade():
-    bind = op.get_bind()
-    columns = {item["name"] for item in sa.inspect(bind).get_columns("payment_record")}
-    if "proof_document_id" in columns:
-        if bind.dialect.name == "sqlite":
-            with op.batch_alter_table("payment_record") as batch_op:
-                batch_op.drop_column("proof_document_id")
-        else:
-            op.drop_column("payment_record", "proof_document_id")
+    # The proof link may pre-date this revision and reference retained evidence.
+    # Preserve payment-document linkage on downgrade.
+    pass
