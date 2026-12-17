@@ -1,9 +1,7 @@
 """AlatHub Streamlit development console.
 
-This is a read-only development interface over the existing Flask/SQLAlchemy
-application. It deliberately does not duplicate account, payment, or workflow
-business logic. Those flows remain in Flask until dedicated, tested service/API
-adapters are implemented.
+Read-only interface over the existing Flask/SQLAlchemy application. Business
+workflows remain in Flask until dedicated, tested service/API adapters exist.
 """
 from __future__ import annotations
 
@@ -12,6 +10,7 @@ from decimal import Decimal
 
 import pandas as pd
 import streamlit as st
+from sqlalchemy import or_
 
 st.set_page_config(
     page_title="AlatHub Development",
@@ -23,10 +22,10 @@ st.set_page_config(
 st.title("AlatHub")
 st.caption("Development & testing environment — not for production use")
 st.info(
-    "Versi Streamlit ini adalah konsol pengembangan baca-saja yang terhubung "
-    "ke model data Flask AlatHub. Registrasi, login, RFQ, transaksi, dan "
-    "administrasi belum diaktifkan di antarmuka ini; jangan gunakan untuk "
-    "transaksi atau data pelanggan sungguhan."
+    "Konsol Streamlit ini bersifat baca-saja dan menggunakan model data Flask "
+    "AlatHub. Registrasi, login, RFQ, transaksi, dan administrasi belum "
+    "diaktifkan di antarmuka ini. Jangan gunakan untuk transaksi atau data "
+    "pelanggan sungguhan."
 )
 
 def read_secret(name: str, default: str = "") -> str:
@@ -36,7 +35,7 @@ def read_secret(name: str, default: str = "") -> str:
     except Exception:
         return default
 
-# Secrets are supplied in Streamlit Cloud settings, never committed to Git.
+# Credentials are supplied in Streamlit Cloud settings, never committed.
 for key in ("DATABASE_URL", "SECRET_KEY", "FLASK_ENV", "RATELIMIT_STORAGE_URI"):
     value = read_secret(key)
     if value:
@@ -48,17 +47,16 @@ if not database_url or not secret_key:
     st.warning("Konfigurasi database belum tersedia.")
     st.markdown(
         """
-        Tambahkan dua nilai berikut di **App settings → Secrets** pada
-        Streamlit Community Cloud. Gunakan database khusus pengujian.
+Tambahkan nilai berikut di **App settings → Secrets**, menggunakan database
+khusus pengujian:
 
-        ```toml
-        DATABASE_URL = "postgresql://USER:PASSWORD@HOST:5432/DBNAME"
-        SECRET_KEY = "GANTI_DENGAN_RANDOM_SECRET_PANJANG"
-        FLASK_ENV = "development"
-        ```
+```toml
+DATABASE_URL = "postgresql://USER:PASSWORD@HOST:5432/DBNAME"
+SECRET_KEY = "GANTI_DENGAN_RANDOM_SECRET_PANJANG"
+FLASK_ENV = "development"
+```
 
-        Jangan memakai database produksi dan jangan menaruh kredensial di
-        repository GitHub.
+Jangan memakai database produksi atau menyimpan kredensial di GitHub.
         """
     )
     st.stop()
@@ -66,12 +64,13 @@ if not database_url or not secret_key:
 try:
     from app import Company, Listing, create_app, db
 
+    normalized_database_url = database_url.replace(
+        "postgres://", "postgresql+psycopg://", 1
+    ).replace("postgresql://", "postgresql+psycopg://", 1)
     flask_app = create_app({
         "TESTING": False,
         "SECRET_KEY": secret_key,
-        "SQLALCHEMY_DATABASE_URI": database_url.replace(
-            "postgres://", "postgresql+psycopg://", 1
-        ).replace("postgresql://", "postgresql+psycopg://", 1),
+        "SQLALCHEMY_DATABASE_URI": normalized_database_url,
         "SESSION_COOKIE_SECURE": True,
     })
 except Exception as exc:
@@ -81,8 +80,8 @@ except Exception as exc:
 
 with flask_app.app_context():
     try:
-        # This app never creates or alters schema. Apply reviewed Alembic
-        # migrations separately before connecting this development console.
+        # Schema is never created/altered here. Apply reviewed Alembic
+        # migrations to the dedicated test database before connecting.
         total = Listing.query.count()
         published_query = (
             Listing.query.join(Company)
@@ -92,68 +91,41 @@ with flask_app.app_context():
             )
         )
         published_count = published_query.count()
+
         st.sidebar.header("Filter marketplace")
         keyword = st.sidebar.text_input("Kata kunci")
         business_type = st.sidebar.selectbox(
             "Jenis bisnis", ["Semua", "Jual beli", "Rental / sewa"]
         )
-        category_options = [
-            "Semua",
-            *[
-                value[0]
-                for value in db.session.query(Listing.category)
-                .filter(Listing.category.isnot(None))
+
+        def distinct_values(column):
+            values = (
+                db.session.query(column)
+                .filter(column.isnot(None))
                 .distinct()
-                .order_by(Listing.category)
+                .order_by(column)
                 .all()
-            ],
-        ]
+            )
+            return [value[0] for value in values if value[0] not in (None, "")]
+
+        category_options = ["Semua", *distinct_values(Listing.category)]
         category = st.sidebar.selectbox("Jenis unit", category_options)
-        brand_options = [
-            "Semua",
-            *[
-                value[0]
-                for value in db.session.query(Listing.brand)
-                .filter(Listing.brand.isnot(None), Listing.brand != "")
-                .distinct()
-                .order_by(Listing.brand)
-                .all()
-            ],
-        ]
+        brand_options = ["Semua", *distinct_values(Listing.brand)]
         brand = st.sidebar.selectbox("Merek", brand_options)
-        province_options = [
-            "Semua",
-            *[
-                value[0]
-                for value in db.session.query(Listing.province)
-                .filter(Listing.province.isnot(None))
-                .distinct()
-                .order_by(Listing.province)
-                .all()
-            ],
-        ]
+        province_options = ["Semua", *distinct_values(Listing.province)]
         province = st.sidebar.selectbox("Provinsi", province_options)
-        year_values = [
-            value[0]
-            for value in db.session.query(Listing.unit_year)
-            .filter(Listing.unit_year.isnot(None))
-            .distinct()
-            .order_by(Listing.unit_year.desc())
-            .all()
-        ]
+        year_values = sorted(distinct_values(Listing.unit_year), reverse=True)
         year_options = ["Semua", *[str(value) for value in year_values]]
         year = st.sidebar.selectbox("Tahun unit", year_options)
 
         query = published_query
         if keyword.strip():
             term = f"%{keyword.strip()}%"
-            query = query.filter(
-                db.or_(
-                    Listing.title.ilike(term),
-                    Listing.description.ilike(term),
-                    Listing.model.ilike(term),
-                )
-            )
+            query = query.filter(or_(
+                Listing.title.ilike(term),
+                Listing.description.ilike(term),
+                Listing.model.ilike(term),
+            ))
         if business_type == "Jual beli":
             query = query.filter(Listing.business_type == "sale")
         elif business_type == "Rental / sewa":
@@ -199,19 +171,16 @@ with flask_app.app_context():
                     "Harga indikatif": price,
                     "Supplier": item.company.name,
                 })
-            st.dataframe(
-                pd.DataFrame(rows),
-                use_container_width=True,
-                hide_index=True,
-            )
+            st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+
         st.caption(
             "Data dibaca dari database pengujian AlatHub. Antarmuka ini tidak "
             "mengubah listing, akun, pesanan, atau pembayaran."
         )
     except Exception as exc:
         st.error(
-            "Database belum siap atau migrasi belum diterapkan. "
-            "Pastikan DATABASE_URL menunjuk ke database pengujian yang sudah "
-            "menjalankan seluruh migrasi Alembic."
+            "Database belum siap atau migrasi belum diterapkan. Pastikan "
+            "DATABASE_URL menunjuk ke database pengujian yang sudah menjalankan "
+            "seluruh migrasi Alembic."
         )
         st.exception(exc)
