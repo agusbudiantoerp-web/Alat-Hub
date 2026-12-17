@@ -222,6 +222,7 @@ def seed_demo_accounts() -> dict:
         st.session_state.demo_accounts = {
             "buyer@alathub.demo": {"password": "BuyerDemo123!", "name": "Demo Buyer", "role": "buyer", "company": "PT Pembeli Demo"},
             "supplier@alathub.demo": {"password": "SupplierDemo123!", "name": "Demo Supplier", "role": "supplier", "company": "PT Supplier Demo"},
+            "admin@alathub.demo": {"password": "AdminDemo123!", "name": "Demo Admin", "role": "admin", "company": "AlatHub"},
         }
     return st.session_state.demo_accounts
 
@@ -318,12 +319,94 @@ def render_supplier_listing() -> None:
             st.rerun()
 
 
+PLANS = {'Free': 0, 'Pro': 399000, 'Business': 999000}
+
+def init_business_state():
+    defaults = {'demo_quotes': [], 'demo_orders': [], 'demo_memberships': {}, 'demo_revenue': [], 'demo_promotions': [], 'demo_next_id': 1}
+    for key, value in defaults.items(): st.session_state.setdefault(key, value)
+
+def next_demo_id(prefix):
+    value = st.session_state['demo_next_id']; st.session_state['demo_next_id'] += 1
+    return f'{prefix}-{value:04d}'
+
+def render_membership():
+    user = st.session_state.get('demo_user')
+    if not user or user.get('role') != 'supplier': st.info('Membership berbayar tersedia untuk supplier.'); return
+    st.markdown('<div class="ah-page-banner"><div class="eyebrow">SUPPLIER GROWTH</div><h2>Paket Membership Supplier</h2><p>Pilih paket sesuai kebutuhan bisnis.</p></div>', unsafe_allow_html=True)
+    current = st.session_state['demo_memberships'].get(user['company'], 'Free')
+    st.caption(f'Paket saat ini: {current}. Pembayaran hanya simulasi.')
+    cols = st.columns(3)
+    for col, name in zip(cols, PLANS):
+        with col:
+            st.subheader(name); st.metric('Biaya per bulan', rupiah(PLANS[name]))
+            if st.button('Pilih ' + name, key='choose_plan_'+name, use_container_width=True):
+                if name == 'Free': st.session_state['demo_memberships'][user['company']] = name; st.rerun()
+                else: st.session_state['pending_plan'] = name; st.rerun()
+    pending = st.session_state.get('pending_plan')
+    if pending:
+        st.warning(f'Konfirmasi simulasi {pending}: {rupiah(PLANS[pending])}/bulan')
+        if st.button('Konfirmasi pembayaran simulasi', type='primary'):
+            st.session_state['demo_memberships'][user['company']] = pending
+            st.session_state['demo_revenue'].append({'jenis':'Membership '+pending,'perusahaan':user['company'],'nominal':PLANS[pending],'status':'Simulasi'})
+            del st.session_state['pending_plan']; st.success('Membership aktif pada sesi demo, tanpa pembayaran nyata.'); st.rerun()
+
+def render_transactions():
+    user = st.session_state.get('demo_user')
+    if not user: st.warning('Silakan login.'); return
+    st.markdown('<div class="ah-page-banner"><div class="eyebrow">PROCUREMENT WORKSPACE</div><h2>RFQ, Quotation & Purchase Order</h2><p>Alur pengadaan tercatat dalam satu tempat.</p></div>', unsafe_allow_html=True)
+    if user['role'] == 'supplier':
+        for rfq in [r for r in st.session_state['demo_rfqs'] if r.get('supplier') == user['company']]:
+            with st.expander(rfq['id']+' · '+rfq['listing']):
+                st.write('Buyer: '+rfq['buyer']); st.write('Spesifikasi: '+rfq['specification'])
+                with st.form('quote_'+rfq['id']):
+                    price = st.number_input('Harga penawaran (Rp)', min_value=1.0, value=100000000.0, step=1000000.0)
+                    spec = st.text_input('Spesifikasi dan kondisi', value=rfq['specification'])
+                    availability = st.selectbox('Ketersediaan', ['Ready stock','Sesuai jadwal','Indent'])
+                    lead = st.text_input('Lead time', '14 hari')
+                    valid = st.date_input('Berlaku sampai')
+                    sent = st.form_submit_button('Kirim quotation')
+                if sent:
+                    st.session_state['demo_quotes'].append({'id':next_demo_id('QT'),'rfq_id':rfq['id'],'supplier':user['company'],'price':price,'specification':spec,'availability':availability,'lead_time':lead,'valid_until':str(valid),'status':'Menunggu keputusan'})
+                    rfq['status'] = 'Quotation diterima'; st.success('Quotation tersimpan.'); st.rerun()
+    elif user['role'] == 'buyer':
+        for rfq in [r for r in st.session_state['demo_rfqs'] if r.get('buyer') == user['company']]:
+            with st.expander(rfq['id']+' · '+rfq['listing']+' · '+rfq['status']):
+                offers = [q for q in st.session_state['demo_quotes'] if q['rfq_id'] == rfq['id']]
+                if offers:
+                    st.dataframe([{'Supplier':q['supplier'],'Harga':rupiah(q['price']),'Spesifikasi':q['specification'],'Ketersediaan':q['availability'],'Lead time':q['lead_time'],'Berlaku':q['valid_until']} for q in offers], use_container_width=True, hide_index=True)
+                    for q in offers:
+                        if q['status'] == 'Menunggu keputusan' and st.button('Pilih '+q['supplier']+' · '+rupiah(q['price']), key='accept_'+q['id']):
+                            po = next_demo_id('PO'); amount = float(q['price'])
+                            st.session_state['demo_orders'].append({'id':po,'rfq':rfq['id'],'buyer':user['company'],'supplier':q['supplier'],'listing':rfq['listing'],'amount':amount,'commission':round(amount*0.01),'status':'Menunggu konfirmasi supplier','payment':'Belum dibayar','delivery':'Belum dijadwalkan'})
+                            q['status'] = 'Dipilih buyer'; rfq['status'] = 'PO dibuat'; st.success('PO '+po+' dibuat.'); st.rerun()
+                else: st.caption('Menunggu quotation supplier.')
+    st.markdown('### Purchase Order dan pemantauan')
+    for order in [o for o in st.session_state['demo_orders'] if user['role']=='admin' or user['company'] in (o['buyer'],o['supplier'])]:
+        with st.expander(order['id']+' · '+order['listing']+' · '+order['status']):
+            st.write(f"Buyer: {order['buyer']} · Supplier: {order['supplier']}")
+            st.write(f"Nilai PO: {rupiah(order['amount'])} · Komisi indikatif 1%: {rupiah(order['commission'])}")
+            st.write('Pembayaran: '+order['payment']+' · Pengiriman: '+order['delivery'])
+            if user['role'] == 'supplier':
+                status = st.selectbox('Status order',['Menunggu konfirmasi supplier','Dikonfirmasi supplier','Dalam proses','Selesai'],key='status_'+order['id'])
+                if st.button('Simpan status',key='save_'+order['id']): order['status']=status; st.rerun()
+
+def render_admin_revenue():
+    st.markdown('<div class="ah-page-banner"><div class="eyebrow">ADMIN CONTROL</div><h2>Admin Revenue Dashboard</h2><p>Pendapatan membership, promosi, dan komisi transaksi.</p></div>', unsafe_allow_html=True)
+    sub = sum(x['nominal'] for x in st.session_state['demo_revenue'])
+    feat = sum(x['nominal'] for x in st.session_state['demo_revenue'] if x['jenis'].startswith('Featured'))
+    comm = sum(o['commission'] for o in st.session_state['demo_orders'])
+    a,b,c,d = st.columns(4); a.metric('Membership',rupiah(sub-feat)); b.metric('Featured',rupiah(feat)); c.metric('Komisi indikatif',rupiah(comm)); d.metric('Total simulasi',rupiah(sub+comm))
+    st.caption('Angka simulasi sesi, bukan penerimaan kas aktual.')
+    if st.session_state['demo_revenue']: st.dataframe(st.session_state['demo_revenue'],use_container_width=True,hide_index=True)
+    if st.session_state['demo_orders']: st.dataframe(st.session_state['demo_orders'],use_container_width=True,hide_index=True)
+
 def render_page(items: list[dict], total: int, verified: int, demo: bool) -> None:
     seed_demo_accounts()
     st.session_state.setdefault("page", "home")
     st.session_state.setdefault("demo_listings", [])
     st.session_state.setdefault("demo_rfqs", [])
     st.session_state.setdefault("demo_user", None)
+    init_business_state()
     all_items = list(items) + list(st.session_state["demo_listings"])
     user = st.session_state.get("demo_user")
 
@@ -366,6 +449,14 @@ def render_page(items: list[dict], total: int, verified: int, demo: bool) -> Non
         d1.metric("Penawaran demo Anda", len([x for x in st.session_state["demo_listings"] if x.get("supplier") == user["company"]]))
         d2.metric("Peran akun", user["role"].upper())
         d3.metric("Permintaan penawaran", len(st.session_state["demo_rfqs"]))
+        if user["role"] == "supplier":
+            if st.button("Membership & Billing"): go("membership"); st.rerun()
+            if st.button("RFQ & Quotation Masuk", type="primary"): go("transactions"); st.rerun()
+        elif user["role"] == "buyer":
+            if st.button("RFQ, Quotation & Purchase Order", type="primary"): go("transactions"); st.rerun()
+        elif user["role"] == "admin":
+            if st.button("Admin Revenue Dashboard", type="primary"): go("admin_revenue"); st.rerun()
+            if st.button("Lihat seluruh transaksi"): go("transactions"); st.rerun()
         if user["role"] == "buyer":
             st.markdown("**Permintaan penawaran demo Anda**")
             if st.session_state["demo_rfqs"]:
@@ -386,6 +477,12 @@ def render_page(items: list[dict], total: int, verified: int, demo: bool) -> Non
         return
     if page == "supplier":
         render_supplier_listing()
+        return
+    if page == "membership": render_membership(); return
+    if page == "transactions": render_transactions(); return
+    if page == "admin_revenue":
+        if user and user.get("role") == "admin": render_admin_revenue()
+        else: st.error("Khusus admin demo.")
         return
 
     market_items = all_items
@@ -533,8 +630,8 @@ def render_page(items: list[dict], total: int, verified: int, demo: bool) -> Non
                         elif st.session_state["demo_user"].get("role") != "buyer":
                             st.warning("Gunakan akun Pembeli untuk membuat permintaan penawaran.")
                         else:
-                            st.session_state["demo_rfqs"].append({"listing": item.get("title"), "supplier": item.get("supplier"), "status": "Draft demo"})
-                            st.success("Permintaan penawaran demo berhasil dicatat di sesi ini.")
+                            rfq_id = next_demo_id("RFQ"); buyer_company = st.session_state["demo_user"]["company"]; st.session_state["demo_rfqs"].append({"id":rfq_id,"listing":item.get("title"),"supplier":item.get("supplier"),"buyer":buyer_company,"specification":item.get("description") or item.get("model") or item.get("category") or "Sesuai listing","status":"Menunggu quotation"})
+                            st.success("RFQ "+rfq_id+" berhasil dicatat. Buka dashboard untuk melihat quotation.")
                     if item.get("demo_created"):
                         st.caption("DEMO · Listing sesi ini")
     st.markdown('<div class="ah-bottom"><div><h3>Jual produk, komoditas, atau tawarkan jasa Anda</h3><p>Bergabung sebagai supplier atau penyedia jasa di AlatHub.</p></div></div>', unsafe_allow_html=True)
