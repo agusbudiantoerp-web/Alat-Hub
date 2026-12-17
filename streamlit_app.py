@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import html
 import os
+import math
 from decimal import Decimal
 
 import streamlit as st
@@ -141,6 +142,31 @@ div[data-testid="stMetricValue"]{color:#1c3049;font-family:Manrope,sans-serif;fo
 
 </style>
 """, unsafe_allow_html=True)
+
+
+CITY_COORDS = {"Jakarta":(-6.2088,106.8456),"Jakarta Utara":(-6.1384,106.8636),"Bekasi":(-6.2383,106.9756),"Bogor":(-6.5971,106.8060),"Bandung":(-6.9175,107.6191),"Cirebon":(-6.7063,108.5570),"Semarang":(-6.9667,110.4167),"Solo":(-7.5755,110.8243),"Surabaya":(-7.2575,112.7521),"Malang":(-7.9666,112.6326),"Yogyakarta":(-7.7956,110.3695),"Serang":(-6.12,106.1503),"Lampung":(-5.3971,105.2668),"Palembang":(-2.9761,104.7754),"Pekanbaru":(0.5071,101.4478),"Medan":(3.5952,98.6722),"Pontianak":(-0.0263,109.3425),"Banjarmasin":(-3.3194,114.5908),"Balikpapan":(-1.2379,116.8529),"Samarinda":(-0.5022,117.1536),"Tenggarong":(-0.4267,116.9855),"Sangatta":(0.519,117.536),"Tarakan":(3.3,117.633),"Makassar":(-5.1477,119.4327),"Kendari":(-3.9985,122.512),"Palu":(-0.9,119.8707),"Morowali":(-2.3,121.9),"Gorontalo":(0.5435,123.0568),"Manado":(1.4748,124.8421),"Denpasar":(-8.6705,115.2126),"Mataram":(-8.5833,116.1167),"Kupang":(-10.1772,123.607),"Sragen":(-7.4264,111.022),"Karawang":(-6.3016,107.3079)}
+CITY_OPTIONS = list(CITY_COORDS.keys())
+
+def city_coordinates(location):
+    text = str(location or "").lower()
+    for city, coords in CITY_COORDS.items():
+        if city.lower() in text:
+            return coords
+    fallbacks = {"kalimantan timur":"Samarinda","kalimantan selatan":"Banjarmasin","jawa barat":"Bandung","jawa tengah":"Semarang","jawa timur":"Surabaya","sulawesi tengah":"Palu","sulawesi selatan":"Makassar","dki jakarta":"Jakarta"}
+    for province, city in fallbacks.items():
+        if province in text:
+            return CITY_COORDS[city]
+    return None
+
+def distance_km(origin, destination):
+    if not origin or not destination:
+        return None
+    lat1, lon1 = origin
+    lat2, lon2 = destination
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp, dl = math.radians(lat2-lat1), math.radians(lon2-lon1)
+    a = math.sin(dp/2)**2 + math.cos(p1)*math.cos(p2)*math.sin(dl/2)**2
+    return 12742 * math.asin(math.sqrt(a))
 
 def esc(value) -> str:
     return html.escape(str(value if value not in (None, "") else "—"))
@@ -410,8 +436,21 @@ def render_page(items: list[dict], total: int, verified: int, demo: bool) -> Non
             categories = ["Semua"] + sorted({str(x.get("category") or "Lainnya") for x in market_items})
             category = st.selectbox("Kategori", categories, key="category_"+page)
         with f3:
-            location = st.text_input("Lokasi", key="location_"+page)
+            location = st.text_input("Filter lokasi supplier", key="location_"+page)
+        near1, near2, near3 = st.columns([1.3, 1.4, 1.3])
+        with near1:
+            near_enabled = st.checkbox("Urutkan supplier terdekat", key="near_enabled_"+page)
+        with near2:
+            buyer_city = st.selectbox("Lokasi buyer", CITY_OPTIONS, key="buyer_city_"+page, disabled=not near_enabled)
+        with near3:
+            radius = st.selectbox("Radius pencarian", [25, 50, 100, 250, 500, 1000], index=3, format_func=lambda x: f"{x} km", key="radius_"+page, disabled=not near_enabled)
         selected = [x for x in market_items if (not keyword or keyword.lower() in " ".join(str(x.get(k,"")) for k in ("title","category","brand","description","supplier")).lower()) and (category == "Semua" or x.get("category") == category) and (not location or location.lower() in str(x.get("location","")).lower())]
+        if near_enabled:
+            origin = CITY_COORDS[buyer_city]
+            for item in selected:
+                item["distance_km"] = distance_km(origin, city_coordinates(item.get("location", "")))
+            selected = [x for x in selected if x.get("distance_km") is not None and x["distance_km"] <= radius]
+            selected.sort(key=lambda x: x["distance_km"])
     else:
         f1, f2, f3, f4, f5 = st.columns([2.1, 1.2, 1.3, 1.2, 1.0])
         with f1:
@@ -427,7 +466,14 @@ def render_page(items: list[dict], total: int, verified: int, demo: bool) -> Non
         with f5:
             years = ["Semua"] + sorted({str(x.get("year")) for x in market_items if x.get("year")}, reverse=True)
             year = st.selectbox("Tahun", years, key="year_"+page)
-        location = st.text_input("Lokasi / kota / provinsi", key="location_"+page)
+        location = st.text_input("Filter lokasi supplier", key="location_"+page)
+        near1, near2, near3 = st.columns([1.3, 1.4, 1.3])
+        with near1:
+            near_enabled = st.checkbox("Urutkan supplier terdekat", key="near_enabled_"+page)
+        with near2:
+            buyer_city = st.selectbox("Lokasi buyer", CITY_OPTIONS, key="buyer_city_"+page, disabled=not near_enabled)
+        with near3:
+            radius = st.selectbox("Radius pencarian", [25, 50, 100, 250, 500, 1000], index=3, format_func=lambda x: f"{x} km", key="radius_"+page, disabled=not near_enabled)
         selected = []
         for item in market_items:
             haystack = " ".join(str(item.get(k, "")) for k in ("title", "brand", "model", "category", "location", "supplier")).lower()
@@ -439,7 +485,13 @@ def render_page(items: list[dict], total: int, verified: int, demo: bool) -> Non
             if year != "Semua" and str(item.get("year")) != year: continue
             if location and location.lower() not in str(item.get("location", "")).lower(): continue
             selected.append(item)
-    st.caption(f"{len(selected)} penawaran ditemukan · Data simulasi ditandai DEMO.")
+        if near_enabled:
+            origin = CITY_COORDS[buyer_city]
+            for item in selected:
+                item["distance_km"] = distance_km(origin, city_coordinates(item.get("location", "")))
+            selected = [x for x in selected if x.get("distance_km") is not None and x["distance_km"] <= radius]
+            selected.sort(key=lambda x: x["distance_km"])
+    st.caption(f"{len(selected)} penawaran ditemukan · Data simulasi ditandai DEMO." + (" · Diurutkan berdasarkan jarak garis lurus dari lokasi buyer." if near_enabled else ""))
     if not selected:
         st.markdown('<div class="ah-empty">Belum ada penawaran pada kategori ini. Supplier dapat menambahkan listing melalui akun demo.</div>', unsafe_allow_html=True)
     else:
