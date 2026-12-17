@@ -117,6 +117,28 @@ div[data-testid="stButton"] button[kind="primary"] { background:linear-gradient(
  .ah-categories { grid-template-columns:repeat(2,1fr); }
  .ah-bottom { display:block; }
 }
+
+.ah-page-banner{background:linear-gradient(110deg,#142941,#28536f);color:#fff;border-radius:16px;padding:25px 30px;margin:8px 0 22px;box-shadow:0 12px 30px rgba(18,42,68,.12)}
+.ah-page-banner .eyebrow{color:#ffb779;font-size:10px;letter-spacing:2px;font-weight:800}
+.ah-page-banner h2{color:#fff;font:800 27px Manrope,sans-serif;margin:6px 0;letter-spacing:-.7px}
+.ah-page-banner p{color:#d9e4ed;font-size:13px;margin:0}
+.ah-auth-grid{display:grid;grid-template-columns:.9fr 1.1fr;gap:22px;align-items:stretch;margin:10px 0 22px}
+.ah-auth-promo{background:linear-gradient(145deg,#142941,#28536f);color:#fff;border-radius:18px;padding:32px;min-height:330px;display:flex;flex-direction:column;justify-content:space-between}
+.ah-auth-promo .eyebrow{color:#ffb779;letter-spacing:2px;font-size:10px;font-weight:800}
+.ah-auth-promo h2{color:white;font:800 29px/1.2 Manrope,sans-serif;letter-spacing:-.8px;margin:16px 0 12px}
+.ah-auth-promo p{color:#d5e0e9;font-size:13px;line-height:1.7}
+.ah-auth-points{color:#f4f7fa;font-size:12px;line-height:2.2}
+.ah-form-panel{background:#fff;border:1px solid #e7edf3;border-radius:18px;padding:25px 28px;box-shadow:0 10px 30px rgba(20,42,66,.055)}
+.ah-form-panel h3{font:800 22px Manrope,sans-serif;color:#192d45;margin:0 0 4px}
+.ah-form-panel p{color:#77869a;font-size:12px;margin:0 0 16px}
+.ah-dashboard-head{background:linear-gradient(110deg,#142941,#28536f);border-radius:17px;padding:25px 28px;color:#fff;margin:8px 0 18px}
+.ah-dashboard-head h2{color:#fff;font:800 26px Manrope,sans-serif;margin:0 0 6px}
+.ah-dashboard-head p{color:#d7e3ed;font-size:13px;margin:0}
+div[data-testid="stMetric"]{background:#fff;border:1px solid #e8edf2;border-radius:13px;padding:16px 18px;box-shadow:0 5px 18px rgba(20,42,66,.045)}
+div[data-testid="stMetricLabel"]{color:#718096;font-size:11px;font-weight:700}
+div[data-testid="stMetricValue"]{color:#1c3049;font-family:Manrope,sans-serif;font-weight:800}
+@media(max-width:760px){.ah-auth-grid{grid-template-columns:1fr}.ah-auth-promo{min-height:220px;padding:24px}.ah-form-panel{padding:20px}.ah-page-banner{padding:22px}}
+
 </style>
 """, unsafe_allow_html=True)
 
@@ -171,55 +193,60 @@ def go(page: str) -> None:
 
 
 def render_auth(page: str) -> None:
-    st.markdown('<div class="ah-section-title">' + ("Masuk ke AlatHub" if page == "login" else "Daftar akun AlatHub") + '</div>', unsafe_allow_html=True)
-    st.info("MODE SIMULASI DEMO — akun dan aktivitas hanya tersimpan sementara di sesi browser ini. Tidak ada transaksi atau pembayaran sungguhan.")
-    if page == "login":
-        st.caption("Akun simulasi: buyer@alathub.demo / BuyerDemo123! · supplier@alathub.demo / SupplierDemo123!")
-        with st.form("demo_login_form"):
-            email = st.text_input("Email", placeholder="nama@perusahaan.co.id")
-            password = st.text_input("Password", type="password")
-            submitted = st.form_submit_button("Masuk", type="primary", use_container_width=True)
-        if submitted:
-            account = seed_demo_accounts().get(email.strip().lower())
-            if account and account["password"] == password:
-                st.session_state["demo_user"] = {k: account[k] for k in ("name", "role", "company")}
-                st.success(f"Berhasil masuk sebagai {account['role'].upper()} demo.")
-                st.session_state["page"] = "dashboard"
-                st.rerun()
-            else:
-                st.error("Email atau password simulasi tidak cocok. Gunakan akun demo atau daftar akun baru.")
-        if st.button("Belum punya akun? Daftar gratis", use_container_width=True):
-            go("register")
-            st.rerun()
-    else:
-        with st.form("demo_register_form"):
-            name = st.text_input("Nama lengkap")
-            company = st.text_input("Nama perusahaan")
-            email = st.text_input("Email perusahaan")
-            role = st.selectbox("Daftar sebagai", ["buyer", "supplier"], format_func=lambda x: "Pembeli" if x == "buyer" else "Supplier")
-            password = st.text_input("Buat password", type="password")
-            confirm = st.text_input("Ulangi password", type="password")
-            submitted = st.form_submit_button("Buat akun demo", type="primary", use_container_width=True)
-        if submitted:
-            key = email.strip().lower()
-            if not name.strip() or not company.strip() or "@" not in key:
-                st.error("Nama, perusahaan, dan email yang valid wajib diisi.")
-            elif len(password) < 8:
-                st.error("Password simulasi minimal 8 karakter.")
-            elif password != confirm:
-                st.error("Konfirmasi password belum sama.")
-            elif key in seed_demo_accounts():
-                st.error("Email sudah digunakan dalam sesi demo ini.")
-            else:
-                seed_demo_accounts()[key] = {"password": password, "name": name.strip(), "role": role, "company": company.strip()}
-                st.session_state["demo_user"] = {"name": name.strip(), "role": role, "company": company.strip()}
-                st.session_state["page"] = "dashboard"
-                st.success("Pendaftaran simulasi berhasil. Selamat datang di AlatHub!")
-                st.rerun()
-        if st.button("Sudah punya akun? Masuk", use_container_width=True):
-            go("login")
-            st.rerun()
-
+    is_login = page == "login"
+    title = "Selamat datang kembali" if is_login else "Mulai bergabung dengan AlatHub"
+    subtitle = "Masuk untuk mengelola kebutuhan pengadaan dan penawaran bisnis Anda." if is_login else "Buat akun pembeli atau supplier dan jelajahi peluang bisnis dalam satu platform."
+    st.markdown(f'''
+    <div class="ah-auth-grid">
+      <section class="ah-auth-promo"><div><div class="eyebrow">ALATHUB · B2B PROCUREMENT</div>
+      <h2>Bangun koneksi bisnis. Sederhanakan pengadaan.</h2>
+      <p>Marketplace untuk alat berat, spare part, rental, komoditas, dan jasa profesional di Indonesia.</p></div>
+      <div class="ah-auth-points">✓ Jelajahi penawaran lintas kategori<br/>✓ Temukan supplier dan mitra proyek<br/>✓ Kelola permintaan penawaran dalam satu tempat</div></section>
+      <section class="ah-form-panel"><h3>{title}</h3><p>{subtitle}</p>
+      <div style="font-size:12px;color:#78869a">Akses workspace bisnis Anda melalui formulir di bawah.</div></section>
+    </div>''', unsafe_allow_html=True)
+    with st.container(border=True):
+        st.info("MODE SIMULASI DEMO — akun dan aktivitas hanya tersimpan sementara di sesi browser ini. Tidak ada transaksi atau pembayaran sungguhan.")
+        if is_login:
+            st.caption("Akun simulasi: buyer@alathub.demo / BuyerDemo123! · supplier@alathub.demo / SupplierDemo123!")
+            with st.form("demo_login_form"):
+                email = st.text_input("Email", placeholder="nama@perusahaan.co.id")
+                password = st.text_input("Password", type="password")
+                submitted = st.form_submit_button("Masuk ke AlatHub", type="primary", use_container_width=True)
+            if submitted:
+                account = seed_demo_accounts().get(email.strip().lower())
+                if account and account["password"] == password:
+                    st.session_state["demo_user"] = {k: account[k] for k in ("name", "role", "company")}
+                    st.success(f"Berhasil masuk sebagai {account['role'].upper()} demo.")
+                    st.session_state["page"] = "dashboard"
+                    st.rerun()
+                else:
+                    st.error("Email atau password simulasi tidak cocok. Gunakan akun demo atau daftar akun baru.")
+            if st.button("Belum punya akun? Daftar gratis", use_container_width=True):
+                go("register"); st.rerun()
+        else:
+            with st.form("demo_register_form"):
+                name = st.text_input("Nama lengkap")
+                company = st.text_input("Nama perusahaan")
+                email = st.text_input("Email perusahaan")
+                role = st.selectbox("Daftar sebagai", ["buyer", "supplier"], format_func=lambda x: "Pembeli" if x == "buyer" else "Supplier")
+                password = st.text_input("Buat password", type="password")
+                confirm = st.text_input("Ulangi password", type="password")
+                submitted = st.form_submit_button("Buat akun demo", type="primary", use_container_width=True)
+            if submitted:
+                key = email.strip().lower()
+                if not name.strip() or not company.strip() or "@" not in key: st.error("Nama, perusahaan, dan email yang valid wajib diisi.")
+                elif len(password) < 8: st.error("Password simulasi minimal 8 karakter.")
+                elif password != confirm: st.error("Konfirmasi password belum sama.")
+                elif key in seed_demo_accounts(): st.error("Email sudah digunakan dalam sesi demo ini.")
+                else:
+                    seed_demo_accounts()[key] = {"password": password, "name": name.strip(), "role": role, "company": company.strip()}
+                    st.session_state["demo_user"] = {"name": name.strip(), "role": role, "company": company.strip()}
+                    st.session_state["page"] = "dashboard"
+                    st.success("Pendaftaran simulasi berhasil. Selamat datang di AlatHub!")
+                    st.rerun()
+            if st.button("Sudah punya akun? Masuk", use_container_width=True):
+                go("login"); st.rerun()
 
 def render_supplier_listing() -> None:
     user = st.session_state.get("demo_user")
@@ -229,7 +256,7 @@ def render_supplier_listing() -> None:
             go("login")
             st.rerun()
         return
-    st.markdown('<div class="ah-section-title">Pasang penawaran</div>', unsafe_allow_html=True)
+    st.markdown('<div class="ah-page-banner"><div class="eyebrow">SUPPLIER WORKSPACE</div><h2>Pasang penawaran bisnis</h2><p>Lengkapi detail produk, komoditas, atau jasa agar calon pembeli memahami penawaran Anda.</p></div>', unsafe_allow_html=True)
     st.info("Listing yang dibuat di sini hanya contoh sesi demo dan tidak dipublikasikan ke marketplace nyata.")
     with st.form("demo_listing_form"):
         market = st.selectbox("Jenis penawaran", ["Alat berat / Spare part", "Komoditas", "Jasa"])
@@ -299,8 +326,8 @@ def render_page(items: list[dict], total: int, verified: int, demo: bool) -> Non
             if st.button("Menuju login"):
                 go("login"); st.rerun()
             return
-        st.markdown(f'<div class="ah-section-title">Dashboard {esc(user["role"].title())}</div>', unsafe_allow_html=True)
-        st.success(f"Anda masuk sebagai {esc(user['name'])} · {esc(user['company'])} (DEMO)")
+        st.markdown(f'<div class="ah-dashboard-head"><div class="ah-nav-caption" style="color:#ffb779">MY ALATHUB</div><h2>Dashboard {esc(user["role"].title())}</h2><p>{esc(user["name"])} · {esc(user["company"])} · Akun simulasi demo</p></div>', unsafe_allow_html=True)
+        st.info("Anda sedang menggunakan workspace simulasi. Aktivitas tidak dikirim ke supplier dan tidak membuat transaksi sungguhan.")
         st.write("Di simulasi ini Anda dapat mencoba alur dasar marketplace tanpa menghubungi supplier atau melakukan pembayaran nyata.")
         d1, d2, d3 = st.columns(3)
         d1.metric("Penawaran demo Anda", len([x for x in st.session_state["demo_listings"] if x.get("supplier") == user["company"]]))
@@ -379,7 +406,7 @@ def render_page(items: list[dict], total: int, verified: int, demo: bool) -> Non
         page_title = "Penawaran terbaru"
         market_items = all_items
 
-    st.markdown(f'<div class="ah-section-head"><div><div class="ah-eyebrow">ALATHUB MARKETPLACE</div><div class="ah-section-title">{esc(page_title)}</div><div class="ah-section-sub">{esc(page_desc)}</div></div></div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="ah-page-banner"><div class="eyebrow">ALATHUB MARKETPLACE</div><h2>{esc(page_title)}</h2><p>{esc(page_desc)}</p></div>', unsafe_allow_html=True)
     if page in ("commodities", "services"):
         f1, f2, f3 = st.columns([2, 1.5, 1.5])
         with f1:
