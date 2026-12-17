@@ -245,7 +245,7 @@ def render_auth(page: str) -> None:
         st.markdown(f'<div class="ah-form-panel"><h3>{title}</h3><p>{subtitle}</p></div>', unsafe_allow_html=True)
         st.info("MODE SIMULASI DEMO — akun dan aktivitas hanya tersimpan sementara di sesi browser ini. Tidak ada transaksi atau pembayaran sungguhan.")
         if is_login:
-            st.caption("Akun simulasi: buyer@alathub.demo / BuyerDemo123! · supplier@alathub.demo / SupplierDemo123!")
+            st.caption("Akun simulasi: buyer@alathub.demo / BuyerDemo123! · supplier@alathub.demo / SupplierDemo123! · admin@alathub.demo / AdminDemo123!")
             with st.form("demo_login_form"):
                 email = st.text_input("Email", placeholder="nama@perusahaan.co.id")
                 password = st.text_input("Password", type="password")
@@ -390,6 +390,24 @@ def render_transactions():
                 status = st.selectbox('Status order',['Menunggu konfirmasi supplier','Dikonfirmasi supplier','Dalam proses','Selesai'],key='status_'+order['id'])
                 if st.button('Simpan status',key='save_'+order['id']): order['status']=status; st.rerun()
 
+def render_featured_listing():
+    user = st.session_state.get('demo_user')
+    if not user or user.get('role') != 'supplier': st.warning('Fitur promosi khusus supplier.'); return
+    st.markdown('<div class="ah-page-banner"><div class="eyebrow">PROMOTION CENTER</div><h2>Featured Listing</h2><p>Tingkatkan visibilitas listing kepada calon buyer.</p></div>', unsafe_allow_html=True)
+    own = [x for x in st.session_state['demo_listings'] if x.get('supplier') == user['company']]
+    if not own: st.info('Buat listing terlebih dahulu melalui menu Pasang Penawaran.'); return
+    labels = {x['title']+' · '+x['location']:x for x in own}
+    selected = st.selectbox('Pilih listing',list(labels))
+    duration = st.selectbox('Durasi promosi',['7 hari','30 hari'])
+    fee = 75000 if duration == '7 hari' else 199000
+    st.metric('Biaya promosi simulasi',rupiah(fee))
+    if st.button('Aktifkan Featured Listing',type='primary'):
+        item = labels[selected]; ref = next_demo_id('FEAT')
+        st.session_state['demo_promotions'].append({'ref':ref,'listing':item['title'],'company':user['company'],'duration':duration,'amount':fee})
+        st.session_state['demo_revenue'].append({'jenis':'Featured listing','perusahaan':user['company'],'nominal':fee,'status':'Simulasi','referensi':ref})
+        st.success('Promosi tercatat pada sesi demo. Tidak ada pembayaran nyata.'); st.rerun()
+    for p in st.session_state['demo_promotions']:
+        if p['company'] == user['company']: st.write('⭐ '+p['listing']+' · '+p['duration']+' · '+rupiah(p['amount']))
 def render_admin_revenue():
     st.markdown('<div class="ah-page-banner"><div class="eyebrow">ADMIN CONTROL</div><h2>Admin Revenue Dashboard</h2><p>Pendapatan membership, promosi, dan komisi transaksi.</p></div>', unsafe_allow_html=True)
     sub = sum(x['nominal'] for x in st.session_state['demo_revenue'])
@@ -451,6 +469,7 @@ def render_page(items: list[dict], total: int, verified: int, demo: bool) -> Non
         d3.metric("Permintaan penawaran", len(st.session_state["demo_rfqs"]))
         if user["role"] == "supplier":
             if st.button("Membership & Billing"): go("membership"); st.rerun()
+            if st.button("Promosikan Listing"): go("featured"); st.rerun()
             if st.button("RFQ & Quotation Masuk", type="primary"): go("transactions"); st.rerun()
         elif user["role"] == "buyer":
             if st.button("RFQ, Quotation & Purchase Order", type="primary"): go("transactions"); st.rerun()
@@ -479,6 +498,7 @@ def render_page(items: list[dict], total: int, verified: int, demo: bool) -> Non
         render_supplier_listing()
         return
     if page == "membership": render_membership(); return
+    if page == "featured": render_featured_listing(); return
     if page == "transactions": render_transactions(); return
     if page == "admin_revenue":
         if user and user.get("role") == "admin": render_admin_revenue()
