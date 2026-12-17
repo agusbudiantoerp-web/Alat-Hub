@@ -1,4 +1,6 @@
 """Smoke test for AlatHub's interactive, database-free Streamlit preview."""
+from pathlib import Path
+
 from streamlit.testing.v1 import AppTest
 
 
@@ -14,7 +16,7 @@ def page_contains(app, phrase: str) -> bool:
 
 
 def main() -> None:
-    app = AppTest.from_file("streamlit_app.py").run(timeout=30)
+    app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "streamlit_app.py")).run(timeout=30)
     assert not app.exception, [element.message for element in app.exception]
     assert page_contains(app, "Temukan alat berat")
     click_label(app, "Rental")
