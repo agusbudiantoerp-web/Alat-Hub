@@ -81,3 +81,59 @@ def test_rental_rate_period_migration_up_and_down_on_sqlite():
         assert not inspector.get_check_constraints("rental_booking")
 
     engine.dispose()
+
+
+def test_midtrans_adjustment_ledger_downgrade_preserves_preexisting_financial_rows():
+    engine = sa.create_engine("sqlite://")
+    metadata = sa.MetaData()
+    sa.Table(
+        "payment_provider_adjustment",
+        metadata,
+        sa.Column("id", sa.Integer(), primary_key=True),
+        sa.Column("payment_id", sa.Integer(), nullable=False),
+        sa.Column("provider_event_key", sa.String(64), nullable=False),
+        sa.Column("provider_status", sa.String(40), nullable=False),
+        sa.Column("amount", sa.Numeric(18, 2)),
+        sa.Column("currency", sa.String(3), nullable=False),
+        sa.Column("status", sa.String(16), nullable=False),
+        sa.Column("provider_reference", sa.String(120), nullable=False),
+        sa.Column("reconciliation_note", sa.String(500), nullable=False),
+        sa.Column("updated_at", sa.DateTime(), nullable=False),
+    )
+    metadata.create_all(engine)
+    migration = _load_migration(
+        "0037_midtrans_provider_adjustment_ledger.py",
+        "migration_0037_adjustment_ledger_sqlite_test",
+    )
+
+    with engine.begin() as connection:
+        connection.execute(
+            sa.text(
+                "INSERT INTO payment_provider_adjustment "
+                "(id, payment_id, provider_event_key, provider_status, amount, currency, "
+                "status, provider_reference, reconciliation_note, updated_at) "
+                "VALUES (1, 17, 'evt-17', 'settlement', 125000, 'IDR', "
+                "'pending', 'midtrans-17', '', CURRENT_TIMESTAMP)"
+            )
+        )
+        _run(migration, connection, "upgrade")
+        assert "ix_payment_provider_adjustment_payment_id" in {
+            item["name"] for item in sa.inspect(connection).get_indexes("payment_provider_adjustment")
+        }
+
+        _run(migration, connection, "downgrade")
+        assert sa.inspect(connection).has_table("payment_provider_adjustment")
+        row = connection.execute(
+            sa.text(
+                "SELECT payment_id, provider_event_key, amount "
+                "FROM payment_provider_adjustment WHERE id = 1"
+            )
+        ).one()
+        assert row.payment_id == 17
+        assert row.provider_event_key == "evt-17"
+        assert row.amount == 125000
+        assert "ix_payment_provider_adjustment_payment_id" in {
+            item["name"] for item in sa.inspect(connection).get_indexes("payment_provider_adjustment")
+        }
+
+    engine.dispose()
