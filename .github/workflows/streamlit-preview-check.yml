@@ -6,6 +6,7 @@ on:
       - streamlit-dev
     paths:
       - "streamlit_app.py"
+      - "scripts/streamlit_preview_smoke.py"
       - "requirements.txt"
       - ".streamlit/**"
       - ".github/workflows/streamlit-preview-check.yml"
