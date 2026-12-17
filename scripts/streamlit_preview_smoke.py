@@ -1,14 +1,33 @@
-"""Smoke test for the database-free AlatHub Streamlit preview."""
+"""Smoke test for AlatHub's interactive, database-free Streamlit preview."""
 from streamlit.testing.v1 import AppTest
+
+
+def click_label(app, label: str):
+    matches = [button for button in app.button if button.label == label]
+    assert matches, f"Navigation button not found: {label}"
+    matches[0].click()
+    return app.run(timeout=30)
+
+
+def page_contains(app, phrase: str) -> bool:
+    return any(phrase in element.value for element in app.markdown)
 
 
 def main() -> None:
     app = AppTest.from_file("streamlit_app.py").run(timeout=30)
     assert not app.exception, [element.message for element in app.exception]
-    assert len(app.selectbox) == 5, f"Expected 5 marketplace filters, got {len(app.selectbox)}"
-    assert len(app.text_input) >= 1, "Marketplace keyword search is missing"
-    assert len(app.metric) == 3, f"Expected 3 summary metrics, got {len(app.metric)}"
-    print("AlatHub Streamlit preview smoke test: PASS")
+    assert page_contains(app, "Temukan alat berat")
+    click_label(app, "Rental")
+    assert page_contains(app, "Rental Alat Berat"), "Rental page did not open"
+    click_label(app, "Komoditas")
+    assert page_contains(app, "Jual Beli Komoditas"), "Commodity page did not open"
+    click_label(app, "Jasa")
+    assert page_contains(app, "Jasa Profesional"), "Professional services page did not open"
+    click_label(app, "Masuk")
+    assert page_contains(app, "Masuk ke AlatHub"), "Login page did not open"
+    click_label(app, "Daftar")
+    assert page_contains(app, "Daftar akun AlatHub"), "Registration page did not open"
+    print("AlatHub interactive demo navigation smoke test: PASS")
 
 
 if __name__ == "__main__":
