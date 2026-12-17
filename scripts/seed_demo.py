@@ -40,6 +40,11 @@ def seed(application=None):
             )
 
         supplier = Company.query.filter_by(name="PT Demo Alat").first()
+        if supplier is not None and supplier.legal_name != "PT Demo Alat (Data Contoh AlatHub)":
+            raise RuntimeError(
+                "Nama PT Demo Alat sudah digunakan perusahaan lain; data demo tidak ditambahkan "
+                "agar tidak mengubah tenant pengguna."
+            )
         if supplier is None:
             supplier = Company(
                 name="PT Demo Alat",
@@ -52,6 +57,11 @@ def seed(application=None):
             db.session.flush()
 
         buyer = Company.query.filter_by(name="PT Kontraktor Demo").first()
+        if buyer is not None and buyer.legal_name != "PT Kontraktor Demo (Data Contoh AlatHub)":
+            raise RuntimeError(
+                "Nama PT Kontraktor Demo sudah digunakan perusahaan lain; data demo tidak "
+                "ditambahkan agar tidak mengubah tenant pengguna."
+            )
         if buyer is None:
             buyer = Company(
                 name="PT Kontraktor Demo",

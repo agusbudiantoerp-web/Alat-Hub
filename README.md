@@ -288,9 +288,9 @@ Owner/Admin mengelola undangan dan status akses anggota melalui **Dashboard → 
 Status keanggotaan perusahaan memiliki flag terpisah dari suspensi administrator AlatHub; anggota yang dinonaktifkan owner/admin langsung ditolak pada request berikutnya dan tidak menerima notifikasi perusahaan. Semua perubahan akses diaudit. Pemeriksaan jabatan internal ditegakkan pada jalur utama pesan RFQ/order, klaim garansi, status order, dokumen, milestone, sengketa, dan fulfillment. Konfirmasi final order selesai serta konfirmasi penyelesaian klaim buyer dibatasi ke Owner/Admin/Procurement; Staff hanya membantu pencatatan operasional dan respons supplier. Akses baca detail transaksi tetap dibatasi pada perusahaan peserta. Audit endpoint menyeluruh, negative tests lintas perusahaan untuk setiap objek, dan verifikasi role matrix pada PostgreSQL tetap menjadi release gate; fitur ini belum menjadi sertifikasi keamanan.
 
 
-## Current CI runner status — 28 November 2026 (latest audit)
+## CI verification status — integration branch, 12 December 2026
 
-Latest verification: workflow [#1375](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46841484365) passed both Python matrix jobs. Earlier runner-allocation failures are historical and no longer describe the current CI state. Continue to monitor subsequent pushes and treat each run's recorded result as authoritative.
+Workflow [#1375](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46841484365) is historical evidence that the earlier `main` baseline passed its Python matrix; it is not evidence that the current V1 integration branch passed. The current integration head is validated separately by PR [#48](https://github.com/agusbudiantoerp-web/Alat-Hub/pull/48). Its latest exact-head Actions run [#2292](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/48920363590) failed all three jobs before step creation (`steps: null`), so migrations, schema checks, compilation, and SQLite/PostgreSQL pytest suites did not execute. Treat integration acceptance as **unverified**, keep PR #48 draft/unmerged, and do not deploy this branch until exact-head CI and required staging acceptance checks execute and pass.
 
 
 ### Alur verifikasi perusahaan
@@ -314,3 +314,22 @@ Pada halaman Pengiriman & Penerimaan, supplier dapat mengunggah bukti surat jala
 ## Account recovery
 
 The login page links to email-based password recovery. Reset links are random, stored as hashes, expire after 30 minutes, and can be used once; new requests invalidate previous links. Password reset revokes older login sessions using an account session version. Recovery email requires SMTP configuration and the transactional outbox worker. This feature remains subject to CI and staging acceptance before production use.
+
+## Transactional email delivery
+
+AlatHub writes transactional messages to the database-backed `email_outbox` table. Delivery is performed by the Flask CLI worker; web requests do not send transactional SMTP mail inline.
+
+Configure these environment variables in the web application **and** the scheduled worker process:
+
+- `SMTP_HOST` and `SMTP_FROM` are required to enable delivery. The background worker treats either missing value as a failed cycle and does not refresh its health heartbeat; this prevents a worker with a disabled email queue from appearing healthy.
+- `SMTP_PORT` defaults to `587` (STARTTLS). Set `SMTP_USE_SSL=true` when using implicit TLS, commonly on port `465`.
+- `SMTP_USERNAME` and `SMTP_PASSWORD` are optional and should be supplied when the SMTP provider requires authentication.
+- Set `PUBLIC_BASE_URL` to the canonical HTTPS AlatHub URL so email links point to the production website.
+
+Run the worker from the application directory using the same environment and database configuration as the web service:
+
+```bash
+flask --app wsgi process-mail-outbox --limit 50
+```
+
+Schedule this command periodically (for example, once per minute) using the hosting provider's cron/scheduled-task facility. The worker processes due `pending`/`retry` messages, marks successful deliveries as `sent`, retries SMTP failures with backoff, and moves messages to `dead` after eight failed attempts. If SMTP is not configured, it leaves queued messages unchanged. Review queue counts and failed messages at **Admin Control Center → Antrean email** (`/admin/email-outbox`); after fixing SMTP settings, an administrator can requeue a `dead` message from that page.

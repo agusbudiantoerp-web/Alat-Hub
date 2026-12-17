@@ -23,8 +23,21 @@ class PaymentGatewayError(RuntimeError):
     """Provider checkout could not be created or validated."""
 
 
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Never forward provider credentials or payment payloads through redirects."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _open_provider_request(request, *, timeout):
+    """Open a fixed-provider request without following HTTP redirects."""
+    opener = urllib.request.build_opener(_NoRedirectHandler())
+    return opener.open(request, timeout=timeout)
+
+
 def _settings(config=None):
-    config = config or os.environ
+    config = os.environ if config is None else config
     server_key = (config.get("MIDTRANS_SERVER_KEY") or "").strip()
     mode = (config.get("MIDTRANS_MODE") or "sandbox").strip().lower()
     if not server_key:
@@ -37,6 +50,10 @@ def _settings(config=None):
 
 def rupiah_integer(amount) -> int:
     """Convert an IDR amount to exact whole rupiah; reject floats/fractions."""
+    # Reject binary floats at the money boundary: precision may already have
+    # been lost before conversion. Callers must pass Decimal or exact text/integer.
+    if isinstance(amount, float):
+        raise ValueError("Nominal pembayaran harus memakai representasi desimal eksak.")
     try:
         value = Decimal(str(amount))
     except (InvalidOperation, ValueError, TypeError) as exc:
@@ -54,7 +71,7 @@ def create_snap_checkout(*, order_id: str, payment_id: int, amount, item_name: s
     server_key, mode, host = _settings(config)
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,50}", str(order_id)):
         raise ValueError("ID order provider tidak valid.")
-    if not isinstance(payment_id, int) or payment_id < 1:
+    if isinstance(payment_id, bool) or not isinstance(payment_id, int) or payment_id < 1:
         raise ValueError("ID pembayaran tidak valid.")
     item_name = str(item_name or "Order AlatHub").strip()[:50]
     customer_email = str(customer_email or "").strip()
@@ -73,7 +90,7 @@ def create_snap_checkout(*, order_id: str, payment_id: int, amount, item_name: s
                  "Accept": "application/json", "Idempotency-Key": f"alathub-payment-{payment_id}"},
         method="POST")
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with _open_provider_request(request, timeout=timeout) as response:
             if response.status not in (200, 201):
                 raise PaymentGatewayError("Provider tidak menerima permintaan checkout.")
             result = json.loads(response.read(128 * 1024).decode("utf-8"))
@@ -103,9 +120,14 @@ def verify_midtrans_notification(notification: dict, *, server_key: str | None =
     """Verify Midtrans SHA512 signature; caller must separately query/reconcile status."""
     if not isinstance(notification, dict):
         return False
-    key = (server_key or (config or os.environ).get("MIDTRANS_SERVER_KEY") or "").strip()
+    key = (server_key or (os.environ if config is None else config).get("MIDTRANS_SERVER_KEY") or "").strip()
     fields = [notification.get(name) for name in ("order_id", "status_code", "gross_amount", "signature_key")]
     if not key or any(not isinstance(value, str) or not value for value in fields):
+        return False
+    # Midtrans SHA-512 signatures are exactly 128 hexadecimal ASCII characters.
+    # Validate before compare_digest: Python raises TypeError when comparing
+    # non-ASCII str values, which would turn a malformed webhook into HTTP 500.
+    if not re.fullmatch(r"[0-9a-fA-F]{128}", fields[3]):
         return False
     expected = hashlib.sha512(
         (fields[0] + fields[1] + fields[2] + key).encode("utf-8")
@@ -125,12 +147,19 @@ def fetch_midtrans_status(provider_order_id: str, *, config=None, timeout: float
         "Authorization": "Basic " + token, "Accept": "application/json",
     }, method="GET")
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with _open_provider_request(request, timeout=timeout) as response:
+            if getattr(response, "status", None) != 200:
+                raise PaymentGatewayError("Provider tidak mengembalikan status transaksi HTTP 200.")
             result = json.loads(response.read(128 * 1024).decode("utf-8"))
     except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
         raise PaymentGatewayError("Rekonsiliasi status transaksi provider gagal.") from exc
     if not isinstance(result, dict) or result.get("order_id") != provider_order_id:
         raise PaymentGatewayError("Provider status tidak cocok dengan ID transaksi.")
+    # HTTP 200 only confirms transport success. Midtrans status_code describes
+    # the Get Status API action and must independently confirm that the lookup
+    # found the transaction before its transaction_status can be trusted.
+    if str(result.get("status_code") or "") != "200":
+        raise PaymentGatewayError("Midtrans tidak mengonfirmasi keberhasilan status inquiry (status_code bukan 200).")
     return result
 
 
@@ -145,13 +174,18 @@ def notification_matches_provider(notification: dict, provider_status: dict) -> 
         canonical_amount = Decimal(str(provider_status.get("gross_amount")))
     except (InvalidOperation, ValueError, TypeError):
         return False
-    if not webhook_amount.is_finite() or not canonical_amount.is_finite() or webhook_amount != canonical_amount:
+    # IDR transactions must be positive whole rupiah. Decimal equality alone
+    # would otherwise allow matching NaN/Infinity edge cases or sub-rupiah
+    # amounts to pass this trust boundary.
+    if (not webhook_amount.is_finite() or not canonical_amount.is_finite()
+            or webhook_amount <= 0 or canonical_amount <= 0
+            or webhook_amount != webhook_amount.to_integral_value()
+            or canonical_amount != canonical_amount.to_integral_value()
+            or webhook_amount != canonical_amount):
         return False
-    # Ensure the signed webhook and canonical lookup describe the same state.
-    webhook_status_code = notification.get("status_code")
-    canonical_status_code = provider_status.get("status_code")
-    if webhook_status_code is not None and str(webhook_status_code) != str(canonical_status_code):
-        return False
+    # Webhook status_code is part of the signed notification payload; the
+    # Get Status API status_code describes the lookup action itself. They are
+    # different API contexts and must not be compared. Match transaction_status.
     webhook_transaction_status = notification.get("transaction_status")
     canonical_transaction_status = provider_status.get("transaction_status")
     if (not isinstance(webhook_transaction_status, str) or not webhook_transaction_status
@@ -162,8 +196,14 @@ def notification_matches_provider(notification: dict, provider_status: dict) -> 
         return False
     webhook_fraud_status = notification.get("fraud_status")
     canonical_fraud_status = provider_status.get("fraud_status")
-    if webhook_fraud_status is not None and str(webhook_fraud_status).lower() != str(canonical_fraud_status or "").lower():
-        return False
+    # If either payload carries a fraud decision, require both sides to carry
+    # the same non-empty decision. Do not silently accept an omitted webhook
+    # field when the canonical provider response contains a fraud state.
+    if webhook_fraud_status is not None or canonical_fraud_status is not None:
+        if (not isinstance(webhook_fraud_status, str) or not webhook_fraud_status
+                or not isinstance(canonical_fraud_status, str) or not canonical_fraud_status
+                or webhook_fraud_status.lower() != canonical_fraud_status.lower()):
+            return False
     return provider_status.get("currency") == "IDR"
 
 

@@ -1,4 +1,19 @@
 services:
+  migrate:
+    build: {context: ., dockerfile: Dockerfile}
+    restart: "no"
+    command: ["flask", "--app", "wsgi", "db", "upgrade"]
+    env_file: [.env]
+    environment:
+      FLASK_ENV: production
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
+      RATELIMIT_STORAGE_URI: redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}@redis:6379/0
+      CLAMAV_HOST: clamav
+      CLAMAV_PORT: "3310"
+      PRIVATE_UPLOAD_DIR: /srv/alathub/instance/private_uploads
+    depends_on:
+      postgres: {condition: service_healthy}
+    networks: [backend]
   web:
     build: {context: ., dockerfile: Dockerfile}
     restart: unless-stopped
@@ -12,6 +27,7 @@ services:
       CLAMAV_PORT: "3310"
       PRIVATE_UPLOAD_DIR: /srv/alathub/instance/private_uploads
     depends_on:
+      migrate: {condition: service_completed_successfully}
       postgres: {condition: service_healthy}
       redis: {condition: service_healthy}
       clamav: {condition: service_started}
@@ -36,10 +52,12 @@ services:
       CLAMAV_HOST: clamav
       CLAMAV_PORT: "3310"
     depends_on:
-      web: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
       postgres: {condition: service_healthy}
       redis: {condition: service_healthy}
-    networks: [backend, edge]
+    # Worker needs private database/Redis plus outbound SMTP and Midtrans API access.
+    # It must not join the public edge network.
+    networks: [backend, egress]
     healthcheck:
       test: ["CMD", "python", "-c", "import os,time,sys; p=os.getenv('WORKER_HEARTBEAT_FILE','/tmp/alathub-worker-heartbeat'); sys.exit(0 if os.path.exists(p) and time.time()-os.path.getmtime(p)<180 else 1)"]
       interval: 60s

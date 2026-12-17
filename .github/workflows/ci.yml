@@ -4,17 +4,30 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, feature/rfq-site-visits, integration/alathub-v1]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: alathub-ci-${{ github.workflow }}-${{ github.ref }}
+  group: alathub-ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
+  runner-preflight:
+    name: GitHub runner preflight
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+      - name: Confirm runner and repository checkout
+        run: |
+          echo "Runner: $RUNNER_OS"
+          echo "Commit: $GITHUB_SHA"
+          python --version
+
   contact-guard-tests:
     name: Python ${{ matrix.python-version }} · migration + tests
     runs-on: ubuntu-22.04

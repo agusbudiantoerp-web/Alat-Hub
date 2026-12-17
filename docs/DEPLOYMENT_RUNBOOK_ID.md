@@ -8,7 +8,7 @@ Dokumen ini mencakup dua opsi deployment: **Hostinger VPS dengan Docker Compose*
 - VPS Ubuntu LTS dengan Docker Engine dan Docker Compose plugin yang didukung.
 - DNS A record domain utama mengarah ke IPv4 VPS; jika AAAA tidak disiapkan, jangan publikasikan record IPv6 yang tidak berfungsi.
 - Firewall hanya membuka SSH yang dibatasi, TCP 80, dan TCP 443 (UDP 443 opsional untuk HTTP/3). Jangan membuka PostgreSQL 5432, Redis 6379, atau ClamAV 3310 ke internet.
-- Compose menempatkan ClamAV pada jaringan backend privat dan jaringan egress khusus agar `freshclam` dapat memperbarui signature. Tidak ada port ClamAV yang dipublikasikan ke host; jangan menambahkan `ports:` untuk service tersebut.
+- Compose menempatkan ClamAV pada jaringan backend privat dan jaringan egress khusus agar `freshclam` dapat memperbarui signature. Tidak ada port ClamAV yang dipublikasikan ke host; jangan menambahkan `ports:` untuk service tersebut. Migrasi database dijalankan oleh service one-shot `migrate` yang menunggu PostgreSQL sehat dan harus selesai sukses sebelum service `web` dimulai. Web entrypoint tidak menjalankan migrasi; pola ini mencegah beberapa replica web menjalankan Alembic secara bersamaan. Jangan menjalankan `flask db upgrade` manual bersamaan dengan deployment Compose.
 - Siapkan bucket S3-compatible privat, credential least-privilege, SMTP, dan kredensial Midtrans sandbox. Jangan menaruh secret di command history atau Git.
 
 ### Persiapan dan deployment pertama
@@ -37,7 +37,7 @@ docker compose --env-file .env -f docker-compose.hostinger.yml ps
 docker compose --env-file .env -f docker-compose.hostinger.yml logs --tail=200 web caddy
 ```
 
-Container web menjalankan `flask --app wsgi db upgrade` sebelum Gunicorn. Untuk database baru, setelah web sehat, buat admin pertama secara interaktif:
+Service one-shot `migrate` menjalankan `flask --app wsgi db upgrade` setelah PostgreSQL sehat; service `web` dan `mail-worker` menunggu migrasi selesai sukses. `deploy/entrypoint.sh` hanya memulai Gunicorn dan tidak menjalankan migrasi. Jangan menjalankan migrasi manual bersamaan dengan startup Compose. Untuk database baru, setelah web sehat, buat admin pertama secara interaktif:
 
 ```bash
 docker compose --env-file .env -f docker-compose.hostinger.yml exec web flask --app wsgi create-admin
@@ -62,7 +62,7 @@ docker compose --env-file .env -f docker-compose.hostinger.yml up -d --build
 docker compose --env-file .env -f docker-compose.hostinger.yml ps
 ```
 
-Jangan melakukan pull/deploy commit yang belum lolos quality gate. Pantau `docker compose ... logs` untuk web, Caddy, dan mail-worker; pastikan healthcheck web sehat dan URL publik menggunakan HTTPS. Worker mail dan reservasi stok berjalan di service `mail-worker`; SMTP yang belum dikonfigurasi berarti email tetap tidak terkirim dan harus dipantau sebagai antrean tertunda.
+Jangan melakukan pull/deploy commit yang belum lolos quality gate. Pantau `docker compose ... logs` untuk web, Caddy, dan mail-worker; pastikan healthcheck web sehat dan URL publik menggunakan HTTPS. Worker mail dan reservasi stok berjalan di service `mail-worker` pada jaringan backend privat. Worker menunggu migrasi selesai serta PostgreSQL dan Redis sehat, tetapi tidak bergantung pada web process dan tidak terhubung ke jaringan edge publik. Worker berada pada backend privat serta jaringan egress terbatas untuk koneksi keluar ke SMTP dan API Midtrans; jangan menambahkan port masuk atau menghubungkannya ke jaringan edge. Kegagalan web tidak menghentikan job background. SMTP yang belum dikonfigurasi berarti email tetap tidak terkirim dan harus dipantau sebagai antrean tertunda.
 
 Backup database harian harus dienkripsi dan dikirim langsung ke mesin/lokasi backup **di luar VPS**. Jangan menganggap file yang hanya berada di folder VPS sebagai backup yang memadai. Contoh berikut dijalankan dari mesin backup/operator (bukan dari VPS); siapkan SSH key terbatas, instal `age`, dan verifikasi recipient public key terlebih dahulu:
 
@@ -108,12 +108,14 @@ Atur backup/versioning dan kebijakan retensi bucket private object storage pada 
 
 ## 1. Lingkungan yang wajib disiapkan
 
+Tabel berikut mencakup dua jalur deployment. Untuk target proyek saat ini (Hostinger VPS), PostgreSQL 16, Redis, dan ClamAV dijalankan sebagai service Compose pada jaringan privat; PostgreSQL menggunakan named volume persisten. Untuk alternatif Render, gunakan PostgreSQL terkelola dan Redis bersama. Jangan mencampur konfigurasi dua jalur tanpa meninjau ulang konektivitas, TLS, backup, dan startup.
+
 | Komponen | Kebutuhan | Kriteria penerimaan |
 |---|---|---|
-| Web service | Render Web Service, HTTPS, Gunicorn | `/health` (database readiness) dan `/health/live` (process liveness) merespons sehat dan aplikasi dapat login |
-| Database | PostgreSQL terkelola | Koneksi TLS, migrasi berhasil, backup aktif |
-| Rate limit | Redis bersama, gunakan TLS bila tersedia | `RATELIMIT_STORAGE_URI` terhubung dan counter konsisten lintas worker |
-| Bukti transaksi | Bucket S3-compatible privat | Tidak ada public access; upload dan download hanya melalui route aplikasi yang mengotorisasi peserta order |
+| Web service | Hostinger: Docker Compose + Caddy; Render: Web Service + HTTPS + Gunicorn | `/health` (database readiness) dan `/health/live` (process liveness) merespons sehat dan aplikasi dapat login |
+| Database | Hostinger: PostgreSQL 16 Compose service + persistent volume; Render: PostgreSQL terkelola | Tidak terekspos ke internet; migrasi berhasil; backup terenkripsi disimpan di luar VPS/akun failure domain dan restore drill berhasil |
+| Rate limit | Hostinger: Redis Compose service pada backend privat; Render: Redis bersama, gunakan TLS bila tersedia | `RATELIMIT_STORAGE_URI` terhubung dan counter konsisten lintas worker |
+| Bukti transaksi | Bucket S3-compatible privat | Tidak ada public access; upload dan download hanya melalui route aplikasi yang mengotorisasi peserta order; versioning/retention dan pemulihan objek diuji |
 | Malware scanning | ClamAV daemon yang dapat dijangkau web service | Berkas bersih diterima; berkas uji EICAR ditolak; gangguan scanner menolak upload |
 | Secrets | Secret manager / environment hosting | Tidak ada secret di Git, image, log, atau dokumen publik |
 
@@ -125,7 +127,7 @@ Isi melalui dashboard hosting atau secret manager, bukan melalui commit Git:
 
 - `FLASK_ENV=production`
 - Aplikasi production mempercayai tepat satu reverse proxy untuk `X-Forwarded-For` dan `X-Forwarded-Proto`. Pastikan hosting menimpa/membersihkan header forwarded dari klien dan meneruskan skema HTTPS; jangan menambah jumlah proxy tepercaya tanpa memetakan rantai proxy aktual.
-- `SECRET_KEY`: nilai acak kuat, unik untuk production, dan disimpan sebagai secret.
+- `SECRET_KEY`: nilai acak kuat, unik untuk aplikasi production, dan disimpan sebagai secret. Pada Render, masukkan nilai yang **sama persis** pada service web dan background worker (jangan generate dua nilai terpisah); keduanya menjalankan aplikasi Flask yang sama dan harus berbagi kunci aplikasi.
 - `DATABASE_URL`: connection string PostgreSQL dari provider; gunakan koneksi privat/TLS sesuai fasilitas provider.
 - `RATELIMIT_STORAGE_URI`: URL Redis yang dapat dijangkau service (contoh skema TLS: `rediss://...`).
 - `OBJECT_STORAGE_BUCKET`, `OBJECT_STORAGE_ACCESS_KEY`, `OBJECT_STORAGE_SECRET_KEY`: bucket dan credential khusus aplikasi dengan hak minimum.
@@ -135,9 +137,9 @@ Isi melalui dashboard hosting atau secret manager, bukan melalui commit Git:
 - `PUBLIC_BASE_URL`: origin HTTPS resmi tanpa path, misalnya `https://marketplace.domain-anda.id`; wajib untuk production dan dipakai sebagai origin tautan email.
 - `MIDTRANS_SERVER_KEY` dan `MIDTRANS_MODE`: opsional sampai merchant disetujui. Mulai dari `sandbox`; daftarkan `https://domain-anda.id/payments/midtrans/notification` pada dashboard Midtrans dan uji notifikasi settlement, gagal, duplikat, nominal salah, dan signature salah. Jangan mengaktifkan production sebelum uji sandbox dan rekonsiliasi selesai.
 - `CLAMAV_PORT=3310` dan `CLAMAV_TIMEOUT=8` kecuali infrastruktur memerlukan nilai lain.
-- Pengiriman undangan dan email transaksi melalui SMTP bersifat opsional: set `SMTP_HOST`, `SMTP_FROM`, dan `SMTP_PORT` (default `587`, STARTTLS). Set `PUBLIC_BASE_URL` ke origin HTTPS resmi AlatHub; production menolak startup bila nilai ini tidak valid.
+- Pengiriman email undangan/transaksi memerlukan SMTP aktif untuk go-live V1. Isi `SMTP_HOST`, `SMTP_FROM`, dan `SMTP_PORT` (default `587`, STARTTLS); preflight Hostinger menolak konfigurasi kosong. Aplikasi tetap dapat berjalan di development tanpa SMTP, tetapi antrean email tidak akan terkirim. Set `PUBLIC_BASE_URL` ke origin HTTPS resmi AlatHub; production menolak startup bila nilai ini tidak valid.
 - Jika provider memakai implicit TLS, set `SMTP_USE_SSL=true` dan port yang diberikan provider (umumnya `465`). Jika autentikasi diperlukan, set `SMTP_USERNAME` dan `SMTP_PASSWORD` sebagai secrets.
-- Tanpa `SMTP_HOST` atau `SMTP_FROM`, undangan tetap dibuat dan aplikasi menampilkan tautan privat untuk dibagikan manual; email transaksi tetap berada di antrean. Worker `mail-worker` menjalankan `scripts/mail_worker.sh` dan memproses `expire-part-stock-reservations --limit 100` lalu `process-mail-outbox --limit 50` setiap 60 detik. Worker hanya memperbarui heartbeat setelah satu siklus job berhasil; Docker healthcheck menandai container `unhealthy` bila heartbeat tidak diperbarui selama tiga menit. Kegagalan job dicatat ke log dan heartbeat sengaja dibiarkan kedaluwarsa agar masalah terlihat, sementara loop tetap mencoba kembali pada siklus berikutnya. Pantau `docker compose ... ps mail-worker`, status health container, dan log worker; status container `running` saja bukan bukti job sehat. Reservasi stok spare part berakhir setelah 24 jam bila belum ada pengajuan pembayaran; pembayaran berstatus submitted/verified melindungi order dari auto-cancel. SMTP failure dicoba ulang dengan backoff hingga delapan kali; pesan yang gagal permanen masuk status `dead` untuk pemeriksaan admin/operasional.
+- Jika SMTP tidak dikonfigurasi di lingkungan non-production, undangan tetap dibuat dan aplikasi menampilkan tautan privat untuk dibagikan manual; email transaksi tetap berada di antrean. Jangan menganggap kondisi ini memenuhi acceptance production. Worker `mail-worker` menjalankan `scripts/mail_worker.sh` dan memproses `expire-part-stock-reservations --limit 100` lalu `process-mail-outbox --limit 50` setiap 60 detik. Worker hanya memperbarui heartbeat setelah satu siklus job berhasil; Docker healthcheck menandai container `unhealthy` bila heartbeat tidak diperbarui selama tiga menit. Kegagalan job dicatat ke log dan heartbeat sengaja dibiarkan kedaluwarsa agar masalah terlihat, sementara loop tetap mencoba kembali pada siklus berikutnya. Pantau `docker compose ... ps mail-worker`, status health container, dan log worker; status container `running` saja bukan bukti job sehat. Reservasi stok spare part berakhir setelah 24 jam bila belum ada pengajuan pembayaran; pembayaran berstatus submitted/verified melindungi order dari auto-cancel. SMTP failure dicoba ulang dengan backoff hingga delapan kali; pesan yang gagal permanen masuk status `dead` untuk pemeriksaan admin/operasional.
 
 Jangan menempelkan nilai credential ke issue, chat, screenshot, atau file konfigurasi yang masuk Git. Rotasi secret jika pernah terekspos.
 
@@ -154,7 +156,9 @@ Jangan menempelkan nilai credential ke issue, chat, screenshot, atau file konfig
 9. Jalankan smoke test read/write terbatas, periksa health, error log, antrean pembayaran/sengketa, dan kemampuan unduh dokumen.
 10. Catat waktu, commit SHA, migration revision, hasil pemeriksaan, dan keputusan go/no-go.
 
-Start command blueprint saat ini menjalankan migrasi sebelum Gunicorn. Untuk database yang sudah berisi data, lakukan backup dan schema review sebelum migrasi; jangan menguji migrasi pertama kali di production.
+Blueprint Render memisahkan migrasi ke `preDeployCommand` (dijalankan setelah build dan sebelum start/rollout) dan `startCommand` hanya menjalankan Gunicorn pada `0.0.0.0:$PORT`. Field `preDeployCommand` memerlukan paid web service; blueprint saat ini memakai plan `starter`. Blueprint juga menyediakan background worker `alathub-background-worker` yang menjalankan `scripts/mail_worker.sh` secara terpisah dari web. Worker ini diperlukan untuk memproses transactional email outbox, melepas reservasi stok yang kedaluwarsa, dan merekonsiliasi transaksi Midtrans yang webhook-nya terlambat/hilang. Pastikan environment worker dan web sama-sama diisi dengan `PUBLIC_BASE_URL`, SMTP, Redis, object storage, dan ClamAV; isi `MIDTRANS_SERVER_KEY` dan `MIDTRANS_MODE` pada keduanya hanya setelah kredensial merchant tersedia. **Render blueprint tidak membuat service ClamAV**: `CLAMAV_HOST` dan `CLAMAV_PORT` harus menunjuk ke daemon ClamAV eksternal yang benar-benar reachable dari web dan worker (jangan gunakan `localhost` kecuali daemon berjalan dalam container/process yang sama). Uji konektivitas TCP dan protokol INSTREAM pada staging sebelum deploy; tanpa endpoint scanner yang aktif, startup production akan ditolak atau upload akan gagal tertutup. Gunakan Redis bersama yang sama agar rate limit konsisten. Jangan menjalankan worker kedua melalui cron sekaligus, karena itu menggandakan scheduler. Untuk database yang sudah berisi data, lakukan backup dan schema review sebelum migrasi; jangan menguji migrasi pertama kali di production.
+
+**Batas rollback migrasi:** rollback image aplikasi tidak otomatis membatalkan perubahan skema database. Jangan menjalankan `flask db downgrade` secara spontan sebagai prosedur rollback. Sebelum migrasi, simpan backup off-VPS dan catat revision Alembic. Setelah migrasi, rollback aplikasi hanya boleh dilakukan bila versi aplikasi sebelumnya kompatibel dengan skema baru (uji pada staging). Jika tidak kompatibel atau data/skema perlu dipulihkan, hentikan write aplikasi dan lakukan restore terkontrol ke database terpisah terlebih dahulu; validasi data, revision, dan objek privat sebelum mengalihkan koneksi. Jangan menimpa database aktif tanpa persetujuan operator dan rencana pemulihan yang sudah diuji.
 
 ## Health checks untuk hosting dan reverse proxy
 
@@ -231,7 +235,7 @@ Gunakan dua perusahaan berbeda (buyer dan supplier), satu admin, dan data sintet
 - Verifikasi transfer bank manual dan pencatatan refund/komisi tetap memerlukan tindakan admin. Catatan refund bukan instruksi transfer uang; dana dikembalikan melalui bank/provider di luar AlatHub.
 - AlatHub bukan escrow, tidak menyimpan dana pelanggan, dan belum menyediakan automatic supplier payout.
 - Filter kontak berbasis teks bersifat heuristik. OCR, QR extraction, dan moderasi kontak di dalam gambar/dokumen belum tersedia.
-- Email undangan dan email transaksi telah mendukung SMTP opsional. Outbox email transaksional disimpan di database, diproses oleh worker terpisah, memakai idempotency key dan retry backoff; provider SMTP tetap harus dikonfigurasi dan diuji pada staging. SMS dan push belum tersedia; notifikasi dalam aplikasi berbasis database.
+- Email undangan dan email transaksi dikirim melalui SMTP; konfigurasi SMTP wajib untuk go-live V1 dan harus diuji pada staging. Outbox email transaksional disimpan di database, diproses oleh worker terpisah, memakai idempotency key dan retry backoff. SMS dan push belum tersedia; notifikasi dalam aplikasi berbasis database.
 - CI, PostgreSQL integration test, E2E, backup/restore, dan deployment harus dibuktikan pada environment nyata; keberadaan file workflow atau blueprint bukan bukti kelulusan.
 - Dokumen legal, privasi, retensi, syarat buyer/supplier, mekanisme komisi, dukungan, dan eskalasi sengketa harus disetujui sebelum menerima transaksi publik.
 

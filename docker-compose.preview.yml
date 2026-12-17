@@ -1,0 +1,112 @@
+# Isolated preview stack for integration/alathub-v1.
+# Always use: docker compose -p alathub-preview --env-file .env.preview -f docker-compose.preview.yml
+services:
+  migrate:
+    build: {context: ., dockerfile: Dockerfile}
+    restart: "no"
+    command: ["flask", "--app", "wsgi", "db", "upgrade"]
+    env_file: [.env.preview]
+    environment:
+      FLASK_ENV: production
+      DATABASE_URL: ${DATABASE_URL:?Set preview DATABASE_URL}
+      RATELIMIT_STORAGE_URI: redis://:${REDIS_PASSWORD:?Set preview REDIS_PASSWORD}@redis:6379/0
+      CLAMAV_HOST: clamav
+      CLAMAV_PORT: "3310"
+      PRIVATE_UPLOAD_DIR: /srv/alathub/instance/private_uploads
+    depends_on:
+      postgres: {condition: service_healthy}
+    networks: [preview_backend]
+  web:
+    build: {context: ., dockerfile: Dockerfile}
+    restart: unless-stopped
+    command: ["sh", "/srv/alathub/deploy/entrypoint.sh"]
+    env_file: [.env.preview]
+    environment:
+      FLASK_ENV: production
+      DATABASE_URL: ${DATABASE_URL:?Set preview DATABASE_URL}
+      RATELIMIT_STORAGE_URI: redis://:${REDIS_PASSWORD:?Set preview REDIS_PASSWORD}@redis:6379/0
+      CLAMAV_HOST: clamav
+      CLAMAV_PORT: "3310"
+      PRIVATE_UPLOAD_DIR: /srv/alathub/instance/private_uploads
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      clamav: {condition: service_started}
+    volumes: [preview_private_uploads:/srv/alathub/instance/private_uploads]
+    # Bind only to loopback. An existing reverse proxy or a separate VPS
+    # must publish HTTPS; this service never claims public 80/443 ports.
+    ports: ["127.0.0.1:${PREVIEW_HTTP_PORT:-18080}:8000"]
+    networks: [preview_backend, preview_egress]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=5)"]
+      interval: 30s
+      timeout: 8s
+      retries: 3
+      start_period: 45s
+  # Optional. Start explicitly with --profile background after configuring
+  # dedicated preview SMTP and Midtrans sandbox credentials.
+  mail-worker:
+    profiles: ["background"]
+    build: {context: ., dockerfile: Dockerfile}
+    restart: unless-stopped
+    command: ["sh", "/srv/alathub/scripts/mail_worker.sh"]
+    env_file: [.env.preview]
+    environment:
+      FLASK_ENV: production
+      DATABASE_URL: ${DATABASE_URL:?Set preview DATABASE_URL}
+      RATELIMIT_STORAGE_URI: redis://:${REDIS_PASSWORD:?Set preview REDIS_PASSWORD}@redis:6379/0
+      CLAMAV_HOST: clamav
+      CLAMAV_PORT: "3310"
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    networks: [preview_backend, preview_egress]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,time,sys; p=os.getenv('WORKER_HEARTBEAT_FILE','/tmp/alathub-worker-heartbeat'); sys.exit(0 if os.path.exists(p) and time.time()-os.path.getmtime(p)<180 else 1)"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 90s
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?Set preview POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER:?Set preview POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set preview POSTGRES_PASSWORD}
+    volumes: [preview_postgres_data:/var/lib/postgresql/data]
+    networks: [preview_backend]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set preview REDIS_PASSWORD}
+    volumes: [preview_redis_data:/data]
+    networks: [preview_backend]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+  clamav:
+    image: clamav/clamav:stable
+    restart: unless-stopped
+    networks: [preview_backend, preview_egress]
+networks:
+  preview_backend: {internal: true}
+  preview_egress: {}
+volumes:
+  preview_postgres_data:
+    name: alathub_preview_postgres_data
+  preview_redis_data:
+    name: alathub_preview_redis_data
+  preview_private_uploads:
+    name: alathub_preview_private_uploads

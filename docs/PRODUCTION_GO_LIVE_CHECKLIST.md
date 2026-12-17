@@ -36,7 +36,9 @@ Gunakan checklist ini bersama pemilik deployment dan operator. Jangan menandai i
 - [ ] Privacy policy, terms buyer/supplier, payment/refund terms, data retention, dan contact/support channel disetujui.
 - [ ] Admin bootstrap dilakukan dengan password kuat; tidak ada demo/admin default.
 - [ ] Uji smoke pada staging: register, verify company, publish listing, RFQ, quote, accept, order, upload/download, payment review, dispute, refund.
-- [ ] Periksa bahwa kontak tidak tampil di halaman publik, notifikasi, CSV, atau metadata dokumen.
+- [ ] Periksa bahwa kontak tidak tampil di halaman publik, notifikasi, CSV, metadata dokumen, maupun nama file upload (foto listing, bukti rental, bukti pengiriman, dan dokumen order).
+- [ ] Uji contact guard dengan email/telepon/URL yang di-obfuscate, percent/HTML encoded, IDN, Unicode full-stop, zero-width characters, dan variasi penulisan bahasa Indonesia.
+- [ ] Moderasi manual foto listing dan bukti visual untuk kartu nama, nomor telepon, alamat email, QR code, atau tautan eksternal; text guard tidak melakukan OCR/QR decoding.
 
 ## D. Release decision
 - [ ] Semua blocker keamanan dan data selesai.
@@ -114,3 +116,23 @@ Rental date-range booking, supplier confirmation/capacity locking, tarif harian/
 - [ ] Confirm reset tokens are stored only as hashes, expire after 30 minutes, are single-use, and a newer request invalidates earlier tokens.
 - [ ] Confirm password reset enforces 12–256 characters, writes an audit event, and invalidates other browser sessions.
 - [ ] Confirm reset pages return no-store and no-referrer headers.
+
+
+## Status reconciliation — 3 December 2026
+
+The historical CI runner-allocation notes earlier in this document (runs 46117364899, 46117569761, 46117565715, 46117554459, and 46119341443) describe the runner outage at the time they were written. They are retained as historical incident records and are **not the current CI status**. The current repository and feature-branch checks have since completed successfully:
+
+- Mainline baseline: the repository audit records successful main CI [run 46864433010](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46864433010) on Python 3.11 and 3.12, with application CI covering SQLite/PostgreSQL integration and fresh migration/schema checks.
+- PR #6 site visits, head `bcdaf52228b9adafc1a4148a2c52ed344f930257`: [run 46991853030](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46991853030) passed on Python 3.11 and 3.12.
+- PR #9 order reviews, head `97ce8108b77e212b524862c9ec3bacb147f78b55`: [run 46995727508](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/46995727508) passed on Python 3.11 and 3.12. It remains draft and stacked on PR #6 because migration 0033 depends on migration 0032.
+- PR #10 documentation-only update, head `4a1bcbc789b58b79854f87771bbfb9fc6924307b`: [run 47004614067](https://github.com/agusbudiantoerp-web/Alat-Hub/actions/runs/47004614067) passed on Python 3.11 and 3.12.
+
+These results supersede only the old runner-allocation status; they do **not** satisfy staging, concurrency, restore, security, legal, or operational acceptance. PR #6/#9/#10 are not evidence of an integrated release or deployment. Keep all applicable release checklist items unchecked until verified against the exact integrated release SHA in staging, with operator, timestamp, and evidence recorded. Public production remains **NO-GO**.
+
+### Midtrans reversal handling — 13 December 2026
+
+- Canonical Midtrans `deny` after a previously verified payment, and `cancel` after capture, are treated as provider reversals: the payment is no longer counted as verified funds, its historical `paid_at` is retained, and an urgent admin audit/notification/email is created. The order is not silently reopened or cancelled; an operator must review funds and fulfillment immediately.
+- Repeated provider snapshots remain idempotent, but a previously seen status is re-applied when the canonical transaction moves through an intervening state and later returns to that status (for example, settlement → deny → settlement → deny).
+- Regression coverage is added to `tests/test_app_workflows.py` for settlement, stale expire, reversal to deny, repeated status cycles, retained audit timestamp, admin escalation, and recovery when the reversal webhook is missed.
+- Admin can manually reconcile a previously verified Midtrans payment. The scheduled worker rechecks verified receipts for 30 days after `paid_at`; the provider inquiry cursor prevents rechecking the same row more frequently than the stale threshold. Migration `0036_midtrans_verified_reversal_monitoring` widens the partial reconciliation index.
+- This source/test/migration change is committed on `integration/alathub-v1`; it remains unverified until the exact-head CI migration and SQLite/PostgreSQL suites execute and pass. Sandbox acceptance must explicitly exercise a missed reversal webhook followed by worker/admin status inquiry before live activation.

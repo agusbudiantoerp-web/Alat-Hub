@@ -1,13 +1,16 @@
 from sqlalchemy.exc import IntegrityError
+import hashlib
 from datetime import date, datetime, timedelta, timezone
-from io import BytesIO
+from io import BytesIO, StringIO
+import csv
 from decimal import Decimal
 import os
 
 import pytest
+from PIL import Image
 import app as app_module
 
-from app import AuditLog, CommissionLedger, Company, CompanyInvitation, CompanyServiceArea, DeliveryEvidence, Dispute, DisputeMessage, GoodsReceipt, Listing, ListingPhoto, Notification, Order, OrderDelivery, OrderDeliveryEvent, OrderDocument, OrderInvoice, OrderInventoryReservation, OrderItem, OrderMessage, OrderUpdate, EmailOutbox, PasswordResetToken, InventoryAdjustment, PaymentGatewayEvent, PaymentRecord, PaymentRefund, PlatformSetting, Quote, QuoteItem, RentalBooking, RentalEvidence, RFQ, RFQItem, RFQInvitation, User, WarrantyClaim, WarrantyClaimEvent, create_app, db
+from app import AuditLog, CommissionLedger, Company, CompanyInvitation, CompanyServiceArea, DeliveryEvidence, Dispute, DisputeMessage, GoodsReceipt, Listing, ListingPhoto, Notification, Order, OrderDelivery, OrderDeliveryEvent, OrderDocument, OrderInvoice, OrderInventoryReservation, OrderItem, OrderMessage, OrderUpdate, EmailOutbox, PasswordResetToken, InventoryAdjustment, PaymentGatewayEvent, PaymentProviderAdjustment, PaymentRecord, PaymentRefund, PlatformSetting, Quote, QuoteItem, RentalBooking, RentalEvidence, RFQ, RFQItem, RFQInvitation, User, WarrantyClaim, WarrantyClaimEvent, create_app, db
 
 
 @pytest.fixture()
@@ -131,7 +134,7 @@ def test_production_startup_rejects_sqlite_database(monkeypatch):
     monkeypatch.setenv("FLASK_ENV", "production")
     monkeypatch.setenv("SECRET_KEY", "production-test-secret")
     monkeypatch.setenv("DATABASE_URL", "sqlite:///unsafe.db")
-    with pytest.raises(RuntimeError, match="PostgreSQL terkelola"):
+    with pytest.raises(RuntimeError, match="Production wajib memakai PostgreSQL"):
         create_app()
 
 
@@ -147,6 +150,39 @@ def test_production_startup_rejects_insecure_object_storage_endpoint(monkeypatch
     monkeypatch.setenv("CLAMAV_HOST", "clamav")
     with pytest.raises(RuntimeError, match="HTTPS"):
         create_app()
+
+def test_registration_handles_concurrent_duplicate_email_without_partial_company(client, app, monkeypatch):
+    # Simulate the race: the initial advisory lookup sees no account, but a
+    # competing registration commits the same email before our INSERT commits.
+    lookup_results = iter([False, True])
+    monkeypatch.setattr(app_module, "registration_email_exists", lambda email: next(lookup_results))
+
+    def raise_unique_conflict():
+        raise IntegrityError(
+            "INSERT INTO user (email) VALUES (?)",
+            {"email": "racing-registration@company.test"},
+            Exception("unique constraint violation"),
+        )
+
+    with app.app_context():
+        monkeypatch.setattr(db.session, "flush", raise_unique_conflict)
+
+    response = client.post("/register", data={
+        "company_name": "PT Registration Race",
+        "email": "racing-registration@company.test",
+        "password": "correct-horse-battery-staple",
+        "role": "buyer",
+        "province": "Kalimantan Timur",
+        "city": "Balikpapan",
+    }, follow_redirects=True)
+
+    assert response.status_code == 200
+    assert b"Email sudah terdaftar" in response.data
+    with app.app_context():
+        assert User.query.filter_by(email="racing-registration@company.test").count() == 0
+        assert Company.query.filter_by(name="PT Registration Race").count() == 0
+        assert AuditLog.query.filter_by(event="ACCOUNT_REGISTERED").count() == 0
+
 
 def test_registration_and_role_scoped_dashboard(client):
     response = register(client, "buyer", "buyer@company.test", "PT Buyer")
@@ -222,8 +258,102 @@ def test_marketplace_filters_by_keyword_category_and_province(client, app):
     response = client.get("/marketplace?q=hydraulic&category=Spare%20Part&province=DKI%20Jakarta")
     assert response.status_code == 200
     assert b"Hydraulic Filter Excavator" in response.data
-    assert b"Harga indikatif: Rp 1500000.00 / per pcs" in response.data
-    assert b"Stok/unit: 12" in response.data
+    assert b"Rp 1.500.000" in response.data
+    assert b"/ per pcs" in response.data
+    assert b"12 unit" in response.data
+
+def test_marketplace_filters_by_unit_year_and_business_type(client, app):
+    with app.app_context():
+        jakarta = Company(name="PT Unit Filter Jakarta", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        balikpapan = Company(name="PT Unit Filter Balikpapan", province="Kalimantan Timur",
+            city="Balikpapan", verification_status="verified")
+        db.session.add_all([jakarta, balikpapan])
+        db.session.flush()
+        db.session.add_all([
+            Listing(company_id=jakarta.id, listing_type="equipment", business_type="sale",
+                title="Excavator Sale 2021", category="Excavator", brand="Komatsu",
+                unit_year=2021, description="Unit jual beli", province="DKI Jakarta",
+                city="Jakarta", status="published"),
+            Listing(company_id=jakarta.id, listing_type="rental", business_type="rental",
+                title="Excavator Rental 2020", category="Excavator", brand="Komatsu",
+                unit_year=2020, description="Unit rental", province="DKI Jakarta",
+                city="Jakarta", status="published"),
+            Listing(company_id=balikpapan.id, listing_type="equipment", business_type="sale",
+                title="Dozer Sale 2018", category="Bulldozer", brand="Caterpillar",
+                unit_year=2018, description="Unit jual beli", province="Kalimantan Timur",
+                city="Balikpapan", status="published"),
+        ])
+        db.session.commit()
+
+    response = client.get("/marketplace", query_string={
+        "category": "Excavator",
+        "brand": "Komatsu",
+        "province": "DKI Jakarta",
+        "city": "Jakarta",
+        "unit_year": "2020",
+        "business_type": "rental",
+    })
+    assert response.status_code == 200
+    assert b"Excavator Rental 2020" in response.data
+    assert b"Excavator Sale 2021" not in response.data
+    assert b"Dozer Sale 2018" not in response.data
+    assert b"RENTAL / SEWA" in response.data
+    assert b"Tahun 2020" in response.data
+
+
+def test_rental_business_type_works_for_equipment_category(client, app):
+    with app.app_context():
+        supplier = Company(name="PT Rental Equipment", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        db.session.add(supplier)
+        db.session.flush()
+        db.session.add(Listing(company_id=supplier.id, listing_type="equipment",
+            business_type="rental", title="Excavator Rental Equipment Category",
+            category="Excavator", description="Unit excavator untuk disewa",
+            province="DKI Jakarta", city="Jakarta", brand="Komatsu",
+            unit_year=2022, stock_qty=2, status="published"))
+        db.session.commit()
+
+    marketplace = client.get("/marketplace?business_type=rental")
+    assert marketplace.status_code == 200
+    assert b"Excavator Rental Equipment Category" in marketplace.data
+    assert b"Ajukan rental" in marketplace.data
+
+    availability = client.get("/marketplace/rental-availability")
+    assert availability.status_code == 200
+    assert b"Excavator Rental Equipment Category" in availability.data
+
+
+def test_marketplace_paginates_all_matching_listings_and_preserves_filters(client, app):
+    with app.app_context():
+        company = Company(name="PT Marketplace Pagination", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        db.session.add(company)
+        db.session.flush()
+        rows = [Listing(company_id=company.id, listing_type="part",
+            title=f"Pagination Hydraulic Filter {index:02d}", category="Spare Part",
+            description="Hydraulic filter untuk alat berat", province="DKI Jakarta",
+            city="Jakarta", brand="Komatsu", status="published")
+            for index in range(30)]
+        db.session.add_all(rows)
+        db.session.commit()
+
+    first = client.get("/marketplace?q=Hydraulic&category=Spare%20Part&province=DKI%20Jakarta")
+    assert first.status_code == 200
+    assert b"Pagination Hydraulic Filter 29" in first.data
+    assert b"Pagination Hydraulic Filter 00" not in first.data
+    assert b"Menampilkan 24 dari 30" in first.data
+    assert b"page=2" in first.data
+    second = client.get("/marketplace?q=Hydraulic&category=Spare%20Part&province=DKI%20Jakarta&page=2")
+    assert second.status_code == 200
+    assert b"Pagination Hydraulic Filter 00" in second.data
+    assert b"Menampilkan 6 dari 30" in second.data
+    assert b"page=1" in second.data
+    last = client.get("/marketplace?q=Hydraulic&category=Spare%20Part&province=DKI%20Jakarta&page=999")
+    assert last.status_code == 200
+    assert b"Pagination Hydraulic Filter 00" in last.data
+
 
 def test_supplier_can_pause_and_resubmit_own_listing_only(client, app):
     register(client, "supplier", "listing-status@company.test", "PT Listing Status")
@@ -261,6 +391,7 @@ def test_supplier_listing_accepts_indicative_price_and_stock(client, app):
         assert float(listing.price_amount) == 2500000
         assert listing.price_unit == "per hari"
         assert listing.stock_qty == 3
+        assert listing.business_type == "rental"
         assert listing.status == "pending_review"
 
 
@@ -360,6 +491,15 @@ def test_buyer_can_invite_only_eligible_supplier_to_rfq_inside_platform(client, 
             recipient_user_id=supplier_user_id, title="Undangan RFQ khusus"
         ).one()
         assert notification.target_url == f"/supplier/rfq/{rfq_id}"
+        email = EmailOutbox.query.filter_by(
+            idempotency_key=hashlib.sha256(
+                f"rfq-invitation:{rfq_id}:{supplier_company_id}:{supplier_user_id}".encode("utf-8")
+            ).hexdigest()
+        ).one()
+        assert email.recipient_email == "invite-supplier@company.test"
+        assert email.status == "pending"
+        assert f"/supplier/rfq/{rfq_id}" in email.body
+        assert "Sewa Excavator 20 Ton" in email.subject
 
     supplier_login = client.post("/logout")
     assert supplier_login.status_code == 302
@@ -422,6 +562,12 @@ def test_supplier_can_decline_invitation_and_buyer_is_notified(client, app):
             title="Respons undangan RFQ",
         ).one()
         assert notice.target_url == f"/buyer/rfq/{rfq_id}"
+        email = EmailOutbox.query.filter_by(
+            recipient_email="decline-buyer@company.test"
+        ).one()
+        assert email.status == "pending"
+        assert f"/buyer/rfq/{rfq_id}" in email.body
+        assert "Sewa Excavator" in email.subject
     blocked = client.get(f"/supplier/rfq/{rfq_id}")
     assert blocked.status_code == 404
 
@@ -468,6 +614,12 @@ def test_buyer_can_withdraw_unanswered_rfq_invitation(client, app):
             rfq_id=rfq_id, supplier_company_id=supplier_company_id
         ).one()
         assert invitation.status == "withdrawn"
+        email = EmailOutbox.query.filter_by(
+            recipient_email="withdraw-supplier@company.test"
+        ).one()
+        assert email.status == "pending"
+        assert "Undangan RFQ dibatalkan" in email.subject
+        assert "/dashboard" in email.body
         assert invitation.status_changed_at is not None
         assert AuditLog.query.filter_by(event="RFQ_INVITATION_WITHDRAWN", object_id=rfq_id).count() == 1
         assert Notification.query.filter_by(
@@ -506,6 +658,16 @@ def test_new_rfq_notifies_only_verified_matching_suppliers(client, app):
             title="RFQ baru yang sesuai").count() == 1
         assert Notification.query.filter_by(recipient_user_id=unmatched.id,
             title="RFQ baru yang sesuai").count() == 0
+        matched_email = EmailOutbox.query.filter_by(
+            recipient_email="rfq-notify-supplier@company.test"
+        ).one()
+        assert matched_email.status == "pending"
+        assert matched_email.subject == "RFQ baru sesuai layanan Anda · AlatHub"
+        assert "Sewa Excavator 20 ton" in matched_email.body
+        assert "/dashboard" in matched_email.body
+        assert EmailOutbox.query.filter_by(
+            recipient_email="rfq-notify-unmatched@company.test"
+        ).count() == 0
         assert AuditLog.query.filter_by(event="RFQ_CREATED").count() == 1
 
 
@@ -581,6 +743,18 @@ def test_buyer_can_close_only_own_open_rfq_and_stop_supplier_quotes(client, app)
             recipient_user_id=invited_user.id, title="Undangan RFQ kedaluwarsa"
         ).one()
         assert "otomatis kedaluwarsa" in expired_notice.body
+        quote_email = EmailOutbox.query.filter_by(
+            recipient_email="rfq-close-supplier@company.test"
+        ).one()
+        assert quote_email.status == "pending"
+        assert quote_email.subject == "RFQ ditutup oleh buyer · AlatHub"
+        assert "Rental Excavator 20 Ton" in quote_email.body
+        invited_email = EmailOutbox.query.filter_by(
+            recipient_email="rfq-close-invited@company.test"
+        ).one()
+        assert invited_email.status == "pending"
+        assert invited_email.subject == "Undangan RFQ kedaluwarsa · AlatHub"
+        assert "Rental Excavator 20 Ton" in invited_email.body
 
     other_client = app.test_client()
     other_client.post("/login", data={
@@ -639,6 +813,67 @@ def test_accepting_quote_creates_single_order(client, app):
         assert invoice.total_amount == invoice.subtotal + invoice.tax_amount + invoice.delivery_charge
 
 
+def test_quote_award_rejects_quote_item_linked_to_another_rfq(client, app):
+    register(client, "buyer", "cross-rfq-award-buyer@company.test",
+        "PT Cross RFQ Award Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="cross-rfq-award-buyer@company.test").one()
+        buyer.company.verification_status = "verified"
+        supplier_company = Company(
+            name="PT Cross RFQ Award Supplier", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified",
+        )
+        rfq = RFQ(
+            buyer_company_id=buyer.company_id, title="RFQ buyer item asli",
+            category="Spare Part", description="Satu item yang wajib dipenuhi",
+            quantity=2, unit="pcs", province="DKI Jakarta", city="Jakarta",
+        )
+        other_rfq = RFQ(
+            buyer_company_id=buyer.company_id, title="RFQ item lain",
+            category="Spare Part", description="Item dari RFQ berbeda",
+            quantity=2, unit="pcs", province="DKI Jakarta", city="Jakarta",
+        )
+        db.session.add_all([supplier_company, rfq, other_rfq])
+        db.session.flush()
+        required_item = RFQItem(
+            rfq_id=rfq.id, position=1, description="Filter asli",
+            quantity=2, unit="pcs",
+        )
+        foreign_item = RFQItem(
+            rfq_id=other_rfq.id, position=1, description="Filter asing",
+            quantity=2, unit="pcs",
+        )
+        listing = Listing(
+            company_id=supplier_company.id, listing_type="part",
+            title="Filter spare part", category="Spare Part",
+            description="Listing supplier", province="DKI Jakarta",
+            city="Jakarta", stock_qty=10, status="published",
+        )
+        db.session.add_all([required_item, foreign_item, listing])
+        db.session.flush()
+        quote = Quote(
+            rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=200000, lead_time="3 hari",
+            valid_until=date.today() + timedelta(days=7),
+        )
+        db.session.add(quote)
+        db.session.flush()
+        db.session.add(QuoteItem(
+            quote_id=quote.id, rfq_item_id=foreign_item.id, position=1,
+            description="Filter asing", quantity=2, unit="pcs",
+            unit_price=100000, line_total=200000,
+        ))
+        db.session.commit()
+        quote_id, rfq_id = quote.id, rfq.id
+
+    response = client.post(f"/buyer/quote/{quote_id}/accept")
+    assert response.status_code == 409
+    with app.app_context():
+        assert Order.query.filter_by(rfq_id=rfq_id).count() == 0
+        assert db.session.get(RFQ, rfq_id).status == "open"
+        assert db.session.get(Quote, quote_id).status == "submitted"
+
+
 def test_suspended_buyer_company_cannot_award_existing_quote(client, app):
     register(client, "buyer", "suspended-award-buyer@company.test", "PT Suspended Award Buyer")
     with app.app_context():
@@ -671,6 +906,13 @@ def test_suspended_buyer_company_cannot_award_existing_quote(client, app):
         buyer.is_active = True
         db.session.commit()
 
+    # Company suspension revokes the pre-existing auth_version; establish a
+    # fresh session so the request reaches the company-level compliance guard.
+    client.post("/logout")
+    client.post("/login", data={
+        "email": "suspended-award-buyer@company.test",
+        "password": "correct-horse-battery-staple",
+    })
     decision = client.post(f"/buyer/quote/{quote_id}/decision", data={
         "decision": "declined",
     })
@@ -847,6 +1089,145 @@ def test_admin_cannot_bypass_verified_payment_gate(client, app):
     assert completion_attempt.status_code == 409
     with app.app_context():
         assert db.session.get(Order, order_id).status == "in_progress"
+
+
+def test_duplicate_verified_receipts_block_order_start_and_completion(client, app):
+    register(client, "buyer", "duplicate-receipt-order-gate@company.test",
+        "PT Duplicate Receipt Order Gate Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="duplicate-receipt-order-gate@company.test").one()
+        buyer.company.verification_status = "verified"
+        supplier = Company(name="PT Duplicate Receipt Order Gate Supplier",
+            province="DKI Jakarta", city="Jakarta", verification_status="verified")
+        supplier_user = User(email="duplicate-receipt-supplier@company.test",
+            role="supplier", company=supplier)
+        supplier_user.set_password("correct-horse-battery-staple")
+        db.session.add_all([supplier, supplier_user])
+        db.session.flush()
+        supplier_user_id = supplier_user.id
+        order_ids = []
+        for index, initial_status in enumerate(("supplier_confirmed", "in_progress"), start=1):
+            rfq = RFQ(buyer_company_id=buyer.company_id,
+                title=f"Duplicate receipt gate {index}", category="Spare Part",
+                description="Duplicate receipt must be reconciled", quantity=1, unit="pcs",
+                province="DKI Jakarta", city="Jakarta")
+            db.session.add(rfq)
+            db.session.flush()
+            quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.id,
+                unit_price=1000000, lead_time="2 hari",
+                valid_until=date.today()+timedelta(days=7))
+            db.session.add(quote)
+            db.session.flush()
+            order = Order(rfq_id=rfq.id, quote_id=quote.id,
+                buyer_company_id=buyer.company_id, supplier_company_id=supplier.id,
+                status=initial_status)
+            db.session.add(order)
+            db.session.flush()
+            for receipt_number in (1, 2):
+                db.session.add(PaymentRecord(order_id=order.id,
+                    submitted_by_user_id=buyer.id, amount=1000000,
+                    method="midtrans_snap",
+                    transaction_reference=f"DUPLICATE-RECEIPT-{index}-{receipt_number}",
+                    status="verified",
+                    provider_order_id=f"AH-{order.id}-P{receipt_number}",
+                    provider_mode="sandbox", paid_at=datetime.now(timezone.utc)))
+            order_ids.append(order.id)
+        db.session.commit()
+
+    # Use the platform admin so these assertions reach the payment gate
+    # rather than being rejected earlier by the supplier-only start rule.
+    client.post("/login", data={
+        "email": "admin@alathub.test", "password": "admin-password-very-long"
+    })
+    for order_id, target, expected_status in (
+        (order_ids[0], "in_progress", "supplier_confirmed"),
+        (order_ids[1], "completed", "in_progress"),
+    ):
+        response = client.post(f"/orders/{order_id}/status", data={
+            "status": target, "reason": "Duplicate receipts still require admin reconciliation"
+        })
+        assert response.status_code == 409
+        assert b"lebih dari satu pembayaran terverifikasi" in response.data.lower()
+        with app.app_context():
+            assert db.session.get(Order, order_id).status == expected_status
+
+    # A refund aggregate above a receipt is ledger corruption, not a
+    # successfully resolved duplicate. It must block lifecycle progression.
+    with app.app_context():
+        admin = User.query.filter_by(email="admin@alathub.test").one()
+        duplicate = PaymentRecord.query.filter_by(
+            order_id=order_ids[0]
+        ).order_by(PaymentRecord.id.desc()).first()
+        over_refund = PaymentRefund(
+            payment_id=duplicate.id, recorded_by_user_id=admin.id,
+            amount=Decimal("1000001.00"),
+            transaction_reference="DUPLICATE-REFUND-OVERAGE",
+            admin_note="Corrupt legacy over-refund fixture",
+        )
+        db.session.add(over_refund)
+        db.session.commit()
+    over_refunded = client.post(f"/orders/{order_ids[0]}/status", data={
+        "status": "in_progress", "reason": "Over-refunded ledger must fail closed"
+    })
+    assert over_refunded.status_code == 409
+    assert b"melebihi nominal penerimaan" in over_refunded.data.lower()
+    with app.app_context():
+        assert db.session.get(Order, order_ids[0]).status == "supplier_confirmed"
+        PaymentRefund.query.filter_by(
+            transaction_reference="DUPLICATE-REFUND-OVERAGE"
+        ).delete()
+        db.session.commit()
+
+    # A full, bank-confirmed refund of the duplicate receipt resolves the
+    # excess retained payment. The historical receipt stays verified, but
+    # it must no longer block the order when exactly one paid balance remains.
+    with app.app_context():
+        admin = User.query.filter_by(email="admin@alathub.test").one()
+        for index, order_id in enumerate(order_ids, start=1):
+            duplicate = PaymentRecord.query.filter_by(order_id=order_id).order_by(
+                PaymentRecord.id.desc()
+            ).first()
+            db.session.add(PaymentRefund(
+                payment_id=duplicate.id,
+                recorded_by_user_id=admin.id,
+                amount=duplicate.amount,
+                transaction_reference=f"DUPLICATE-REFUND-RESOLVED-{index}",
+                admin_note="Full refund of duplicate Midtrans receipt confirmed in bank",
+            ))
+        db.session.commit()
+
+    for order_id, target, final_status in (
+        (order_ids[0], "in_progress", "in_progress"),
+        (order_ids[1], "completed", "completed"),
+    ):
+        response = client.post(f"/orders/{order_id}/status", data={
+            "status": target, "reason": "Duplicate receipt fully refunded and reconciled"
+        })
+        assert response.status_code == 302
+        with app.app_context():
+            assert db.session.get(Order, order_id).status == final_status
+
+    # The same fully refunded duplicate must also be accepted by the delivery
+    # gate; otherwise the order lifecycle would advance but fulfillment deadlock.
+    with app.app_context():
+        delivery = OrderDelivery(order_id=order_ids[0], carrier="Ekspedisi Demo",
+            tracking_reference="TRACK-DUPLICATE-REFUND",
+            created_by_user_id=supplier_user_id)
+        db.session.add(delivery)
+        db.session.commit()
+        delivery_id = delivery.id
+    supplier_client = app.test_client()
+    supplier_client.post("/login", data={
+        "email": "duplicate-receipt-supplier@company.test",
+        "password": "correct-horse-battery-staple"
+    })
+    delivery_response = supplier_client.post(
+        f"/orders/{order_ids[0]}/deliveries/{delivery_id}/status",
+        data={"status": "in_transit", "note": "Duplicate receipt fully refunded"}
+    )
+    assert delivery_response.status_code == 302
+    with app.app_context():
+        assert db.session.get(OrderDelivery, delivery_id).status == "in_transit"
 
 
 def test_order_cannot_be_completed_while_dispute_is_open_or_under_review(client, app):
@@ -1088,16 +1469,21 @@ def test_order_dispute_is_recorded_and_admin_can_resolve(client, app):
     register(client, "buyer", "buyer@company.test", "PT Buyer")
     with app.app_context():
         buyer = User.query.filter_by(email="buyer@company.test").one()
+        # Pending verification must not remove either party's ability to
+        # raise or respond to a dispute on an existing contractual order.
         supplier_company = Company(name="PT Supplier", province="Kalimantan Timur",
-            city="Balikpapan", verification_status="verified")
+            city="Balikpapan", verification_status="pending")
+        buyer.company.verification_status = "pending"
         dispute_supplier = User(email="dispute-supplier@company.test", role="supplier", company=supplier_company)
         dispute_supplier.set_password("correct-horse-battery-staple")
         rfq = RFQ(buyer_company_id=buyer.company_id, title="Rental excavator",
             category="Excavator", description="Rental unit", quantity=1, unit="unit",
             province="Kalimantan Timur", city="Balikpapan")
-        db.session.add_all([supplier_company, rfq])
+        db.session.add_all([supplier_company, dispute_supplier, rfq])
         db.session.flush()
-        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+        buyer_company_id = buyer.company_id
+        supplier_company_id = supplier_company.id
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company_id,
             unit_price=1000000, lead_time="3 hari", valid_until=date.today()+timedelta(days=7))
         db.session.add(quote)
         db.session.flush()
@@ -1107,6 +1493,8 @@ def test_order_dispute_is_recorded_and_admin_can_resolve(client, app):
         db.session.commit()
         order_id = order.id
 
+    # Verification status is an onboarding/trading gate, not a reason to
+    # suppress contractual remedies or the platform's dispute process.
     opened = client.post(f"/orders/{order_id}/dispute", data={
         "category": "delivery",
         "description": "Unit belum tiba sesuai jadwal mobilisasi yang disepakati.",
@@ -1116,6 +1504,16 @@ def test_order_dispute_is_recorded_and_admin_can_resolve(client, app):
 
     with app.app_context():
         dispute_id = Dispute.query.one().id
+        opened_notice = EmailOutbox.query.filter_by(
+            recipient_email="dispute-supplier@company.test", status="pending"
+        ).one()
+        assert "kendala baru" in opened_notice.subject
+        assert f"/orders/{order_id}/dispute" in opened_notice.body
+        admin_notice = EmailOutbox.query.filter(
+            EmailOutbox.recipient_email == "admin@alathub.test",
+            EmailOutbox.subject.like("Sengketa baru%"),
+        ).one()
+        assert f"order #{order_id}" in admin_notice.body
     supplier_client = app.test_client()
     supplier_client.post("/login", data={
         "email": "dispute-supplier@company.test",
@@ -1127,6 +1525,9 @@ def test_order_dispute_is_recorded_and_admin_can_resolve(client, app):
         "body": "Supplier sedang menyiapkan unit pengganti dan jadwal mobilisasi."
     })
     assert supplier_reply.status_code == 302
+    with app.app_context():
+        assert db.session.get(Company, buyer_company_id).verification_status == "pending"
+        assert db.session.get(Company, supplier_company_id).verification_status == "pending"
     admin = app.test_client()
     admin.post("/login", data={
         "email": "admin@alathub.test",
@@ -1147,10 +1548,47 @@ def test_order_dispute_is_recorded_and_admin_can_resolve(client, app):
     buyer_thread = client.get(f"/orders/{order_id}/dispute")
     assert b"Supplier sedang menyiapkan unit pengganti" in buyer_thread.data
     assert b"Tim AlatHub meminta kedua pihak" in buyer_thread.data
+    # Revoked tenant membership must not retain read access to private dispute history.
     with app.app_context():
+        buyer = User.query.filter_by(email="buyer@company.test").one()
+        buyer.company_member_active = False
+        db.session.commit()
+    assert client.get(f"/orders/{order_id}/dispute").status_code == 403
+    with app.app_context():
+        buyer = User.query.filter_by(email="buyer@company.test").one()
+        buyer.company_member_active = True
+        db.session.commit()
         assert DisputeMessage.query.filter_by(dispute_id=dispute_id).count() == 2
         assert AuditLog.query.filter_by(event="DISPUTE_MESSAGE_ADDED",
             object_type="dispute", object_id=dispute_id).count() == 2
+        buyer_email = EmailOutbox.query.filter_by(
+            recipient_email="buyer@company.test", status="pending"
+        ).all()
+        supplier_email = EmailOutbox.query.filter_by(
+            recipient_email="dispute-supplier@company.test", status="pending"
+        ).all()
+        assert any("Pesan baru" in row.subject for row in buyer_email)
+        assert any("Pesan baru" in row.subject for row in supplier_email)
+        assert EmailOutbox.query.filter(
+            EmailOutbox.recipient_email == "admin@alathub.test",
+            EmailOutbox.subject.like("Tanggapan baru%"),
+        ).count() == 1
+    # A supplier whose company loses verification must lose access to
+    # private dispute history and must not be able to add another message.
+    with app.app_context():
+        dispute_order = Dispute.query.filter_by(id=dispute_id).one()
+        supplier_company_id = db.session.get(Order, dispute_order.order_id).supplier_company_id
+        suspended_supplier = db.session.get(Company, supplier_company_id)
+        suspended_supplier.verification_status = "suspended"
+        db.session.commit()
+    assert supplier_client.get(f"/orders/{order_id}/dispute").status_code == 404
+    assert supplier_client.post(f"/disputes/{dispute_id}/messages", data={
+        "body": "Akses setelah verifikasi supplier dicabut."
+    }).status_code == 404
+    with app.app_context():
+        db.session.get(Company, supplier_company_id).verification_status = "verified"
+        db.session.commit()
+
     resolved = admin.post(f"/admin/dispute/{dispute_id}/resolve", data={
         "status": "resolved",
         "resolution_note": "Tim operasional mengonfirmasi jadwal pengiriman pengganti.",
@@ -1160,6 +1598,14 @@ def test_order_dispute_is_recorded_and_admin_can_resolve(client, app):
         dispute = db.session.get(Dispute, dispute_id)
         assert dispute.status == "resolved"
         assert dispute.resolved_by_user_id is not None
+        resolved_emails = EmailOutbox.query.filter(
+            EmailOutbox.subject.like("Status sengketa%"),
+            EmailOutbox.status == "pending",
+        ).all()
+        assert any(row.recipient_email == "buyer@company.test" and "resolved" in row.body
+            for row in resolved_emails)
+        assert any(row.recipient_email == "dispute-supplier@company.test" and "resolved" in row.body
+            for row in resolved_emails)
     closed_reply = client.post(f"/disputes/{dispute_id}/messages", data={
         "body": "Pesan setelah penyelesaian tidak boleh masuk."
     })
@@ -1244,8 +1690,32 @@ def test_admin_can_reject_pending_company_with_reason(client, app):
     with app.app_context():
         user = User.query.filter_by(email="reject-company@company.test").one()
         assert user.company.verification_status == "rejected"
-        assert user.is_active is False
+        assert user.is_active is True
         assert AuditLog.query.filter_by(event="COMPANY_REJECTED", object_id=company_id).one().details == "Dokumen legal tidak lengkap"
+        queued = EmailOutbox.query.filter(
+            EmailOutbox.idempotency_key == __import__("hashlib").sha256(
+                f"company-rejected:{company_id}:{user.id}".encode("utf-8")
+            ).hexdigest()
+        ).one()
+        assert queued.recipient_email == "reject-company@company.test"
+        assert queued.subject == "Pendaftaran perusahaan belum dapat disetujui · AlatHub"
+        assert "Dokumen legal tidak lengkap" in queued.body
+        assert queued.status == "pending"
+        notice = Notification.query.filter_by(
+            recipient_user_id=user.id, title="Verifikasi perusahaan ditolak"
+        ).one()
+        assert "Dokumen legal tidak lengkap" in notice.body
+    applicant = app.test_client()
+    assert applicant.post("/login", data={
+        "email": "reject-company@company.test",
+        "password": "correct-horse-battery-staple",
+    }).status_code == 302
+    dashboard = applicant.get("/dashboard")
+    assert dashboard.status_code == 200
+    assert b"Verifikasi perusahaan ditolak" in dashboard.data
+    assert b"Dokumen legal tidak lengkap" in dashboard.data
+    assert applicant.get("/buyer/rfq/new").status_code == 403
+
 
 def test_admin_can_suspend_and_restore_supplier_company(client, app):
     register(client, "supplier", "suspend@company.test", "PT Suspend")
@@ -1264,6 +1734,15 @@ def test_admin_can_suspend_and_restore_supplier_company(client, app):
         assert supplier.company.verification_status == "suspended"
         event = AuditLog.query.filter_by(event="COMPANY_SUSPENDED", object_id=company_id).one()
         assert event.details == "Dokumen legal tidak valid"
+        queued = EmailOutbox.query.filter(
+            EmailOutbox.idempotency_key == __import__("hashlib").sha256(
+                f"company-suspended:{company_id}:{supplier.id}".encode("utf-8")
+            ).hexdigest()
+        ).one()
+        assert queued.recipient_email == "suspend@company.test"
+        assert queued.subject == "Akses perusahaan ditangguhkan · AlatHub"
+        assert "Dokumen legal tidak valid" in queued.body
+        assert queued.status == "pending"
     # Existing supplier session must be forced out after suspension.
     blocked_session = client.get("/dashboard")
     assert blocked_session.status_code == 302
@@ -1295,6 +1774,46 @@ def test_admin_cannot_publish_rejected_listing_or_reverify_suspended_company(cli
     admin_client.post(f"/admin/company/{company_id}/suspend", data={"reason": "Review kepatuhan"})
     assert admin_client.post(f"/admin/company/{company_id}/verify").status_code == 409
 
+def test_admin_listing_review_queue_shows_supplier_specs_and_photo_evidence(client, app):
+    register(client, "supplier", "listing-review-context@company.test", "PT Listing Review Context")
+    with app.app_context():
+        supplier = User.query.filter_by(email="listing-review-context@company.test").one()
+        supplier.company.verification_status = "verified"
+        listing = Listing(company_id=supplier.company_id, listing_type="part",
+            title="Hydraulic Pump Review", category="Hydraulic Spare Part",
+            description="Pompa hydraulic untuk excavator kelas 20 ton.",
+            province="DKI Jakarta", city="Jakarta", brand="Komatsu",
+            model="PC200", capacity="20 ton", condition="Baru",
+            price_amount=1250000, price_unit="per unit", stock_qty=7,
+            status="pending_review")
+        db.session.add(listing)
+        db.session.flush()
+        photo = ListingPhoto(listing_id=listing.id,
+            storage_name="review-queue-photo.jpg", original_name="pump.jpg",
+            content_type="image/jpeg", size_bytes=1234)
+        db.session.add(photo)
+        db.session.commit()
+        listing_id, photo_id = listing.id, photo.id
+
+    admin_client = app.test_client()
+    login = admin_client.post("/login", data={
+        "email": "admin@alathub.test",
+        "password": "admin-password-very-long",
+    })
+    assert login.status_code == 302
+    response = admin_client.get("/admin?listing_status=pending_review")
+    assert response.status_code == 200
+    for expected in (
+        "Hydraulic Pump Review", "PT Listing Review Context",
+        "Hydraulic Spare Part", "Komatsu", "PC200", "20 ton",
+        "Baru", "1.250.000", "per unit", "7",
+        "Pompa hydraulic untuk excavator kelas 20 ton.",
+        f"/listing-photos/{photo_id}",
+    ):
+        assert expected.encode() in response.data
+    assert f"/admin/listing/{listing_id}/publish".encode() in response.data
+
+
 def test_admin_can_reject_pending_listing_with_reason(client, app):
     register(client, "supplier", "reject-listing@company.test", "PT Reject Listing")
     with app.app_context():
@@ -1321,6 +1840,62 @@ def test_admin_can_reject_pending_listing_with_reason(client, app):
         assert db.session.get(Listing, listing_id).status == "rejected"
         event = AuditLog.query.filter_by(event="LISTING_REJECTED", object_id=listing_id).one()
         assert event.details == "Foto dan spesifikasi tidak memadai"
+
+def test_supplier_is_notified_when_admin_publishes_or_rejects_listing(client, app):
+    register(client, "supplier", "listing-moderation-notice@company.test", "PT Listing Moderation Notice")
+    with app.app_context():
+        supplier = User.query.filter_by(email="listing-moderation-notice@company.test").one()
+        supplier.company.verification_status = "verified"
+        published_listing = Listing(company_id=supplier.company_id, listing_type="part",
+            title="Hydraulic Pump Approved", category="Spare Part", description="Pompa hydraulic",
+            province="Kalimantan Timur", city="Balikpapan")
+        rejected_listing = Listing(company_id=supplier.company_id, listing_type="part",
+            title="Hydraulic Hose Review", category="Spare Part", description="Selang hydraulic",
+            province="Kalimantan Timur", city="Balikpapan")
+        db.session.add_all([published_listing, rejected_listing])
+        db.session.commit()
+        published_id, rejected_id, supplier_id = published_listing.id, rejected_listing.id, supplier.id
+
+    admin_client = app.test_client()
+    login = admin_client.post("/login", data={
+        "email": "admin@alathub.test",
+        "password": "admin-password-very-long",
+    })
+    assert login.status_code == 302
+    assert admin_client.post(f"/admin/listing/{published_id}/publish").status_code == 302
+    assert admin_client.post(f"/admin/listing/{rejected_id}/reject", data={
+        "reason": "Foto produk belum jelas",
+    }).status_code == 302
+
+    with app.app_context():
+        assert db.session.get(Listing, published_id).status == "published"
+        assert db.session.get(Listing, rejected_id).status == "rejected"
+        approved_notice = Notification.query.filter_by(
+            recipient_user_id=supplier_id,
+            title="Listing berhasil dipublikasikan",
+        ).one()
+        rejected_notice = Notification.query.filter_by(
+            recipient_user_id=supplier_id,
+            title="Listing belum disetujui",
+        ).one()
+        assert "Hydraulic Pump Approved" in approved_notice.body
+        assert approved_notice.target_url == "/dashboard"
+        assert "Foto produk belum jelas" in rejected_notice.body
+        assert "Hydraulic Hose Review" in rejected_notice.body
+        assert rejected_notice.target_url == "/dashboard"
+        approved_email = EmailOutbox.query.filter(
+            EmailOutbox.subject == "Listing berhasil dipublikasikan · AlatHub",
+            EmailOutbox.body.contains("Hydraulic Pump Approved"),
+        ).one()
+        rejected_email = EmailOutbox.query.filter(
+            EmailOutbox.subject == "Listing belum disetujui · AlatHub",
+            EmailOutbox.body.contains("Foto produk belum jelas"),
+        ).one()
+        assert approved_email.recipient_email == "listing-moderation-notice@company.test"
+        assert rejected_email.recipient_email == "listing-moderation-notice@company.test"
+        assert approved_email.status == "pending"
+        assert rejected_email.status == "pending"
+
 
 def test_admin_audit_trail_is_admin_only_and_filterable(client, app):
     with app.app_context():
@@ -1568,15 +2143,15 @@ def test_admin_can_suspend_and_restore_one_member_without_suspending_company(cli
         ).one()
         assert event.details == "Pelanggaran kebijakan komunikasi."
 
-    # The member's existing authenticated session is invalidated on next request.
-    forced_logout = client.get("/dashboard")
-    assert forced_logout.status_code == 302
-    assert "/login" in forced_logout.headers["Location"]
-
+    # Keep the old session idle through suspension and restoration. It must
+    # not become valid again merely because the account was reactivated.
     restored = admin.post(f"/admin/user/{member_id}/status", data={
         "action": "restore",
     })
     assert restored.status_code == 302
+    forced_logout = client.get("/dashboard")
+    assert forced_logout.status_code == 302
+    assert "/login" in forced_logout.headers["Location"]
     with app.app_context():
         member = db.session.get(User, member_id)
         assert member.is_active is True
@@ -1767,6 +2342,9 @@ def test_order_documents_are_private_and_participant_scoped(client, app, tmp_pat
             city="Balikpapan", verification_status="verified")
         supplier = User(email="docs-supplier@company.test", role="supplier", company=supplier_company)
         supplier.set_password("correct-horse-battery-staple")
+        observer = User(email="docs-observer@company.test", role="supplier",
+            company=supplier_company, company_role="observer", company_member_active=True)
+        observer.set_password("correct-horse-battery-staple")
         outsider_company = Company(name="PT Docs Outsider", province="DKI Jakarta",
             city="Jakarta", verification_status="verified")
         outsider = User(email="docs-outsider@company.test", role="buyer", company=outsider_company)
@@ -1774,7 +2352,7 @@ def test_order_documents_are_private_and_participant_scoped(client, app, tmp_pat
         rfq = RFQ(buyer_company_id=buyer.company_id, title="Hydraulic pump",
             category="Spare Part", description="Pump excavator", quantity=1, unit="unit",
             province="Kalimantan Timur", city="Balikpapan")
-        db.session.add_all([supplier_company, supplier, outsider_company, outsider, rfq])
+        db.session.add_all([supplier_company, supplier, observer, outsider_company, outsider, rfq])
         db.session.flush()
         quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
             unit_price=100000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
@@ -1808,6 +2386,12 @@ def test_order_documents_are_private_and_participant_scoped(client, app, tmp_pat
         assert (tmp_path / "private-order-files" / doc.storage_name).is_file()
         assert AuditLog.query.filter_by(event="ORDER_DOCUMENT_UPLOADED",
             object_type="order", object_id=order_id).count() == 1
+        document_notice = EmailOutbox.query.filter_by(
+            recipient_email="docs-supplier@company.test", status="pending"
+        ).one()
+        assert "Dokumen baru" in document_notice.subject
+        assert "Surat jalan" in document_notice.body
+        assert f"/orders/{order_id}" in document_notice.body
 
     supplier_client = app.test_client()
     supplier_client.post("/login", data={
@@ -1822,6 +2406,31 @@ def test_order_documents_are_private_and_participant_scoped(client, app, tmp_pat
     assert download.headers.get("X-Content-Type-Options") == "nosniff"
     assert download.headers.get("X-Frame-Options") == "DENY"
     assert download.headers.get("Content-Disposition", "").startswith("attachment;")
+
+    # An active tenant member outside the upload permission set cannot read
+    # private order documents merely by belonging to the supplier company.
+    observer_client = app.test_client()
+    observer_client.post("/login", data={
+        "email": "docs-observer@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    assert observer_client.get(
+        f"/orders/{order_id}/documents/{document_id}"
+    ).status_code == 403
+
+    # Revoking supplier verification must revoke access to private order documents.
+    with app.app_context():
+        supplier = User.query.filter_by(email="docs-supplier@company.test").one()
+        supplier.company.verification_status = "pending"
+        db.session.commit()
+    assert supplier_client.get(
+        f"/orders/{order_id}/documents/{document_id}"
+    ).status_code == 404
+    revoked_upload = supplier_client.post(f"/orders/{order_id}/documents", data={
+        "document_type": "Dokumen setelah pencabutan",
+        "document": (BytesIO(b"%PDF-1.7 revoked"), "revoked.pdf"),
+    }, content_type="multipart/form-data")
+    assert revoked_upload.status_code == 404
 
     # The private object store is not part of the SQL transaction. A failed
     # metadata commit must roll back the row and remove the newly written object.
@@ -1957,6 +2566,37 @@ def test_buyer_payment_submission_and_admin_manual_review(client, app):
         "document": (BytesIO(b"%PDF-1.7\\ntransfer receipt"), "bukti-transfer.pdf"),
     }, content_type="multipart/form-data")
     assert proof.status_code == 302
+    # A later replacement proof must be attached to this payment attempt,
+    # rather than whichever file happens to be newest when an admin reviews it.
+    newer_proof = client.post(f"/orders/{order_id}/documents", data={
+        "document_type": "Bukti transfer",
+        "document": (BytesIO(b"%PDF-1.7\\nreplacement transfer receipt"), "bukti-transfer-terbaru.pdf"),
+    }, content_type="multipart/form-data")
+    assert newer_proof.status_code == 302
+
+    with app.app_context():
+        buyer_company = Company.query.filter_by(name="PT Payment Buyer").one()
+        buyer_company.verification_status = "pending"
+        db.session.commit()
+    revoked_submission = client.post(f"/orders/{order_id}/payments", data={
+        "transaction_reference": "TRX-ALATHUB-REVOKED"
+    })
+    assert revoked_submission.status_code == 404
+    with app.app_context():
+        buyer_company = Company.query.filter_by(name="PT Payment Buyer").one()
+        buyer_company.verification_status = "verified"
+        invoice = OrderInvoice.query.filter_by(order_id=order_id).one()
+        invoice.total_amount = Decimal("1150000.50")
+        db.session.commit()
+    fractional_invoice = client.post(f"/orders/{order_id}/payments", data={
+        "transaction_reference": "TRX-ALATHUB-FRACTIONAL"
+    })
+    assert fractional_invoice.status_code == 409
+    with app.app_context():
+        assert PaymentRecord.query.filter_by(order_id=order_id).count() == 0
+        invoice = OrderInvoice.query.filter_by(order_id=order_id).one()
+        invoice.total_amount = 1150000
+        db.session.commit()
 
     submitted = client.post(f"/orders/{order_id}/payments", data={
         "transaction_reference": "TRX-ALATHUB-0001"
@@ -1966,6 +2606,10 @@ def test_buyer_payment_submission_and_admin_manual_review(client, app):
         payment = PaymentRecord.query.filter_by(order_id=order_id).one()
         assert payment.status == "submitted"
         payment_id = payment.id
+        linked_proof = db.session.get(OrderDocument, payment.proof_document_id)
+        assert linked_proof is not None
+        assert linked_proof.original_name == "bukti-transfer-terbaru.pdf"
+        linked_proof_id = linked_proof.id
         duplicate = PaymentRecord(
             order_id=order_id,
             submitted_by_user_id=payment.submitted_by_user_id,
@@ -1996,8 +2640,27 @@ def test_buyer_payment_submission_and_admin_manual_review(client, app):
     review_queue = admin_client.get("/admin/payments")
     assert review_queue.status_code == 200
     assert b"Buka bukti transfer privat" in review_queue.data
+    assert b"Menunggu pemeriksaan" in review_queue.data
+    assert f"/orders/{order_id}/documents/{linked_proof_id}".encode() in review_queue.data
+    assert b"1 pembayaran sesuai filter" in review_queue.data
+    assert admin_client.get("/admin/payments?status=invalid").status_code == 400
+    # An older valid transfer proof must not substitute for the exact proof
+    # linked to this payment attempt when an administrator verifies it.
+    with app.app_context():
+        linked_proof = db.session.get(OrderDocument, linked_proof_id)
+        linked_proof.document_type = "Surat jalan"
+        db.session.commit()
+    wrong_proof_review = admin_client.post(f"/admin/payments/{payment_id}/review", data={
+        "decision": "verified", "admin_note": "Jangan menerima bukti yang tidak terikat"
+    })
+    assert wrong_proof_review.status_code == 409
+    with app.app_context():
+        linked_proof = db.session.get(OrderDocument, linked_proof_id)
+        linked_proof.document_type = "Bukti transfer"
+        db.session.commit()
     with app.app_context():
         payment = db.session.get(PaymentRecord, payment_id)
+        invoice = OrderInvoice.query.filter_by(order_id=order_id).one()
         payment.amount = 1149999
         db.session.commit()
     mismatch = admin_client.post(f"/admin/payments/{payment_id}/review", data={
@@ -2006,12 +2669,31 @@ def test_buyer_payment_submission_and_admin_manual_review(client, app):
     assert mismatch.status_code == 409
     with app.app_context():
         payment = db.session.get(PaymentRecord, payment_id)
+        invoice = OrderInvoice.query.filter_by(order_id=order_id).one()
+        payment.amount = Decimal("1150000.50")
+        invoice.total_amount = Decimal("1150000.50")
+        db.session.commit()
+    fractional = admin_client.post(f"/admin/payments/{payment_id}/review", data={
+        "decision": "verified", "admin_note": "Nominal pecahan tidak boleh diterima"
+    })
+    assert fractional.status_code == 409
+    with app.app_context():
+        payment = db.session.get(PaymentRecord, payment_id)
+        invoice = OrderInvoice.query.filter_by(order_id=order_id).one()
+        assert payment.status == "submitted"
         payment.amount = 1150000
+        invoice.total_amount = 1150000
         db.session.commit()
     reviewed = admin_client.post(f"/admin/payments/{payment_id}/review", data={
         "decision": "verified", "admin_note": "Mutasi bank sudah dicocokkan"
     }, follow_redirects=True)
     assert reviewed.status_code == 200
+    verified_queue = admin_client.get("/admin/payments?status=verified")
+    assert verified_queue.status_code == 200
+    assert b"1 pembayaran sesuai filter" in verified_queue.data
+    empty_submitted_queue = admin_client.get("/admin/payments?status=submitted")
+    assert empty_submitted_queue.status_code == 200
+    assert b"0 pembayaran sesuai filter" in empty_submitted_queue.data
     with app.app_context():
         payment = db.session.get(PaymentRecord, payment_id)
         assert payment.status == "verified"
@@ -2147,8 +2829,36 @@ def test_order_chat_keeps_negotiation_on_platform_and_blocks_contact_details(cli
         order = Order(rfq_id=rfq.id, quote_id=quote.id,
             buyer_company_id=buyer.company_id, supplier_company_id=supplier_company.id)
         db.session.add(order)
+        db.session.flush()
+        db.session.add_all([
+            OrderUpdate(
+                order_id=order.id, actor_user_id=supplier_user.id,
+                actor_company_id=supplier_company.id, milestone="mobilization",
+                description="PRIVATE_OPERATIONAL_UPDATE_MARKER",
+            ),
+            AuditLog(
+                actor_user_id=supplier_user.id, event="PRIVATE_OPERATIONAL_AUDIT_MARKER",
+                object_type="order", object_id=order.id,
+                details="PRIVATE_OPERATIONAL_AUDIT_DETAIL_MARKER",
+            ),
+            OrderDocument(
+                order_id=order.id, uploaded_by_user_id=supplier_user.id,
+                uploaded_by_company_id=supplier_company.id,
+                original_name="surat-jalan.pdf", storage_name="finance-hidden-delivery-doc",
+                document_type="Surat jalan", size_bytes=100,
+            ),
+            OrderDocument(
+                order_id=order.id, uploaded_by_user_id=supplier_user.id,
+                uploaded_by_company_id=supplier_company.id,
+                original_name="invoice.pdf", storage_name="finance-visible-invoice",
+                document_type="Invoice", size_bytes=100,
+            ),
+        ])
         db.session.commit()
         order_id = order.id
+        operational_document_id = OrderDocument.query.filter_by(
+            storage_name="finance-hidden-delivery-doc"
+        ).one().id
 
     finance_client = app.test_client()
     finance_client.post("/login", data={
@@ -2158,6 +2868,29 @@ def test_order_chat_keeps_negotiation_on_platform_and_blocks_contact_details(cli
     finance_page = finance_client.get(f"/orders/{order_id}")
     assert finance_page.status_code == 200
     assert b'action="/orders/' + str(order_id).encode() + b'/messages' not in finance_page.data
+    # Finance retains the order's commercial/payment view, but not operational
+    # milestone notes or the internal order activity audit trail.
+    assert b"PRIVATE_OPERATIONAL_UPDATE_MARKER" not in finance_page.data
+    assert b"PRIVATE_OPERATIONAL_AUDIT_MARKER" not in finance_page.data
+    assert b"PRIVATE_OPERATIONAL_AUDIT_DETAIL_MARKER" not in finance_page.data
+    assert b"surat-jalan.pdf" not in finance_page.data
+    assert b"invoice.pdf" in finance_page.data
+    assert finance_client.get(
+        f"/orders/{order_id}/documents/{operational_document_id}"
+    ).status_code == 404
+    finance_upload = finance_client.post(
+        f"/orders/{order_id}/documents",
+        data={
+            "document_type": "Surat jalan",
+            "document": (BytesIO(b"%PDF-1.7 finance must not upload dispatch docs"), "surat-jalan.pdf"),
+        },
+        content_type="multipart/form-data",
+    )
+    assert finance_upload.status_code == 403
+    owner_page = client.get(f"/orders/{order_id}")
+    assert owner_page.status_code == 200
+    assert b"PRIVATE_OPERATIONAL_UPDATE_MARKER" in owner_page.data
+    assert b"PRIVATE_OPERATIONAL_AUDIT_DETAIL_MARKER" in owner_page.data
     assert finance_client.post(f"/orders/{order_id}/messages", data={
         "body": "Mohon konfirmasi jadwal mobilisasi.",
     }).status_code == 403
@@ -2188,13 +2921,16 @@ def test_commission_rate_snapshot_due_and_waiver_are_audited(client, app):
         buyer.company.verification_status = "verified"
         supplier_company = Company(name="PT Commission Supplier", province="DKI Jakarta",
             city="Jakarta", verification_status="verified")
+        supplier_member = User(email="commission-supplier@company.test", role="supplier",
+            company=supplier_company)
+        supplier_member.set_password("correct-horse-battery-staple")
         rfq = RFQ(buyer_company_id=buyer.company_id, title="Pengadaan spare part",
             category="Spare Part", description="Spare part alat berat", quantity=2, unit="pcs",
             province="DKI Jakarta", city="Jakarta")
         listing = Listing(company=supplier_company, listing_type="part",
             title="Filter spare part", category="Spare Part", description="Spare part alat berat",
             province="DKI Jakarta", city="Jakarta", stock_qty=20, status="published")
-        db.session.add_all([supplier_company, rfq, listing])
+        db.session.add_all([supplier_company, supplier_member, rfq, listing])
         db.session.flush()
         quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
             unit_price=1000000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
@@ -2237,6 +2973,12 @@ def test_commission_rate_snapshot_due_and_waiver_are_audited(client, app):
         assert ledger.waived_by_user_id is not None
         assert AuditLog.query.filter_by(event="COMMISSION_WAIVED",
             object_type="order", object_id=order_id).count() == 1
+        notices = EmailOutbox.query.filter_by(
+            recipient_email="commission-supplier@company.test", status="pending"
+        ).all()
+        notice = next(row for row in notices if "dibebaskan" in row.subject)
+        assert "Pengecualian komersial yang disetujui" in notice.body
+        assert f"/commission/{ledger.id}/invoice" in notice.body
 
 
 def test_commission_rate_rejects_out_of_range_and_precision(client):
@@ -2293,11 +3035,13 @@ def test_admin_can_record_supplier_commission_receipt_once(client, app):
     with app.app_context():
         buyer_company = Company(name="PT Receipt Buyer", province="DKI Jakarta", city="Jakarta")
         supplier_company = Company(name="PT Receipt Supplier", province="DKI Jakarta", city="Jakarta")
+        supplier_member = User(email="receipt-supplier@company.test", role="supplier", company=supplier_company)
+        supplier_member.set_password("correct-horse-battery-staple")
         buyer = User(email="receipt-buyer@company.test", role="buyer", company=buyer_company)
         buyer.set_password("correct-horse-battery-staple")
         rfq = RFQ(buyer_company=buyer_company, title="Rental crane", category="Crane",
             description="Rental crane", quantity=1, unit="unit", province="DKI Jakarta", city="Jakarta")
-        db.session.add_all([buyer_company, supplier_company, buyer, rfq])
+        db.session.add_all([buyer_company, supplier_company, buyer, supplier_member, rfq])
         db.session.flush()
         quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
             unit_price=2000000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
@@ -2333,6 +3077,12 @@ def test_admin_can_record_supplier_commission_receipt_once(client, app):
         assert ledger.paid_by_user_id is not None
         assert AuditLog.query.filter_by(event="COMMISSION_MARKED_PAID",
             object_type="order", object_id=order_id).count() == 1
+        notice = EmailOutbox.query.filter_by(
+            recipient_email="receipt-supplier@company.test", status="pending"
+        ).one()
+        assert "telah diterima" in notice.subject
+        assert "TRX-KOMISI-ALATHUB-2026" in notice.body
+        assert f"/commission/{ledger.id}/invoice" in notice.body
 
 def test_commission_receipt_reference_cannot_be_reused_across_ledgers(client, app):
     with app.app_context():
@@ -2809,6 +3559,16 @@ def test_admin_dispute_queue_filters_by_age_and_status_and_is_private(client, ap
             for number in range(1, 52)
         ]
         db.session.add_all([old_dispute, recent_dispute, *paged_disputes])
+        db.session.flush()
+        db.session.add_all([
+            DisputeMessage(
+                dispute_id=old_dispute.id, author_user_id=buyer.id,
+                author_company_id=company.id,
+                body=f"Queue discussion message {number:02d}",
+                created_at=datetime.now(timezone.utc) + timedelta(minutes=number),
+            )
+            for number in range(1, 13)
+        ])
         db.session.commit()
 
     admin_client = app.test_client()
@@ -2820,6 +3580,9 @@ def test_admin_dispute_queue_filters_by_age_and_status_and_is_private(client, ap
     # Operational queue intentionally prioritizes oldest cases first.
     assert b"Older dispute fixture" in all_active.data
     assert b"Prioritas tinggi" in all_active.data
+    assert b"Menampilkan 10 tanggapan terbaru dari 12" in all_active.data
+    assert b"Queue discussion message 12" in all_active.data
+    assert b"Queue discussion message 02" not in all_active.data
     assert b"53 sengketa aktif sesuai filter" in all_active.data
     assert b"Halaman 1 dari 2" in all_active.data
     page_two = admin_client.get("/admin/disputes?status=all&page=2")
@@ -3048,6 +3811,13 @@ def test_supplier_can_renew_expired_quote_without_buyer_revision_request(client,
         assert Order.query.count() == 0
         renewal_audit = AuditLog.query.filter_by(event="QUOTE_RENEWED", object_type="quote", object_id=quote_id).first()
         assert renewal_audit is not None
+        renewal_email = EmailOutbox.query.filter_by(
+            recipient_email="renew-expired-buyer@company.test",
+            subject="Revisi penawaran · AlatHub",
+        ).one()
+        assert "RFQ renewal excavator" in renewal_email.body
+        assert "/buyer/rfq/" in renewal_email.body
+        assert renewal_email.status == "pending"
 
 
 def test_expired_quote_is_marked_and_cannot_be_accepted_or_decided(client, app):
@@ -3162,6 +3932,19 @@ def test_admin_can_record_bounded_audited_refund_only_for_verified_payment(clien
     admin = app.test_client()
     admin.post("/login", data={"email": "admin@alathub.test",
         "password": "admin-password-very-long"})
+    # Legacy fractional payment rows must fail closed at the refund boundary.
+    with app.app_context():
+        payment = db.session.get(PaymentRecord, payment_id)
+        payment.amount = Decimal("1000000.50")
+        db.session.commit()
+    assert admin.post(f"/admin/payments/{payment_id}/refund", data={
+        "amount": "100.00", "transaction_reference": "REFUND-FRACTIONAL-SOURCE",
+        "admin_note": "Nominal sumber pecahan harus ditolak"
+    }).status_code == 409
+    with app.app_context():
+        payment = db.session.get(PaymentRecord, payment_id)
+        payment.amount = 1000000
+        db.session.commit()
     # Extremely large Decimal inputs must produce a controlled 400, not a 500
     # when Decimal.quantize exceeds the active precision.
     assert admin.post(f"/admin/payments/{payment_id}/refund", data={
@@ -3169,7 +3952,7 @@ def test_admin_can_record_bounded_audited_refund_only_for_verified_payment(clien
         "admin_note": "Input boundary test"
     }).status_code == 400
     assert admin.post(f"/admin/payments/{payment_id}/refund", data={
-        "amount": "1000000.01", "transaction_reference": "REFUND-TOO-MUCH",
+        "amount": "1000001", "transaction_reference": "REFUND-TOO-MUCH",
         "admin_note": "Refund test"
     }).status_code == 409
     first = admin.post(f"/admin/payments/{payment_id}/refund", data={
@@ -3177,6 +3960,11 @@ def test_admin_can_record_bounded_audited_refund_only_for_verified_payment(clien
         "admin_note": "Pengembalian sebagian telah ditransfer"
     })
     assert first.status_code == 302
+    reconciliation_page = admin.get("/admin/payments?status=verified")
+    assert reconciliation_page.status_code == 200
+    assert b"Refund tercatat: Rp 400000.00" in reconciliation_page.data
+    assert b'max="600000.00"' in reconciliation_page.data
+    assert b"Sisa yang dapat direfund: Rp 600000.00" in reconciliation_page.data
     assert admin.post(f"/admin/payments/{payment_id}/refund", data={
         "amount": "700000.00", "transaction_reference": "REFUND-PART-2",
         "admin_note": "Melebihi sisa nominal"
@@ -3199,6 +3987,30 @@ def test_admin_can_record_bounded_audited_refund_only_for_verified_payment(clien
         "admin_note": "Sisa pengembalian dana telah ditransfer"
     })
     assert second.status_code == 302
+    fully_refunded_page = admin.get("/admin/payments?status=verified")
+    assert fully_refunded_page.status_code == 200
+    assert b"Refund tercatat: Rp 1000000.00" in fully_refunded_page.data
+    assert b"Seluruh nominal pembayaran sudah tercatat direfund" in fully_refunded_page.data
+    assert f'action="/admin/payments/{payment_id}/refund"'.encode() not in fully_refunded_page.data
+    # A corrupted legacy ledger with refunds above the verified receipt must
+    # not be treated as "fully refunded" for cancellation.
+    with app.app_context():
+        final_refund = PaymentRefund.query.filter_by(
+            payment_id=payment_id, transaction_reference="REFUND-PART-2"
+        ).one()
+        final_refund.amount = Decimal("600001.00")
+        db.session.commit()
+    over_refunded = client.post(f"/orders/{order_id}/status", data={
+        "status": "cancelled", "reason": "Ledger over-refund must fail closed"
+    })
+    assert over_refunded.status_code == 409
+    with app.app_context():
+        assert db.session.get(Order, order_id).status == "created"
+        final_refund = PaymentRefund.query.filter_by(
+            payment_id=payment_id, transaction_reference="REFUND-PART-2"
+        ).one()
+        final_refund.amount = Decimal("600000.00")
+        db.session.commit()
     cancelled = client.post(f"/orders/{order_id}/status", data={
         "status": "cancelled", "reason": "Seluruh dana telah dikembalikan"
     })
@@ -3218,6 +4030,65 @@ def test_admin_can_record_bounded_audited_refund_only_for_verified_payment(clien
     assert b"REFUND-PART-1" in order_page.data
     assert b"REFUND-PART-2" in order_page.data
 
+
+
+def test_concurrent_postgres_refunds_cannot_exceed_verified_payment(app, client):
+    """Real PostgreSQL row locks must serialize two competing refund requests."""
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    with app.app_context():
+        if db.engine.dialect.name != "postgresql":
+            pytest.skip("Requires PostgreSQL row-lock semantics; SQLite ignores FOR UPDATE.")
+
+    register(client, "buyer", "refund-race-buyer@company.test", "PT Refund Race Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="refund-race-buyer@company.test").one()
+        supplier = Company(name="PT Refund Race Supplier", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Concurrent refund race",
+            category="Spare Part", description="PostgreSQL row-lock regression",
+            quantity=1, unit="pcs", province="DKI Jakarta", city="Jakarta")
+        db.session.add_all([supplier, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.id,
+            unit_price=1000000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer.company_id, supplier_company_id=supplier.id)
+        db.session.add(order)
+        db.session.flush()
+        payment = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=1000000, transaction_reference="REFUND-RACE-ORIGINAL", status="verified")
+        db.session.add(payment)
+        db.session.commit()
+        payment_id = payment.id
+
+    start_together = Barrier(2)
+
+    def submit_refund(index):
+        with app.test_client() as worker:
+            login = worker.post("/login", data={
+                "email": "admin@alathub.test",
+                "password": "admin-password-very-long",
+            })
+            assert login.status_code == 302
+            start_together.wait(timeout=15)
+            return worker.post(f"/admin/payments/{payment_id}/refund", data={
+                "amount": "600000.00",
+                "transaction_reference": f"REFUND-RACE-{index}",
+                "admin_note": "Concurrent PostgreSQL refund serialization test",
+            }).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        outcomes = list(executor.map(submit_refund, (1, 2)))
+
+    assert sorted(outcomes) == [302, 409]
+    with app.app_context():
+        refunds = PaymentRefund.query.filter_by(payment_id=payment_id).all()
+        assert len(refunds) == 1
+        assert sum((row.amount for row in refunds), Decimal("0")) == Decimal("600000.00")
 
 def test_health_endpoint_checks_database_and_returns_service_status(client):
     response = client.get("/health")
@@ -3266,7 +4137,10 @@ def test_awarded_rfq_messages_are_restricted_to_winning_supplier(client, app):
             unit_price=500000000, lead_time="14 hari", valid_until=date.today()+timedelta(days=7))
         losing_quote = Quote(rfq_id=rfq.id, supplier_company_id=losing_supplier.id,
             unit_price=510000000, lead_time="10 hari", valid_until=date.today()+timedelta(days=7))
-        db.session.add_all([winning_quote, losing_quote])
+        winning_member = User(email="rfq-award-chat-supplier@company.test",
+            role="supplier", company=winning_supplier)
+        winning_member.set_password("correct-horse-battery-staple")
+        db.session.add_all([winning_quote, losing_quote, winning_member])
         db.session.commit()
         rfq_id, winner_id, loser_id = rfq.id, winning_supplier.id, losing_supplier.id
         winning_quote_id = winning_quote.id
@@ -3291,6 +4165,17 @@ def test_awarded_rfq_messages_are_restricted_to_winning_supplier(client, app):
         messages = RFQMessage.query.filter_by(rfq_id=rfq_id).all()
         assert len(messages) == 1
         assert messages[0].recipient_company_id == winner_id
+
+    supplier_client = app.test_client()
+    supplier_client.post("/login", data={
+        "email": "rfq-award-chat-supplier@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    with app.app_context():
+        winning_supplier = Company.query.get(winner_id)
+        winning_supplier.verification_status = "pending"
+        db.session.commit()
+    assert supplier_client.get(f"/rfq/{rfq_id}/messages").status_code == 404
 
 def test_order_delivery_and_buyer_goods_receipt_are_tracked(client, app):
     register(client, "buyer", "delivery-buyer@company.test", "PT Delivery Buyer")
@@ -3374,6 +4259,34 @@ def test_order_delivery_and_buyer_goods_receipt_are_tracked(client, app):
         assert "pengganti" in update_event.note.lower()
         assert AuditLog.query.filter_by(
             event="ORDER_DELIVERY_DETAILS_UPDATED", object_id=order_id).count() == 1
+        supplier_company_id = delivery.supplier_company_id if hasattr(delivery, "supplier_company_id") else Order.query.filter_by(id=order_id).one().supplier_company_id
+        supplier_company = db.session.get(Company, supplier_company_id)
+        supplier_company.verification_status = "pending"
+        db.session.commit()
+
+    revoked_details = supplier_client.post(
+        f"/orders/{order_id}/deliveries/{delivery_id}/details",
+        data={"carrier": "Armada Supplier Revoked", "tracking_reference": "SJ-REVOKED",
+            "estimated_arrival": "", "note": "Perubahan setelah verifikasi dicabut."},
+    )
+    assert revoked_details.status_code == 404
+    revoked_status = supplier_client.post(
+        f"/orders/{order_id}/deliveries/{delivery_id}/status",
+        data={"status": "in_transit", "note": "Berangkat setelah verifikasi dicabut."},
+    )
+    assert revoked_status.status_code == 404
+    revoked_create = supplier_client.post(
+        f"/orders/{order_id}/deliveries",
+        data={"carrier": "Armada saat verifikasi dicabut", "tracking_reference": "SJ-REVOKED"},
+    )
+    assert revoked_create.status_code == 404
+    with app.app_context():
+        supplier_company = db.session.get(Company, supplier_company_id)
+        supplier_company.verification_status = "verified"
+        db.session.commit()
+        delivery = OrderDelivery.query.filter_by(id=delivery_id).one()
+        assert delivery.carrier == "Armada Supplier Regional"
+        assert delivery.status == "prepared"
 
     # A prepared shipment may be recorded before payment, but physical
     # dispatch must wait for admin verification of the buyer's funds.
@@ -3422,6 +4335,12 @@ def test_order_delivery_and_buyer_goods_receipt_are_tracked(client, app):
         content_type="multipart/form-data",
     )
     assert rejected_evidence.status_code == 400
+    contact_filename = supplier_client.post(
+        f"/orders/{order_id}/deliveries/{delivery_id}/evidence",
+        data={"evidence_type": "arrival", "evidence": (BytesIO(b"%PDF-1.7 shipment proof"), "procurement@example.com.pdf")},
+        content_type="multipart/form-data",
+    )
+    assert contact_filename.status_code == 400
     uploaded_evidence = supplier_client.post(
         f"/orders/{order_id}/deliveries/{delivery_id}/evidence",
         data={"evidence_type": "arrival", "evidence": (BytesIO(b"%PDF-1.7 shipment proof"), "bukti-tiba.pdf")},
@@ -3451,6 +4370,22 @@ def test_order_delivery_and_buyer_goods_receipt_are_tracked(client, app):
         f"/orders/{order_id}/deliveries/{delivery_id}/receipt",
         data={"receipt_status": "accepted", "notes": "Finance tidak boleh mencatat penerimaan."},
     ).status_code == 403
+    with app.app_context():
+        buyer = User.query.filter_by(email="delivery-buyer@company.test").one()
+        buyer_company = db.session.get(Company, buyer.company_id)
+        buyer_company.verification_status = "pending"
+        db.session.commit()
+    pending_buyer_receipt = client.post(
+        f"/orders/{order_id}/deliveries/{delivery_id}/receipt",
+        data={"receipt_status": "accepted", "notes": "Barang diterima."},
+    )
+    assert pending_buyer_receipt.status_code == 409
+    with app.app_context():
+        assert GoodsReceipt.query.filter_by(delivery_id=delivery_id).count() == 0
+        buyer = User.query.filter_by(email="delivery-buyer@company.test").one()
+        db.session.get(Company, buyer.company_id).verification_status = "verified"
+        db.session.commit()
+
     rejected_receipt = client.post(
         f"/orders/{order_id}/deliveries/{delivery_id}/receipt",
         data={"receipt_status": "accepted", "notes": "Hubungi 0812-3456-7890"},
@@ -3491,10 +4426,250 @@ def test_order_delivery_and_buyer_goods_receipt_are_tracked(client, app):
         receipt_evidence = DeliveryEvidence.query.filter_by(
             order_id=order_id, evidence_type="receipt").one()
         assert receipt_evidence.size_bytes == len(b"%PDF-1.7 goods receipt")
+        db.session.get(Order, order_id).status = "completed"
+        db.session.commit()
+
+    # Once the order is closed, neither party may append new delivery or
+    # receipt evidence to the finalized fulfillment record.
+    frozen_supplier_upload = supplier_client.post(
+        f"/orders/{order_id}/deliveries/{delivery_id}/evidence",
+        data={"evidence_type": "arrival",
+            "evidence": (BytesIO(b"%PDF-1.7 late supplier evidence"), "late-arrival.pdf")},
+        content_type="multipart/form-data",
+    )
+    assert frozen_supplier_upload.status_code == 409
+    frozen_buyer_upload = client.post(
+        f"/orders/{order_id}/deliveries/{delivery_id}/evidence",
+        data={"evidence_type": "receipt",
+            "evidence": (BytesIO(b"%PDF-1.7 late buyer evidence"), "late-receipt.pdf")},
+        content_type="multipart/form-data",
+    )
+    assert frozen_buyer_upload.status_code == 409
+    with app.app_context():
+        assert DeliveryEvidence.query.filter_by(order_id=order_id).count() == 2
+
     outsider = app.test_client()
     register(outsider, "buyer", "delivery-outsider@company.test", "PT Delivery Outsider")
     denied = outsider.get(f"/delivery-evidence/{evidence_id}")
     assert denied.status_code == 404
+
+    # A supplier loses access to private shipment evidence immediately when
+    # the company's verification is revoked, including already-issued sessions.
+    with app.app_context():
+        supplier = User.query.filter_by(email="delivery-supplier@company.test").one()
+        supplier.company.verification_status = "pending"
+        db.session.commit()
+    assert supplier_client.get(f"/delivery-evidence/{evidence_id}").status_code == 404
+    revoked_upload = supplier_client.post(
+        f"/orders/{order_id}/deliveries/{delivery_id}/evidence",
+        data={"evidence_type": "arrival",
+            "evidence": (BytesIO(b"%PDF-1.7 revoked"), "revoked.pdf")},
+        content_type="multipart/form-data",
+    )
+    assert revoked_upload.status_code == 404
+
+def test_order_dispute_history_and_messages_are_paginated_and_order_scoped(client, app):
+    register(client, "buyer", "dispute-page-buyer@company.test", "PT Dispute Page Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="dispute-page-buyer@company.test").one()
+        supplier_company = Company(name="PT Dispute Page Supplier", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        supplier = User(email="dispute-page-supplier@company.test", role="supplier",
+            company=supplier_company)
+        supplier.set_password("dispute-page-supplier-password")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Pengadaan komponen",
+            category="Spare Part", description="Komponen mesin", quantity=1,
+            unit="unit", province="DKI Jakarta", city="Jakarta")
+        db.session.add_all([supplier_company, supplier, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=1000000, lead_time="5 hari",
+            valid_until=date.today()+timedelta(days=7), warranty_terms="Garansi 30 hari")
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer.company_id, supplier_company_id=supplier_company.id,
+            status="in_progress")
+        db.session.add(order)
+        db.session.flush()
+        disputes = [
+            Dispute(order_id=order.id, opened_by_user_id=buyer.id, category="delivery",
+                description=f"Kendala paginasi {number:02d}", status="open")
+            for number in range(27)
+        ]
+        db.session.add_all(disputes)
+        db.session.flush()
+        db.session.add_all([
+            DisputeMessage(dispute_id=dispute.id, author_user_id=buyer.id,
+                author_company_id=buyer.company_id, body=f"Diskusi paginasi {number:02d}")
+            for number, dispute in enumerate(disputes)
+        ])
+        db.session.add_all([
+            DisputeMessage(dispute_id=disputes[26].id, author_user_id=buyer.id,
+                author_company_id=buyer.company_id,
+                body=f"Riwayat panjang sengketa {number:02d}",
+                created_at=datetime.now(timezone.utc) + timedelta(minutes=number))
+            for number in range(1, 13)
+        ])
+        db.session.commit()
+        order_id = order.id
+
+    first = client.get(f"/orders/{order_id}/dispute")
+    assert first.status_code == 200
+    assert b"Total 27 kendala" in first.data
+    assert b"Halaman 1 dari 2" in first.data
+    assert b"Kendala paginasi 26" in first.data
+    assert b"Kendala paginasi 01" not in first.data
+    assert b"Menampilkan 10 tanggapan terbaru dari 13" in first.data
+    assert b"Riwayat panjang sengketa 12" in first.data
+    assert b"Riwayat panjang sengketa 02" not in first.data
+    assert b"Diskusi paginasi 26" not in first.data
+    assert b"Diskusi paginasi 01" not in first.data
+
+    second = client.get(f"/orders/{order_id}/dispute?page=2")
+    assert second.status_code == 200
+    assert b"Halaman 2 dari 2" in second.data
+    assert b"Kendala paginasi 00" in second.data
+    assert b"Kendala paginasi 01" in second.data
+    assert b"Kendala paginasi 02" not in second.data
+    assert b"Diskusi paginasi 00" in second.data
+    assert b"Diskusi paginasi 02" not in second.data
+
+    clamped = client.get(f"/orders/{order_id}/dispute?page=999")
+    assert clamped.status_code == 200
+    assert b"Halaman 2 dari 2" in clamped.data
+
+
+def test_order_delivery_history_is_paginated_and_scoped_to_current_order(client, app):
+    register(client, "buyer", "delivery-page-buyer@company.test", "PT Delivery Page Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="delivery-page-buyer@company.test").one()
+        supplier_company = Company(name="PT Delivery Page Supplier", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        supplier = User(email="delivery-page-supplier@company.test", role="supplier",
+            company=supplier_company)
+        supplier.set_password("delivery-page-supplier-password")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Pengadaan komponen",
+            category="Spare Part", description="Komponen mesin", quantity=1,
+            unit="unit", province="DKI Jakarta", city="Jakarta")
+        db.session.add_all([supplier_company, supplier, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=1000000, lead_time="5 hari",
+            valid_until=date.today()+timedelta(days=7), warranty_terms="Garansi 30 hari")
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer.company_id, supplier_company_id=supplier_company.id,
+            status="in_progress")
+        db.session.add(order)
+        db.session.flush()
+        deliveries = [
+            OrderDelivery(order_id=order.id, carrier=f"Armada {number:02d}",
+                tracking_reference=f"SJ-{number:02d}", status="in_transit",
+                created_by_user_id=supplier.id)
+            for number in range(27)
+        ]
+        db.session.add_all(deliveries)
+        db.session.flush()
+        db.session.add_all([
+            OrderDeliveryEvent(delivery_id=delivery.id, actor_user_id=supplier.id,
+                event_type="status_changed", from_status="prepared",
+                to_status="in_transit", note=f"Catatan {number:02d}")
+            for number, delivery in enumerate(deliveries)
+        ])
+        db.session.commit()
+        order_id = order.id
+
+    first = client.get(f"/orders/{order_id}/deliveries")
+    assert first.status_code == 200
+    assert b"Total 27 pengiriman" in first.data
+    assert b"Halaman 1 dari 2" in first.data
+    assert b"Armada 26" in first.data
+    assert b"Armada 01" not in first.data
+    assert b"Catatan 26" in first.data
+    assert b"Catatan 01" not in first.data
+
+    second = client.get(f"/orders/{order_id}/deliveries?page=2")
+    assert second.status_code == 200
+    assert b"Halaman 2 dari 2" in second.data
+    assert b"Armada 01" in second.data
+    assert b"Armada 02" in second.data
+    assert b"Armada 03" not in second.data
+    assert b"Catatan 01" in second.data
+    assert b"Catatan 03" not in second.data
+
+    clamped = client.get(f"/orders/{order_id}/deliveries?page=999")
+    assert clamped.status_code == 200
+    assert b"Halaman 2 dari 2" in clamped.data
+
+
+def test_order_warranty_claim_history_is_paginated_and_order_scoped(client, app):
+    register(client, "buyer", "warranty-page-buyer@company.test", "PT Warranty Page Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="warranty-page-buyer@company.test").one()
+        supplier_company = Company(name="PT Warranty Page Supplier", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        supplier = User(email="warranty-page-supplier@company.test", role="supplier",
+            company=supplier_company)
+        supplier.set_password("warranty-page-supplier-password")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Pengadaan pompa",
+            category="Spare Part", description="Pompa industri", quantity=1,
+            unit="unit", province="DKI Jakarta", city="Jakarta")
+        db.session.add_all([supplier_company, supplier, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=1000000, lead_time="5 hari",
+            valid_until=date.today()+timedelta(days=7),
+            warranty_terms="Garansi 90 hari")
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer.company_id, supplier_company_id=supplier_company.id,
+            status="completed")
+        db.session.add(order)
+        db.session.flush()
+        db.session.add_all([
+            WarrantyClaim(order_id=order.id, buyer_company_id=buyer.company_id,
+                supplier_company_id=supplier_company.id, opened_by_user_id=buyer.id,
+                category="defect", description=f"Klaim paginasi {number:02d}", status="open")
+            for number in range(27)
+        ])
+        db.session.flush()
+        newest_claim = WarrantyClaim.query.filter_by(order_id=order.id).order_by(
+            WarrantyClaim.created_at.desc(), WarrantyClaim.id.desc()
+        ).first()
+        db.session.add_all([
+            WarrantyClaimEvent(claim_id=newest_claim.id, actor_user_id=buyer.id,
+                event_type="history_test", from_status=None, to_status="open",
+                note=f"Histori klaim {number:02d}")
+            for number in range(13)
+        ])
+        db.session.commit()
+        order_id = order.id
+
+    first = client.get(f"/orders/{order_id}/warranty")
+    assert first.status_code == 200
+    assert b"Total 27 klaim" in first.data
+    assert b"Halaman 1 dari 2" in first.data
+    assert b"Klaim paginasi 26" in first.data
+    assert b"Klaim paginasi 01" not in first.data
+    assert b"Menampilkan 10 riwayat terbaru dari 13" in first.data
+    assert b"Histori klaim 12" in first.data
+    assert b"Histori klaim 03" in first.data
+    assert b"Histori klaim 02" not in first.data
+
+    second = client.get(f"/orders/{order_id}/warranty?page=2")
+    assert second.status_code == 200
+    assert b"Halaman 2 dari 2" in second.data
+    assert b"Klaim paginasi 01" in second.data
+    assert b"Klaim paginasi 02" in second.data
+    assert b"Klaim paginasi 03" not in second.data
+
+    clamped = client.get(f"/orders/{order_id}/warranty?page=999")
+    assert clamped.status_code == 200
+    assert b"Halaman 2 dari 2" in clamped.data
+
 
 def test_warranty_claim_requires_buyer_supplier_workflow_and_records_history(client, app):
     register(client, "buyer", "warranty-buyer@company.test", "PT Warranty Buyer")
@@ -3546,6 +4721,11 @@ def test_warranty_claim_requires_buyer_supplier_workflow_and_records_history(cli
         claim = WarrantyClaim.query.filter_by(order_id=order_id).one()
         claim_id = claim.id
         assert claim.status == "open"
+        warranty_notice = EmailOutbox.query.filter_by(
+            recipient_email="warranty-supplier@company.test", status="pending"
+        ).one()
+        assert "Klaim garansi baru" in warranty_notice.subject
+        assert f"/orders/{order_id}/warranty" in warranty_notice.body
 
     supplier_finance_client = app.test_client()
     supplier_finance_client.post("/login", data={
@@ -3576,6 +4756,15 @@ def test_warranty_claim_requires_buyer_supplier_workflow_and_records_history(cli
         "status": "approved", "resolution": "Klaim disetujui; penggantian seal disiapkan.",
     })
     assert approved.status_code == 302
+    with app.app_context():
+        buyer_notices = EmailOutbox.query.filter_by(
+            recipient_email="warranty-buyer@company.test", status="pending"
+        ).filter(EmailOutbox.subject.like("Pembaruan klaim%")).all()
+        assert any(
+            "under_review menjadi approved" in row.body
+            and "penggantian seal disiapkan" in row.body
+            for row in buyer_notices
+        )
 
     staff_client = app.test_client()
     staff_client.post("/login", data={
@@ -3605,6 +4794,24 @@ def test_warranty_claim_requires_buyer_supplier_workflow_and_records_history(cli
         assert claim.resolved_by_user_id == User.query.filter_by(
             email="warranty-buyer@company.test").one().id
         assert WarrantyClaimEvent.query.filter_by(claim_id=claim_id).count() == 4
+        supplier_notice = EmailOutbox.query.filter_by(
+            recipient_email="warranty-supplier@company.test", status="pending"
+        ).filter(EmailOutbox.subject.like("Pembaruan klaim%")).all()
+        assert any("approved menjadi resolved" in row.body for row in supplier_notice)
+        assert any("Buyer mengonfirmasi penggantian seal" in row.body for row in supplier_notice)
+
+        # Revoking supplier verification must revoke access to private warranty
+        # history and prevent any further claim mutation.
+        supplier_company_id = db.session.get(Order, order_id).supplier_company_id
+        revoked_company = db.session.get(Company, supplier_company_id)
+        revoked_company.verification_status = "suspended"
+        db.session.commit()
+
+    assert supplier_client.get(f"/orders/{order_id}/warranty").status_code == 404
+    assert supplier_client.post(f"/orders/{order_id}/warranty", data={
+        "action": "supplier_response", "claim_id": str(claim_id),
+        "status": "under_review", "resolution": "Akses setelah verifikasi dicabut.",
+    }).status_code == 404
 
 
 def test_registration_rejects_city_longer_than_database_limit(client, app):
@@ -3874,6 +5081,11 @@ def test_create_admin_normalizes_email_and_creates_verified_admin(app):
         assert administrator.role == "admin"
         assert administrator.company.verification_status == "verified"
         assert administrator.check_password("admin-password-long-123")
+        audit = AuditLog.query.filter_by(
+            event="ADMIN_ACCOUNT_CREATED", object_id=administrator.id
+        ).one()
+        assert audit.actor_user_id is None
+        assert audit.object_type == "user"
 
 
 def test_supplier_cannot_decline_invitation_after_rfq_is_closed(client, app):
@@ -3998,6 +5210,17 @@ def test_multi_item_rfq_quote_award_preserves_line_totals_in_order_and_invoice(a
     })
     rfq_page = supplier_client.get(f"/supplier/rfq/{rfq_id}")
     assert rfq_page.status_code == 200
+    fractional_total = supplier_client.post(f"/supplier/rfq/{rfq_id}", data={
+        "item_price_1": "100", "item_price_2": "50",
+        "tax_amount": "35.50", "delivery_charge": "20",
+        "lead_time": "5 hari", "valid_until": (date.today()+timedelta(days=7)).isoformat(),
+        "warranty_terms": "Garansi 30 hari",
+    })
+    assert fractional_total.status_code == 200
+    assert "Total penawaran IDR harus berupa rupiah bulat".encode() in fractional_total.data
+    with app.app_context():
+        assert Quote.query.filter_by(rfq_id=rfq_id).count() == 0
+
     submitted = supplier_client.post(f"/supplier/rfq/{rfq_id}", data={
         "item_price_1": "100", "item_price_2": "50",
         "tax_amount": "35", "delivery_charge": "20",
@@ -4388,13 +5611,21 @@ def test_inactive_inviter_cannot_redeem_outstanding_company_invitation(client, a
         inviter.is_active = False
         db.session.commit()
 
-    assert app.test_client().get(f"/company/invitation/{token}").status_code == 404
+    inactive_client = app.test_client()
+    assert inactive_client.get(f"/company/invitation/{token}").status_code == 404
+    assert inactive_client.post(f"/company/invitation/{token}", data={
+        "password": "new-member-password-very-long",
+    }).status_code == 404
     with app.app_context():
         inviter = User.query.filter_by(email="inactive-inviter@company.test").one()
         inviter.is_active = True
         inviter.company_member_active = False
         db.session.commit()
-    assert app.test_client().get(f"/company/invitation/{token}").status_code == 404
+    inactive_member_client = app.test_client()
+    assert inactive_member_client.get(f"/company/invitation/{token}").status_code == 404
+    assert inactive_member_client.post(f"/company/invitation/{token}", data={
+        "password": "new-member-password-very-long",
+    }).status_code == 404
     with app.app_context():
         assert User.query.filter_by(email="new-staff@company.test").count() == 0
 
@@ -4448,11 +5679,6 @@ def test_company_owner_can_deactivate_and_reactivate_member_without_overriding_p
         "action": "deactivate",
     })
     assert disabled.status_code == 302
-    assert member_client.get("/dashboard").status_code == 403  # Membership guard denies tenant dashboard access.
-    assert member_client.post("/login", data={
-        "email": "member-access-staff@company.test",
-        "password": "member-access-password-long",
-    }).status_code == 200
 
     with app.app_context():
         member = db.session.get(User, member_id)
@@ -4470,10 +5696,13 @@ def test_company_owner_can_deactivate_and_reactivate_member_without_overriding_p
     assert client.post(f"/company/team/member/{member_id}/status", data={
         "action": "reactivate",
     }).status_code == 302
+    # Reactivation must not resurrect the pre-offboarding browser session.
+    assert member_client.get("/dashboard").status_code == 302
     assert member_client.post("/login", data={
         "email": "member-access-staff@company.test",
         "password": "member-access-password-long",
     }).status_code == 302
+    assert member_client.get("/dashboard").status_code == 200
     with app.app_context():
         assert db.session.get(User, member_id).company_member_active is True
 
@@ -4788,6 +6017,20 @@ def test_admin_dispute_resolution_updates_state_and_audit_trail(client, app):
     admin_client.post("/login", data={
         "email": "admin@alathub.test", "password": "admin-password-very-long",
     })
+    oversized_resolution = admin_client.post(f"/admin/dispute/{dispute_id}/resolve", data={
+        "status": "resolved", "resolution_note": "x" * 5001,
+    })
+    assert oversized_resolution.status_code == 400
+    with app.app_context():
+        assert db.session.get(Dispute, dispute_id).status == "open"
+
+    invalid_category = client.post(f"/orders/{order_id}/dispute", data={
+        "category": "unsupported-category", "description": "Kategori tidak diizinkan",
+    })
+    assert invalid_category.status_code == 200
+    with app.app_context():
+        assert Dispute.query.filter_by(order_id=order_id).count() == 1
+
     response = admin_client.post(f"/admin/dispute/{dispute_id}/resolve", data={
         "status": "resolved", "resolution_note": "Penyelesaian disepakati dan diverifikasi admin",
     })
@@ -4839,6 +6082,8 @@ def test_supplier_finance_staff_and_buyer_procurement_permissions_are_enforced(c
         assert login.status_code == 302
         assert client.get("/supplier/listing/new").status_code == 403
         assert client.get("/supplier/service-areas").status_code == 403
+        if role == "finance":
+            assert client.get("/supplier/rentals/calendar").status_code == 403
 
     client.post("/logout")
     login = client.post("/login", data={
@@ -4848,6 +6093,7 @@ def test_supplier_finance_staff_and_buyer_procurement_permissions_are_enforced(c
     assert login.status_code == 302
     assert client.get("/supplier/listing/new").status_code == 200
     assert client.get("/supplier/service-areas").status_code == 200
+    assert client.get("/supplier/rentals/calendar").status_code == 200
 
     client.post("/logout")
     register(client, "buyer", "buyer-owner-roles@company.test", "PT Buyer Roles")
@@ -4925,6 +6171,12 @@ def test_suspended_supplier_cannot_create_or_resubmit_listing(client, app):
         supplier.is_active = True
         db.session.commit()
 
+    # Re-authenticate after the company-level suspension revoked old sessions.
+    client.post("/logout")
+    client.post("/login", data={
+        "email": "suspended-listing-write@company.test",
+        "password": "correct-horse-battery-staple",
+    })
     assert client.post(f"/supplier/listing/{listing_id}/status", data={
         "action": "resubmit",
     }).status_code == 403
@@ -5254,6 +6506,21 @@ def test_rental_booking_request_confirmation_and_capacity_conflict(client, app):
 
     client.post("/logout")
     client.post("/login", data={"email":"rental-supplier@company.test","password":"correct-horse-battery-staple"})
+    with app.app_context():
+        supplier = User.query.filter_by(email="rental-supplier@company.test").one()
+        db.session.get(Company, supplier.company_id).verification_status = "pending"
+        db.session.commit()
+    blocked_confirmation = client.post(f"/supplier/rentals/{booking_id}/decision", data={
+        "decision":"confirm", "daily_rate":"2500000", "pricing_period":"weekly",
+        "mobilization_fee":"1500000", "demobilization_fee":"1000000",
+        "overtime_hourly_rate":"150000", "operator_included":"yes", "fuel_included":"yes",
+        "contract_terms":"10 jam kerja per hari; solar termasuk; mobilisasi sesuai lokasi proyek.",
+    })
+    assert blocked_confirmation.status_code == 409
+    with app.app_context():
+        supplier = User.query.filter_by(email="rental-supplier@company.test").one()
+        db.session.get(Company, supplier.company_id).verification_status = "verified"
+        db.session.commit()
     accepted = client.post(f"/supplier/rentals/{booking_id}/decision", data={"decision":"confirm", "daily_rate":"2500000", "pricing_period":"weekly", "mobilization_fee":"1500000", "demobilization_fee":"1000000", "overtime_hourly_rate":"150000", "operator_included":"yes", "fuel_included":"yes", "contract_terms":"10 jam kerja per hari; solar termasuk; mobilisasi sesuai lokasi proyek."})
     assert accepted.status_code == 302
     buyer_client = app.test_client()
@@ -5350,6 +6617,14 @@ def test_suspended_company_member_cannot_read_order_or_private_delivery_evidence
             company_member_active=True,
         )
         suspended.set_password("correct-horse-battery-staple")
+        finance_member = User(
+            email="membership-finance-buyer@company.test",
+            role="buyer",
+            company=buyer.company,
+            company_role="finance",
+            company_member_active=True,
+        )
+        finance_member.set_password("correct-horse-battery-staple")
         rfq = RFQ(
             buyer_company_id=buyer.company_id,
             title="Suspended member order",
@@ -5360,7 +6635,7 @@ def test_suspended_company_member_cannot_read_order_or_private_delivery_evidence
             province="DKI Jakarta",
             city="Jakarta",
         )
-        db.session.add_all([suspended, rfq])
+        db.session.add_all([suspended, finance_member, rfq])
         db.session.flush()
         quote = Quote(
             rfq_id=rfq.id,
@@ -5443,6 +6718,22 @@ def test_suspended_company_member_cannot_read_order_or_private_delivery_evidence
         response = client.get(path)
         assert response.status_code == 403, (path, response.status_code)
 
+    # Finance can access financial order records, but not operational
+    # delivery evidence; the download route must match its upload allowlist.
+    client.post("/logout")
+    finance_login = client.post("/login", data={
+        "email": "membership-finance-buyer@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    assert finance_login.status_code == 302
+    assert client.get(f"/delivery-evidence/{evidence_id}").status_code == 403
+    # Finance receives a redacted read-only progress view, not the private
+    # evidence metadata, receipt notes, or operational event notes.
+    finance_delivery_view = client.get(f"/orders/{order_id}/deliveries")
+    assert finance_delivery_view.status_code == 200
+    assert b"surat-jalan.pdf" not in finance_delivery_view.data
+    assert b"private-test-evidence.pdf" not in finance_delivery_view.data
+
 
 def test_rental_booking_rejects_invalid_dates_and_cross_tenant_access(client, app):
     register(client, "buyer", "rental-invalid-buyer@company.test", "PT Rental Invalid Buyer")
@@ -5501,7 +6792,7 @@ def test_midtrans_webhook_reconciles_settlement_and_is_idempotent(client, app, m
     app.config["MIDTRANS_SERVER_KEY"] = "webhook-test-secret"
     app.config["MIDTRANS_MODE"] = "sandbox"
     canonical = {"order_id": provider_order_id, "gross_amount": "1000000.00",
-        "currency": "IDR", "status_code": "202", "transaction_status": "expire"}
+        "currency": "IDR", "status_code": "200", "transaction_status": "expire"}
     monkeypatch.setattr(app_module.payment_gateway, "fetch_midtrans_status", lambda *a, **k: canonical)
 
     def signed_notification(status_code, transaction_status):
@@ -5521,6 +6812,14 @@ def test_midtrans_webhook_reconciles_settlement_and_is_idempotent(client, app, m
         assert expired.status == "rejected"
         assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 1
 
+    # The order may be cancelled after an expiry notification but before a
+    # delayed settlement arrives. Real funds must be recorded without reopening
+    # the cancelled order or telling either counterparty that fulfilment can start.
+    with app.app_context():
+        cancelled_order = db.session.get(Order, order_id)
+        cancelled_order.status = "cancelled"
+        db.session.commit()
+
     # Provider's canonical status can later reconcile to settlement. A prior
     # terminal notification must not permanently block confirmed funds.
     canonical.update({"status_code": "200", "transaction_status": "settlement"})
@@ -5532,14 +6831,379 @@ def test_midtrans_webhook_reconciles_settlement_and_is_idempotent(client, app, m
         paid = db.session.get(PaymentRecord, payment_id)
         assert paid.status == "verified"
         assert paid.paid_at is not None
+        assert db.session.get(Order, order_id).status == "cancelled"
+        late_event = PaymentGatewayEvent.query.filter_by(
+            payment_id=payment_id, processing_result="paid_after_cancelled_order"
+        ).one()
+        assert late_event.provider_status == "settlement"
+        admin_notice = Notification.query.filter_by(
+            title="Dana diterima setelah order dibatalkan"
+        ).one()
+        assert admin_notice.recipient_user_id == User.query.filter_by(role="admin").one().id
+        admin_email = EmailOutbox.query.filter(
+            EmailOutbox.subject.like("%rekonsiliasi pembayaran%")
+        ).one()
+        assert "Order tetap dibatalkan" in admin_email.body
+        assert Notification.query.filter(
+            Notification.title.in_(("Pembayaran berhasil", "Pembayaran order terkonfirmasi"))
+        ).count() == 0
+        assert EmailOutbox.query.filter(
+            EmailOutbox.subject.in_([
+                f"Pembayaran berhasil · AlatHub #{order_id}",
+                f"Pembayaran diterima · AlatHub #{order_id}",
+            ])
+        ).count() == 0
         assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 2
+
+    # Admin can reconcile the late settlement through the existing audited
+    # refund workflow without reopening the cancelled order.
+    admin = app.test_client()
+    admin.post("/login", data={"email": "admin@alathub.test",
+        "password": "admin-password-very-long"})
+    # Exercise the duplicate-paid alert variant for a late settlement. The
+    # note uses sentence case ("Dana ..."), while legacy queue logic compared
+    # only an all-uppercase prefix and silently omitted the cancelled-order
+    # warning on this branch.
+    with app.app_context():
+        late_payment = db.session.get(PaymentRecord, payment_id)
+        late_payment.admin_note = (
+            "Dana Midtrans terkonfirmasi sebagai penerimaan kedua setelah order dibatalkan. "
+            "Order tetap dibatalkan; admin wajib meninjau kedua penerimaan dan memproses rekonsiliasi/refund."
+        )
+        db.session.add(PaymentGatewayEvent(
+            event_key="test-duplicate-late-cancelled-receipt",
+            payment_id=payment_id,
+            provider_order_id=provider_order_id,
+            provider_status="settlement",
+            processing_result="duplicate_paid_receipt",
+        ))
+        db.session.commit()
+
+    reconciliation = admin.get("/admin/payments?status=verified")
+    assert reconciliation.status_code == 200
+    assert b"PERLU TINDAK LANJ" in reconciliation.data
+    assert b"Order juga sudah dibatalkan; jangan aktifkan kembali pemenuhan order." in reconciliation.data
+    assert b"Metode: midtrans_snap" in reconciliation.data
+    assert f"Midtrans: mode sandbox".encode() in reconciliation.data
+    assert b"Bukti transfer manual tidak berlaku untuk Midtrans" in reconciliation.data
+    assert b"Bukti transfer tidak ditemukan; jangan verifikasi." not in reconciliation.data
+    assert provider_order_id.encode() in reconciliation.data
+    assert b'name="amount" type="number" min="1"' in reconciliation.data
+    assert b'step="1"' in reconciliation.data
+    fractional_refund = admin.post(f"/admin/payments/{payment_id}/refund", data={
+        "amount": "0.50",
+        "transaction_reference": "MIDTRANS-FRACTIONAL-REFUND",
+        "admin_note": "Nilai pecahan IDR harus ditolak"
+    })
+    assert fractional_refund.status_code == 400
+    with app.app_context():
+        assert PaymentRefund.query.filter_by(payment_id=payment_id).count() == 0
+
+    refund_response = admin.post(f"/admin/payments/{payment_id}/refund", data={
+        "amount": "1000000.00",
+        "transaction_reference": "MIDTRANS-LATE-SETTLEMENT-REFUND",
+        "admin_note": "Dana settlement terlambat telah dikembalikan ke buyer"
+    })
+    assert refund_response.status_code == 302
+    assert refund_response.headers["Location"].endswith("/admin/payments?status=all")
+    with app.app_context():
+        refund = PaymentRefund.query.filter_by(payment_id=payment_id).one()
+        assert refund.amount == Decimal("1000000.00")
+        assert db.session.get(Order, order_id).status == "cancelled"
+        assert AuditLog.query.filter_by(event="PAYMENT_REFUND_RECORDED",
+            object_type="order", object_id=order_id).count() == 1
 
     duplicate = client.post("/payments/midtrans/notification", json=settled_notification)
     assert duplicate.status_code == 200
     assert duplicate.json["duplicate"] is True
-    with app.app_context():
-        assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 2
 
+    # A delayed terminal failure arriving after settlement is recorded for
+    # audit, but must not downgrade the local payment or misreport its state.
+    canonical.update({"status_code": "200", "transaction_status": "expire"})
+    stale_failure = client.post(
+        "/payments/midtrans/notification",
+        json=signed_notification("202", "expire"),
+    )
+    assert stale_failure.status_code == 200
+    assert stale_failure.json["paid"] is True
+    with app.app_context():
+        assert db.session.get(PaymentRecord, payment_id).status == "verified"
+        ignored = PaymentGatewayEvent.query.filter_by(
+            payment_id=payment_id, provider_status="expire",
+            processing_result="ignored_terminal",
+        ).one()
+        assert ignored.payment_id == payment_id
+        assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 3
+
+    # Midtrans documents a genuine reversal transition from settlement to deny.
+    # Unlike an impossible/stale expire snapshot, canonical deny after a verified
+    # receipt must remove it from retained funds and trigger an urgent admin alert.
+    canonical.update({"status_code": "200", "transaction_status": "deny"})
+    denied_notification = signed_notification("202", "deny")
+    reversed_payment = client.post("/payments/midtrans/notification", json=denied_notification)
+    assert reversed_payment.status_code == 200
+    assert reversed_payment.json["paid"] is False
+    with app.app_context():
+        reversed_row = db.session.get(PaymentRecord, payment_id)
+        assert reversed_row.status == "rejected"
+        assert reversed_row.paid_at is not None  # retain historical confirmation timestamp
+        assert "PERINGATAN REVERSAL" in reversed_row.admin_note
+        reversal_event = PaymentGatewayEvent.query.filter_by(
+            payment_id=payment_id, provider_status="deny"
+        ).one()
+        assert reversal_event.processing_result == "provider_reversal_after_paid"
+        assert AuditLog.query.filter_by(
+            event="MIDTRANS_PAYMENT_REVERSED_AFTER_PAID", object_id=order_id
+        ).count() == 1
+        assert Notification.query.filter_by(
+            title="Reversal pembayaran Midtrans setelah terkonfirmasi"
+        ).count() == 1
+        assert EmailOutbox.query.filter(
+            EmailOutbox.subject.like("%reversal pembayaran%")
+        ).count() == 1
+
+    # Re-settlement followed by the same canonical deny must re-apply the
+    # reversal even though that provider status was seen earlier (status cycles
+    # can revisit a previously observed value).
+    canonical.update({"status_code": "200", "transaction_status": "settlement"})
+    resettled = client.post(
+        "/payments/midtrans/notification",
+        json=signed_notification("200", "settlement"),
+    )
+    assert resettled.status_code == 200
+    assert resettled.json["paid"] is True
+    # The webhook is only accepted when its signed transaction status matches
+    # the provider's current canonical status. Re-settlement above changed the
+    # canonical snapshot, so restore deny before replaying the reversal event.
+    canonical.update({"status_code": "200", "transaction_status": "deny"})
+    repeated_reversal = client.post(
+        "/payments/midtrans/notification", json=denied_notification
+    )
+    assert repeated_reversal.status_code == 200
+    assert repeated_reversal.json["paid"] is False
+    with app.app_context():
+        assert db.session.get(PaymentRecord, payment_id).status == "rejected"
+        assert AuditLog.query.filter_by(
+            event="MIDTRANS_PAYMENT_REVERSED_AFTER_PAID", object_id=order_id
+        ).count() == 2
+        assert EmailOutbox.query.filter(EmailOutbox.subject.like("%reversal pembayaran%")).count() == 2
+        reversal_event = PaymentGatewayEvent.query.filter_by(
+            payment_id=payment_id, processing_result="provider_reversal_after_paid"
+        ).one()
+        assert reversal_event.provider_status == "deny"
+        # This order was cancelled before either settlement. Both genuine
+        # receipts are retained for admin reconciliation, but buyer/supplier
+        # fulfilment notices must remain suppressed on a cancelled order.
+        # Replayed settlement snapshots must not create any such notices.
+        assert EmailOutbox.query.filter(
+            EmailOutbox.idempotency_key.like(f"midtrans-paid:{payment_id}:buyer:%")
+        ).count() == 0
+        assert EmailOutbox.query.filter(
+            EmailOutbox.idempotency_key.like(f"midtrans-paid:{payment_id}:supplier:%")
+        ).count() == 0
+    reversal_queue = admin.get("/admin/payments?status=all")
+    assert reversal_queue.status_code == 200
+    assert b"REVERSAL PROVIDER MIDTRANS" in reversal_queue.data
+    assert b"jangan menganggap pembayaran masih diterima" in reversal_queue.data
+
+    # Midtrans may report a refund/partial refund or chargeback after settlement.
+    # Preserve the gross verified receipt and surface a separate provider
+    # adjustment; do not silently treat it as a manual bank refund.
+    canonical.update({"status_code": "200", "transaction_status": "settlement"})
+    restored_after_reversal = client.post(
+        "/payments/midtrans/notification",
+        json=signed_notification("200", "settlement"),
+    )
+    assert restored_after_reversal.status_code == 200
+    assert restored_after_reversal.json["paid"] is True
+
+    canonical.update({
+        "status_code": "200", "transaction_status": "partial_refund",
+        "refund_amount": "250000.00",
+        "refunds": [{"refund_amount": "250000.00", "refund_key": "MIDTRANS-REFUND-1",
+                     "bank_confirmed_at": "2026-12-15 10:00:00"}],
+    })
+    partial_refund = client.post(
+        "/payments/midtrans/notification",
+        json=signed_notification("200", "partial_refund"),
+    )
+    assert partial_refund.status_code == 200
+    assert partial_refund.json["paid"] is True
+    with app.app_context():
+        row = db.session.get(PaymentRecord, payment_id)
+        assert row.status == "verified"
+        assert "PENYESUAIAN PROVIDER" in row.admin_note
+        adjustment = PaymentGatewayEvent.query.filter_by(
+            payment_id=payment_id, provider_status="partial_refund",
+            processing_result="provider_adjustment_after_paid",
+        ).one()
+        assert adjustment.event_key
+        assert AuditLog.query.filter_by(
+            event="MIDTRANS_PROVIDER_ADJUSTMENT_AFTER_PAID", object_id=order_id
+        ).count() == 1
+        assert Notification.query.filter_by(
+            title="Penyesuaian pembayaran Midtrans perlu rekonsiliasi"
+        ).count() == 1
+
+    # The same provider status with a changed cumulative refund amount is a new
+    # canonical snapshot, not an idempotent duplicate of the earlier amount.
+    canonical.update({
+        "refund_amount": "400000.00",
+        "refunds": [{"refund_amount": "400000.00", "refund_key": "MIDTRANS-REFUND-1",
+                     "bank_confirmed_at": "2026-12-15 10:05:00"}],
+    })
+    increased_refund = client.post(
+        "/payments/midtrans/notification",
+        json=signed_notification("200", "partial_refund"),
+    )
+    assert increased_refund.status_code == 200
+    with app.app_context():
+        adjustments = PaymentGatewayEvent.query.filter_by(
+            payment_id=payment_id, provider_status="partial_refund",
+            processing_result="provider_adjustment_after_paid",
+        ).all()
+        assert len(adjustments) == 2
+        assert AuditLog.query.filter_by(
+            event="MIDTRANS_PROVIDER_ADJUSTMENT_AFTER_PAID", object_id=order_id
+        ).count() == 2
+        assert db.session.get(PaymentRecord, payment_id).status == "verified"
+
+    adjustment_queue = admin.get("/admin/payments?status=all")
+    assert adjustment_queue.status_code == 200
+    assert b"PENYESUAIAN PROVIDER MIDTRANS" in adjustment_queue.data
+    assert b"belum otomatis memasukkan penyesuaian provider" in adjustment_queue.data
+    assert b"Tahan pencatatan refund manual" in adjustment_queue.data
+    assert f"/admin/payments/{payment_id}/refund".encode() not in adjustment_queue.data
+
+    # The endpoint must enforce the provider hold even when a caller bypasses
+    # the hidden form in the admin page.
+    blocked_manual_refund = admin.post(f"/admin/payments/{payment_id}/refund", data={
+        "amount": "100000", "transaction_reference": "BANK-REFUND-TOO-EARLY",
+        "admin_note": "Mencoba refund sebelum rekonsiliasi provider",
+    })
+    assert blocked_manual_refund.status_code == 409
+
+    reconciled = admin.post(
+        f"/admin/payments/{payment_id}/provider-adjustment/reconcile",
+        data={"provider_reference": "MIDTRANS-REFUND-1",
+              "admin_note": "Dicocokkan dengan detail refund pada dashboard Midtrans."},
+        follow_redirects=True,
+    )
+    assert reconciled.status_code == 200
+    with app.app_context():
+        provider_adjustment = PaymentProviderAdjustment.query.filter_by(
+            payment_id=payment_id
+        ).one()
+        assert provider_adjustment.status == "reconciled"
+        assert provider_adjustment.amount == Decimal("400000.00")
+        assert provider_adjustment.provider_reference == "MIDTRANS-REFUND-1"
+    reconciled_queue = admin.get("/admin/payments?status=all")
+    assert reconciled_queue.status_code == 200
+    # The gross payment is Rp1,000,000 and a full Rp1,000,000 bank refund
+    # was already recorded earlier in this test. Reconciliation must not
+    # reopen a second refund or permit a duplicate refund against the same funds.
+    assert f"/admin/payments/{payment_id}/refund".encode() not in reconciled_queue.data
+    assert b"Seluruh nominal pembayaran sudah tercatat direfund" in reconciled_queue.data
+
+
+def test_late_midtrans_settlement_after_another_verified_receipt_alerts_admin(client, app, monkeypatch):
+    register(client, "buyer", "midtrans-duplicate-settlement@company.test",
+        "PT Midtrans Duplicate Settlement Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="midtrans-duplicate-settlement@company.test").one()
+        supplier = Company(name="PT Midtrans Duplicate Settlement Supplier",
+            province="DKI Jakarta", city="Jakarta", verification_status="verified")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Duplicate settlement review",
+            category="Spare Part", description="Late Midtrans settlement after newer receipt",
+            quantity=1, unit="pcs", province="DKI Jakarta", city="Jakarta")
+        db.session.add_all([supplier, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.id,
+            unit_price=1000000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer.company_id, supplier_company_id=supplier.id,
+            status="cancelled")
+        db.session.add(order)
+        db.session.flush()
+        first_paid = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=1000000, method="midtrans_snap", transaction_reference="MIDTRANS-FIRST-PAID",
+            status="verified", provider_order_id=f"AH-{order.id}-P1",
+            provider_mode="sandbox", paid_at=datetime.now(timezone.utc))
+        late_attempt = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=1000000, method="midtrans_snap", transaction_reference="MIDTRANS-LATE-ATTEMPT",
+            status="rejected", provider_order_id=f"AH-{order.id}-P2",
+            provider_mode="sandbox")
+        db.session.add_all([first_paid, late_attempt])
+        db.session.commit()
+        order_id, payment_id = order.id, late_attempt.id
+        provider_order_id = late_attempt.provider_order_id
+        first_payment_id = first_paid.id
+
+    app.config["MIDTRANS_SERVER_KEY"] = "duplicate-settlement-test-secret"
+    app.config["MIDTRANS_MODE"] = "sandbox"
+    canonical = {"order_id": provider_order_id, "gross_amount": "1000000.00",
+        "currency": "IDR", "status_code": "200", "transaction_status": "settlement"}
+    monkeypatch.setattr(app_module.payment_gateway, "fetch_midtrans_status",
+        lambda *args, **kwargs: canonical)
+    payload = {"order_id": provider_order_id, "status_code": "200",
+        "gross_amount": "1000000.00", "transaction_status": "settlement"}
+    payload["signature_key"] = app_module.hashlib.sha512(
+        (provider_order_id + "200" + "1000000.00" +
+         "duplicate-settlement-test-secret").encode()
+    ).hexdigest()
+
+    response = client.post("/payments/midtrans/notification", json=payload)
+    assert response.status_code == 200
+    assert response.json["paid"] is True
+    with app.app_context():
+        assert db.session.get(PaymentRecord, payment_id).status == "verified"
+        assert db.session.get(PaymentRecord, first_payment_id).status == "verified"
+        event = PaymentGatewayEvent.query.filter_by(
+            payment_id=payment_id, processing_result="duplicate_paid_receipt"
+        ).one()
+        assert event.provider_status == "settlement"
+        assert event.processing_result == "duplicate_paid_receipt"
+        assert db.session.get(Order, order_id).status == "cancelled"
+        assert db.session.get(PaymentRecord, payment_id).admin_note.startswith(
+            "Dana Midtrans terkonfirmasi sebagai penerimaan kedua setelah order dibatalkan."
+        )
+        assert AuditLog.query.filter_by(
+            event="MIDTRANS_PAYMENT_RECEIVED_AFTER_ORDER_CANCELLATION",
+            object_type="order", object_id=order_id,
+        ).count() == 1
+        assert AuditLog.query.filter_by(
+            event="MIDTRANS_DUPLICATE_SETTLEMENT_REQUIRES_REFUND",
+            object_type="order", object_id=order_id,
+        ).count() == 1
+        admin = User.query.filter_by(role="admin").one()
+        notice = Notification.query.filter_by(
+            recipient_user_id=admin.id,
+            title="Kemungkinan pembayaran ganda Midtrans",
+        ).one()
+        assert f"pembayaran #{first_payment_id}" in notice.body
+        assert "status=all" in notice.target_url
+        email = EmailOutbox.query.filter(
+            EmailOutbox.idempotency_key.like(f"midtrans-duplicate-paid:{payment_id}:%")
+        ).one()
+        assert f"pembayaran #{first_payment_id}" in email.body
+        assert Notification.query.filter(
+            Notification.title.in_(("Pembayaran berhasil", "Pembayaran order terkonfirmasi"))
+        ).count() == 0
+
+    admin_login = client.post("/login", data={
+        "email": "admin@alathub.test",
+        "password": "admin-password-very-long",
+    }, follow_redirects=False)
+    assert admin_login.status_code in (302, 303)
+    queue = client.get("/admin/payments?status=all")
+    assert queue.status_code == 200
+    assert b"PERLU TINDAK LANJ" in queue.data
+    assert b"Kemungkinan pembayaran ganda" in queue.data
+    assert b"Order juga sudah dibatalkan" in queue.data
+    assert b"Pembayaran terverifikasi lain pada order ini" in queue.data
+    assert f"Pembayaran #{first_payment_id}".encode() in queue.data
 
 def test_midtrans_checkout_persists_attempt_before_redirect(client, app, monkeypatch):
     register(client, "buyer", "midtrans-checkout@company.test", "PT Midtrans Checkout Buyer")
@@ -5563,19 +7227,59 @@ def test_midtrans_checkout_persists_attempt_before_redirect(client, app, monkeyp
         order_id = order.id
 
     app.config["MIDTRANS_SERVER_KEY"] = "checkout-test-secret"
-    monkeypatch.setattr(app_module.payment_gateway, "create_snap_checkout", lambda **kwargs: {
-        "provider_order_id": f"AH-{order_id}-P1",
-        "redirect_url": "https://app.sandbox.midtrans.com/snap/v2/vtweb/test-token",
-        "mode": "sandbox", "token": "test-token",
-    })
-    response = client.post(f"/orders/{order_id}/payments/midtrans")
-    assert response.status_code == 303
-    assert response.headers["Location"].startswith("https://app.sandbox.midtrans.com/")
+    provider_calls = []
+
+    def create_checkout_with_transient_failure(**kwargs):
+        provider_calls.append(kwargs["payment_id"])
+        if len(provider_calls) == 1:
+            raise app_module.payment_gateway.PaymentGatewayError(
+                "Simulated temporary Midtrans timeout."
+            )
+        return {
+            "provider_order_id": f"AH-{order_id}-P{kwargs['payment_id']}",
+            "redirect_url": "https://app.sandbox.midtrans.com/snap/v2/vtweb/test-token",
+            "mode": "sandbox", "token": "test-token",
+        }
+
+    monkeypatch.setattr(
+        app_module.payment_gateway, "create_snap_checkout",
+        create_checkout_with_transient_failure,
+    )
+    with app.app_context():
+        buyer_company = Company.query.filter_by(name="PT Midtrans Checkout Buyer").one()
+        buyer_company.verification_status = "pending"
+        db.session.commit()
+    revoked_checkout = client.post(f"/orders/{order_id}/payments/midtrans")
+    assert revoked_checkout.status_code == 404
+    with app.app_context():
+        buyer_company = Company.query.filter_by(name="PT Midtrans Checkout Buyer").one()
+        buyer_company.verification_status = "verified"
+        db.session.commit()
+
+    failed_attempt = client.post(f"/orders/{order_id}/payments/midtrans")
+    assert failed_attempt.status_code == 503
     with app.app_context():
         payment = PaymentRecord.query.filter_by(order_id=order_id).one()
         assert payment.method == "midtrans_snap"
         assert payment.status == "submitted"
-        assert payment.provider_order_id == f"AH-{order_id}-P1"
+        assert payment.provider_order_id == f"AH-{order_id}-P{payment.id}"
+        assert payment.provider_redirect_url is None
+        first_payment_id = payment.id
+
+    # Retry after a provider timeout must reuse the persisted attempt and its
+    # deterministic provider order ID rather than creating another charge.
+    response = client.post(f"/orders/{order_id}/payments/midtrans")
+    assert response.status_code == 303
+    assert response.headers["Location"].startswith("https://app.sandbox.midtrans.com/")
+    assert provider_calls == [first_payment_id, first_payment_id]
+    with app.app_context():
+        payments = PaymentRecord.query.filter_by(order_id=order_id).all()
+        assert len(payments) == 1
+        payment = payments[0]
+        assert payment.id == first_payment_id
+        assert payment.method == "midtrans_snap"
+        assert payment.status == "submitted"
+        assert payment.provider_order_id == f"AH-{order_id}-P{payment.id}"
         assert payment.provider_redirect_url.startswith("https://app.sandbox.midtrans.com/")
 
 
@@ -6191,6 +7895,83 @@ def test_expiry_worker_does_not_release_part_stock_while_payment_is_pending(clie
 
 
 
+
+def test_expiry_worker_skips_active_payment_rows_before_batch_limit(client, app):
+    """Pending payments must not starve later unpaid reservations in bounded batches."""
+    register(client, "buyer", "parts-fair-queue-buyer@company.test", "PT Parts Fair Queue Buyer")
+    register(client, "supplier", "parts-fair-queue-supplier@company.test", "PT Parts Fair Queue Supplier")
+    with app.app_context():
+        buyer = User.query.filter_by(email="parts-fair-queue-buyer@company.test").one()
+        supplier = User.query.filter_by(email="parts-fair-queue-supplier@company.test").one()
+        buyer.company.verification_status = "verified"
+        supplier.company.verification_status = "verified"
+        listing = Listing(company_id=supplier.company_id, listing_type="part",
+            title="Fair Queue Hydraulic Filter", category="Spare Part",
+            description="Hydraulic filter", province="Kalimantan Timur", city="Balikpapan",
+            stock_qty=5, status="published")
+        db.session.add(listing)
+        db.session.flush()
+        quote_ids = []
+        for number in (1, 2):
+            rfq = RFQ(buyer_company_id=buyer.company_id,
+                title=f"Fair queue filter {number}", category="Spare Part",
+                description="Reservation expiry fairness", quantity=1, unit="pcs",
+                province="Kalimantan Timur", city="Balikpapan")
+            db.session.add(rfq)
+            db.session.flush()
+            line = RFQItem(rfq_id=rfq.id, position=1,
+                description=f"Filter {number}", quantity=1, unit="pcs")
+            db.session.add(line)
+            db.session.flush()
+            quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.company_id,
+                unit_price=90000, lead_time="Tersedia",
+                valid_until=date.today()+timedelta(days=7))
+            db.session.add(quote)
+            db.session.flush()
+            db.session.add(QuoteItem(quote_id=quote.id, rfq_item_id=line.id,
+                position=1, description=line.description, quantity=1, unit="pcs",
+                unit_price=90000, line_total=90000, listing_id=listing.id))
+            quote_ids.append(quote.id)
+        db.session.commit()
+        listing_id, buyer_id = listing.id, buyer.id
+
+    client.post("/login", data={
+        "email": "parts-fair-queue-buyer@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    for quote_id in quote_ids:
+        assert client.post(f"/buyer/quote/{quote_id}/accept").status_code == 302
+
+    with app.app_context():
+        orders = Order.query.order_by(Order.id.asc()).all()
+        assert len(orders) == 2
+        pending_order, unpaid_order = orders
+        db.session.add(PaymentRecord(order_id=pending_order.id,
+            submitted_by_user_id=buyer_id, amount=90000,
+            transaction_reference="PARTS-FAIR-QUEUE-PENDING", status="submitted"))
+        for order in orders:
+            reservation = OrderInventoryReservation.query.filter_by(order_id=order.id).one()
+            reservation.expires_at = app_module.utcnow() - timedelta(hours=1)
+        pending_order_id, unpaid_order_id = pending_order.id, unpaid_order.id
+        db.session.commit()
+
+    result = app.test_cli_runner().invoke(
+        args=["expire-part-stock-reservations", "--limit", "1"]
+    )
+    assert result.exit_code == 0, result.output
+    assert "Order kedaluwarsa: 1" in result.output
+    with app.app_context():
+        assert db.session.get(Order, pending_order_id).status == "created"
+        assert db.session.get(Order, unpaid_order_id).status == "cancelled"
+        assert db.session.get(Listing, listing_id).stock_qty == 4
+        assert OrderInventoryReservation.query.filter_by(
+            order_id=pending_order_id, status="reserved"
+        ).count() == 1
+        assert OrderInventoryReservation.query.filter_by(
+            order_id=unpaid_order_id, status="released"
+        ).count() == 1
+
+
 def test_supplier_spare_part_stock_adjustment_is_atomic_and_audited(client, app):
     register(client, "supplier", "inventory-adjust@company.test", "PT Inventory Adjust")
     with app.app_context():
@@ -6283,6 +8064,39 @@ def test_rental_availability_rejects_invalid_date_range(client):
     })
     assert response.status_code == 400
 
+
+
+def test_rental_availability_paginates_results_and_preserves_date_filters(client, app):
+    with app.app_context():
+        company = Company(name="PT Rental Pagination", province="Kalimantan Timur",
+            city="Balikpapan", verification_status="verified")
+        db.session.add(company)
+        db.session.flush()
+        rows = [Listing(company_id=company.id, listing_type="rental",
+            title=f"Pagination Excavator Rental {index:02d}", category="Excavator",
+            description="Rental excavator untuk proyek", province="Kalimantan Timur",
+            city="Balikpapan", stock_qty=5, status="published")
+            for index in range(26)]
+        db.session.add_all(rows)
+        db.session.commit()
+
+    start = date.today() + timedelta(days=10)
+    params = {"q": "Pagination Excavator", "province": "Kalimantan Timur",
+        "start_date": start.isoformat(), "end_date": (start + timedelta(days=3)).isoformat(),
+        "quantity": "2"}
+    first = client.get("/marketplace/rental-availability", query_string=params)
+    assert first.status_code == 200
+    assert b"Pagination Excavator Rental 25" in first.data
+    assert b"Pagination Excavator Rental 01" not in first.data
+    assert b"Menampilkan 24 dari 26 listing rental" in first.data
+    assert b"page=2" in first.data
+    second = client.get("/marketplace/rental-availability", query_string={**params, "page": 2})
+    assert second.status_code == 200
+    assert b"Pagination Excavator Rental 01" in second.data
+    assert b"Pagination Excavator Rental 00" in second.data
+    assert b"Menampilkan 2 dari 26 listing rental" in second.data
+    assert start.isoformat().encode() in second.data
+    assert b"quantity=2" in second.data
 
 
 def test_buyer_rental_availability_uses_peak_confirmed_capacity(client, app):
@@ -6469,6 +8283,10 @@ def test_rental_handover_evidence_is_private_scanned_and_tenant_scoped(client, a
     invalid = client.post(f"/rental-bookings/{booking_id}/evidence", data={
         "evidence_type":"handover", "evidence":(BytesIO(b"not a pdf"), "spoof.pdf")})
     assert invalid.status_code == 400
+    contact_filename = client.post(f"/rental-bookings/{booking_id}/evidence", data={
+        "evidence_type":"handover",
+        "evidence":(BytesIO(b"%PDF-1.7 rental handover"), "supplier@example.com.pdf")})
+    assert contact_filename.status_code == 400
     uploaded = client.post(f"/rental-bookings/{booking_id}/evidence", data={
         "evidence_type":"handover", "evidence":(BytesIO(b"%PDF-1.7 rental handover"), "handover.pdf")})
     assert uploaded.status_code == 302
@@ -6489,6 +8307,20 @@ def test_rental_handover_evidence_is_private_scanned_and_tenant_scoped(client, a
     assert private_download.status_code == 200
     assert private_download.headers.get("Cache-Control") == "private, no-store"
     assert private_download.headers.get("X-Content-Type-Options") == "nosniff"
+    # A finance-only company member may view financial records but cannot
+    # download operational handover/return evidence, matching upload policy.
+    with app.app_context():
+        buyer = User.query.filter_by(email="rental-evidence-buyer@company.test").one()
+        buyer.company_role = "finance"
+        db.session.commit()
+    # Finance-only users can review financial records, not the rental
+    # operations workspace containing handover/return notes and evidence.
+    assert client.get("/rental-bookings").status_code == 403
+    assert client.get(f"/rental-evidence/{evidence_id}").status_code == 403
+    with app.app_context():
+        buyer = User.query.filter_by(email="rental-evidence-buyer@company.test").one()
+        buyer.company_role = "owner"
+        db.session.commit()
     buyer_condition = client.post(f"/rental-bookings/{booking_id}/evidence", data={
         "evidence_type":"condition", "evidence":(BytesIO(b"%PDF-1.7 buyer condition"), "condition.pdf")})
     assert buyer_condition.status_code == 302
@@ -6502,6 +8334,15 @@ def test_rental_handover_evidence_is_private_scanned_and_tenant_scoped(client, a
     client.post("/logout")
     client.post("/login", data={"email":"rental-evidence-supplier@company.test",
         "password":"correct-horse-battery-staple"})
+    with app.app_context():
+        supplier = User.query.filter_by(email="rental-evidence-supplier@company.test").one()
+        supplier.company_role = "finance"
+        db.session.commit()
+    assert client.get("/supplier/rentals").status_code == 403
+    with app.app_context():
+        supplier = User.query.filter_by(email="rental-evidence-supplier@company.test").one()
+        supplier.company_role = "owner"
+        db.session.commit()
     return_page = client.get("/supplier/rentals")
     assert return_page.status_code == 200
     return_upload = client.post(f"/rental-bookings/{booking_id}/evidence", data={
@@ -6511,6 +8352,18 @@ def test_rental_handover_evidence_is_private_scanned_and_tenant_scoped(client, a
         assert RentalEvidence.query.filter_by(rental_booking_id=booking_id, evidence_type="return").count() == 1
         assert AuditLog.query.filter_by(event="RENTAL_EVIDENCE_UPLOADED",
             object_type="rental_booking", object_id=booking_id).count() == 3
+    # Revoking supplier verification must also revoke access to private rental evidence.
+    with app.app_context():
+        supplier = User.query.filter_by(email="rental-evidence-supplier@company.test").one()
+        supplier.company.verification_status = "pending"
+        db.session.commit()
+    # Revoking verification must hide the private booking dashboard and its
+    # availability calendar, not only block evidence upload/download.
+    assert client.get("/supplier/rentals").status_code == 404
+    assert client.get("/supplier/rentals/calendar?month=2027-01").status_code == 404
+    assert client.get(f"/rental-evidence/{evidence_id}").status_code == 404
+    assert client.post(f"/rental-bookings/{booking_id}/evidence", data={
+        "evidence_type":"return", "evidence":(BytesIO(b"%PDF-1.7 revoked"), "revoked.pdf")}).status_code == 404
     client.post("/logout")
     client.post("/login", data={"email":"rental-evidence-outsider@company.test",
         "password":"correct-horse-battery-staple"})
@@ -6735,6 +8588,19 @@ def test_company_verification_requires_admin_and_pending_status(client, app):
         assert AuditLog.query.filter_by(
             event="COMPANY_VERIFIED", object_id=company_id
         ).count() == 1
+        approval_notice = Notification.query.filter_by(
+            recipient_user_id=supplier.id,
+            title="Perusahaan berhasil diverifikasi",
+        ).one()
+        assert "fitur marketplace" in approval_notice.body.lower()
+        assert approval_notice.target_url == "/dashboard"
+        approval_email = EmailOutbox.query.filter_by(
+            subject="Perusahaan berhasil diverifikasi · AlatHub",
+        ).one()
+        assert approval_email.recipient_email == "verification-gate@company.test"
+        assert "fitur marketplace" in approval_email.body.lower()
+        assert "/dashboard" in approval_email.body
+        assert approval_email.status == "pending"
 
     # A repeated approval cannot silently reprocess a non-pending company.
     repeated = client.post(f"/admin/company/{company_id}/verify")
@@ -6779,7 +8645,8 @@ def test_demo_seed_preserves_existing_company_status_and_blocks_production(monke
         company_id = demo_supplier.id
 
     monkeypatch.setenv("FLASK_ENV", "development")
-    seed_demo(app)
+    with pytest.raises(RuntimeError, match="Nama PT Demo Alat sudah digunakan perusahaan lain"):
+        seed_demo(app)
     with app.app_context():
         assert db.session.get(Company, company_id).verification_status == "suspended"
 
@@ -7020,6 +8887,7 @@ def test_midtrans_checkout_timeout_retries_same_persisted_payment_attempt(client
     app.config["MIDTRANS_SERVER_KEY"] = "retry-test-secret"
     calls = []
     def flaky_checkout(**kwargs):
+        assert not db.session().in_transaction()
         calls.append(kwargs["payment_id"])
         if len(calls) == 1:
             raise app_module.payment_gateway.PaymentGatewayError("Simulated provider timeout")
@@ -7105,14 +8973,94 @@ def test_listing_photo_upload_rejects_additional_photos_at_cap(client, app):
         assert ListingPhoto.query.filter_by(listing_id=listing_id).count() == 5
 
 
+def test_published_listing_photo_changes_require_admin_moderation(client, app, monkeypatch):
+    register(client, "supplier", "published-photo-review@company.test", "PT Published Photo Review")
+    with app.app_context():
+        supplier = User.query.filter_by(email="published-photo-review@company.test").one()
+        supplier.company.verification_status = "verified"
+        listing = Listing(company_id=supplier.company_id, listing_type="part",
+            title="Published photo review", category="Spare Part",
+            description="Live listing photo moderation", province="DKI Jakarta",
+            city="Jakarta", stock_qty=1, status="published")
+        db.session.add(listing)
+        db.session.commit()
+        listing_id = listing.id
+
+    def unexpected_upload(*args, **kwargs):
+        raise AssertionError("Published listing photo upload must stop before scanning or storage.")
+
+    monkeypatch.setattr(app_module, "scan_upload", unexpected_upload)
+    monkeypatch.setattr(app_module, "save_private_file", unexpected_upload)
+    response = client.post(f"/supplier/listing/{listing_id}/photos", data={
+        "photos": (BytesIO(b"\\x89PNG\\r\\n\\x1a\\nvalid image bytes"), "new-photo.png"),
+    }, content_type="multipart/form-data")
+    assert response.status_code == 409
+    assert b"Jeda listing" in response.data
+    with app.app_context():
+        listing = db.session.get(Listing, listing_id)
+        assert listing.status == "published"
+        assert ListingPhoto.query.filter_by(listing_id=listing_id).count() == 0
+
+
+def test_listing_photo_upload_rejects_contact_details_in_filename(client, app, monkeypatch):
+    register(client, "supplier", "listing-photo-contact@company.test", "PT Listing Photo Contact")
+    with app.app_context():
+        supplier = User.query.filter_by(email="listing-photo-contact@company.test").one()
+        supplier.company.verification_status = "verified"
+        listing = Listing(company_id=supplier.company_id, listing_type="part",
+            title="Contact filename listing", category="Spare Part",
+            description="Contact filename screening", province="DKI Jakarta",
+            city="Jakarta", stock_qty=1, status="paused")
+        db.session.add(listing)
+        db.session.commit()
+        listing_id = listing.id
+    monkeypatch.setattr(app_module, "scan_upload", lambda raw, config: None)
+    monkeypatch.setattr(app_module, "save_private_file", lambda *args, **kwargs: None)
+    response = client.post(f"/supplier/listing/{listing_id}/photos", data={
+        "photos": (BytesIO(b"\\x89PNG\\r\\n\\x1a\\nvalid image bytes"), "sales@example.com.png"),
+    }, content_type="multipart/form-data")
+    assert response.status_code == 400
+    with app.app_context():
+        assert ListingPhoto.query.filter_by(listing_id=listing_id).count() == 0
+
+
+def test_unverified_supplier_cannot_upload_listing_photos(client, app):
+    register(client, "supplier", "unverified-photo-supplier@company.test", "PT Unverified Photo")
+    with app.app_context():
+        supplier = User.query.filter_by(email="unverified-photo-supplier@company.test").one()
+        listing = Listing(company_id=supplier.company_id, listing_type="part",
+            title="Unverified photo listing", category="Spare Part", description="Draft",
+            province="Kalimantan Timur", city="Balikpapan", stock_qty=1, status="pending")
+        db.session.add(listing)
+        supplier.company.verification_status = "pending"
+        db.session.commit()
+        listing_id = listing.id
+        assert supplier.company.verification_status == "pending"
+
+    response = client.post(f"/supplier/listing/{listing_id}/photos", data={
+        "photos": (BytesIO(b"\x89PNG\r\n\x1a\nvalid image bytes"), "photo.png"),
+    }, content_type="multipart/form-data")
+    assert response.status_code == 409
+    with app.app_context():
+        assert ListingPhoto.query.filter_by(listing_id=listing_id).count() == 0
+
+
 def test_deactivated_supplier_member_cannot_view_private_listing_photo_after_login(client, app, monkeypatch):
     register(client, "supplier", "private-photo-supplier@company.test", "PT Private Photo")
     with app.app_context():
         supplier = User.query.filter_by(email="private-photo-supplier@company.test").one()
+        finance_member = User(
+            email="private-photo-finance@company.test",
+            role="supplier",
+            company=supplier.company,
+            company_role="finance",
+            company_member_active=True,
+        )
+        finance_member.set_password("correct-horse-battery-staple")
         listing = Listing(company_id=supplier.company_id, listing_type="part",
             title="Private draft listing", category="Spare Part", description="Draft",
             province="Kalimantan Timur", city="Balikpapan", stock_qty=2, status="paused")
-        db.session.add(listing)
+        db.session.add_all([listing, finance_member])
         db.session.flush()
         photo = ListingPhoto(listing_id=listing.id, storage_name="private-photo-object.jpg",
             original_name="draft.jpg", content_type="image/jpeg", size_bytes=3)
@@ -7130,9 +9078,33 @@ def test_deactivated_supplier_member_cannot_view_private_listing_photo_after_log
     assert private_response.status_code == 200
     assert private_response.headers["Cache-Control"] == "private, no-store"
 
-    # Revoke membership after the session is established to exercise stale-session access.
+    # Finance-only membership is not authorized to view private draft assets.
+    client.post("/logout")
+    finance_login = client.post("/login", data={
+        "email": "private-photo-finance@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    assert finance_login.status_code == 302
+    assert client.get(f"/listing-photos/{photo_id}").status_code == 403
+    client.post("/logout")
+    client.post("/login", data={
+        "email": "private-photo-supplier@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+
+    # Verification loss must revoke private photo reads even while the
+    # supplier's membership and authenticated session remain active.
     with app.app_context():
         member = db.session.get(User, supplier_id)
+        member.company.verification_status = "pending"
+        db.session.commit()
+    assert client.get(f"/listing-photos/{photo_id}").status_code == 404
+
+    # Restore verification, then separately exercise stale-session membership revocation.
+    with app.app_context():
+        member = db.session.get(User, supplier_id)
+        member.company.verification_status = "verified"
+        db.session.commit()
         member.company_member_active = False
         db.session.commit()
     assert client.get(f"/listing-photos/{photo_id}").status_code == 404
@@ -7846,6 +9818,18 @@ def test_admin_dashboard_displays_company_verification_decision_provenance(clien
     })
     approved = admin_client.post(f"/admin/company/{company_id}/verify")
     assert approved.status_code == 302
+    with app.app_context():
+        admin_user = User.query.filter_by(email="admin@alathub.test").one()
+        db.session.add_all([
+            AuditLog(
+                actor_user_id=admin_user.id, event="COMPANY_SUSPENDED",
+                object_type="company", object_id=company_id,
+                details=f"Historical verification decision {index}",
+                created_at=datetime(2026, 1, 1, tzinfo=timezone.utc) + timedelta(minutes=index),
+            )
+            for index in range(40)
+        ])
+        db.session.commit()
     dashboard = admin_client.get("/admin")
     assert dashboard.status_code == 200
     assert b"COMPANY_VERIFIED" in dashboard.data
@@ -7929,8 +9913,35 @@ def test_company_restore_does_not_reenable_company_managed_membership(client, ap
         company = member.company
         company.verification_status = "verified"
         member.company_member_active = False
+        # Populate a realistic member set with account-history rows. Company
+        # restoration must resolve each member's latest platform action in a
+        # bounded query, while preserving the latest-event precedence.
+        members = [
+            User(email=f"company-restore-bulk-{index}@company.test",
+                role="buyer", company=company)
+            for index in range(12)
+        ]
+        for extra_member in members:
+            extra_member.set_password("correct-horse-battery-staple")
+        db.session.add_all(members)
+        db.session.flush()
+        event_time = datetime(2026, 12, 1, tzinfo=timezone.utc)
+        db.session.add_all([
+            AuditLog(event="USER_ACCOUNT_RESTORED", object_type="user",
+                object_id=members[0].id, created_at=event_time),
+            # Same timestamp: the larger audit ID is the latest event.
+            AuditLog(event="USER_ACCOUNT_SUSPENDED", object_type="user",
+                object_id=members[0].id, created_at=event_time),
+            *[
+                AuditLog(event="USER_ACCOUNT_RESTORED", object_type="user",
+                    object_id=extra_member.id, created_at=event_time)
+                for extra_member in members[1:]
+            ],
+        ])
         db.session.commit()
         company_id = company.id
+        suspended_member_id = members[0].id
+        restored_member_ids = [row.id for row in members[1:]]
 
     admin = app.test_client()
     admin.post("/login", data={
@@ -7949,6 +9960,10 @@ def test_company_restore_does_not_reenable_company_managed_membership(client, ap
         # Platform restoration must not override the separate company-level
         # membership decision made by the company's own administrator.
         assert member.company_member_active is False
+        # The latest individual platform suspension remains authoritative;
+        # later-ID tie-breaking is deterministic even at identical timestamps.
+        assert db.session.get(User, suspended_member_id).is_active is False
+        assert all(db.session.get(User, user_id).is_active for user_id in restored_member_ids)
 
 
 
@@ -8062,3 +10077,3282 @@ def test_transactional_email_worker_applies_backoff_and_dead_letter_limit(
             assert retry_at <= before + timedelta(minutes=expected_delay_minutes + 1)
         else:
             assert retry_at <= before
+
+
+def test_pending_companies_can_exit_existing_rfq_lifecycle_but_not_negotiate(client, app):
+    register(client, "buyer", "pending-rfq-owner@company.test", "PT Pending RFQ Owner")
+    register(client, "supplier", "pending-rfq-supplier@company.test", "PT Pending RFQ Supplier")
+    with app.app_context():
+        buyer = User.query.filter_by(email="pending-rfq-owner@company.test").one()
+        supplier = User.query.filter_by(email="pending-rfq-supplier@company.test").one()
+        buyer.company.verification_status = "verified"
+        supplier.company.verification_status = "verified"
+        rfq = RFQ(
+            buyer_company_id=buyer.company_id, title="RFQ pending compliance",
+            category="Excavator", description="Pengujian status verifikasi",
+            quantity=1, unit="unit", province="Kalimantan Timur", city="Balikpapan",
+        )
+        db.session.add(rfq)
+        db.session.flush()
+        quote = Quote(
+            rfq_id=rfq.id, supplier_company_id=supplier.company_id,
+            unit_price=1000000, lead_time="3 hari",
+            valid_until=date.today() + timedelta(days=7),
+        )
+        invitation = RFQInvitation(
+            rfq_id=rfq.id, supplier_company_id=supplier.company_id,
+            invited_by_user_id=buyer.id, status="invited",
+        )
+        supplier_exit_rfq = RFQ(
+            buyer_company_id=buyer.company_id, title="RFQ supplier decline",
+            category="Excavator", description="Undangan yang dapat ditolak",
+            quantity=1, unit="unit", province="Kalimantan Timur", city="Balikpapan",
+        )
+        db.session.add_all([quote, invitation, supplier_exit_rfq])
+        db.session.flush()
+        supplier_exit_invitation = RFQInvitation(
+            rfq_id=supplier_exit_rfq.id, supplier_company_id=supplier.company_id,
+            invited_by_user_id=buyer.id, status="invited",
+        )
+        db.session.add(supplier_exit_invitation)
+        db.session.commit()
+        rfq_id, quote_id = rfq.id, quote.id
+        supplier_exit_rfq_id = supplier_exit_rfq.id
+        buyer_company_id, supplier_company_id = buyer.company_id, supplier.company_id
+
+    client.post("/login", data={
+        "email": "pending-rfq-owner@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    with app.app_context():
+        buyer_company = db.session.get(Company, buyer_company_id)
+        buyer_company.verification_status = "pending"
+        db.session.commit()
+
+    # Commercial negotiation is gated, but declining/closing/withdrawing are
+    # safe exits that prevent new exposure on an already-open RFQ.
+    assert client.post(f"/buyer/quote/{quote_id}/decision", data={
+        "decision": "revision_requested",
+    }).status_code == 409
+    assert client.post(f"/buyer/quote/{quote_id}/decision", data={
+        "decision": "declined",
+    }).status_code == 302
+    assert client.post(
+        f"/buyer/rfq/{rfq_id}/invite/{supplier_company_id}/withdraw"
+    ).status_code == 302
+    assert client.post(f"/buyer/rfq/{rfq_id}/close").status_code == 302
+
+    client.post("/logout")
+    client.post("/login", data={
+        "email": "pending-rfq-supplier@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    with app.app_context():
+        supplier_company = db.session.get(Company, supplier_company_id)
+        supplier_company.verification_status = "pending"
+        db.session.commit()
+    assert client.post(
+        f"/supplier/rfq/{supplier_exit_rfq_id}/invitation/decline"
+    ).status_code == 302
+
+    with app.app_context():
+        assert db.session.get(RFQ, rfq_id).status == "closed"
+        assert db.session.get(Quote, quote_id).status == "declined"
+        assert db.session.get(RFQ, supplier_exit_rfq_id).status == "open"
+        invitations = RFQInvitation.query.filter(
+            RFQInvitation.supplier_company_id == supplier_company_id
+        ).order_by(RFQInvitation.rfq_id.asc()).all()
+        assert {row.status for row in invitations} == {"withdrawn", "declined"}
+        events = AuditLog.query.filter(
+            AuditLog.event.in_((
+                "RFQ_CLOSED", "RFQ_INVITATION_WITHDRAWN",
+                "QUOTE_DECLINED", "RFQ_INVITATION_DECLINED",
+            ))
+        ).count()
+        assert events == 4
+
+
+@pytest.mark.parametrize("unsafe_target", [
+    "//external.example/path",
+    "/\\external.example/path",
+    "/orders/123\\@external.example",
+    "/orders/123\r\nBcc: attacker@example.test",
+    "/orders/123\x00",
+])
+def test_transactional_email_rejects_unsafe_internal_targets(app, unsafe_target):
+    with app.app_context():
+        company = Company(name="PT Email Target Guard", province="DKI Jakarta", city="Jakarta",
+            verification_status="verified")
+        member = User(email="email-target-guard@company.test", role="buyer", company=company)
+        member.set_password("correct-horse-battery-staple")
+        db.session.add_all([company, member])
+        db.session.commit()
+        company_id = company.id
+
+    with app.test_request_context("/", base_url="https://marketplace.test"):
+        with pytest.raises(ValueError, match="safe internal path"):
+            app_module.enqueue_company_email(
+                company_id, "unsafe-target:1", "Pembaruan AlatHub",
+                "Ada pembaruan transaksi.", unsafe_target,
+            )
+
+    with app.app_context():
+        assert EmailOutbox.query.filter_by(
+            recipient_email="email-target-guard@company.test"
+        ).count() == 0
+
+    with app.test_request_context("/", base_url="https://marketplace.test"):
+        with pytest.raises(ValueError, match="safe internal path"):
+            app_module.enqueue_admin_email(
+                "unsafe-admin-target:1", "Pembaruan AlatHub",
+                "Ada pembaruan operasional.", "/\\external.example/path",
+            )
+
+
+def test_pending_companies_cannot_advance_order_status(client, app):
+    register(client, "buyer", "pending-order-buyer@company.test", "PT Pending Order Buyer")
+    register(client, "supplier", "pending-order-supplier@company.test", "PT Pending Order Supplier")
+    with app.app_context():
+        buyer = User.query.filter_by(email="pending-order-buyer@company.test").one()
+        supplier = User.query.filter_by(email="pending-order-supplier@company.test").one()
+        buyer.company.verification_status = "verified"
+        supplier.company.verification_status = "verified"
+        rfq = RFQ(
+            buyer_company_id=buyer.company_id, title="Order status verification gate",
+            category="Excavator", description="Regression test", quantity=1, unit="unit",
+            province="Kalimantan Timur", city="Balikpapan",
+        )
+        db.session.add(rfq)
+        db.session.flush()
+        quote = Quote(
+            rfq_id=rfq.id, supplier_company_id=supplier.company_id,
+            unit_price=1500000, lead_time="3 hari",
+            valid_until=date.today() + timedelta(days=7),
+        )
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(
+            rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer.company_id, supplier_company_id=supplier.company_id,
+        )
+        db.session.add(order)
+        db.session.flush()
+        payment = PaymentRecord(
+            order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=1500000, transaction_reference="TRX-PENDING-ORDER-STATUS",
+            status="verified",
+        )
+        ledger = CommissionLedger(
+            order_id=order.id, supplier_company_id=supplier.company_id,
+            rate_bps=250, basis_amount=1500000, commission_amount=37500,
+            status="pending_completion",
+        )
+        db.session.add_all([payment, ledger])
+        db.session.commit()
+        order_id = order.id
+        buyer_company_id = buyer.company_id
+        supplier_company_id = supplier.company_id
+
+    supplier_client = app.test_client()
+    supplier_client.post("/login", data={
+        "email": "pending-order-supplier@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    with app.app_context():
+        supplier_company = db.session.get(Company, supplier_company_id)
+        supplier_company.verification_status = "pending"
+        db.session.commit()
+    assert supplier_client.post(
+        f"/orders/{order_id}/status", data={"status": "supplier_confirmed"}
+    ).status_code == 409
+    assert supplier_client.post(
+        f"/orders/{order_id}/updates",
+        data={"milestone": "mobilization", "description": "Persiapan mobilisasi unit."},
+    ).status_code == 409
+
+    with app.app_context():
+        supplier_company = db.session.get(Company, supplier_company_id)
+        supplier_company.verification_status = "verified"
+        order = db.session.get(Order, order_id)
+        order.status = "in_progress"
+        buyer_company = db.session.get(Company, buyer_company_id)
+        buyer_company.verification_status = "pending"
+        db.session.commit()
+
+    buyer_client = app.test_client()
+    buyer_client.post("/login", data={
+        "email": "pending-order-buyer@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    assert buyer_client.post(
+        f"/orders/{order_id}/status", data={"status": "completed"}
+    ).status_code == 409
+    assert buyer_client.post(
+        f"/orders/{order_id}/updates",
+        data={"milestone": "acceptance", "description": "Persetujuan penerimaan barang."},
+    ).status_code == 409
+
+    with app.app_context():
+        assert db.session.get(Order, order_id).status == "in_progress"
+        assert OrderUpdate.query.filter_by(order_id=order_id).count() == 0
+        assert db.session.query(CommissionLedger).filter_by(
+            order_id=order_id
+        ).one().status == "pending_completion"
+        assert AuditLog.query.filter_by(
+            event="ORDER_STATUS_CHANGED", object_id=order_id
+        ).count() == 0
+
+
+def test_order_invoice_rejects_cross_tenant_quote_links(app):
+    buyer_company = Company(name="PT Invoice Buyer", province="DKI Jakarta", city="Jakarta",
+        verification_status="verified")
+    supplier_company = Company(name="PT Invoice Supplier", province="DKI Jakarta", city="Jakarta",
+        verification_status="verified")
+    other_buyer = Company(name="PT Other Invoice Buyer", province="Jawa Barat", city="Bandung")
+    other_supplier = Company(name="PT Other Invoice Supplier", province="Jawa Barat", city="Bandung")
+    buyer = User(email="invoice-tenant-buyer@company.test", role="buyer", company=buyer_company)
+    buyer.set_password("correct-horse-battery-staple")
+    with app.app_context():
+        db.session.add_all([buyer_company, supplier_company, other_buyer, other_supplier, buyer])
+        db.session.flush()
+        order_rfq = RFQ(buyer_company_id=buyer_company.id, title="Order tenant RFQ",
+            category="Spare Part", description="RFQ milik buyer order", quantity=1,
+            unit="unit", province="DKI Jakarta", city="Jakarta")
+        quote_rfq = RFQ(buyer_company_id=other_buyer.id, title="Other tenant RFQ",
+            category="Spare Part", description="RFQ milik tenant lain", quantity=1,
+            unit="unit", province="Jawa Barat", city="Bandung")
+        db.session.add_all([order_rfq, quote_rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=quote_rfq.id, supplier_company_id=other_supplier.id,
+            unit_price=100000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=order_rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer_company.id, supplier_company_id=supplier_company.id)
+        db.session.add(order)
+        db.session.flush()
+        order_id = order.id
+        db.session.add(CommissionLedger(
+            order_id=order.id, supplier_company_id=other_supplier.id,
+            rate_bps=500, basis_amount=100000, commission_amount=500,
+            status="pending_completion",
+        ))
+        db.session.flush()
+        assert app_module.ensure_commission_snapshot(order) is None
+        assert CommissionLedger.query.filter_by(order_id=order.id).count() == 1
+
+        valid_rfq = RFQ(buyer_company_id=buyer_company.id, title="Valid tenant RFQ",
+            category="Spare Part", description="RFQ valid untuk order", quantity=1,
+            unit="unit", province="DKI Jakarta", city="Jakarta")
+        db.session.add(valid_rfq)
+        db.session.flush()
+        valid_quote = Quote(rfq_id=valid_rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=200000, lead_time="3 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(valid_quote)
+        db.session.flush()
+        valid_order = Order(rfq_id=valid_rfq.id, quote_id=valid_quote.id,
+            buyer_company_id=buyer_company.id, supplier_company_id=supplier_company.id)
+        db.session.add(valid_order)
+        db.session.flush()
+        db.session.add(CommissionLedger(
+            order_id=valid_order.id, supplier_company_id=other_supplier.id,
+            rate_bps=500, basis_amount=200000, commission_amount=1000,
+            status="pending_completion",
+        ))
+        db.session.flush()
+        assert app_module.ensure_commission_snapshot(valid_order) is None
+        assert CommissionLedger.query.filter_by(order_id=valid_order.id).one().supplier_company_id == other_supplier.id
+
+        db.session.add(OrderInvoice(
+            order_id=order.id, invoice_number="AH-LEGACY-CROSS-TENANT",
+            buyer_name="PT Other Invoice Buyer", supplier_name="PT Other Invoice Supplier",
+            description="Snapshot from mismatched quote", quantity=1, unit="unit",
+            unit_price=100000, subtotal=100000, total_amount=100000,
+        ))
+        db.session.commit()
+
+    buyer_client = app.test_client()
+    login = buyer_client.post("/login", data={
+        "email": "invoice-tenant-buyer@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    assert login.status_code == 302
+    response = buyer_client.get(f"/orders/{order_id}/invoice")
+    assert response.status_code == 404
+    with app.app_context():
+        assert OrderInvoice.query.filter_by(order_id=order_id).count() == 1
+
+
+
+def test_rental_booking_request_rechecks_locked_listing_and_supplier_eligibility(client, app):
+    register(client, "buyer", "rental-eligibility-buyer@company.test", "PT Rental Eligibility Buyer")
+    register(client, "supplier", "rental-eligibility-supplier@company.test", "PT Rental Eligibility Supplier")
+    with app.app_context():
+        buyer = User.query.filter_by(email="rental-eligibility-buyer@company.test").one()
+        supplier = User.query.filter_by(email="rental-eligibility-supplier@company.test").one()
+        buyer.company.verification_status = "verified"
+        supplier.company.verification_status = "verified"
+        listing = Listing(company_id=supplier.company_id, listing_type="rental",
+            title="Eligibility Excavator", category="Excavator", description="Rental unit",
+            province="Jawa Barat", city="Bekasi", stock_qty=2, status="published")
+        db.session.add(listing)
+        db.session.commit()
+        listing_id = listing.id
+        supplier_company_id = supplier.company_id
+
+    client.post("/logout")
+    client.post("/login", data={"email":"rental-eligibility-buyer@company.test",
+        "password":"correct-horse-battery-staple"})
+    payload = {"start_date": (date.today()+timedelta(days=10)).isoformat(),
+        "end_date": (date.today()+timedelta(days=12)).isoformat(),
+        "quantity":"1", "buyer_note":"Project rental request"}
+    with app.app_context():
+        db.session.get(Company, supplier_company_id).verification_status = "pending"
+        db.session.commit()
+    blocked_supplier = client.post(
+        f"/marketplace/listing/{listing_id}/rental-request", data=payload)
+    assert blocked_supplier.status_code == 403
+    with app.app_context():
+        assert RentalBooking.query.count() == 0
+        db.session.get(Company, supplier_company_id).verification_status = "verified"
+        db.session.get(Listing, listing_id).status = "draft"
+        db.session.commit()
+    blocked_listing = client.post(
+        f"/marketplace/listing/{listing_id}/rental-request", data=payload)
+    assert blocked_listing.status_code == 404
+    with app.app_context():
+        assert RentalBooking.query.count() == 0
+
+
+def test_completed_order_rejects_further_buyer_and_supplier_milestone_updates(client, app):
+    register(client, "buyer", "closed-order-buyer@company.test", "PT Closed Order Buyer")
+    register(client, "supplier", "closed-order-supplier@company.test", "PT Closed Order Supplier")
+    with app.app_context():
+        buyer = User.query.filter_by(email="closed-order-buyer@company.test").one()
+        supplier = User.query.filter_by(email="closed-order-supplier@company.test").one()
+        buyer.company.verification_status = "verified"
+        supplier.company.verification_status = "verified"
+        rfq = RFQ(
+            buyer_company_id=buyer.company_id, title="Completed order update guard",
+            category="Excavator", description="Regression test", quantity=1, unit="unit",
+            province="Kalimantan Timur", city="Balikpapan",
+        )
+        db.session.add(rfq)
+        db.session.flush()
+        quote = Quote(
+            rfq_id=rfq.id, supplier_company_id=supplier.company_id,
+            unit_price=1500000, lead_time="3 hari",
+            valid_until=date.today() + timedelta(days=7),
+        )
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(
+            rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer.company_id, supplier_company_id=supplier.company_id,
+            status="completed",
+        )
+        db.session.add(order)
+        db.session.commit()
+        order_id = order.id
+
+    supplier_client = app.test_client()
+    supplier_client.post("/login", data={
+        "email": "closed-order-supplier@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    supplier_response = supplier_client.post(f"/orders/{order_id}/updates", data={
+        "milestone": "handover", "description": "Serah terima susulan setelah order selesai.",
+    })
+    assert supplier_response.status_code == 409
+
+    buyer_client = app.test_client()
+    buyer_client.post("/login", data={
+        "email": "closed-order-buyer@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    buyer_response = buyer_client.post(f"/orders/{order_id}/updates", data={
+        "milestone": "acceptance", "description": "Penerimaan susulan setelah order selesai.",
+    })
+    assert buyer_response.status_code == 409
+
+    with app.app_context():
+        assert db.session.get(Order, order_id).status == "completed"
+        assert OrderUpdate.query.filter_by(order_id=order_id).count() == 0
+        assert AuditLog.query.filter_by(
+            event="ORDER_MILESTONE_RECORDED", object_type="order", object_id=order_id
+        ).count() == 0
+
+
+
+def test_refund_aware_payment_state_is_consistent_on_order_and_csv(client, app):
+    register(client, "buyer", "payment-summary@company.test", "PT Payment Summary Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="payment-summary@company.test").one()
+        admin_user = User.query.filter_by(email="admin@alathub.test").one()
+        supplier = Company(name="PT Payment Summary Supplier", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Payment summary order",
+            category="Spare Part", description="Refund summary test", quantity=1,
+            unit="pcs", province="DKI Jakarta", city="Jakarta")
+        db.session.add_all([supplier, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.id,
+            unit_price=1000000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id, buyer_company_id=buyer.company_id,
+            supplier_company_id=supplier.id, status="created")
+        db.session.add(order)
+        db.session.flush()
+        payment = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=1000000, method="midtrans_snap", transaction_reference="MIDTRANS-SUMMARY-TEST",
+            status="verified", provider_order_id=f"AH-{order.id}-P1", provider_mode="sandbox",
+            paid_at=datetime.now(timezone.utc))
+        db.session.add(payment)
+        db.session.flush()
+        db.session.add(PaymentRefund(payment_id=payment.id, recorded_by_user_id=admin_user.id,
+            amount=250000, transaction_reference="BANK-REFUND-SUMMARY-TEST",
+            admin_note="Partial refund already transferred"))
+        second_payment = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=500000, method="bank_transfer_manual", transaction_reference="BANK-SECOND-RECEIPT",
+            status="verified", paid_at=datetime.now(timezone.utc))
+        db.session.add(second_payment)
+        db.session.flush()
+        db.session.add(PaymentRefund(payment_id=second_payment.id,
+            recorded_by_user_id=admin_user.id, amount=100000,
+            transaction_reference="BANK-SECOND-REFUND",
+            admin_note="Second receipt partially refunded"))
+        db.session.commit()
+        order_id = order.id
+
+    detail = client.get(f"/orders/{order_id}")
+    assert detail.status_code == 200
+    assert detail.data.count(b"partially_refunded") == 2
+    assert b"MIDTRANS-SUMMARY-TEST" in detail.data
+    assert b"BANK-SECOND-RECEIPT" in detail.data
+    assert b"750.00" in detail.data
+    assert b"400.00" in detail.data
+    assert b"Refund pembayaran #" in detail.data
+    assert b"BANK-REFUND-SUMMARY-TEST" in detail.data
+    assert b"BANK-SECOND-REFUND" in detail.data
+
+    admin = app.test_client()
+    admin.post("/login", data={"email": "admin@alathub.test",
+        "password": "admin-password-very-long"})
+    report = admin.get("/admin/reports/export.csv")
+    assert report.status_code == 200
+    assert b"gross_paid_idr" in report.data
+    assert b"refunded_idr" in report.data
+    assert b"net_retained_idr" in report.data
+    assert b"effective_payment_status" in report.data
+    assert report.data.count(b"partially_refunded") >= 2
+    assert b"MIDTRANS-SUMMARY-TEST" in report.data
+    assert b"BANK-SECOND-RECEIPT" in report.data
+    assert b"750.00" in report.data
+    assert b"400.00" in report.data
+
+
+
+def test_admin_midtrans_reconciliation_recovers_settlement_without_webhook(client, app, monkeypatch):
+    register(client, "buyer", "midtrans-reconcile@company.test", "PT Midtrans Reconcile Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="midtrans-reconcile@company.test").one()
+        supplier = Company(name="PT Midtrans Reconcile Supplier", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Midtrans reconciliation order",
+            category="Spare Part", description="Recover lost webhook", quantity=1,
+            unit="pcs", province="DKI Jakarta", city="Jakarta")
+        db.session.add_all([supplier, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.id,
+            unit_price=1000000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id, buyer_company_id=buyer.company_id,
+            supplier_company_id=supplier.id, status="created")
+        db.session.add(order)
+        db.session.flush()
+        payment = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=1000000, method="midtrans_snap", transaction_reference="MIDTRANS-RECONCILE-TEST",
+            status="submitted", provider_order_id=f"AH-{order.id}-P1", provider_mode="sandbox")
+        db.session.add(payment)
+        db.session.commit()
+        payment_id, order_id = payment.id, order.id
+        provider_order_id = payment.provider_order_id
+
+    canonical = {"order_id": provider_order_id, "gross_amount": "1000000.00",
+        "currency": "IDR", "status_code": "200", "transaction_status": "pending"}
+    def fetch_without_open_read_transaction(*args, **kwargs):
+        assert not db.session().in_transaction()
+        return dict(canonical)
+
+    monkeypatch.setattr(app_module.payment_gateway, "fetch_midtrans_status",
+        fetch_without_open_read_transaction)
+    admin = app.test_client()
+    admin.post("/login", data={"email": "admin@alathub.test",
+        "password": "admin-password-very-long"})
+
+    first = admin.post(f"/admin/payments/{payment_id}/midtrans/reconcile")
+    assert first.status_code == 302
+    with app.app_context():
+        assert db.session.get(PaymentRecord, payment_id).status == "submitted"
+        assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 1
+
+    # A repeated identical inquiry is idempotent and does not create a second event.
+    repeated = admin.post(f"/admin/payments/{payment_id}/midtrans/reconcile")
+    assert repeated.status_code == 302
+    with app.app_context():
+        assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 1
+
+    # A provider expiry first closes the local attempt. A later settlement
+    # must still be recoverable by admin inquiry when the webhook was missed.
+    canonical.update({"status_code": "200", "transaction_status": "expire"})
+    expired = admin.post(f"/admin/payments/{payment_id}/midtrans/reconcile")
+    assert expired.status_code == 302
+    with app.app_context():
+        assert db.session.get(PaymentRecord, payment_id).status == "rejected"
+        assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 2
+
+    # A fresh retry may already exist after the earlier attempt expired.
+    # The late settlement must still be recorded as a second real payment rather
+    # than failing the old "one submitted OR verified" partial unique index.
+    with app.app_context():
+        retry = PaymentRecord(order_id=order_id,
+            submitted_by_user_id=User.query.filter_by(email="midtrans-reconcile@company.test").one().id,
+            amount=1000000, method="midtrans_snap",
+            transaction_reference="MIDTRANS-RETRY-AFTER-EXPIRE",
+            status="submitted", provider_order_id=f"AH-{order_id}-P99999",
+            provider_mode="sandbox")
+        db.session.add(retry)
+        db.session.commit()
+        retry_payment_id = retry.id
+
+    # Settlement is recovered through the admin status inquiry; no webhook is sent.
+    canonical.update({"status_code": "200", "transaction_status": "settlement"})
+    settled = admin.post(f"/admin/payments/{payment_id}/midtrans/reconcile")
+    assert settled.status_code == 302
+    with app.app_context():
+        paid = db.session.get(PaymentRecord, payment_id)
+        assert paid.status == "verified"
+        assert paid.paid_at is not None
+        assert db.session.get(PaymentRecord, retry_payment_id).status == "submitted"
+        assert db.session.get(Order, order_id).status == "created"
+        assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 3
+        assert AuditLog.query.filter_by(event="MIDTRANS_PAYMENT_RECONCILED",
+            object_id=order_id).count() == 3
+
+    # Admin must be able to re-query an already verified payment too. This is
+    # the recovery path when Midtrans reverses a settlement but its webhook was
+    # not delivered to AlatHub.
+    canonical.update({"status_code": "200", "transaction_status": "deny"})
+    reversal = admin.post(f"/admin/payments/{payment_id}/midtrans/reconcile")
+    assert reversal.status_code == 302
+    with app.app_context():
+        reversed_payment = db.session.get(PaymentRecord, payment_id)
+        assert reversed_payment.status == "rejected"
+        assert reversed_payment.paid_at is not None
+        assert PaymentGatewayEvent.query.filter_by(
+            payment_id=payment_id, processing_result="provider_reversal_after_paid"
+        ).count() == 1
+        assert AuditLog.query.filter_by(
+            event="MIDTRANS_PAYMENT_REVERSED_AFTER_PAID", object_id=order_id
+        ).count() == 1
+
+
+def test_multi_item_order_invoice_payment_and_commission_snapshots_reconcile(app):
+    with app.app_context():
+        buyer_company = Company(name="PT Multi Item Buyer", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        supplier_company = Company(name="PT Multi Item Supplier", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        db.session.add_all([buyer_company, supplier_company])
+        db.session.flush()
+
+        rfq = RFQ(buyer_company_id=buyer_company.id, title="Multi item procurement",
+            category="Spare Part", description="Two line items", quantity=5, unit="pcs",
+            province="DKI Jakarta", city="Jakarta")
+        db.session.add(rfq)
+        db.session.flush()
+        first_rfq_item = RFQItem(rfq_id=rfq.id, position=1,
+            description="Hydraulic filter", quantity=2, unit="pcs")
+        second_rfq_item = RFQItem(rfq_id=rfq.id, position=2,
+            description="Fuel filter", quantity=3, unit="pcs")
+        db.session.add_all([first_rfq_item, second_rfq_item])
+        db.session.flush()
+
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=800, tax_amount=80, delivery_charge=20,
+            lead_time="5 hari", valid_until=date.today() + timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        db.session.add_all([
+            QuoteItem(quote_id=quote.id, rfq_item_id=first_rfq_item.id, position=1,
+                description="Hydraulic filter", quantity=2, unit="pcs",
+                unit_price=100, line_total=200),
+            QuoteItem(quote_id=quote.id, rfq_item_id=second_rfq_item.id, position=2,
+                description="Fuel filter", quantity=3, unit="pcs",
+                unit_price=200, line_total=600),
+        ])
+        db.session.add(PlatformSetting(key="commission_rate_bps", value="250"))
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer_company.id, supplier_company_id=supplier_company.id)
+        db.session.add(order)
+        db.session.flush()
+
+        invoice = app_module.ensure_order_invoice(order)
+        commission = app_module.ensure_commission_snapshot(order)
+        assert invoice is not None
+        assert commission is not None
+        assert Decimal(str(invoice.subtotal)) == Decimal("800.00")
+        assert Decimal(str(invoice.tax_amount)) == Decimal("80.00")
+        assert Decimal(str(invoice.delivery_charge)) == Decimal("20.00")
+        assert Decimal(str(invoice.total_amount)) == Decimal("900.00")
+        assert invoice.currency == "IDR"
+
+        order_lines = OrderItem.query.filter_by(order_id=order.id).order_by(
+            OrderItem.position.asc()).all()
+        assert [Decimal(str(line.line_total)) for line in order_lines] == [
+            Decimal("200.00"), Decimal("600.00")]
+        assert sum((Decimal(str(line.line_total)) for line in order_lines),
+            Decimal("0.00")) == Decimal(str(invoice.subtotal))
+
+        assert Decimal(str(commission.basis_amount)) == Decimal("800.00")
+        assert commission.rate_bps == 250
+        assert Decimal(str(commission.commission_amount)) == Decimal("20.00")
+        assert commission.supplier_company_id == order.supplier_company_id
+
+        # Later platform-rate changes must not rewrite the financial snapshot
+        # already attached to this accepted order.
+        setting = PlatformSetting.query.filter_by(key="commission_rate_bps").one()
+        setting.value = "500"
+        db.session.flush()
+        assert app_module.ensure_commission_snapshot(order).rate_bps == 250
+        assert Decimal(str(app_module.ensure_commission_snapshot(order).commission_amount)) == Decimal("20.00")
+        assert Decimal(str(app_module.ensure_order_invoice(order).total_amount)) == Decimal("900.00")
+
+
+
+def test_midtrans_checkout_is_blocked_when_late_verified_payment_coexists_with_retry(client, app, monkeypatch):
+    register(client, "buyer", "midtrans-double-receipt@company.test",
+        "PT Midtrans Double Receipt Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="midtrans-double-receipt@company.test").one()
+        supplier = Company(name="PT Midtrans Double Receipt Supplier",
+            province="DKI Jakarta", city="Jakarta", verification_status="verified")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Late settlement duplicate guard",
+            category="Spare Part", description="Prevent another checkout", quantity=1,
+            unit="pcs", province="DKI Jakarta", city="Jakarta")
+        db.session.add_all([supplier, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.id,
+            unit_price=1000000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id, buyer_company_id=buyer.company_id,
+            supplier_company_id=supplier.id, status="created")
+        db.session.add(order)
+        db.session.flush()
+        paid = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=1000000, method="midtrans_snap", transaction_reference="MIDTRANS-LATE-PAID",
+            status="verified", provider_order_id=f"AH-{order.id}-P1", provider_mode="sandbox",
+            paid_at=datetime.now(timezone.utc))
+        retry = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=1000000, method="midtrans_snap", transaction_reference="MIDTRANS-NEW-RETRY",
+            status="submitted", provider_order_id=f"AH-{order.id}-P2", provider_mode="sandbox")
+        db.session.add_all([paid, retry])
+        db.session.commit()
+        order_id = order.id
+
+    app.config["MIDTRANS_SERVER_KEY"] = "checkout-test-secret"
+    provider_calls = []
+    monkeypatch.setattr(app_module.payment_gateway, "create_snap_checkout",
+        lambda **kwargs: provider_calls.append(kwargs) or {
+            "provider_order_id": kwargs["order_id"], "redirect_url":
+            "https://app.sandbox.midtrans.com/snap/v2/vtweb/should-not-run",
+            "mode": "sandbox", "token": "unused",
+        })
+    response = client.post(f"/orders/{order_id}/payments/midtrans")
+    assert response.status_code == 409
+    assert b"pembayaran terverifikasi" in response.data.lower()
+    assert provider_calls == []
+    with app.app_context():
+        assert PaymentRecord.query.filter_by(order_id=order_id).count() == 2
+
+    # The order detail must show both the late verified receipt and the newer
+    # pending retry independently, rather than presenting only the newest row.
+    detail = client.get(f"/orders/{order_id}")
+    assert detail.status_code == 200
+    assert b"Riwayat pembayaran" in detail.data
+    assert b"MIDTRANS-LATE-PAID" in detail.data
+    assert b"MIDTRANS-NEW-RETRY" in detail.data
+
+def test_admin_operational_report_adds_order_level_settlement_reconciliation(client, app):
+    with app.app_context():
+        admin_user = User.query.filter_by(email="admin@alathub.test").one()
+        buyer_company = Company(name="PT Settlement Buyer", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        supplier_company = Company(name="PT Settlement Supplier", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        buyer = User(email="settlement-buyer@company.test", role="buyer",
+            company=buyer_company)
+        buyer.set_password("correct-horse-battery-staple")
+        rfq = RFQ(buyer_company=buyer_company, title="Settlement reconciliation RFQ",
+            category="Spare Part", description="Aggregate every receipt and refund",
+            quantity=1, unit="lot", province="DKI Jakarta", city="Jakarta")
+        db.session.add_all([buyer_company, supplier_company, buyer, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=800000, lead_time="3 hari",
+            valid_until=date.today() + timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer_company.id, supplier_company_id=supplier_company.id,
+            status="completed")
+        db.session.add(order)
+        db.session.flush()
+        invoice = OrderInvoice(order_id=order.id, invoice_number="AH-SETTLEMENT-TEST",
+            buyer_name=buyer_company.name, supplier_name=supplier_company.name,
+            description=rfq.title, quantity=1, unit="lot", unit_price=800000,
+            tax_amount=150000, delivery_charge=50000, subtotal=800000,
+            total_amount=1000000, currency="IDR")
+        first = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=600000, method="midtrans_snap", transaction_reference="SETTLE-MIDTRANS-1",
+            status="verified", provider_order_id=f"AH-{order.id}-SETTLE-1",
+            provider_mode="sandbox", paid_at=datetime.now(timezone.utc),
+            created_at=datetime.now(timezone.utc) - timedelta(days=30))
+        second = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=700000, method="bank_transfer_manual",
+            transaction_reference="SETTLE-BANK-2", status="verified",
+            paid_at=datetime.now(timezone.utc))
+        pending = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=150000, method="bank_transfer_manual",
+            transaction_reference="SETTLE-PENDING-3", status="submitted")
+        db.session.add_all([invoice, first, second, pending])
+        db.session.flush()
+        db.session.add_all([
+            # Simulate a legacy/imported refund overrun: receipt-level net
+            # must floor at zero and the excess must remain visible separately.
+            PaymentRefund(payment_id=first.id, recorded_by_user_id=admin_user.id,
+                amount=700000, transaction_reference="SETTLE-REFUND-1",
+                admin_note="Refund historis melebihi nilai receipt"),
+            PaymentRefund(payment_id=second.id, recorded_by_user_id=admin_user.id,
+                amount=100000, transaction_reference="SETTLE-REFUND-2",
+                admin_note="Refund kedua sudah ditransfer"),
+            CommissionLedger(order_id=order.id, supplier_company_id=supplier_company.id,
+                rate_bps=250, basis_amount=800000, commission_amount=20000,
+                status="due"),
+        ])
+        # A separate overpaid order verifies that receivable and excess cash
+        # are reported in separate non-overlapping columns.
+        overpaid_rfq = RFQ(buyer_company_id=buyer_company.id,
+            title="Settlement overpaid RFQ", category="Spare Part",
+            description="Separate order for excess cash reporting",
+            quantity=1, unit="lot", province="DKI Jakarta", city="Jakarta")
+        db.session.add(overpaid_rfq)
+        db.session.flush()
+        overpaid_quote = Quote(rfq_id=overpaid_rfq.id,
+            supplier_company_id=supplier_company.id, unit_price=800000,
+            lead_time="3 hari", valid_until=date.today() + timedelta(days=7))
+        db.session.add(overpaid_quote)
+        db.session.flush()
+        overpaid_order = Order(rfq_id=overpaid_rfq.id, quote_id=overpaid_quote.id,
+            buyer_company_id=buyer_company.id, supplier_company_id=supplier_company.id,
+            status="completed")
+        db.session.add(overpaid_order)
+        db.session.flush()
+        overpaid_invoice = OrderInvoice(order_id=overpaid_order.id,
+            invoice_number="AH-SETTLEMENT-OVERPAID-TEST",
+            buyer_name=buyer_company.name, supplier_name=supplier_company.name,
+            description=rfq.title, quantity=1, unit="lot", unit_price=800000,
+            tax_amount=150000, delivery_charge=50000, subtotal=800000,
+            total_amount=1000000, currency="IDR")
+        overpaid_payment = PaymentRecord(order_id=overpaid_order.id,
+            submitted_by_user_id=buyer.id, amount=1100000,
+            method="bank_transfer_manual", transaction_reference="SETTLE-OVERPAID-1",
+            status="verified", paid_at=datetime.now(timezone.utc))
+        db.session.add_all([overpaid_invoice, overpaid_payment])
+        db.session.commit()
+        order_id = order.id
+        overpaid_order_id = overpaid_order.id
+
+    admin = app.test_client()
+    admin.post("/login", data={"email": "admin@alathub.test",
+        "password": "admin-password-very-long"})
+    response = admin.get(f"/admin/reports/export.csv?date_from={date.today().isoformat()}")
+    assert response.status_code == 200
+    rows = list(csv.DictReader(StringIO(response.get_data(as_text=True).lstrip("\ufeff"))))
+    settlement = next(row for row in rows
+        if row["record_type"] == "order_settlement" and row["order_id"] == str(order_id))
+
+    assert settlement["invoice_total_idr"] == "1000000.00"
+    assert settlement["verified_gross_received_idr"] == "1300000.00"
+    assert settlement["verified_refunded_idr"] == "800000.00"
+    assert settlement["verified_refund_overrun_idr"] == "100000.00"
+    assert settlement["verified_net_retained_idr"] == "600000.00"
+    assert settlement["pending_payment_idr"] == "150000.00"
+    assert settlement["outstanding_balance_idr"] == "400000.00"
+    assert settlement["overpayment_idr"] == "0.00"
+    assert len(settlement) == 31
+    assert settlement["outstanding_balance_idr"].replace(".", "", 1).lstrip("-").isdigit()
+    assert settlement["commission_basis_idr"] == "800000.00"
+    assert settlement["commission_rate_bps"] == "250"
+    assert settlement["commission_amount_idr"] == "20000.00"
+    assert settlement["commission_status"] == "due"
+    assert settlement["commission_payment_reference"] == ""
+    assert settlement["commission_paid_at"] == ""
+    assert settlement["commission_waived_at"] == ""
+    overpaid_settlement = next(row for row in rows
+        if row["record_type"] == "order_settlement"
+        and row["order_id"] == str(overpaid_order_id))
+    assert overpaid_settlement["invoice_total_idr"] == "1000000.00"
+    assert overpaid_settlement["verified_net_retained_idr"] == "1100000.00"
+    assert overpaid_settlement["outstanding_balance_idr"] == "0.00"
+    assert overpaid_settlement["overpayment_idr"] == "100000.00"
+    # The first receipt predates the selected report window but is still part
+    # of the full settlement history for an order created inside that window.
+    payment_rows = [row for row in rows if row["record_type"] == "payment"
+        and row["order_id"] == str(order_id)]
+    assert not any(row["reference_or_category"] == "SETTLE-MIDTRANS-1"
+        for row in payment_rows)
+
+
+
+def test_manual_transfer_verified_after_order_cancellation_is_flagged_for_refund(client, app):
+    register(client, "buyer", "manual-late-cancel@company.test", "PT Manual Late Cancel Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="manual-late-cancel@company.test").one()
+        supplier = Company(name="PT Manual Late Cancel Supplier", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Manual transfer after cancellation",
+            category="Spare Part", description="Late manual bank transfer review",
+            quantity=1, unit="pcs", province="DKI Jakarta", city="Jakarta")
+        db.session.add_all([supplier, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.id,
+            unit_price=250000, lead_time="1 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer.company_id, supplier_company_id=supplier.id,
+            status="cancelled")
+        db.session.add(order)
+        db.session.flush()
+        invoice = OrderInvoice(order_id=order.id, invoice_number="AH-MANUAL-LATE-001",
+            buyer_name=buyer.company.name, supplier_name=supplier.name,
+            description=rfq.title, quantity=1, unit="pcs", unit_price=250000,
+            tax_amount=0, delivery_charge=0, subtotal=250000, total_amount=250000,
+            currency="IDR")
+        payment = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=250000, method="bank_transfer_manual",
+            transaction_reference="MANUAL-LATE-CANCEL-001", status="submitted")
+        proof = OrderDocument(order_id=order.id, uploaded_by_user_id=buyer.id,
+            uploaded_by_company_id=buyer.company_id, original_name="bukti-transfer.pdf",
+            storage_name="manual-late-cancel-proof", document_type="Bukti transfer",
+            size_bytes=100)
+        db.session.add_all([invoice, payment, proof])
+        db.session.commit()
+        order_id, payment_id = order.id, payment.id
+
+    admin = app.test_client()
+    admin.post("/login", data={"email": "admin@alathub.test",
+        "password": "admin-password-very-long"})
+    response = admin.post(f"/admin/payments/{payment_id}/review", data={
+        "decision": "verified", "admin_note": "Mutasi bank telah dicocokkan"
+    })
+    assert response.status_code == 302
+    assert "status=all" in response.headers["Location"]
+    queue = admin.get("/admin/payments?status=all")
+    assert queue.status_code == 200
+    assert b"Transfer manual diverifikasi setelah order dibatalkan" in queue.data
+    with app.app_context():
+        payment = db.session.get(PaymentRecord, payment_id)
+        assert payment.status == "verified"
+        assert payment.admin_note.startswith("DANA DITERIMA SETELAH ORDER DIBATALKAN")
+        assert db.session.get(Order, order_id).status == "cancelled"
+        assert AuditLog.query.filter_by(
+            event="MANUAL_PAYMENT_RECEIVED_AFTER_ORDER_CANCELLATION",
+            object_type="order", object_id=order_id,
+        ).count() == 1
+        admin_user = User.query.filter_by(role="admin").one()
+        notice = Notification.query.filter_by(
+            recipient_user_id=admin_user.id,
+            title="Transfer diterima setelah order dibatalkan",
+        ).one()
+        assert "status=all" in notice.target_url
+        email = EmailOutbox.query.filter_by(
+            idempotency_key=f"manual-payment-late-cancelled:{payment_id}"
+        ).one()
+        assert "Order tetap dibatalkan" in email.body
+        assert Notification.query.filter(
+            Notification.title == "Hasil verifikasi pembayaran"
+        ).count() == 0
+
+
+
+def test_manual_transfer_second_verified_receipt_is_recorded_and_flagged(client, app):
+    register(client, "buyer", "manual-duplicate-receipt@company.test",
+        "PT Manual Duplicate Receipt Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="manual-duplicate-receipt@company.test").one()
+        admin_user = User.query.filter_by(role="admin").one()
+        supplier = Company(name="PT Manual Duplicate Receipt Supplier",
+            province="DKI Jakarta", city="Jakarta", verification_status="verified")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Manual duplicate payment",
+            category="Spare Part", description="Two separate bank receipts",
+            quantity=1, unit="pcs", province="DKI Jakarta", city="Jakarta")
+        db.session.add_all([supplier, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.id,
+            unit_price=250000, lead_time="1 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer.company_id, supplier_company_id=supplier.id,
+            status="created")
+        db.session.add(order)
+        db.session.flush()
+        invoice = OrderInvoice(order_id=order.id, invoice_number="AH-MANUAL-DUP-001",
+            buyer_name=buyer.company.name, supplier_name=supplier.name,
+            description=rfq.title, quantity=1, unit="pcs", unit_price=250000,
+            tax_amount=0, delivery_charge=0, subtotal=250000, total_amount=250000,
+            currency="IDR")
+        first = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=250000, method="bank_transfer_manual",
+            transaction_reference="MANUAL-DUP-FIRST-001", status="verified",
+            paid_at=datetime.now(timezone.utc))
+        second = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=250000, method="bank_transfer_manual",
+            transaction_reference="MANUAL-DUP-SECOND-002", status="submitted")
+        proof = OrderDocument(order_id=order.id, uploaded_by_user_id=buyer.id,
+            uploaded_by_company_id=buyer.company_id, original_name="bukti-transfer-kedua.pdf",
+            storage_name="manual-duplicate-proof", document_type="Bukti transfer",
+            size_bytes=100)
+        db.session.add_all([invoice, first, second, proof])
+        db.session.commit()
+        order_id, first_id, second_id = order.id, first.id, second.id
+        admin_user_id = admin_user.id
+
+    admin = app.test_client()
+    admin.post("/login", data={"email": "admin@alathub.test",
+        "password": "admin-password-very-long"})
+    response = admin.post(f"/admin/payments/{second_id}/review", data={
+        "decision": "verified", "admin_note": "Mutasi kedua benar-benar diterima"
+    })
+    assert response.status_code == 302
+    assert "status=all" in response.headers["Location"]
+    with app.app_context():
+        second = db.session.get(PaymentRecord, second_id)
+        assert second.status == "verified"
+        assert second.admin_note.startswith("DUPLIKAT PEMBAYARAN")
+        assert db.session.get(PaymentRecord, first_id).status == "verified"
+        assert db.session.get(Order, order_id).status == "created"
+        assert AuditLog.query.filter_by(
+            event="MANUAL_DUPLICATE_PAYMENT_REQUIRES_REFUND",
+            object_type="order", object_id=order_id,
+        ).count() == 1
+        admin_user = db.session.get(User, admin_user_id)
+        notice = Notification.query.filter_by(
+            recipient_user_id=admin_user.id,
+            title="Kemungkinan pembayaran ganda transfer manual",
+        ).one()
+        assert f"pembayaran #{first_id}" in notice.body
+        email = EmailOutbox.query.filter_by(
+            idempotency_key=f"manual-duplicate-paid:{second_id}"
+        ).one()
+        assert f"pembayaran #{first_id}" in email.body
+        assert Notification.query.filter(
+            Notification.title == "Hasil verifikasi pembayaran"
+        ).count() == 0
+
+    queue = admin.get("/admin/payments?status=all")
+    assert queue.status_code == 200
+    assert b"Kemungkinan pembayaran ganda" in queue.data
+    assert b"Pembayaran terverifikasi lain pada order ini" in queue.data
+    assert f"Pembayaran #{first_id}".encode() in queue.data
+
+
+def test_payment_attempt_index_downgrade_refuses_multiple_verified_receipts_without_dropping_guard():
+    import importlib.util
+    from pathlib import Path
+    from sqlalchemy import create_engine, inspect, text
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    migration_path = (
+        Path(__file__).resolve().parents[1]
+        / "migrations"
+        / "versions"
+        / "0033_payment_attempt_active_index.py"
+    )
+    spec = importlib.util.spec_from_file_location(
+        "alathub_migration_0033_payment_attempt_active_index_downgrade",
+        migration_path,
+    )
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+
+    engine = create_engine("sqlite://")
+    with engine.begin() as connection:
+        connection.execute(text("""
+            CREATE TABLE payment_record (
+                id INTEGER PRIMARY KEY,
+                order_id INTEGER NOT NULL,
+                status VARCHAR(20) NOT NULL
+            )
+        """))
+        connection.execute(text("""
+            CREATE UNIQUE INDEX uq_payment_record_active_order
+            ON payment_record (order_id)
+            WHERE status = 'submitted'
+        """))
+        connection.execute(text("""
+            INSERT INTO payment_record (id, order_id, status) VALUES
+            (1, 77, 'verified'),
+            (2, 77, 'verified')
+        """))
+        migration.op = Operations(MigrationContext.configure(connection))
+
+        with pytest.raises(RuntimeError, match="multiple submitted/verified receipts"):
+            migration.downgrade()
+
+        assert migration.INDEX_NAME in {
+            index["name"] for index in inspect(connection).get_indexes("payment_record")
+        }
+        assert connection.execute(text(
+            "SELECT count(*) FROM payment_record WHERE order_id = 77"
+        )).scalar_one() == 2
+    engine.dispose()
+
+
+def test_midtrans_reconciliation_model_index_includes_verified_receipts():
+    index = next(
+        item for item in PaymentRecord.__table__.indexes
+        if item.name == "ix_payment_record_midtrans_reconcile_queue"
+    )
+    for dialect in ("sqlite", "postgresql"):
+        predicate = str(index.dialect_options[dialect]["where"]).lower()
+        assert "method = 'midtrans_snap'" in predicate
+        assert "submitted" in predicate
+        assert "rejected" in predicate
+        assert "verified" in predicate
+
+
+def test_payment_attempt_index_upgrade_allows_verified_history_and_one_submitted_retry():
+    import importlib.util
+    from pathlib import Path
+    from sqlalchemy import create_engine, inspect, text
+    from sqlalchemy.exc import IntegrityError
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    migration_path = (
+        Path(__file__).resolve().parents[1]
+        / "migrations" / "versions" / "0033_payment_attempt_active_index.py"
+    )
+    spec = importlib.util.spec_from_file_location("alathub_migration_0033_upgrade", migration_path)
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+
+    engine = create_engine("sqlite://")
+    with engine.begin() as connection:
+        connection.execute(text("""
+            CREATE TABLE payment_record (
+                id INTEGER PRIMARY KEY,
+                order_id INTEGER NOT NULL,
+                status VARCHAR(20) NOT NULL
+            )
+        """))
+        connection.execute(text(
+            "INSERT INTO payment_record (id, order_id, status) VALUES (1, 77, 'verified')"
+        ))
+        migration.op = Operations(MigrationContext.configure(connection))
+        migration.upgrade()
+
+        indexes = {item["name"]: item for item in inspect(connection).get_indexes("payment_record")}
+        assert migration.INDEX_NAME in indexes
+        assert bool(indexes[migration.INDEX_NAME]["unique"]) is True
+        assert "submitted" in str(
+            indexes[migration.INDEX_NAME]["dialect_options"]["sqlite_where"]
+        ).lower()
+
+        # Multiple historical verified receipts are retained; only one new
+        # submitted attempt is allowed for the same order.
+        connection.execute(text(
+            "INSERT INTO payment_record (id, order_id, status) VALUES (2, 77, 'verified')"
+        ))
+        connection.execute(text(
+            "INSERT INTO payment_record (id, order_id, status) VALUES (3, 77, 'submitted')"
+        ))
+        with pytest.raises(IntegrityError):
+            with connection.begin_nested():
+                connection.execute(text(
+                    "INSERT INTO payment_record (id, order_id, status) VALUES (4, 77, 'submitted')"
+                ))
+    engine.dispose()
+
+
+def test_payment_attempt_index_upgrade_refuses_duplicate_submitted_attempts():
+    import importlib.util
+    from pathlib import Path
+    from sqlalchemy import create_engine, inspect, text
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    migration_path = (
+        Path(__file__).resolve().parents[1]
+        / "migrations" / "versions" / "0033_payment_attempt_active_index.py"
+    )
+    spec = importlib.util.spec_from_file_location("alathub_migration_0033_upgrade_duplicates", migration_path)
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+
+    engine = create_engine("sqlite://")
+    with engine.begin() as connection:
+        connection.execute(text("""
+            CREATE TABLE payment_record (
+                id INTEGER PRIMARY KEY,
+                order_id INTEGER NOT NULL,
+                status VARCHAR(20) NOT NULL
+            )
+        """))
+        connection.execute(text("""
+            INSERT INTO payment_record (id, order_id, status) VALUES
+            (1, 77, 'submitted'),
+            (2, 77, 'submitted')
+        """))
+        migration.op = Operations(MigrationContext.configure(connection))
+
+        with pytest.raises(RuntimeError, match="duplicate rows exist for order IDs 77"):
+            migration.upgrade()
+        assert migration.INDEX_NAME not in {
+            item["name"] for item in inspect(connection).get_indexes("payment_record")
+        }
+        assert connection.execute(text(
+            "SELECT count(*) FROM payment_record WHERE order_id = 77"
+        )).scalar_one() == 2
+    engine.dispose()
+
+
+def test_scheduled_midtrans_cli_reconciles_stale_attempts_and_recent_verified_receipts(app, monkeypatch):
+    with app.app_context():
+        buyer_company = Company(name="PT Scheduled Reconcile Buyer",
+            province="DKI Jakarta", city="Jakarta", verification_status="verified")
+        supplier_company = Company(name="PT Scheduled Reconcile Supplier",
+            province="DKI Jakarta", city="Jakarta", verification_status="verified")
+        buyer = User(email="scheduled-reconcile@company.test", role="buyer",
+            company=buyer_company)
+        buyer.set_password("correct-horse-battery-staple")
+        db.session.add_all([buyer_company, supplier_company, buyer])
+        db.session.flush()
+        rfq = RFQ(buyer_company_id=buyer_company.id,
+            title="Scheduled Midtrans reconciliation", category="Spare Part",
+            description="Recover delayed provider notification", quantity=1,
+            unit="pcs", province="DKI Jakarta", city="Jakarta")
+        db.session.add(rfq)
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=250000, lead_time="2 hari",
+            valid_until=date.today() + timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer_company.id, supplier_company_id=supplier_company.id,
+            status="created")
+        db.session.add(order)
+        db.session.flush()
+        stale = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=250000, method="midtrans_snap",
+            transaction_reference="SCHEDULED-MIDTRANS-STALE", status="submitted",
+            provider_order_id=f"AH-{order.id}-STALE", provider_mode="sandbox",
+            created_at=datetime.now(timezone.utc) - timedelta(minutes=30))
+        rejected = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=250000, method="midtrans_snap",
+            transaction_reference="SCHEDULED-MIDTRANS-REJECTED-OLDER", status="rejected",
+            provider_order_id=f"AH-{order.id}-REJECTED", provider_mode="sandbox",
+            created_at=datetime.now(timezone.utc) - timedelta(days=3))
+        verified = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=250000, method="midtrans_snap",
+            transaction_reference="SCHEDULED-MIDTRANS-VERIFIED-REVERSAL", status="verified",
+            provider_order_id=f"AH-{order.id}-VERIFIED", provider_mode="sandbox",
+            paid_at=datetime.now(timezone.utc) - timedelta(days=4),
+            created_at=datetime.now(timezone.utc) - timedelta(days=4))
+        fresh = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=250000, method="midtrans_snap",
+            transaction_reference="SCHEDULED-MIDTRANS-FRESH", status="rejected",
+            provider_order_id=f"AH-{order.id}-FRESH", provider_mode="sandbox",
+            created_at=datetime.now(timezone.utc))
+        db.session.add_all([stale, fresh, rejected, verified])
+        db.session.commit()
+        stale_id, fresh_id, rejected_id, verified_id = stale.id, fresh.id, rejected.id, verified.id
+        provider_order_id = stale.provider_order_id
+        rejected_provider_order_id = rejected.provider_order_id
+        verified_provider_order_id = verified.provider_order_id
+
+    calls = []
+    canonical = {"order_id": provider_order_id, "gross_amount": "250000.00",
+        "currency": "IDR", "status_code": "200",
+        "transaction_status": "settlement"}
+    def fake_status(order_id, config=None):
+        assert not db.session().in_transaction()
+        calls.append(order_id)
+        status = (
+            "deny" if order_id == verified_provider_order_id
+            else ("settlement" if order_id == provider_order_id else "pending")
+        )
+        return dict(canonical, order_id=order_id, transaction_status=status)
+
+    monkeypatch.setattr(app_module.payment_gateway, "fetch_midtrans_status", fake_status)
+    result = app.test_cli_runner().invoke(args=[
+        "reconcile-midtrans", "--older-than-minutes", "10", "--limit", "1"
+    ])
+    assert result.exit_code == 0, result.output
+    assert calls == [provider_order_id]
+    # Submitted attempts take priority over rejected attempts; verified receipts
+    # remain in the queue after both states so provider reversals are still found.
+    with app.app_context():
+        assert db.session.get(PaymentRecord, stale_id).status == "verified"
+        assert PaymentGatewayEvent.query.filter_by(payment_id=stale_id).count() == 1
+
+    # The oldest unchecked rejected attempt is selected next, followed by the
+    # verified receipt that is monitored for a provider-side reversal.
+    second = app.test_cli_runner().invoke(args=[
+        "reconcile-midtrans", "--older-than-minutes", "10", "--limit", "1"
+    ])
+    assert second.exit_code == 0, second.output
+    assert calls == [provider_order_id, rejected_provider_order_id]
+    third = app.test_cli_runner().invoke(args=[
+        "reconcile-midtrans", "--older-than-minutes", "10", "--limit", "1"
+    ])
+    assert third.exit_code == 0, third.output
+    assert calls == [provider_order_id, rejected_provider_order_id, verified_provider_order_id]
+    with app.app_context():
+        assert db.session.get(PaymentRecord, stale_id).provider_checked_at is not None
+        assert db.session.get(PaymentRecord, rejected_id).provider_checked_at is not None
+        assert db.session.get(PaymentRecord, verified_id).provider_checked_at is not None
+        assert db.session.get(PaymentRecord, stale_id).status == "verified"
+        assert db.session.get(PaymentRecord, fresh_id).status == "rejected"
+        assert db.session.get(PaymentRecord, rejected_id).status == "rejected"
+        reversed_row = db.session.get(PaymentRecord, verified_id)
+        assert reversed_row.status == "rejected"
+        assert reversed_row.paid_at is not None
+        assert PaymentGatewayEvent.query.filter_by(
+            payment_id=verified_id, processing_result="provider_reversal_after_paid"
+        ).count() == 1
+        assert PaymentGatewayEvent.query.filter_by(payment_id=stale_id).count() == 1
+        assert PaymentGatewayEvent.query.filter_by(payment_id=rejected_id).count() == 1
+        assert AuditLog.query.filter_by(event="MIDTRANS_PAYMENT_RECONCILED",
+            object_id=db.session.get(PaymentRecord, stale_id).order_id).count() == 3
+
+
+    # A failed provider inquiry for a still-verified receipt must advance its
+    # cursor as well; otherwise the same unavailable receipt monopolizes the
+    # bounded queue and prevents other attempts from being checked.
+    with app.app_context():
+        retry_verified = PaymentRecord(
+            order_id=db.session.get(PaymentRecord, verified_id).order_id,
+            submitted_by_user_id=User.query.filter_by(
+                email="scheduled-reconcile@company.test"
+            ).one().id,
+            amount=250000, method="midtrans_snap",
+            transaction_reference="SCHEDULED-MIDTRANS-VERIFIED-RETRY",
+            status="verified",
+            provider_order_id=f"AH-{db.session.get(PaymentRecord, verified_id).order_id}-VERIFIED-RETRY",
+            provider_mode="sandbox",
+            paid_at=datetime.now(timezone.utc) - timedelta(days=2),
+            created_at=datetime.now(timezone.utc) - timedelta(days=2),
+        )
+        db.session.add(retry_verified)
+        db.session.commit()
+        retry_verified_id = retry_verified.id
+        retry_verified_provider_id = retry_verified.provider_order_id
+
+    failed_calls = []
+    def unavailable_status(order_id, config=None):
+        failed_calls.append(order_id)
+        raise app_module.payment_gateway.PaymentGatewayError("temporary provider outage")
+
+    monkeypatch.setattr(app_module.payment_gateway, "fetch_midtrans_status", unavailable_status)
+    failed = app.test_cli_runner().invoke(args=[
+        "reconcile-midtrans", "--older-than-minutes", "10", "--limit", "1"
+    ])
+    assert failed.exit_code != 0
+    assert failed_calls == [retry_verified_provider_id]
+    with app.app_context():
+        checked_at = db.session.get(PaymentRecord, retry_verified_id).provider_checked_at
+        assert checked_at is not None
+        assert db.session.get(PaymentRecord, retry_verified_id).status == "verified"
+
+    # The failed row is not immediately eligible again, so the next worker
+    # cycle can proceed to another due item instead of retrying it in a tight loop.
+    failed_calls.clear()
+    second_attempt = app.test_cli_runner().invoke(args=[
+        "reconcile-midtrans", "--older-than-minutes", "10", "--limit", "1"
+    ])
+    assert second_attempt.exit_code == 0, second_attempt.output
+    assert failed_calls == []
+
+def test_scheduled_midtrans_duplicate_snapshot_releases_database_transaction(app, monkeypatch):
+    import json
+    from sqlalchemy.orm import Session
+
+    with app.app_context():
+        buyer_company = Company(name="PT Duplicate Snapshot Buyer",
+            province="DKI Jakarta", city="Jakarta", verification_status="verified")
+        supplier_company = Company(name="PT Duplicate Snapshot Supplier",
+            province="DKI Jakarta", city="Jakarta", verification_status="verified")
+        buyer = User(email="duplicate-snapshot@company.test", role="buyer",
+            company=buyer_company)
+        buyer.set_password("correct-horse-battery-staple")
+        db.session.add_all([buyer_company, supplier_company, buyer])
+        db.session.flush()
+        rfq = RFQ(buyer_company_id=buyer_company.id,
+            title="Duplicate Midtrans snapshot", category="Spare Part",
+            description="Ensure duplicate polling releases row locks", quantity=1,
+            unit="pcs", province="DKI Jakarta", city="Jakarta")
+        db.session.add(rfq)
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=175000, lead_time="2 hari",
+            valid_until=date.today() + timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer_company.id, supplier_company_id=supplier_company.id,
+            status="created")
+        db.session.add(order)
+        db.session.flush()
+        first = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=175000, method="midtrans_snap",
+            transaction_reference="DUPLICATE-SNAPSHOT-PAYMENT",
+            status="submitted", provider_order_id=f"AH-{order.id}-P1",
+            provider_mode="sandbox",
+            created_at=datetime.now(timezone.utc) - timedelta(minutes=31))
+        second = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=175000, method="midtrans_snap",
+            transaction_reference="NEXT-SNAPSHOT-PAYMENT",
+            # A rejected historical attempt can coexist with the one active
+            # submitted attempt under the database's partial unique index.
+            status="rejected", provider_order_id=f"AH-{order.id}-P2",
+            provider_mode="sandbox",
+            created_at=datetime.now(timezone.utc) - timedelta(minutes=30))
+        db.session.add_all([first, second])
+        db.session.flush()
+        canonical_first = {"order_id": first.provider_order_id,
+            "gross_amount": "175000.00", "currency": "IDR",
+            "status_code": "200", "transaction_status": "pending",
+            "fraud_status": None}
+        semantic_status = {key: canonical_first.get(key) for key in (
+            "order_id", "gross_amount", "currency", "status_code",
+            "transaction_status", "fraud_status",
+        )}
+        event_key = hashlib.sha256(json.dumps({
+            "payment_id": first.id, "canonical_status": semantic_status,
+        }, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+        db.session.add(PaymentGatewayEvent(event_key=event_key,
+            payment_id=first.id, provider_order_id=first.provider_order_id,
+            provider_status="pending", processing_result="not_paid"))
+        first_id, second_id = first.id, second.id
+        first_provider_id, second_provider_id = first.provider_order_id, second.provider_order_id
+        db.session.commit()
+
+    provider_calls = []
+
+    def fake_status(order_id, config=None):
+        provider_calls.append(order_id)
+        return {"order_id": order_id, "gross_amount": "175000.00",
+            "currency": "IDR", "status_code": "200",
+            "transaction_status": "pending", "fraud_status": None}
+
+    monkeypatch.setattr(app_module.payment_gateway, "fetch_midtrans_status", fake_status)
+    commit_calls = []
+    original_commit = Session.commit
+
+    def tracked_commit(session):
+        commit_calls.append(True)
+        return original_commit(session)
+
+    monkeypatch.setattr(Session, "commit", tracked_commit)
+    result = app.test_cli_runner().invoke(args=[
+        "reconcile-midtrans", "--older-than-minutes", "10", "--limit", "25"
+    ])
+    assert result.exit_code == 0, result.output
+    assert "duplicate=True" in result.output
+    assert "duplicate=False" in result.output
+    assert provider_calls == [first_provider_id, second_provider_id]
+    # The duplicate fast path commits/releases its locks before the next item is
+    # queried and processed in the same scheduled reconciliation batch.
+    # Duplicate fast path (one), next snapshot transition (one), then
+    # its CLI audit record (one).
+    assert len(commit_calls) == 3
+    with app.app_context():
+        assert db.session.get(PaymentRecord, first_id).status == "submitted"
+        assert db.session.get(PaymentRecord, second_id).status == "rejected"
+        assert PaymentGatewayEvent.query.filter_by(payment_id=first_id).count() == 1
+        assert PaymentGatewayEvent.query.filter_by(payment_id=second_id).count() == 1
+
+
+def test_scheduled_midtrans_cli_fails_closed_when_provider_lookup_fails(app, monkeypatch):
+    with app.app_context():
+        buyer_company = Company(name="PT Reconcile Failure Buyer",
+            province="DKI Jakarta", city="Jakarta", verification_status="verified")
+        supplier_company = Company(name="PT Reconcile Failure Supplier",
+            province="DKI Jakarta", city="Jakarta", verification_status="verified")
+        buyer = User(email="reconcile-failure@company.test", role="buyer",
+            company=buyer_company)
+        buyer.set_password("correct-horse-battery-staple")
+        db.session.add_all([buyer_company, supplier_company, buyer])
+        db.session.flush()
+        rfq = RFQ(buyer_company_id=buyer_company.id,
+            title="Midtrans provider failure", category="Spare Part",
+            description="Ensure failed inquiry remains retryable", quantity=1,
+            unit="pcs", province="DKI Jakarta", city="Jakarta")
+        db.session.add(rfq)
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=175000, lead_time="2 hari",
+            valid_until=date.today() + timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer_company.id, supplier_company_id=supplier_company.id,
+            status="created")
+        db.session.add(order)
+        db.session.flush()
+        payment = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=175000, method="midtrans_snap",
+            transaction_reference="SCHEDULED-MIDTRANS-LOOKUP-FAILURE",
+            status="submitted", provider_order_id=f"AH-{order.id}-LOOKUP-FAIL",
+            provider_mode="sandbox",
+            created_at=datetime.now(timezone.utc) - timedelta(minutes=30))
+        db.session.add(payment)
+        db.session.commit()
+        payment_id, order_id = payment.id, order.id
+
+    def fail_status_lookup(*args, **kwargs):
+        raise RuntimeError("simulated provider timeout")
+
+    monkeypatch.setattr(app_module.payment_gateway, "fetch_midtrans_status",
+        fail_status_lookup)
+    result = app.test_cli_runner().invoke(args=[
+        "reconcile-midtrans", "--older-than-minutes", "10", "--limit", "25"
+    ])
+    assert result.exit_code != 0
+    assert "could not be reconciled" in result.output
+    assert "simulated provider timeout" in result.output
+    with app.app_context():
+        payment = db.session.get(PaymentRecord, payment_id)
+        assert payment.status == "submitted"
+        assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 0
+        assert AuditLog.query.filter_by(event="MIDTRANS_PAYMENT_RECONCILED",
+            object_id=order_id).count() == 0
+
+
+@pytest.mark.parametrize("final_status", ["completed", "cancelled"])
+def test_goods_receipt_rejected_after_order_finalization(client, app, final_status):
+    register(client, "buyer", f"final-receipt-{final_status}@company.test", "PT Final Receipt Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email=f"final-receipt-{final_status}@company.test").one()
+        supplier_company = Company(name="PT Final Receipt Supplier", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Pengadaan final receipt",
+            category="Spare Part", description="Uji finalisasi penerimaan", quantity=1,
+            unit="pcs", province="DKI Jakarta", city="Jakarta")
+        db.session.add_all([supplier_company, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=100000, lead_time="1 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer.company_id, supplier_company_id=supplier_company.id,
+            status=final_status)
+        db.session.add(order)
+        db.session.flush()
+        delivery = OrderDelivery(order_id=order.id, carrier="Armada internal",
+            tracking_reference="FINAL-RECEIPT-1", status="delivered", created_by_user_id=buyer.id)
+        db.session.add(delivery)
+        db.session.commit()
+        order_id, delivery_id = order.id, delivery.id
+
+    response = client.post(f"/orders/{order_id}/deliveries/{delivery_id}/receipt", data={
+        "receipt_status": "accepted",
+        "notes": "Penerimaan tidak boleh ditambahkan setelah finalisasi order.",
+    })
+    assert response.status_code == 409
+    with app.app_context():
+        assert GoodsReceipt.query.filter_by(delivery_id=delivery_id).count() == 0
+        assert OrderDeliveryEvent.query.filter_by(
+            delivery_id=delivery_id, event_type="goods_receipt_recorded"
+        ).count() == 0
+        assert AuditLog.query.filter_by(
+            event="GOODS_RECEIPT_RECORDED", object_id=order_id
+        ).count() == 0
+
+
+
+def test_rental_confirmation_rechecks_buyer_verification(client, app):
+    register(client, "buyer", "rental-compliance-buyer@company.test", "PT Rental Compliance Buyer")
+    register(client, "supplier", "rental-compliance-supplier@company.test", "PT Rental Compliance Supplier")
+    with app.app_context():
+        buyer = User.query.filter_by(email="rental-compliance-buyer@company.test").one()
+        supplier = User.query.filter_by(email="rental-compliance-supplier@company.test").one()
+        buyer.company.verification_status = "verified"
+        supplier.company.verification_status = "verified"
+        listing = Listing(company_id=supplier.company_id, listing_type="rental",
+            title="Excavator Rental Compliance", category="Excavator",
+            description="Unit rental untuk uji verifikasi buyer",
+            province="Kalimantan Timur", city="Balikpapan", stock_qty=2, status="published")
+        db.session.add(listing)
+        db.session.flush()
+        start = date.today() + timedelta(days=20)
+        booking = RentalBooking(listing_id=listing.id, buyer_company_id=buyer.company_id,
+            requested_by_user_id=buyer.id, start_date=start,
+            end_date=start + timedelta(days=2), quantity=1,
+            buyer_note="Jadwal proyek", status="requested")
+        db.session.add(booking)
+        db.session.commit()
+        booking_id = booking.id
+        buyer_company_id = buyer.company_id
+
+    with app.app_context():
+        db.session.get(Company, buyer_company_id).verification_status = "suspended"
+        db.session.commit()
+
+    supplier_client = app.test_client()
+    login = supplier_client.post("/login", data={
+        "email": "rental-compliance-supplier@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    assert login.status_code == 302
+    response = supplier_client.post(f"/supplier/rentals/{booking_id}/decision", data={
+        "decision": "confirm", "daily_rate": "2500000",
+        "pricing_period": "daily", "contract_terms": "Unit tersedia sesuai jadwal kontrak.",
+    })
+    assert response.status_code == 409
+    with app.app_context():
+        booking = db.session.get(RentalBooking, booking_id)
+        assert booking.status == "requested"
+        assert booking.daily_rate is None
+        assert AuditLog.query.filter_by(
+            event="RENTAL_BOOKING_CONFIRMED", object_id=booking_id
+        ).count() == 0
+
+
+@pytest.mark.parametrize(("amount_field", "fractional_amount"), [
+    ("daily_rate", "2500000.50"),
+    ("mobilization_fee", "1500000.50"),
+    ("demobilization_fee", "1000000.50"),
+    ("overtime_hourly_rate", "150000.50"),
+])
+def test_rental_confirmation_rejects_fractional_idr_amounts(
+    client, app, amount_field, fractional_amount
+):
+    suffix = amount_field.replace("_", "-")
+    buyer_email = f"rental-fractional-buyer-{suffix}@company.test"
+    supplier_email = f"rental-fractional-supplier-{suffix}@company.test"
+    register(client, "buyer", buyer_email, f"PT Fractional Buyer {suffix}")
+    register(client, "supplier", supplier_email, f"PT Fractional Supplier {suffix}")
+    with app.app_context():
+        buyer = User.query.filter_by(email=buyer_email).one()
+        supplier = User.query.filter_by(email=supplier_email).one()
+        buyer.company.verification_status = "verified"
+        supplier.company.verification_status = "verified"
+        listing = Listing(company_id=supplier.company_id, listing_type="rental",
+            title=f"Rental fractional {suffix}", category="Excavator",
+            description="Unit rental untuk pengujian nominal rupiah bulat",
+            province="Kalimantan Timur", city="Balikpapan", stock_qty=2, status="published")
+        db.session.add(listing)
+        db.session.flush()
+        start = date.today() + timedelta(days=25)
+        booking = RentalBooking(listing_id=listing.id, buyer_company_id=buyer.company_id,
+            requested_by_user_id=buyer.id, start_date=start,
+            end_date=start + timedelta(days=2), quantity=1, status="requested")
+        db.session.add(booking)
+        db.session.commit()
+        booking_id = booking.id
+
+    supplier_client = app.test_client()
+    login = supplier_client.post("/login", data={
+        "email": supplier_email, "password": "correct-horse-battery-staple",
+    })
+    assert login.status_code == 302
+    form = {
+        "decision": "confirm", "daily_rate": "2500000",
+        "mobilization_fee": "0", "demobilization_fee": "0",
+        "overtime_hourly_rate": "", "pricing_period": "daily",
+        "contract_terms": "Unit tersedia sesuai jadwal kontrak.",
+    }
+    form[amount_field] = fractional_amount
+    response = supplier_client.post(
+        f"/supplier/rentals/{booking_id}/decision", data=form
+    )
+    assert response.status_code == 400
+    with app.app_context():
+        booking = db.session.get(RentalBooking, booking_id)
+        assert booking.status == "requested"
+        assert booking.daily_rate is None
+        assert AuditLog.query.filter_by(
+            event="RENTAL_BOOKING_CONFIRMED", object_id=booking_id
+        ).count() == 0
+
+
+@pytest.mark.parametrize(("price_amount", "expected_message"), [
+    ("2500000.50", "Harga indikatif harus berupa nominal rupiah bulat"),
+    ("bukan-angka", "Harga indikatif harus berupa nominal rupiah bulat"),
+    ("NaN", "Harga indikatif harus berupa nominal rupiah bulat"),
+])
+def test_supplier_listing_rejects_invalid_or_fractional_idr_price(
+    client, app, price_amount, expected_message
+):
+    register(client, "supplier", "listing-invalid-price@company.test", "PT Listing Invalid Price")
+    with app.app_context():
+        supplier = User.query.filter_by(email="listing-invalid-price@company.test").one()
+        supplier.company.verification_status = "verified"
+        db.session.commit()
+    response = client.post("/supplier/listing/new", data={
+        "title": "Listing dengan harga tidak valid", "listing_type": "rental",
+        "category": "Excavator", "description": "Uji validasi harga listing.",
+        "price_amount": price_amount, "price_unit": "per hari", "stock_qty": "1",
+    }, follow_redirects=True)
+    assert response.status_code == 200
+    assert expected_message.encode() in response.data
+    with app.app_context():
+        assert Listing.query.filter_by(title="Listing dengan harga tidak valid").count() == 0
+
+
+@pytest.mark.parametrize(("fractional_field", "fractional_value", "other_amounts"), [
+    ("item_price_1", "100.50", {"tax_amount": "0", "delivery_charge": "0"}),
+    ("tax_amount", "0.50", {"item_price_1": "100", "delivery_charge": "0.50"}),
+    ("delivery_charge", "0.50", {"item_price_1": "100", "tax_amount": "0.50"}),
+])
+def test_rfq_quote_rejects_fractional_component_even_when_invoice_total_is_whole(
+    client, app, fractional_field, fractional_value, other_amounts
+):
+    register(client, "supplier", "rfq-fractional-idr@company.test", "PT RFQ Fractional IDR")
+    with app.app_context():
+        supplier = User.query.filter_by(email="rfq-fractional-idr@company.test").one()
+        supplier.company.verification_status = "verified"
+        supplier_company_id = supplier.company_id
+        buyer_company = Company(name="PT RFQ Fractional Buyer",
+            province="Kalimantan Timur", city="Balikpapan", verification_status="verified")
+        db.session.add(buyer_company)
+        db.session.flush()
+        listing = Listing(company_id=supplier_company_id, listing_type="part",
+            title="Filter untuk RFQ fractional", category="Sparepart",
+            description="Listing untuk pengujian nominal rupiah",
+            province="Kalimantan Timur", city="Balikpapan", status="published")
+        rfq = RFQ(buyer_company_id=buyer_company.id, title="RFQ harga rupiah bulat",
+            category="Sparepart", description="Pengujian setiap komponen harga",
+            quantity=2, unit="pcs", province="Kalimantan Timur", city="Balikpapan")
+        db.session.add_all([listing, rfq])
+        db.session.flush()
+        db.session.add(RFQItem(rfq_id=rfq.id, position=1,
+            description="Filter hydraulic", quantity=2, unit="pcs"))
+        rfq_id = rfq.id
+        db.session.commit()
+
+    supplier_client = app.test_client()
+    login = supplier_client.post("/login", data={
+        "email": "rfq-fractional-idr@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    assert login.status_code == 302
+    form = {
+        "item_price_1": "100", "tax_amount": "0", "delivery_charge": "0",
+        "lead_time": "3 hari",
+        "valid_until": (date.today() + timedelta(days=7)).isoformat(),
+        "warranty_terms": "Garansi 30 hari",
+    }
+    form.update(other_amounts)
+    form[fractional_field] = fractional_value
+    response = supplier_client.post(f"/supplier/rfq/{rfq_id}", data=form)
+    assert response.status_code == 200
+    assert b"Total penawaran IDR harus berupa rupiah bulat" in response.data
+    with app.app_context():
+        assert Quote.query.filter_by(rfq_id=rfq_id).count() == 0
+
+
+def test_pending_buyer_company_cannot_award_existing_quote(client, app):
+    register(client, "buyer", "pending-award-buyer@company.test", "PT Pending Award Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="pending-award-buyer@company.test").one()
+        supplier = Company(name="PT Verified Award Supplier",
+            province="Kalimantan Timur", city="Balikpapan", verification_status="verified")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="RFQ buyer pending verification",
+            category="Excavator", description="Buyer must remain verified to award",
+            quantity=1, unit="unit", province="Kalimantan Timur", city="Balikpapan")
+        db.session.add_all([supplier, rfq])
+        db.session.flush()
+        listing = Listing(company_id=supplier.id, listing_type="equipment",
+            title="Excavator verified supplier", category="Excavator",
+            description="Listing aktif supplier terverifikasi",
+            province="Kalimantan Timur", city="Balikpapan", status="published")
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.id,
+            unit_price=1000000, lead_time="3 hari",
+            valid_until=date.today() + timedelta(days=7))
+        db.session.add_all([listing, quote])
+        db.session.commit()
+        quote_id, rfq_id = quote.id, rfq.id
+        buyer.company.verification_status = "pending"
+        db.session.commit()
+
+    response = client.post(f"/buyer/quote/{quote_id}/accept")
+    assert response.status_code == 409
+    with app.app_context():
+        assert Order.query.filter_by(rfq_id=rfq_id).count() == 0
+        assert db.session.get(RFQ, rfq_id).status == "open"
+        assert db.session.get(Quote, quote_id).status == "submitted"
+
+
+def test_supplier_rental_price_form_uses_whole_rupiah_steps(client, app):
+    register(client, "supplier", "rental-price-form@company.test", "PT Rental Price Form")
+    with app.app_context():
+        supplier = User.query.filter_by(email="rental-price-form@company.test").one()
+        supplier.company.verification_status = "verified"
+        buyer_company = Company(
+            name="PT Rental Price Form Buyer", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified",
+        )
+        db.session.add(buyer_company)
+        db.session.flush()
+        buyer = User(
+            email="rental-price-form-buyer@company.test", role="buyer",
+            company_id=buyer_company.id, company_role="owner",
+        )
+        buyer.set_password("correct-horse-battery-staple")
+        db.session.add(buyer)
+        db.session.flush()
+        listing = Listing(
+            company_id=supplier.company_id, listing_type="rental",
+            title="Rental Price Form Excavator", category="Excavator",
+            description="Unit untuk pengujian form tarif", province="DKI Jakarta",
+            city="Jakarta", stock_qty=2, status="published",
+        )
+        db.session.add(listing)
+        db.session.flush()
+        start = date.today() + timedelta(days=5)
+        db.session.add(RentalBooking(
+            listing_id=listing.id, buyer_company_id=buyer_company.id,
+            requested_by_user_id=buyer.id, start_date=start,
+            end_date=start + timedelta(days=2), quantity=1, status="requested",
+        ))
+        db.session.commit()
+
+    response = client.get("/supplier/rentals")
+    assert response.status_code == 200
+    # The server rejects fractional rupiah for all four price components;
+    # the browser controls must advertise the same whole-rupiah increment.
+    assert response.data.count(b'step="1"') >= 4
+    assert b'name="daily_rate" type="number" min="1" step="1"' in response.data
+    assert b'name="mobilization_fee" type="number" min="0" step="1"' in response.data
+    assert b'name="demobilization_fee" type="number" min="0" step="1"' in response.data
+    assert b'name="overtime_hourly_rate" type="number" min="0" step="1"' in response.data
+
+
+def test_buyer_rental_booking_history_is_paginated_and_tenant_scoped(client, app):
+    register(client, "supplier", "rental-history-supplier@company.test",
+        "PT Rental History Supplier")
+    register(client, "buyer", "rental-history-buyer@company.test",
+        "PT Rental History Buyer")
+    with app.app_context():
+        supplier = User.query.filter_by(email="rental-history-supplier@company.test").one()
+        buyer = User.query.filter_by(email="rental-history-buyer@company.test").one()
+        supplier.company.verification_status = "verified"
+        buyer.company.verification_status = "verified"
+        listing = Listing(company_id=supplier.company_id, listing_type="rental",
+            title="Rental History Excavator", category="Excavator",
+            description="Unit for pagination regression", province="DKI Jakarta",
+            city="Jakarta", stock_qty=30, status="published")
+        db.session.add(listing)
+        db.session.flush()
+        start = date.today() + timedelta(days=30)
+        for index in range(27):
+            db.session.add(RentalBooking(
+                listing_id=listing.id, buyer_company_id=buyer.company_id,
+                requested_by_user_id=buyer.id, start_date=start,
+                end_date=start + timedelta(days=2), quantity=1,
+                buyer_note=f"history-page-{index:02d}", status="requested",
+            ))
+        db.session.commit()
+
+    client.post("/logout")
+    client.post("/login", data={"email": "rental-history-buyer@company.test",
+        "password": "correct-horse-battery-staple"})
+    first = client.get("/rental-bookings")
+    assert first.status_code == 200
+    assert b"27 permintaan" in first.data
+    assert b"Halaman 1 dari 2" in first.data
+    assert b"history-page-26" in first.data
+    assert b"history-page-02" in first.data
+    assert b"history-page-01" not in first.data
+    assert b"page=2" in first.data
+
+    second = client.get("/rental-bookings?page=2")
+    assert second.status_code == 200
+    assert b"27 permintaan" in second.data
+    assert b"Halaman 2 dari 2" in second.data
+    assert b"history-page-01" in second.data
+    assert b"history-page-00" in second.data
+    assert b"history-page-02" not in second.data
+    assert b"page=1" in second.data
+
+    # Supplier-side booking management has the same bounded pagination.
+    client.post("/logout")
+    client.post("/login", data={"email": "rental-history-supplier@company.test",
+        "password": "correct-horse-battery-staple"})
+    supplier_first = client.get("/supplier/rentals")
+    assert supplier_first.status_code == 200
+    assert b"27 booking" in supplier_first.data
+    assert b"Halaman 1 dari 2" in supplier_first.data
+    assert b"history-page-26" in supplier_first.data
+    assert b"history-page-01" not in supplier_first.data
+    supplier_second = client.get("/supplier/rentals?page=2")
+    assert supplier_second.status_code == 200
+    assert b"Halaman 2 dari 2" in supplier_second.data
+    assert b"history-page-01" in supplier_second.data
+    assert b"history-page-00" in supplier_second.data
+
+    # A different buyer must never see another tenant's booking history.
+    register(client, "buyer", "rental-history-other@company.test",
+        "PT Other Rental History Buyer")
+    client.post("/logout")
+    client.post("/login", data={"email": "rental-history-other@company.test",
+        "password": "correct-horse-battery-staple"})
+    other = client.get("/rental-bookings")
+    assert other.status_code == 200
+    assert b"0 permintaan" in other.data
+    assert b"history-page-" not in other.data
+
+
+def test_notification_inbox_paginates_and_remains_recipient_scoped(client, app):
+    with app.app_context():
+        company = Company(name="PT Notification Pagination",
+            province="DKI Jakarta", city="Jakarta", verification_status="verified")
+        member = User(email="notification-pagination@company.test",
+            role="buyer", company=company)
+        member.set_password("correct-horse-battery-staple")
+        other_company = Company(name="PT Other Notification Pagination",
+            province="DKI Jakarta", city="Jakarta", verification_status="verified")
+        other = User(email="notification-pagination-other@company.test",
+            role="buyer", company=other_company)
+        other.set_password("correct-horse-battery-staple")
+        db.session.add_all([company, member, other_company, other])
+        db.session.flush()
+        for index in range(27):
+            db.session.add(Notification(
+                recipient_user_id=member.id,
+                title=f"Notification page {index:02d}",
+                body=f"Private inbox item {index:02d}",
+                target_url="/dashboard",
+            ))
+        db.session.add(Notification(
+            recipient_user_id=other.id, title="Other tenant secret",
+            body="Must never be visible", target_url="/dashboard",
+        ))
+        db.session.commit()
+
+    client.post("/logout")
+    client.post("/login", data={"email": "notification-pagination@company.test",
+        "password": "correct-horse-battery-staple"})
+    first = client.get("/notifications")
+    assert first.status_code == 200
+    assert b"27 notifikasi" in first.data
+    assert b"Halaman 1 dari 2" in first.data
+    assert b"Notification page 26" in first.data
+    assert b"Notification page 02" in first.data
+    assert b"Notification page 01" not in first.data
+    assert b"page=2" in first.data
+    assert b"Other tenant secret" not in first.data
+
+    second = client.get("/notifications?page=2")
+    assert second.status_code == 200
+    assert b"Halaman 2 dari 2" in second.data
+    assert b"Notification page 01" in second.data
+    assert b"Notification page 00" in second.data
+    assert b"Notification page 02" not in second.data
+    assert b"page=1" in second.data
+    assert b"Other tenant secret" not in second.data
+
+
+def test_admin_audit_trail_paginates_all_filtered_events(client, app):
+    with app.app_context():
+        db.session.add_all([
+            AuditLog(event="AUDIT_PAGINATION_TEST", object_type="test",
+                object_id=index, details=f"audit-row-{index:03d}")
+            for index in range(205)
+        ])
+        db.session.commit()
+
+    admin_client = app.test_client()
+    admin_client.post("/login", data={
+        "email": "admin@alathub.test", "password": "admin-password-very-long"
+    })
+
+    first_page = admin_client.get("/admin/audit?event=AUDIT_PAGINATION_TEST")
+    assert first_page.status_code == 200
+    assert b"205 aktivitas sesuai filter" in first_page.data
+    assert b"Halaman 1 dari 5" in first_page.data
+    assert b"audit-row-204" in first_page.data
+    assert b"audit-row-155" in first_page.data
+    assert b"audit-row-154" not in first_page.data
+    assert b"page=2" in first_page.data
+
+    last_page = admin_client.get("/admin/audit?event=AUDIT_PAGINATION_TEST&page=5")
+    assert last_page.status_code == 200
+    assert b"Halaman 5 dari 5" in last_page.data
+    assert b"audit-row-004" in last_page.data
+    assert b"audit-row-000" in last_page.data
+    assert b"audit-row-005" not in last_page.data
+    assert b"AUDIT_PAGINATION_TEST" in last_page.data
+
+    clamped_page = admin_client.get("/admin/audit?event=AUDIT_PAGINATION_TEST&page=999")
+    assert clamped_page.status_code == 200
+    assert b"Halaman 5 dari 5" in clamped_page.data
+
+
+def test_rfq_message_history_is_paginated_and_scoped_to_current_rfq(client, app):
+    register(client, "buyer", "rfq-pagination-buyer@company.test", "PT RFQ Pagination Buyer")
+    with app.app_context():
+        from app import RFQMessage
+        buyer = User.query.filter_by(email="rfq-pagination-buyer@company.test").one()
+        supplier_company = Company(
+            name="PT RFQ Pagination Supplier", province="Kalimantan Timur",
+            city="Balikpapan", verification_status="verified",
+        )
+        rfq = RFQ(
+            buyer_company_id=buyer.company_id, title="RFQ Pagination",
+            category="Excavator", description="Kebutuhan unit",
+            quantity=1, unit="unit", province="Kalimantan Timur", city="Balikpapan",
+        )
+        other_rfq = RFQ(
+            buyer_company_id=buyer.company_id, title="RFQ Lain",
+            category="Excavator", description="RFQ terpisah",
+            quantity=1, unit="unit", province="Kalimantan Timur", city="Balikpapan",
+        )
+        db.session.add_all([supplier_company, rfq, other_rfq])
+        db.session.flush()
+        for index in range(27):
+            db.session.add(RFQMessage(
+                rfq_id=rfq.id, sender_user_id=buyer.id,
+                sender_company_id=buyer.company_id,
+                recipient_company_id=supplier_company.id,
+                body=f"Pesan negosiasi {index:02d}",
+            ))
+        db.session.add(RFQMessage(
+            rfq_id=other_rfq.id, sender_user_id=buyer.id,
+            sender_company_id=buyer.company_id,
+            recipient_company_id=supplier_company.id,
+            body="Pesan dari RFQ lain yang tidak boleh tercampur",
+        ))
+        db.session.commit()
+        rfq_id = rfq.id
+
+    first = client.get(f"/rfq/{rfq_id}/messages")
+    assert first.status_code == 200
+    assert b"27 pesan" in first.data
+    assert b"Halaman 1 dari 2" in first.data
+    assert b"Pesan negosiasi 00" in first.data
+    assert b"Pesan negosiasi 24" in first.data
+    assert b"Pesan negosiasi 25" not in first.data
+    assert b"RFQ lain yang tidak boleh tercampur" not in first.data
+
+    second = client.get(f"/rfq/{rfq_id}/messages?page=2")
+    assert second.status_code == 200
+    assert b"Halaman 2 dari 2" in second.data
+    assert b"Pesan negosiasi 25" in second.data
+    assert b"Pesan negosiasi 26" in second.data
+    assert b"Pesan negosiasi 00" not in second.data
+
+    clamped = client.get(f"/rfq/{rfq_id}/messages?page=999")
+    assert clamped.status_code == 200
+    assert b"Halaman 2 dari 2" in clamped.data
+    assert b"Pesan negosiasi 26" in clamped.data
+
+
+def test_company_team_members_and_pending_invitations_are_paginated_and_tenant_scoped(client, app):
+    register(client, "buyer", "team-pagination-owner@company.test", "PT Team Pagination")
+    with app.app_context():
+        owner = User.query.filter_by(email="team-pagination-owner@company.test").one()
+        company_id = owner.company_id
+        other_company = Company(
+            name="PT Tenant Lain", province="DKI Jakarta", city="Jakarta",
+            verification_status="verified",
+        )
+        db.session.add(other_company)
+        db.session.flush()
+        for index in range(26):
+            member = User(
+                email=f"team-member-{index:02d}@company.test",
+                role="buyer", company_id=company_id, company_role="staff",
+            )
+            member.set_password("correct-horse-battery-staple")
+            db.session.add(member)
+        for index in range(27):
+            db.session.add(CompanyInvitation(
+                company_id=company_id, invited_by_user_id=owner.id,
+                email=f"invite-{index:02d}@company.test", company_role="staff",
+                token_hash=hashlib.sha256(f"team-invite-{index}".encode()).hexdigest(),
+                status="pending", expires_at=datetime.now(timezone.utc) + timedelta(days=7),
+            ))
+        other_member = User(
+            email="other-tenant-member@company.test", role="supplier",
+            company_id=other_company.id, company_role="staff",
+        )
+        other_member.set_password("correct-horse-battery-staple")
+        db.session.add(other_member)
+        db.session.flush()
+        db.session.add(CompanyInvitation(
+            company_id=other_company.id, invited_by_user_id=other_member.id,
+            email="private-other-tenant@company.test", company_role="staff",
+            token_hash=hashlib.sha256(b"other-tenant-invite").hexdigest(),
+            status="pending", expires_at=datetime.now(timezone.utc) + timedelta(days=7),
+        ))
+        db.session.commit()
+
+    first = client.get("/company/team")
+    assert first.status_code == 200
+    assert b"27 anggota" in first.data
+    assert b"Halaman 1 dari 2" in first.data
+    assert b"27 undangan" in first.data
+    assert b"Undangan lebih lama" in first.data
+    assert b"private-other-tenant@company.test" not in first.data
+
+    second_members = client.get("/company/team?member_page=2&invitation_page=1")
+    assert second_members.status_code == 200
+    assert b"Halaman 2 dari 2" in second_members.data
+    assert b"team-member-25@company.test" in second_members.data
+    assert b"team-member-00@company.test" not in second_members.data
+    assert b"Halaman 1 dari 2" in second_members.data
+
+    second_invitations = client.get("/company/team?member_page=1&invitation_page=2")
+    assert second_invitations.status_code == 200
+    assert b"Halaman 2 dari 2" in second_invitations.data
+    assert b"invite-26@company.test" in second_invitations.data
+    assert b"invite-00@company.test" not in second_invitations.data
+
+    clamped = client.get("/company/team?member_page=999&invitation_page=999")
+    assert clamped.status_code == 200
+    assert b"Halaman 2 dari 2" in clamped.data
+
+
+def test_buyer_dashboard_rfq_history_is_paginated_and_tenant_scoped(client, app):
+    register(client, "buyer", "dashboard-page-buyer@company.test", "PT Dashboard Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="dashboard-page-buyer@company.test").one()
+        other_company = Company(
+            name="PT Dashboard Other", province="DKI Jakarta", city="Jakarta",
+            verification_status="verified",
+        )
+        db.session.add(other_company)
+        db.session.flush()
+        for index in range(27):
+            db.session.add(RFQ(
+                buyer_company_id=buyer.company_id, title=f"RFQ Dashboard {index:02d}",
+                category="Excavator", description="Kebutuhan proyek",
+                quantity=1, unit="unit", province="DKI Jakarta", city="Jakarta",
+            ))
+        db.session.add(RFQ(
+            buyer_company_id=other_company.id, title="RFQ tenant lain",
+            category="Excavator", description="Tidak boleh tampil",
+            quantity=1, unit="unit", province="DKI Jakarta", city="Jakarta",
+        ))
+        db.session.commit()
+
+    first = client.get("/dashboard")
+    assert first.status_code == 200
+    assert b"27 RFQ" in first.data
+    assert b"Halaman 1 dari 2" in first.data
+    assert b"RFQ Dashboard 26" in first.data
+    assert b"RFQ Dashboard 01" in first.data
+    assert b"RFQ Dashboard 00" not in first.data
+    assert b"RFQ tenant lain" not in first.data
+
+    second = client.get("/dashboard?rfq_page=2")
+    assert second.status_code == 200
+    assert b"Halaman 2 dari 2" in second.data
+    assert b"RFQ Dashboard 00" in second.data
+    assert b"RFQ Dashboard 26" not in second.data
+
+    clamped = client.get("/dashboard?rfq_page=999")
+    assert clamped.status_code == 200
+    assert b"Halaman 2 dari 2" in clamped.data
+
+
+def test_supplier_dashboard_rfq_and_listing_lists_are_paginated(client, app):
+    register(client, "supplier", "dashboard-page-supplier@company.test", "PT Dashboard Supplier")
+    with app.app_context():
+        supplier = User.query.filter_by(email="dashboard-page-supplier@company.test").one()
+        supplier_company = supplier.company
+        supplier_company.verification_status = "verified"
+        supplier_company.province = "DKI Jakarta"
+        for index in range(27):
+            db.session.add(Listing(
+                company_id=supplier_company.id, listing_type="equipment",
+                title=f"Dashboard Listing {index:02d}", category="Excavator",
+                description="Unit untuk proyek", province="DKI Jakarta",
+                city="Jakarta", stock_qty=1, status="published",
+            ))
+            buyer_company = Company(
+                name=f"PT Dashboard Buyer {index:02d}", province="DKI Jakarta",
+                city="Jakarta", verification_status="verified",
+            )
+            db.session.add(buyer_company)
+            db.session.flush()
+            db.session.add(RFQ(
+                buyer_company_id=buyer_company.id, title=f"Supplier Match RFQ {index:02d}",
+                category="Excavator", description="Kebutuhan unit",
+                quantity=1, unit="unit", province="DKI Jakarta", city="Jakarta",
+            ))
+        db.session.commit()
+
+    first = client.get("/dashboard")
+    assert first.status_code == 200
+    assert b"27 RFQ cocok" in first.data
+    assert b"27 listing" in first.data
+    assert b"Halaman 1 dari 2" in first.data
+    assert b"Supplier Match RFQ 26" in first.data
+    assert b"Dashboard Listing 26" in first.data
+    assert b"Supplier Match RFQ 00" not in first.data
+    assert b"Dashboard Listing 00" not in first.data
+
+    second_rfqs = client.get("/dashboard?rfq_page=2&listing_page=1")
+    assert second_rfqs.status_code == 200
+    assert b"Supplier Match RFQ 00" in second_rfqs.data
+    assert b"Supplier Match RFQ 26" not in second_rfqs.data
+    assert b"Dashboard Listing 26" in second_rfqs.data
+
+    second_listings = client.get("/dashboard?rfq_page=1&listing_page=2")
+    assert second_listings.status_code == 200
+    assert b"Supplier Match RFQ 26" in second_listings.data
+    assert b"Dashboard Listing 00" in second_listings.data
+    assert b"Dashboard Listing 26" not in second_listings.data
+
+    clamped = client.get("/dashboard?rfq_page=999&listing_page=999")
+    assert clamped.status_code == 200
+    assert b"Halaman 2 dari 2" in clamped.data
+
+
+
+def test_supplier_rental_calendar_paginates_assets_and_scopes_bookings(client, app):
+    supplier_email = "calendar-supplier@alathub.test"
+    register(client, "supplier", supplier_email, "Calendar Supplier")
+
+    with app.app_context():
+        supplier = User.query.filter_by(email=supplier_email).first()
+        buyer_company = Company(
+            name="Calendar Buyer", province="DKI Jakarta", city="Jakarta"
+        )
+        buyer_company.verification_status = "verified"
+        buyer = User(
+            email="calendar-buyer@alathub.test",
+            role="buyer",
+            company=buyer_company,
+        )
+        buyer.set_password("correct-horse-battery-staple")
+        db.session.add_all([buyer_company, buyer])
+        db.session.flush()
+
+        assets = []
+        for index in range(27):
+            asset = Listing(
+                company_id=supplier.company_id,
+                listing_type="rental",
+                title=f"Calendar Asset {index:02d}",
+                category="Excavator",
+                description="Rental calendar pagination test asset",
+                province="DKI Jakarta",
+                city="Jakarta",
+                stock_qty=5,
+                status="published",
+            )
+            db.session.add(asset)
+            assets.append(asset)
+        db.session.flush()
+
+        first_booking = RentalBooking(
+            listing_id=assets[0].id,
+            buyer_company_id=buyer_company.id,
+            requested_by_user_id=buyer.id,
+            start_date=date(2026, 12, 5),
+            end_date=date(2026, 12, 15),
+            quantity=2,
+            daily_rate=Decimal("100"),
+            pricing_period="daily",
+            status="confirmed",
+        )
+        last_booking = RentalBooking(
+            listing_id=assets[-1].id,
+            buyer_company_id=buyer_company.id,
+            requested_by_user_id=buyer.id,
+            start_date=date(2026, 12, 5),
+            end_date=date(2026, 12, 15),
+            quantity=3,
+            daily_rate=Decimal("100"),
+            pricing_period="daily",
+            status="confirmed",
+        )
+        overlapping_booking = RentalBooking(
+            listing_id=assets[0].id,
+            buyer_company_id=buyer_company.id,
+            requested_by_user_id=buyer.id,
+            start_date=date(2026, 12, 10),
+            end_date=date(2026, 12, 20),
+            quantity=1,
+            daily_rate=Decimal("100"),
+            pricing_period="daily",
+            status="confirmed",
+        )
+        unconfirmed_booking = RentalBooking(
+            listing_id=assets[0].id,
+            buyer_company_id=buyer_company.id,
+            requested_by_user_id=buyer.id,
+            start_date=date(2026, 12, 5),
+            end_date=date(2026, 12, 15),
+            quantity=4,
+            daily_rate=Decimal("100"),
+            pricing_period="daily",
+            status="requested",
+        )
+        db.session.add_all([
+            first_booking, last_booking, overlapping_booking, unconfirmed_booking
+        ])
+        db.session.commit()
+
+    page_one = client.get("/supplier/rentals/calendar?month=2026-12&page=1")
+    assert page_one.status_code == 200
+    assert b"27 aset rental" in page_one.data
+    assert b"Halaman 1 dari 2" in page_one.data
+    assert b"Calendar Asset 00" in page_one.data
+    assert b"Calendar Asset 24" in page_one.data
+    assert b"Calendar Asset 26" not in page_one.data
+    assert b"2 terpesan" in page_one.data
+    # Confirmed overlapping bookings are summed per day; requested bookings
+    # do not consume rental capacity.
+    assert b"3 terpesan" in page_one.data
+
+    page_two = client.get("/supplier/rentals/calendar?month=2026-12&page=2")
+    assert page_two.status_code == 200
+    assert b"Halaman 2 dari 2" in page_two.data
+    assert b"Calendar Asset 25" in page_two.data
+    assert b"Calendar Asset 26" in page_two.data
+    assert b"3 terpesan" in page_two.data
+    assert b"Calendar Asset 00" not in page_two.data
+
+    clamped = client.get("/supplier/rentals/calendar?month=2026-12&page=999")
+    assert clamped.status_code == 200
+    assert b"Halaman 2 dari 2" in clamped.data
+    assert b"Calendar Asset 26" in clamped.data
+
+
+
+def test_order_detail_conversation_is_paginated_and_scoped_to_order(client, app):
+    buyer_email = "order-chat-pagination-buyer@alathub.test"
+    register(client, "buyer", buyer_email, "PT Order Chat Pagination Buyer")
+
+    with app.app_context():
+        buyer = User.query.filter_by(email=buyer_email).one()
+        supplier_company = Company(
+            name="PT Order Chat Pagination Supplier",
+            province="DKI Jakarta",
+            city="Jakarta",
+            verification_status="verified",
+        )
+        supplier = User(
+            email="order-chat-pagination-supplier@alathub.test",
+            role="supplier",
+            company=supplier_company,
+        )
+        supplier.set_password("correct-horse-battery-staple")
+        rfq = RFQ(
+            buyer_company_id=buyer.company_id,
+            title="Order chat pagination RFQ",
+            category="Excavator",
+            description="Test conversation pagination",
+            quantity=1,
+            unit="unit",
+            province="DKI Jakarta",
+            city="Jakarta",
+        )
+        db.session.add_all([supplier_company, supplier, rfq])
+        db.session.flush()
+        quote = Quote(
+            rfq_id=rfq.id,
+            supplier_company_id=supplier_company.id,
+            unit_price=1000000,
+            lead_time="3 hari",
+            valid_until=date.today() + timedelta(days=7),
+        )
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(
+            rfq_id=rfq.id,
+            quote_id=quote.id,
+            buyer_company_id=buyer.company_id,
+            supplier_company_id=supplier_company.id,
+        )
+        db.session.add(order)
+        db.session.flush()
+        other_rfq = RFQ(
+            buyer_company_id=buyer.company_id,
+            title="Other order chat RFQ",
+            category="Excavator",
+            description="Tenant/order isolation test",
+            quantity=1,
+            unit="unit",
+            province="DKI Jakarta",
+            city="Jakarta",
+        )
+        db.session.add(other_rfq)
+        db.session.flush()
+        other_quote = Quote(
+            rfq_id=other_rfq.id,
+            supplier_company_id=supplier_company.id,
+            unit_price=1000000,
+            lead_time="3 hari",
+            valid_until=date.today() + timedelta(days=7),
+        )
+        db.session.add(other_quote)
+        db.session.flush()
+        other_order = Order(
+            rfq_id=other_rfq.id,
+            quote_id=other_quote.id,
+            buyer_company_id=buyer.company_id,
+            supplier_company_id=supplier_company.id,
+        )
+        db.session.add(other_order)
+        db.session.flush()
+
+        base_time = datetime(2026, 12, 1, tzinfo=timezone.utc)
+        for index in range(27):
+            db.session.add(OrderMessage(
+                order_id=order.id,
+                sender_user_id=buyer.id,
+                sender_company_id=buyer.company_id,
+                recipient_company_id=supplier_company.id,
+                body=f"Order message {index:02d}",
+                created_at=base_time + timedelta(minutes=index),
+            ))
+        db.session.add(OrderMessage(
+            order_id=other_order.id,
+            sender_user_id=buyer.id,
+            sender_company_id=buyer.company_id,
+            recipient_company_id=supplier_company.id,
+            body="Private message for another order",
+        ))
+        payment_base_time = datetime(2026, 12, 3, tzinfo=timezone.utc)
+        for index in range(27):
+            payment = PaymentRecord(
+                order_id=order.id, submitted_by_user_id=buyer.id,
+                amount=Decimal("1000.00"), method="bank_transfer_manual",
+                transaction_reference=f"ORDER-PAYMENT-PAGE-{index:02d}",
+                status="verified", created_at=payment_base_time + timedelta(minutes=index),
+            )
+            db.session.add(payment)
+            db.session.flush()
+            db.session.add(PaymentRefund(
+                payment_id=payment.id, recorded_by_user_id=buyer.id,
+                amount=Decimal("100.00"),
+                transaction_reference=f"ORDER-REFUND-PAGE-{index:02d}",
+                admin_note=f"Refund record {index:02d}",
+                created_at=payment_base_time + timedelta(minutes=index),
+            ))
+        order_id = order.id
+        db.session.commit()
+
+    first_page = client.get(f"/orders/{order_id}?message_page=1")
+    assert first_page.status_code == 200
+    assert b"27 pesan" in first_page.data
+    assert b"Halaman 1 dari 2" in first_page.data
+    assert b"Order message 00" in first_page.data
+    assert b"Order message 24" in first_page.data
+    assert b"Order message 25" not in first_page.data
+    assert b"Private message for another order" not in first_page.data
+
+    second_page = client.get(f"/orders/{order_id}?message_page=2")
+    assert second_page.status_code == 200
+    assert b"Halaman 2 dari 2" in second_page.data
+    assert b"Order message 25" in second_page.data
+    assert b"Order message 26" in second_page.data
+    assert b"Order message 24" not in second_page.data
+
+    with app.app_context():
+        order = db.session.get(Order, order_id)
+        buyer = User.query.filter_by(email=buyer_email).one()
+        base_time = datetime(2026, 12, 2, tzinfo=timezone.utc)
+        for index in range(27):
+            db.session.add(AuditLog(
+                actor_user_id=buyer.id, event=f"ORDER_EVENT_{index:02d}",
+                object_type="order", object_id=order.id, details=f"Timeline event {index:02d}",
+                created_at=base_time + timedelta(minutes=index),
+            ))
+            db.session.add(OrderUpdate(
+                order_id=order.id, actor_user_id=buyer.id, actor_company_id=buyer.company_id,
+                milestone=f"milestone_{index:02d}", description=f"Order update {index:02d}",
+                created_at=base_time + timedelta(minutes=index),
+            ))
+        db.session.commit()
+
+    payments_first = client.get(f"/orders/{order_id}?payment_page=1")
+    assert payments_first.status_code == 200
+    assert b"27 pembayaran" in payments_first.data
+    assert b"Halaman 1 dari 2" in payments_first.data
+    assert b"ORDER-PAYMENT-PAGE-26" in payments_first.data
+    assert b"ORDER-PAYMENT-PAGE-02" in payments_first.data
+    assert b"ORDER-PAYMENT-PAGE-01" not in payments_first.data
+    assert b"Refund tercatat: 100.00" in payments_first.data
+    payments_second = client.get(f"/orders/{order_id}?payment_page=2")
+    assert b"ORDER-PAYMENT-PAGE-01" in payments_second.data
+    assert b"ORDER-PAYMENT-PAGE-00" in payments_second.data
+
+    refunds_first = client.get(f"/orders/{order_id}?refund_page=1")
+    assert refunds_first.status_code == 200
+    assert b"27 refund" in refunds_first.data
+    assert b"ORDER-REFUND-PAGE-26" in refunds_first.data
+    assert b"ORDER-REFUND-PAGE-02" in refunds_first.data
+    assert b"ORDER-REFUND-PAGE-01" not in refunds_first.data
+    refunds_second = client.get(f"/orders/{order_id}?refund_page=2")
+    assert b"ORDER-REFUND-PAGE-01" in refunds_second.data
+    assert b"ORDER-REFUND-PAGE-00" in refunds_second.data
+
+    timeline_first = client.get(f"/orders/{order_id}?timeline_page=1")
+    assert b"27 aktivitas" in timeline_first.data
+    assert b"Timeline event 00" in timeline_first.data
+    assert b"Timeline event 24" in timeline_first.data
+    assert b"Timeline event 25" not in timeline_first.data
+    timeline_second = client.get(f"/orders/{order_id}?timeline_page=2")
+    assert b"Timeline event 25" in timeline_second.data
+    assert b"Timeline event 26" in timeline_second.data
+
+    updates_first = client.get(f"/orders/{order_id}?update_page=1")
+    assert b"27 update" in updates_first.data
+    assert b"Order update 26" in updates_first.data
+    assert b"Order update 02" in updates_first.data
+    assert b"Order update 01" not in updates_first.data
+    updates_second = client.get(f"/orders/{order_id}?update_page=2")
+    assert b"Order update 01" in updates_second.data
+    assert b"Order update 00" in updates_second.data
+
+    clamped = client.get(f"/orders/{order_id}?message_page=999")
+    assert clamped.status_code == 200
+    assert b"Halaman 2 dari 2" in clamped.data
+    assert b"Order message 26" in clamped.data
+
+
+def test_admin_payment_reconciliation_aggregates_all_refunds_and_renders_only_five_latest(client, app):
+    register(client, "buyer", "refund-pagination-buyer@company.test", "PT Refund Pagination Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="refund-pagination-buyer@company.test").one()
+        admin_user = User.query.filter_by(email="admin@alathub.test").one()
+        supplier = Company(name="PT Refund Pagination Supplier", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Refund pagination order",
+            category="Spare Part", description="Refund history bounded loading", quantity=1,
+            unit="pcs", province="DKI Jakarta", city="Jakarta")
+        db.session.add_all([supplier, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.id,
+            unit_price=1000000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer.company_id, supplier_company_id=supplier.id)
+        db.session.add(order)
+        db.session.flush()
+        payment = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=1000000, transaction_reference="REFUND-PAGINATION-PAYMENT", status="verified")
+        db.session.add(payment)
+        db.session.flush()
+        db.session.add_all([
+            PaymentGatewayEvent(
+                event_key=hashlib.sha256(b"refund-pagination-duplicate-alert").hexdigest(),
+                payment_id=payment.id, provider_order_id="AH-REFUND-PAGINATION",
+                provider_status="settlement", processing_result="duplicate_paid_receipt",
+            ),
+            PaymentGatewayEvent(
+                event_key=hashlib.sha256(b"refund-pagination-late-alert").hexdigest(),
+                payment_id=payment.id, provider_order_id="AH-REFUND-PAGINATION",
+                provider_status="settlement", processing_result="paid_after_cancelled_order",
+            ),
+        ])
+        base_time = datetime(2026, 12, 4, tzinfo=timezone.utc)
+        sibling_payments = []
+        for index in range(7):
+            sibling = PaymentRecord(
+                order_id=order.id, submitted_by_user_id=buyer.id,
+                amount=1000000, transaction_reference=f"REFUND-PAGINATION-SIBLING-{index:02d}",
+                status="verified", created_at=base_time + timedelta(minutes=index),
+            )
+            db.session.add(sibling)
+            sibling_payments.append(sibling)
+        db.session.flush()
+        oldest_sibling_id = sibling_payments[0].id
+        latest_sibling_id = sibling_payments[-1].id
+        for index in range(7):
+            db.session.add(PaymentRefund(
+                payment_id=payment.id, recorded_by_user_id=admin_user.id,
+                amount=Decimal("10.00"), transaction_reference=f"REFUND-PAGINATION-{index:02d}",
+                admin_note=f"Refund item {index:02d}",
+                created_at=base_time + timedelta(minutes=index),
+            ))
+        # The admin queue only needs the latest proof per order; older files
+        # remain accessible from the order document history.
+        proof_documents = []
+        for index in range(7):
+            proof = OrderDocument(
+                order_id=order.id, uploaded_by_user_id=buyer.id,
+                uploaded_by_company_id=buyer.company_id,
+                original_name=f"proof-{index:02d}.pdf",
+                storage_name=f"refund-pagination-proof-{index:02d}",
+                document_type="bukti transfer", size_bytes=100,
+                created_at=base_time + timedelta(minutes=index),
+            )
+            db.session.add(proof)
+            proof_documents.append(proof)
+        db.session.flush()
+        latest_proof_id = proof_documents[-1].id
+        oldest_proof_id = proof_documents[0].id
+        order_id = order.id
+        db.session.commit()
+
+    admin = app.test_client()
+    assert admin.post("/login", data={"email": "admin@alathub.test",
+        "password": "admin-password-very-long"}).status_code == 302
+    response = admin.get("/admin/payments?status=verified")
+    assert response.status_code == 200
+    assert b"Refund tercatat: Rp 70.00" in response.data
+    for index in range(2, 7):
+        assert f"REFUND-PAGINATION-{index:02d}".encode() in response.data
+    assert b"REFUND-PAGINATION-00" not in response.data
+    assert b"REFUND-PAGINATION-01" not in response.data
+    assert f"/orders/{order_id}/documents/{latest_proof_id}".encode() in response.data
+    assert f"/orders/{order_id}/documents/{oldest_proof_id}".encode() not in response.data
+    assert f"Pembayaran #{latest_sibling_id}".encode() in response.data
+    assert f"Pembayaran #{oldest_sibling_id}".encode() not in response.data
+    assert b"Menampilkan 5 pembayaran terverifikasi terbaru dari 8" in response.data
+    assert b"Kemungkinan pembayaran ganda" in response.data
+
+def test_scheduled_midtrans_cli_rejects_fractional_rupiah_settlement(app, monkeypatch):
+    with app.app_context():
+        buyer_company = Company(name="PT Fractional Midtrans Buyer",
+            province="DKI Jakarta", city="Jakarta", verification_status="verified")
+        supplier_company = Company(name="PT Fractional Midtrans Supplier",
+            province="DKI Jakarta", city="Jakarta", verification_status="verified")
+        buyer = User(email="fractional-midtrans@company.test", role="buyer",
+            company=buyer_company)
+        buyer.set_password("correct-horse-battery-staple")
+        db.session.add_all([buyer_company, supplier_company, buyer])
+        db.session.flush()
+        rfq = RFQ(buyer_company_id=buyer_company.id,
+            title="Fractional Midtrans settlement", category="Spare Part",
+            description="Reject non-whole rupiah provider settlement", quantity=1,
+            unit="pcs", province="DKI Jakarta", city="Jakarta")
+        db.session.add(rfq)
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier_company.id,
+            unit_price=175000, lead_time="2 hari",
+            valid_until=date.today() + timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id,
+            buyer_company_id=buyer_company.id, supplier_company_id=supplier_company.id,
+            status="created")
+        db.session.add(order)
+        db.session.flush()
+        payment = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=Decimal("175000.50"), method="midtrans_snap",
+            transaction_reference="FRACTIONAL-MIDTRANS-SETTLEMENT",
+            status="submitted", provider_order_id="pending",
+            provider_mode="sandbox",
+            created_at=datetime.now(timezone.utc) - timedelta(minutes=30))
+        db.session.add(payment)
+        db.session.flush()
+        payment.provider_order_id = f"AH-{order.id}-P{payment.id}"
+        db.session.commit()
+        payment_id = payment.id
+        provider_order_id = payment.provider_order_id
+
+    monkeypatch.setattr(app_module.payment_gateway, "fetch_midtrans_status",
+        lambda order_id, config=None: {
+            "order_id": order_id, "gross_amount": "175000.50",
+            "currency": "IDR", "status_code": "200",
+            "transaction_status": "settlement",
+        })
+    result = app.test_cli_runner().invoke(args=[
+        "reconcile-midtrans", "--older-than-minutes", "10", "--limit", "25"
+    ])
+    assert result.exit_code != 0
+    with app.app_context():
+        payment = db.session.get(PaymentRecord, payment_id)
+        assert payment.status == "submitted"
+        assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 0
+        assert AuditLog.query.filter_by(
+            event="MIDTRANS_PAYMENT_RECONCILED",
+            object_id=payment.order_id,
+        ).count() == 0
+
+
+def test_supplier_inventory_workspace_is_limited_to_operational_roles(client, app):
+    register(client, "supplier", "inventory-role-owner@company.test", "PT Inventory Role")
+    with app.app_context():
+        owner = User.query.filter_by(email="inventory-role-owner@company.test").one()
+        owner.company.verification_status = "verified"
+        finance = User(email="inventory-role-finance@company.test", role="supplier",
+            company_id=owner.company_id, company_role="finance", company_member_active=True)
+        finance.set_password("correct-horse-battery-staple")
+        procurement = User(email="inventory-role-procurement@company.test", role="supplier",
+            company_id=owner.company_id, company_role="procurement", company_member_active=True)
+        procurement.set_password("correct-horse-battery-staple")
+        listing = Listing(company_id=owner.company_id, listing_type="part",
+            title="Operational Inventory Role Test", category="Spare Part",
+            description="Role access fixture", province="Kalimantan Timur",
+            city="Balikpapan", stock_qty=7, status="published")
+        db.session.add_all([finance, procurement, listing])
+        db.session.commit()
+
+    finance_client = app.test_client()
+    assert finance_client.post("/login", data={
+        "email": "inventory-role-finance@company.test",
+        "password": "correct-horse-battery-staple",
+    }).status_code == 302
+    assert finance_client.get("/supplier/inventory").status_code == 403
+
+    procurement_client = app.test_client()
+    assert procurement_client.post("/login", data={
+        "email": "inventory-role-procurement@company.test",
+        "password": "correct-horse-battery-staple",
+    }).status_code == 302
+    response = procurement_client.get("/supplier/inventory")
+    assert response.status_code == 200
+    assert b"Operational Inventory Role Test" in response.data
+
+
+def test_finance_members_cannot_view_rfq_site_visit_workspace(client, app):
+    register(client, "buyer", "visit-buyer-owner@company.test", "PT Visit Buyer")
+    buyer_owner_password = "correct-horse-battery-staple"
+    register(client, "supplier", "visit-supplier-owner@company.test", "PT Visit Supplier")
+    supplier_owner_password = "correct-horse-battery-staple"
+
+    with app.app_context():
+        buyer_owner = User.query.filter_by(email="visit-buyer-owner@company.test").one()
+        supplier_owner = User.query.filter_by(email="visit-supplier-owner@company.test").one()
+        buyer_company = buyer_owner.company
+        supplier_company = supplier_owner.company
+        buyer_finance = User(
+            company_id=buyer_company.id,
+            email="visit-buyer-finance@company.test",
+            role="buyer",
+            company_role="finance",
+        )
+        supplier_finance = User(
+            company_id=supplier_company.id,
+            email="visit-supplier-finance@company.test",
+            role="supplier",
+            company_role="finance",
+        )
+        buyer_finance.set_password("finance-visit-password-long")
+        supplier_finance.set_password("supplier-finance-visit-password-long")
+        rfq = RFQ(
+            buyer_company_id=buyer_company.id,
+            title="Kebutuhan Excavator untuk kunjungan",
+            category="Excavator",
+            description="RFQ untuk pengujian hak akses jadwal kunjungan.",
+            quantity=Decimal("1"),
+            unit="unit",
+            province="Kalimantan Timur",
+            city="Balikpapan",
+            status="open",
+        )
+        db.session.add_all([buyer_finance, supplier_finance, rfq])
+        db.session.flush()
+        quote = Quote(
+            rfq_id=rfq.id,
+            supplier_company_id=supplier_company.id,
+            unit_price=Decimal("1000000"),
+            lead_time="3 hari",
+            valid_until=date.today() + timedelta(days=7),
+        )
+        db.session.add(quote)
+        db.session.commit()
+        rfq_id = rfq.id
+
+    client.post("/logout")
+    assert client.post("/login", data={
+        "email": "visit-buyer-finance@company.test",
+        "password": "finance-visit-password-long",
+    }).status_code == 302
+    assert client.get(f"/rfq/{rfq_id}/site-visits").status_code == 403
+
+    client.post("/logout")
+    assert client.post("/login", data={
+        "email": "visit-supplier-finance@company.test",
+        "password": "supplier-finance-visit-password-long",
+    }).status_code == 302
+    assert client.get(f"/rfq/{rfq_id}/site-visits").status_code == 403
+
+    client.post("/logout")
+    assert client.post("/login", data={
+        "email": "visit-supplier-owner@company.test",
+        "password": supplier_owner_password,
+    }).status_code == 302
+    assert client.get(f"/rfq/{rfq_id}/site-visits").status_code == 200
+
+    client.post("/logout")
+    assert client.post("/login", data={
+        "email": "visit-buyer-owner@company.test",
+        "password": buyer_owner_password,
+    }).status_code == 302
+    assert client.get(f"/rfq/{rfq_id}/site-visits").status_code == 200
+
+
+def test_finance_member_cannot_read_order_conversation_but_can_review_financial_order_data(client, app):
+    buyer_email = "order-finance-privacy-buyer@alathub.test"
+    register(client, "buyer", buyer_email, "PT Order Finance Privacy Buyer")
+
+    with app.app_context():
+        buyer = User.query.filter_by(email=buyer_email).one()
+        finance = User(
+            email="order-finance-privacy-member@alathub.test",
+            role="buyer",
+            company_id=buyer.company_id,
+            company_role="finance",
+            company_member_active=True,
+        )
+        finance.set_password("correct-horse-battery-staple")
+        supplier_company = Company(
+            name="PT Order Finance Privacy Supplier",
+            province="DKI Jakarta",
+            city="Jakarta",
+            verification_status="verified",
+        )
+        supplier = User(
+            email="order-finance-privacy-supplier@alathub.test",
+            role="supplier",
+            company=supplier_company,
+        )
+        supplier.set_password("correct-horse-battery-staple")
+        rfq = RFQ(
+            buyer_company_id=buyer.company_id,
+            title="Order finance privacy RFQ",
+            category="Spare Part",
+            description="Financial role access boundary",
+            quantity=1,
+            unit="unit",
+            province="DKI Jakarta",
+            city="Jakarta",
+        )
+        db.session.add_all([finance, supplier_company, supplier, rfq])
+        db.session.flush()
+        quote = Quote(
+            rfq_id=rfq.id,
+            supplier_company_id=supplier_company.id,
+            unit_price=1000000,
+            lead_time="3 hari",
+            valid_until=date.today() + timedelta(days=7),
+        )
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(
+            rfq_id=rfq.id,
+            quote_id=quote.id,
+            buyer_company_id=buyer.company_id,
+            supplier_company_id=supplier_company.id,
+        )
+        db.session.add(order)
+        db.session.flush()
+        db.session.add(OrderMessage(
+            order_id=order.id,
+            sender_user_id=buyer.id,
+            sender_company_id=buyer.company_id,
+            recipient_company_id=supplier_company.id,
+            body="INTERNAL_OPERATIONAL_DETAIL_SHOULD_NOT_BE_VISIBLE_TO_FINANCE",
+        ))
+        order_id = order.id
+        db.session.commit()
+
+    finance_client = app.test_client()
+    assert finance_client.post("/login", data={
+        "email": "order-finance-privacy-member@alathub.test",
+        "password": "correct-horse-battery-staple",
+    }).status_code == 302
+    response = finance_client.get(f"/orders/{order_id}")
+    assert response.status_code == 200
+    assert b"INTERNAL_OPERATIONAL_DETAIL_SHOULD_NOT_BE_VISIBLE_TO_FINANCE" not in response.data
+    assert b"Rincian item order" in response.data
+    assert b"Dokumen order (akses terbatas)" in response.data
+    denied = finance_client.post(f"/orders/{order_id}/messages", data={
+        "body": "Finance tidak boleh mengirim pesan operasional."
+    })
+    assert denied.status_code == 403
+    with app.app_context():
+        assert OrderMessage.query.filter_by(order_id=order_id).count() == 1
+
+def test_listing_photo_upload_strips_exif_metadata_before_publication(client, app, monkeypatch):
+    register(client, "supplier", "listing-photo-exif@company.test", "PT Listing Photo EXIF")
+    with app.app_context():
+        supplier = User.query.filter_by(email="listing-photo-exif@company.test").one()
+        supplier.company.verification_status = "verified"
+        listing = Listing(company_id=supplier.company_id, listing_type="part",
+            title="EXIF sanitization listing", category="Spare Part",
+            description="Public photo must not expose camera metadata.",
+            province="DKI Jakarta", city="Jakarta", stock_qty=1, status="paused")
+        db.session.add(listing)
+        db.session.commit()
+        listing_id = listing.id
+
+    original = Image.new("RGB", (16, 12), (40, 80, 120))
+    exif = Image.Exif()
+    exif[0x010F] = "Private Camera Manufacturer"
+    exif[0x010E] = "Private location metadata"
+    exif[0x0112] = 6  # Rotate pixels and remove the orientation tag on publication.
+    source = BytesIO()
+    original.save(source, format="JPEG", exif=exif)
+    stored = {}
+    monkeypatch.setattr(app_module, "scan_upload", lambda raw, config: None)
+    monkeypatch.setattr(app_module, "save_private_file",
+        lambda name, raw, config: stored.__setitem__(name, raw))
+
+    response = client.post(f"/supplier/listing/{listing_id}/photos", data={
+        "photos": (BytesIO(source.getvalue()), "excavator.jpg"),
+    }, content_type="multipart/form-data")
+    assert response.status_code == 302
+    assert len(stored) == 1
+    sanitized = Image.open(BytesIO(next(iter(stored.values()))))
+    assert sanitized.format == "JPEG"
+    assert sanitized.size == (12, 16)
+    assert not sanitized.getexif()
+    assert b"Private Camera Manufacturer" not in next(iter(stored.values()))
+
+def test_listing_png_upload_strips_text_metadata(client, app, monkeypatch):
+    from PIL.PngImagePlugin import PngInfo
+
+    register(client, "supplier", "listing-photo-png-meta@company.test", "PT Listing PNG Metadata")
+    with app.app_context():
+        supplier = User.query.filter_by(email="listing-photo-png-meta@company.test").one()
+        supplier.company.verification_status = "verified"
+        listing = Listing(company_id=supplier.company_id, listing_type="part",
+            title="PNG metadata listing", category="Spare Part",
+            description="PNG text chunks must not be published.",
+            province="DKI Jakarta", city="Jakarta", stock_qty=1, status="paused")
+        db.session.add(listing)
+        db.session.commit()
+        listing_id = listing.id
+
+    source = BytesIO()
+    metadata = PngInfo()
+    metadata.add_text("Comment", "Private supplier contact and location notes")
+    Image.new("RGBA", (10, 10), (20, 40, 60, 128)).save(
+        source, format="PNG", pnginfo=metadata
+    )
+    stored = {}
+    monkeypatch.setattr(app_module, "scan_upload", lambda raw, config: None)
+    monkeypatch.setattr(app_module, "save_private_file",
+        lambda name, raw, config: stored.__setitem__(name, raw))
+
+    response = client.post(f"/supplier/listing/{listing_id}/photos", data={
+        "photos": (BytesIO(source.getvalue()), "excavator.png"),
+    }, content_type="multipart/form-data")
+    assert response.status_code == 302
+    sanitized = Image.open(BytesIO(next(iter(stored.values()))))
+    assert sanitized.format == "PNG"
+    assert sanitized.mode == "RGBA"
+    assert "Comment" not in sanitized.info
+
+
+
+
+def test_company_invitation_token_page_is_not_cached_or_sent_as_referrer(client):
+    import re
+
+    register(client, "buyer", "invite-header-owner@company.test", "PT Invite Header")
+    response = client.post("/company/team/invite", data={
+        "email": "invite-header-member@company.test",
+        "company_role": "staff",
+    }, follow_redirects=True)
+    match = re.search(
+        r"http://localhost/company/invitation/([A-Za-z0-9_-]+)",
+        response.get_data(as_text=True),
+    )
+    assert match
+    invitation_page = client.get(f"/company/invitation/{match.group(1)}")
+    assert invitation_page.status_code == 200
+    assert invitation_page.headers["Cache-Control"] == "no-store, private"
+    assert invitation_page.headers["Pragma"] == "no-cache"
+    assert invitation_page.headers["Referrer-Policy"] == "no-referrer"
+
+
+def test_delivery_evidence_rejects_cross_order_delivery_association(client, app):
+    register(client, "buyer", "evidence-owner@company.test", "PT Evidence Owner")
+    register(client, "buyer", "evidence-other@company.test", "PT Evidence Other")
+    register(client, "supplier", "evidence-supplier@company.test", "PT Evidence Supplier")
+    with app.app_context():
+        owner = User.query.filter_by(email="evidence-owner@company.test").one()
+        other = User.query.filter_by(email="evidence-other@company.test").one()
+        supplier = User.query.filter_by(email="evidence-supplier@company.test").one()
+        supplier.company.verification_status = "verified"
+
+        def make_order(buyer, suffix):
+            rfq = RFQ(
+                buyer_company_id=buyer.company_id,
+                title=f"Evidence isolation {suffix}",
+                category="Excavator",
+                description="Delivery evidence tenant isolation",
+                quantity=1,
+                unit="unit",
+                province="DKI Jakarta",
+                city="Jakarta",
+            )
+            db.session.add(rfq)
+            db.session.flush()
+            quote = Quote(
+                rfq_id=rfq.id,
+                supplier_company_id=supplier.company_id,
+                unit_price=1000000,
+                lead_time="2 hari",
+                valid_until=date.today() + timedelta(days=7),
+            )
+            db.session.add(quote)
+            db.session.flush()
+            order = Order(
+                rfq_id=rfq.id,
+                quote_id=quote.id,
+                buyer_company_id=buyer.company_id,
+                supplier_company_id=supplier.company_id,
+                status="in_progress",
+            )
+            db.session.add(order)
+            db.session.flush()
+            delivery = OrderDelivery(
+                order_id=order.id,
+                carrier="Armada uji",
+                status="in_transit",
+                created_by_user_id=supplier.id,
+            )
+            db.session.add(delivery)
+            db.session.flush()
+            return order, delivery
+
+        owner_order, owner_delivery = make_order(owner, "owner")
+        other_order, other_delivery = make_order(other, "other")
+        # Simulate malformed cross-order rows that normal application routes
+        # must never authorize as proof for the wrong order.
+        malformed_receipt = GoodsReceipt(
+            delivery_id=owner_delivery.id,
+            order_id=other_order.id,
+            buyer_company_id=other.company_id,
+            supplier_company_id=supplier.company_id,
+            received_by_user_id=other.id,
+            receipt_status="accepted",
+            notes="Receipt belongs to another order",
+        )
+        db.session.add(malformed_receipt)
+        # The reverse mismatch must not unlock warranty claims either.
+        owner_quote = db.session.get(Quote, owner_order.quote_id)
+        owner_quote.warranty_terms = "Garansi 12 bulan"
+        db.session.add(GoodsReceipt(
+            delivery_id=other_delivery.id,
+            order_id=owner_order.id,
+            buyer_company_id=owner.company_id,
+            supplier_company_id=supplier.company_id,
+            received_by_user_id=owner.id,
+            receipt_status="accepted",
+            notes="Delivery belongs to another order",
+        ))
+        evidence = DeliveryEvidence(
+            delivery_id=other_delivery.id,
+            order_id=owner_order.id,
+            uploaded_by_user_id=supplier.id,
+            evidence_type="dispatch",
+            storage_name="cross-order-evidence.pdf",
+            original_name="bukti-rahasia.pdf",
+            content_type="application/pdf",
+            size_bytes=12,
+        )
+        db.session.add(evidence)
+        db.session.commit()
+        evidence_id = evidence.id
+        owner_order_id, owner_delivery_id = owner_order.id, owner_delivery.id
+
+    client.post("/logout")
+    login = client.post("/login", data={
+        "email": "evidence-owner@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    assert login.status_code == 302
+    assert client.get(f"/delivery-evidence/{evidence_id}").status_code == 404
+    # A receipt attached to this delivery but owned by another order must not
+    # unlock buyer-only receipt evidence uploads.
+    response = client.post(
+        f"/orders/{owner_order_id}/deliveries/{owner_delivery_id}/evidence",
+        data={"evidence_type": "receipt"},
+    )
+    assert response.status_code == 409
+    # A receipt with this order_id but another order's delivery cannot unlock
+    # the warranty claim workflow.
+    warranty_response = client.post(
+        f"/orders/{owner_order.id}/warranty",
+        data={
+            "action": "open_claim",
+            "category": "defect",
+            "description": "Barang mengalami cacat.",
+        },
+    )
+    assert warranty_response.status_code == 409
+
+
+@pytest.mark.parametrize("initial_receipt_status", ["partial", "rejected"])
+def test_buyer_can_confirm_supplier_follow_up_after_partial_or_rejected_receipt(
+    client, app, initial_receipt_status
+):
+    register(client, "buyer", "receipt-followup-buyer@company.test", "PT Receipt Followup Buyer")
+    register(client, "supplier", "receipt-followup-supplier@company.test", "PT Receipt Followup Supplier")
+    with app.app_context():
+        buyer = User.query.filter_by(email="receipt-followup-buyer@company.test").one()
+        supplier = User.query.filter_by(email="receipt-followup-supplier@company.test").one()
+        supplier_company = db.session.get(Company, supplier.company_id)
+        supplier_company.verification_status = "verified"
+        rfq = RFQ(
+            buyer_company_id=buyer.company_id,
+            title="Pengadaan komponen pengganti",
+            category="Spare Part",
+            description="Pengiriman tindak lanjut penerimaan",
+            quantity=1,
+            unit="pcs",
+            province="Kalimantan Timur",
+            city="Balikpapan",
+        )
+        db.session.add(rfq)
+        db.session.flush()
+        quote = Quote(
+            rfq_id=rfq.id,
+            supplier_company_id=supplier.company_id,
+            unit_price=1000000,
+            lead_time="2 hari",
+            valid_until=date.today() + timedelta(days=7),
+        )
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(
+            rfq_id=rfq.id,
+            quote_id=quote.id,
+            buyer_company_id=buyer.company_id,
+            supplier_company_id=supplier.company_id,
+            status="in_progress",
+        )
+        db.session.add(order)
+        db.session.flush()
+        delivery = OrderDelivery(
+            order_id=order.id,
+            carrier="Armada tindak lanjut",
+            status="delivered",
+            created_by_user_id=supplier.id,
+        )
+        db.session.add(delivery)
+        db.session.flush()
+        receipt = GoodsReceipt(
+            delivery_id=delivery.id,
+            order_id=order.id,
+            buyer_company_id=buyer.company_id,
+            supplier_company_id=supplier.company_id,
+            received_by_user_id=buyer.id,
+            receipt_status=initial_receipt_status,
+            notes="Pemeriksaan awal menemukan kekurangan.",
+        )
+        db.session.add(receipt)
+        db.session.commit()
+        order_id, delivery_id = order.id, delivery.id
+
+    response = client.get(f"/orders/{order_id}/deliveries")
+    assert response.status_code == 200
+    assert b"Konfirmasi tindak lanjut dan terima barang" in response.data
+    amended = client.post(
+        f"/orders/{order_id}/deliveries/{delivery_id}/receipt",
+        data={
+            "receipt_status": "accepted",
+            "notes": "Supplier telah melengkapi kekurangan dan buyer memeriksa ulang.",
+        },
+    )
+    assert amended.status_code == 302
+    with app.app_context():
+        receipt = GoodsReceipt.query.filter_by(delivery_id=delivery_id).one()
+        assert receipt.receipt_status == "accepted"
+        assert receipt.notes == "Pemeriksaan awal menemukan kekurangan."
+        event = OrderDeliveryEvent.query.filter_by(
+            delivery_id=delivery_id, event_type="goods_receipt_reassessed"
+        ).one()
+        assert event.from_status == initial_receipt_status
+        assert event.to_status == "accepted"
+        assert "memeriksa ulang" in event.note
+        assert AuditLog.query.filter_by(
+            event="GOODS_RECEIPT_REASSESSED", object_id=order_id
+        ).count() == 1
+
+    duplicate = client.post(
+        f"/orders/{order_id}/deliveries/{delivery_id}/receipt",
+        data={"receipt_status": "accepted", "notes": "Penerimaan tidak boleh diubah lagi."},
+    )
+    assert duplicate.status_code == 409
+
+
+
+def test_pending_supplier_can_cancel_confirmed_rental_before_handover(client, app):
+    register(client, "buyer", "rental-cancel-buyer@company.test", "PT Rental Cancel Buyer")
+    register(client, "supplier", "rental-cancel-supplier@company.test", "PT Rental Cancel Supplier")
+    with app.app_context():
+        buyer = User.query.filter_by(email="rental-cancel-buyer@company.test").one()
+        supplier = User.query.filter_by(email="rental-cancel-supplier@company.test").one()
+        buyer.company.verification_status = "verified"
+        supplier.company.verification_status = "verified"
+        listing = Listing(
+            company_id=supplier.company_id, listing_type="rental",
+            title="Dump Truck Rental", category="Dump Truck",
+            description="Unit angkutan proyek", province="Kalimantan Timur",
+            city="Balikpapan", stock_qty=1, status="published",
+        )
+        db.session.add(listing)
+        db.session.commit()
+        listing_id = listing.id
+
+    buyer_client = app.test_client()
+    buyer_client.post("/login", data={
+        "email": "rental-cancel-buyer@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    assert buyer_client.post(
+        f"/marketplace/listing/{listing_id}/rental-request",
+        data={"start_date": "2027-01-10", "end_date": "2027-01-12",
+              "quantity": "1", "buyer_note": "Kebutuhan proyek."},
+    ).status_code == 302
+    with app.app_context():
+        booking = RentalBooking.query.one()
+        booking_id = booking.id
+
+    supplier_client = app.test_client()
+    supplier_client.post("/login", data={
+        "email": "rental-cancel-supplier@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    assert supplier_client.post(
+        f"/supplier/rentals/{booking_id}/decision",
+        data={"decision": "confirm", "daily_rate": "1000000",
+              "pricing_period": "daily", "mobilization_fee": "0",
+              "demobilization_fee": "0", "overtime_hourly_rate": "",
+              "operator_included": "yes", "fuel_included": "no",
+              "contract_terms": "Tarif harian untuk kebutuhan proyek."},
+    ).status_code == 302
+    with app.app_context():
+        supplier = User.query.filter_by(email="rental-cancel-supplier@company.test").one()
+        db.session.get(Company, supplier.company_id).verification_status = "pending"
+        db.session.commit()
+
+    cancelled = supplier_client.post(
+        f"/supplier/rentals/{booking_id}/decision",
+        data={"decision": "cancel", "supplier_note": "Operasional dihentikan sementara."},
+    )
+    assert cancelled.status_code == 302
+    with app.app_context():
+        booking = db.session.get(RentalBooking, booking_id)
+        assert booking.status == "cancelled"
+        assert AuditLog.query.filter_by(
+            event="RENTAL_BOOKING_CANCELLED_BY_SUPPLIER",
+            object_id=booking_id,
+        ).count() == 1
+
+
+def test_pending_midtrans_provider_adjustment_blocks_order_and_delivery_progression(client, app):
+    register(client, "buyer", "midtrans-hold-buyer@company.test", "PT Midtrans Hold Buyer")
+    register(client, "supplier", "midtrans-hold-supplier@company.test", "PT Midtrans Hold Supplier")
+    with app.app_context():
+        buyer = User.query.filter_by(email="midtrans-hold-buyer@company.test").one()
+        supplier = User.query.filter_by(email="midtrans-hold-supplier@company.test").one()
+        supplier.company.verification_status = "verified"
+        rfq = RFQ(
+            buyer_company_id=buyer.company_id,
+            title="Order hold after provider adjustment",
+            category="Spare Part",
+            description="Pending provider refund must stop fulfillment.",
+            quantity=1,
+            unit="pcs",
+            province="DKI Jakarta",
+            city="Jakarta",
+        )
+        db.session.add(rfq)
+        db.session.flush()
+        quote = Quote(
+            rfq_id=rfq.id,
+            supplier_company_id=supplier.company_id,
+            unit_price=1000000,
+            lead_time="2 hari",
+            valid_until=date.today() + timedelta(days=7),
+        )
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(
+            rfq_id=rfq.id,
+            quote_id=quote.id,
+            buyer_company_id=buyer.company_id,
+            supplier_company_id=supplier.company_id,
+            status="supplier_confirmed",
+        )
+        db.session.add(order)
+        db.session.flush()
+        payment = PaymentRecord(
+            order_id=order.id,
+            submitted_by_user_id=buyer.id,
+            amount=1000000,
+            method="midtrans_snap",
+            transaction_reference="MIDTRANS-PENDING-ADJUSTMENT",
+            status="verified",
+            provider_order_id=f"AH-{order.id}-P1",
+            provider_mode="sandbox",
+            paid_at=datetime.now(timezone.utc),
+        )
+        db.session.add(payment)
+        db.session.flush()
+        adjustment = PaymentProviderAdjustment(
+            payment_id=payment.id,
+            provider_event_key="midtrans-provider-adjustment-pending",
+            provider_status="partial_refund",
+            amount=Decimal("400000.00"),
+            currency="IDR",
+            status="pending",
+        )
+        delivery = OrderDelivery(
+            order_id=order.id,
+            carrier="Armada uji",
+            status="prepared",
+            created_by_user_id=supplier.id,
+        )
+        db.session.add_all([adjustment, delivery])
+        db.session.commit()
+        order_id, delivery_id = order.id, delivery.id
+
+    supplier_client = app.test_client()
+    login_response = supplier_client.post("/login", data={
+        "email": "midtrans-hold-supplier@company.test",
+        "password": "correct-horse-battery-staple",
+    })
+    assert login_response.status_code == 302
+
+    order_progression = supplier_client.post(
+        f"/orders/{order_id}/status",
+        data={"status": "in_progress", "reason": "Mulai pekerjaan"},
+    )
+    assert order_progression.status_code == 409
+
+    delivery_progression = supplier_client.post(
+        f"/orders/{order_id}/deliveries/{delivery_id}/status",
+        data={"status": "in_transit"},
+    )
+    assert delivery_progression.status_code == 409
+
+    with app.app_context():
+        assert db.session.get(Order, order_id).status == "supplier_confirmed"
+        assert db.session.get(OrderDelivery, delivery_id).status == "prepared"
+        adjustment = PaymentProviderAdjustment.query.one()
+        assert adjustment.status == "pending"
+        assert AuditLog.query.filter(
+            AuditLog.object_id == order_id,
+            AuditLog.event.in_(("ORDER_STATUS_CHANGED", "ORDER_DELIVERY_STATUS_CHANGED")),
+        ).count() == 0
