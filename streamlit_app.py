@@ -149,7 +149,8 @@ CITY_OPTIONS = list(CITY_COORDS.keys())
 
 def city_coordinates(location):
     text = str(location or "").lower()
-    for city, coords in CITY_COORDS.items():
+    for city in sorted(CITY_COORDS, key=len, reverse=True):
+        coords = CITY_COORDS[city]
         if city.lower() in text:
             return coords
     fallbacks = {"kalimantan timur":"Samarinda","kalimantan selatan":"Banjarmasin","jawa barat":"Bandung","jawa tengah":"Semarang","jawa timur":"Surabaya","sulawesi tengah":"Palu","sulawesi selatan":"Makassar","dki jakarta":"Jakarta"}
