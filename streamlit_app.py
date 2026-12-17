@@ -248,6 +248,11 @@ def render_page(items: list[dict], total: int, verified: int, demo: bool) -> Non
         st.markdown('<div class="ah-demo">PREVIEW DEVELOPMENT · MODE SIMULASI · DATA CONTOH</div>', unsafe_allow_html=True)
 
     page = st.session_state.get("page", "home")
+    if page != "home":
+        if st.button("← Kembali ke Halaman Depan", key="back_to_home", use_container_width=False):
+            go("home")
+            st.rerun()
+        st.markdown("")
     if page in ("login", "register"):
         render_auth(page)
         return
