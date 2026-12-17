@@ -18,19 +18,19 @@ def page_contains(app, phrase: str) -> bool:
 def main() -> None:
     app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "streamlit_app.py")).run(timeout=30)
     assert not app.exception, [element.message for element in app.exception]
-    assert page_contains(app, "Temukan alat berat")
+    assert page_contains(app, "Satu platform untuk seluruh kebutuhan bisnis Anda.")
     click_label(app, "Spare Part")
     assert page_contains(app, "Spare Part &amp; Komponen"), "Spare-part page did not open"
-    click_label(app, "Rental")
+    click_label(app, "Rental & Armada")
     assert page_contains(app, "Rental Alat Berat"), "Rental page did not open"
     click_label(app, "Komoditas")
     assert page_contains(app, "Jual Beli Komoditas"), "Commodity page did not open"
-    click_label(app, "Jasa")
-    assert page_contains(app, "Jasa Profesional"), "Professional services page did not open"
+    click_label(app, "Jasa Bisnis")
+    assert page_contains(app, "Jasa Profesional &amp; Operasional"), "Professional services page did not open"
     click_label(app, "Masuk")
-    assert page_contains(app, "Masuk ke AlatHub"), "Login page did not open"
+    assert page_contains(app, "Selamat datang kembali"), "Login page did not open"
     click_label(app, "Daftar")
-    assert page_contains(app, "Daftar akun AlatHub"), "Registration page did not open"
+    assert page_contains(app, "Mulai bergabung dengan AlatHub"), "Registration page did not open"
     print("AlatHub interactive demo navigation smoke test: PASS")
 
 
