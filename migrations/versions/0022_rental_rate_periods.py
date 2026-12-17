@@ -35,8 +35,6 @@ def upgrade():
 
 
 def downgrade():
-    # Drop the constraint and its dependent column in one table rebuild so
-    # rollback works on SQLite as well as PostgreSQL.
-    with op.batch_alter_table("rental_booking") as batch_op:
-        batch_op.drop_constraint("ck_rental_booking_pricing_period", type_="check")
-        batch_op.drop_column("pricing_period")
+    # pricing_period may pre-date this revision and contain rental contract data.
+    # Preserve it; destructive removal requires a separately reviewed migration.
+    pass
