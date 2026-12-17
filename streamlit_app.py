@@ -44,21 +44,44 @@ for key in ("DATABASE_URL", "SECRET_KEY", "FLASK_ENV", "RATELIMIT_STORAGE_URI"):
 database_url = os.getenv("DATABASE_URL", "").strip()
 secret_key = os.getenv("SECRET_KEY", "").strip()
 if not database_url or not secret_key:
-    st.warning("Konfigurasi database belum tersedia.")
-    st.markdown(
-        """
-Tambahkan nilai berikut di **App settings → Secrets**, menggunakan database
-khusus pengujian:
-
-```toml
-DATABASE_URL = "postgresql://USER:PASSWORD@HOST:5432/DBNAME"
-SECRET_KEY = "GANTI_DENGAN_RANDOM_SECRET_PANJANG"
-FLASK_ENV = "development"
-```
-
-Jangan memakai database produksi atau menyimpan kredensial di GitHub.
-        """
-    )
+    st.warning("MODE DEMO — data berikut hanya contoh dan bukan listing supplier sungguhan.")
+    st.markdown("### Marketplace alat berat & kebutuhan konstruksi")
+    st.write("Temukan unit untuk **jual beli** maupun **rental**. Gunakan filter di sisi kiri untuk menjelajahi katalog demo.")
+    demo_rows = [
+        {"Nama unit": "Excavator Hydraulic 20 Ton", "Jenis bisnis": "Rental", "Jenis unit": "Excavator", "Merek": "Komatsu", "Model": "PC200", "Tahun": 2022, "Lokasi": "Balikpapan, Kalimantan Timur", "Harga indikatif": "Rp 3.500.000 / hari", "Supplier": "PT Demo Alat"},
+        {"Nama unit": "Dump Truck 20 m³", "Jenis bisnis": "Jual beli", "Jenis unit": "Dump Truck", "Merek": "Hino", "Model": "FM 260 JD", "Tahun": 2021, "Lokasi": "Samarinda, Kalimantan Timur", "Harga indikatif": "Rp 850.000.000", "Supplier": "CV Contoh Tambang"},
+        {"Nama unit": "Wheel Loader 3 m³", "Jenis bisnis": "Rental", "Jenis unit": "Wheel Loader", "Merek": "Caterpillar", "Model": "950 GC", "Tahun": 2023, "Lokasi": "Jakarta Utara, DKI Jakarta", "Harga indikatif": "Rp 4.000.000 / hari", "Supplier": "PT Demo Konstruksi"},
+        {"Nama unit": "Motor Grader", "Jenis bisnis": "Jual beli", "Jenis unit": "Motor Grader", "Merek": "XCMG", "Model": "GR180", "Tahun": 2020, "Lokasi": "Banjarmasin, Kalimantan Selatan", "Harga indikatif": "Rp 1.250.000.000", "Supplier": "PT Contoh Machinery"},
+        {"Nama unit": "Genset 500 kVA", "Jenis bisnis": "Rental", "Jenis unit": "Genset", "Merek": "Perkins", "Model": "500 kVA", "Tahun": 2024, "Lokasi": "Bekasi, Jawa Barat", "Harga indikatif": "Rp 2.000.000 / hari", "Supplier": "CV Demo Energi"},
+    ]
+    demo_df = pd.DataFrame(demo_rows)
+    st.sidebar.header("Filter marketplace")
+    keyword = st.sidebar.text_input("Kata kunci")
+    business_type = st.sidebar.selectbox("Jenis bisnis", ["Semua", "Jual beli", "Rental"])
+    category = st.sidebar.selectbox("Jenis unit", ["Semua", *sorted(demo_df["Jenis unit"].unique())])
+    brand = st.sidebar.selectbox("Merek", ["Semua", *sorted(demo_df["Merek"].unique())])
+    province = st.sidebar.selectbox("Provinsi", ["Semua", "Kalimantan Timur", "Kalimantan Selatan", "DKI Jakarta", "Jawa Barat"])
+    year = st.sidebar.selectbox("Tahun unit", ["Semua", *sorted(demo_df["Tahun"].astype(str).unique(), reverse=True)])
+    filtered = demo_df.copy()
+    if keyword.strip():
+        filtered = filtered[filtered.astype(str).apply(lambda col: col.str.contains(keyword, case=False, na=False)).any(axis=1)]
+    if business_type != "Semua":
+        filtered = filtered[filtered["Jenis bisnis"] == business_type]
+    if category != "Semua":
+        filtered = filtered[filtered["Jenis unit"] == category]
+    if brand != "Semua":
+        filtered = filtered[filtered["Merek"] == brand]
+    if province != "Semua":
+        filtered = filtered[filtered["Lokasi"].str.contains(province, case=False, na=False)]
+    if year != "Semua":
+        filtered = filtered[filtered["Tahun"].astype(str) == year]
+    m1, m2, m3 = st.columns(3)
+    m1.metric("Listing demo", len(demo_df))
+    m2.metric("Kategori unit", demo_df["Jenis unit"].nunique())
+    m3.metric("Hasil filter", len(filtered))
+    st.subheader("Jelajahi alat berat")
+    st.dataframe(filtered, use_container_width=True, hide_index=True)
+    st.caption("Mode pratinjau saja. Registrasi, login, RFQ, transaksi, dan data supplier live belum diaktifkan.")
     st.stop()
 
 try:
