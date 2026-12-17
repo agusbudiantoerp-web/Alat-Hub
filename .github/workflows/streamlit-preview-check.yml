@@ -1,4 +1,4 @@
-name: Streamlit preview checks
+name: AlatHub Streamlit preview checks
 
 on:
   push:
