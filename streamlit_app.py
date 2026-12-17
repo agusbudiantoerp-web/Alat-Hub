@@ -72,6 +72,43 @@ div[data-testid="stVerticalBlock"] { gap: .8rem; }
 div[data-testid="stSelectbox"] label, div[data-testid="stTextInput"] label { font-size:11px; font-weight:700; color:#5e6d80; }
 div[data-testid="stSelectbox"] div[data-baseweb="select"] > div, div[data-testid="stTextInput"] input { border-radius:8px; border-color:#e3e8ee; background:white; min-height:42px; }
 div[data-testid="stButton"] button { border-radius:8px; font-weight:700; }
+
+/* Premium AlatHub marketplace refinement */
+.stApp { background:linear-gradient(180deg,#f4f7fb 0%,#ffffff 58%,#f4f7fb 100%); }
+.block-container { max-width:1360px; padding:0 2.2rem 3.5rem; }
+div[data-testid="stButton"] button { min-height:42px; border:1px solid #dce4ee; background:#fff; color:#1b304b; transition:all .18s ease; box-shadow:0 2px 7px rgba(15,35,60,.04); }
+div[data-testid="stButton"] button:hover { border-color:#ef7d22; color:#d96712; box-shadow:0 7px 18px rgba(25,45,70,.10); transform:translateY(-1px); }
+div[data-testid="stButton"] button[kind="primary"] { background:linear-gradient(135deg,#f28a2e,#e96b12); color:white; border:0; }
+.ah-brand { font-size:30px; letter-spacing:-1.4px; }
+.ah-hero { min-height:360px; display:grid; grid-template-columns: .95fr 1.05fr; align-items:center; gap:22px; padding:40px 42px; background:linear-gradient(112deg,#10243d 0%,#183956 62%,#24516a 100%); box-shadow:0 18px 44px rgba(17,39,65,.18); }
+.ah-hero:after { right:-120px; top:-210px; }
+.ah-hero h1 { font-size:clamp(30px,3.3vw,43px); }
+.ah-hero p { font-size:14px; }
+.ah-hero-visual { min-height:275px; position:relative; isolation:isolate; }
+.ah-hero-visual:before { content:""; position:absolute; inset:18px 8px 12px 38px; border-radius:26px; background:linear-gradient(135deg,rgba(239,125,34,.38),rgba(255,255,255,.08)); transform:rotate(4deg); z-index:-1; }
+.ah-hero-photo { position:absolute; overflow:hidden; border:5px solid rgba(255,255,255,.88); box-shadow:0 18px 35px rgba(0,0,0,.25); background:#dce5eb; }
+.ah-hero-photo img { width:100%; height:100%; object-fit:cover; display:block; }
+.ah-hero-photo.mine { width:72%; height:210px; left:0; top:0; border-radius:22px 22px 42px 22px; transform:rotate(-4deg); }
+.ah-hero-photo.farm { width:66%; height:180px; right:0; bottom:0; border-radius:42px 18px 22px 22px; transform:rotate(5deg); }
+.ah-hero-label { position:absolute; z-index:4; padding:8px 12px; border-radius:30px; background:#fff; color:#1a304a; font-size:10px; font-weight:800; box-shadow:0 5px 15px rgba(0,0,0,.12); }
+.ah-hero-label.one { left:10px; bottom:16px; }
+.ah-hero-label.two { right:12px; top:5px; }
+.ah-section-head { margin:34px 0 17px; }
+.ah-section-title { font-size:26px; }
+.ah-card { border-radius:16px; box-shadow:0 7px 22px rgba(19,37,59,.06); transition:transform .18s ease,box-shadow .18s ease; }
+.ah-card:hover { transform:translateY(-3px); box-shadow:0 14px 28px rgba(19,37,59,.11); }
+.ah-photo { height:165px; }
+.ah-card-body { padding:17px; }
+.ah-bottom { background:linear-gradient(105deg,#fff0e2,#ffdfc2); border:1px solid #ffdfc2; }
+.ah-footer { padding-top:24px; }
+@media(max-width:760px) {
+ .block-container { padding:0 1rem 2rem; }
+ .ah-hero { display:block; padding:28px 22px; }
+ .ah-hero-visual { min-height:210px; margin-top:20px; }
+ .ah-hero-photo.mine { height:155px; }
+ .ah-hero-photo.farm { height:140px; }
+}
+
 @media(max-width:760px) {
  .block-container { padding:0 1rem 2rem; }
  .ah-nav { flex-wrap:wrap; gap:12px; }
@@ -312,9 +349,19 @@ def render_page(items: list[dict], total: int, verified: int, demo: bool) -> Non
     else:
         st.markdown("""
         <div class="ah-hero">
-          <div class="ah-kicker">B2B PROCUREMENT MARKETPLACE</div>
-          <h1>Temukan alat berat &amp; spare part. Lebih mudah, lebih terukur.</h1>
-          <p>Satu platform untuk alat berat, rental, komoditas, material proyek, dan jasa profesional untuk konstruksi serta pertambangan.</p>
+          <div class="ah-hero-copy">
+            <div class="ah-kicker">B2B PROCUREMENT MARKETPLACE</div>
+            <h1>Temukan alat berat, komoditas &amp; jasa profesional.</h1>
+            <p>Lebih mudah, lebih terukur. Satu platform untuk kebutuhan pertambangan, konstruksi, dan pertanian di seluruh Indonesia.</p>
+            <span class="ah-cta">Jelajahi Marketplace →</span>
+            <span class="ah-cta alt">Solusi untuk Bisnis</span>
+          </div>
+          <div class="ah-hero-visual">
+            <div class="ah-hero-photo mine"><img src="https://elpilon2024.s3.us-west-2.amazonaws.com/2025/07/PIB-del-Cesar-entre-campo-y-la-mineria-de-carbon.jpg" alt="Alat berat bekerja di area tambang batu bara"/></div>
+            <div class="ah-hero-photo farm"><img src="https://2.bp.blogspot.com/-olf8TXQR0gI/WB9Pusa_wiI/AAAAAAAAAbY/KXtVP7M31kIKstXdS7TorPxJziuWJpPDgCEw/s1600/likas-na-yaman-ng-pilipinas-12-638.jpg" alt="Hamparan padi dan tanaman jagung"/></div>
+            <span class="ah-hero-label one">EXCAVATOR · BATU BARA</span>
+            <span class="ah-hero-label two">PADI · JAGUNG</span>
+          </div>
         </div>
         """, unsafe_allow_html=True)
         quick = st.columns(4)
