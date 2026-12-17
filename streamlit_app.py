@@ -402,8 +402,6 @@ def render_page(items: list[dict], total: int, verified: int, demo: bool) -> Non
             <div class="ah-kicker">B2B PROCUREMENT MARKETPLACE</div>
             <h1>Temukan alat berat, komoditas &amp; jasa profesional.</h1>
             <p>Lebih mudah, lebih terukur. Satu platform untuk kebutuhan pertambangan, konstruksi, dan pertanian di seluruh Indonesia.</p>
-            <span class="ah-cta">Jelajahi Marketplace →</span>
-            <span class="ah-cta alt">Solusi untuk Bisnis</span>
           </div>
           <div class="ah-hero-visual">
             <div class="ah-hero-photo mine"><img src="https://elpilon2024.s3.us-west-2.amazonaws.com/2025/07/PIB-del-Cesar-entre-campo-y-la-mineria-de-carbon.jpg" alt="Alat berat bekerja di area tambang batu bara"/></div>
@@ -413,6 +411,15 @@ def render_page(items: list[dict], total: int, verified: int, demo: bool) -> Non
           </div>
         </div>
         """, unsafe_allow_html=True)
+        hero_cta1, hero_cta2, hero_spacer = st.columns([1.35, 1.35, 5.3])
+        with hero_cta1:
+            if st.button("Jelajahi Marketplace →", key="hero_explore_marketplace", type="primary", use_container_width=True):
+                go("equipment")
+                st.rerun()
+        with hero_cta2:
+            if st.button("Solusi untuk Bisnis", key="hero_business_solutions", use_container_width=True):
+                go("register")
+                st.rerun()
         quick = st.columns(4)
         for col, label, icon, target in [
             (quick[0], "Alat Berat & Spare Part", "🚜", "equipment"),
