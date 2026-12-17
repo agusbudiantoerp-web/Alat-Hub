@@ -5,9 +5,7 @@ import html
 import os
 from decimal import Decimal
 
-import pandas as pd
 import streamlit as st
-from sqlalchemy import or_
 
 st.set_page_config(
     page_title="AlatHub | Marketplace Alat Berat",
@@ -101,7 +99,8 @@ def render_product_card(item: dict) -> None:
     label = "RENTAL / SEWA" if business == "rental" else "JUAL BELI"
     icon = item.get("icon", "🏗️")
     price = item.get("price", "Hubungi supplier")
-    suffix = " / hari" if business == "rental" and not str(price).endswith("/ hari") else ""
+    price_unit = str(item.get("price_unit") or "hari").strip()
+    suffix = f" / {price_unit}" if business == "rental" and price_unit and f"/{price_unit}" not in str(price).replace(" ", "") else ""
     price_text = esc(str(price) + suffix)
     markup = f"""
     <div class="ah-card">
@@ -241,7 +240,7 @@ if not database_url or not secret_key:
         {"title":"Wheel Loader 3 m³","business_type":"rental","category":"Wheel Loader","brand":"Caterpillar","model":"950 GC","year":2023,"location":"Jakarta Utara, DKI Jakarta","province":"DKI Jakarta","price":"Rp 4.000.000","supplier":"PT Demo Konstruksi","icon":"🏗️"},
         {"title":"Motor Grader","business_type":"sale","category":"Motor Grader","brand":"XCMG","model":"GR180","year":2020,"location":"Banjarmasin, Kalimantan Selatan","province":"Kalimantan Selatan","price":"Rp 1.250.000.000","supplier":"PT Contoh Machinery","icon":"🚜"},
         {"title":"Genset 500 kVA","business_type":"rental","category":"Genset","brand":"Perkins","model":"500 kVA","year":2024,"location":"Bekasi, Jawa Barat","province":"Jawa Barat","price":"Rp 2.000.000","supplier":"CV Demo Energi","icon":"⚙️"},
-        {"title":"Bulldozer  bulldozer  D6","business_type":"sale","category":"Bulldozer","brand":"Caterpillar","model":"D6","year":2022,"location":"Balikpapan, Kalimantan Timur","province":"Kalimantan Timur","price":"Rp 2.100.000.000","supplier":"PT Demo Alat","icon":"🚜"},
+        {"title":"Bulldozer D6","business_type":"sale","category":"Bulldozer","brand":"Caterpillar","model":"D6","year":2022,"location":"Balikpapan, Kalimantan Timur","province":"Kalimantan Timur","price":"Rp 2.100.000.000","supplier":"PT Demo Alat","icon":"🚜"},
     ]
     render_page(demo_rows, len(demo_rows), 4, True)
     st.stop()
@@ -281,6 +280,7 @@ with flask_app.app_context():
                 "location": f"{row.city}, {row.province}",
                 "province": row.province,
                 "price": rupiah(row.price_amount),
+                "price_unit": row.price_unit,
                 "supplier": row.company.name,
                 "icon": "🚜" if "excav" in str(row.category).lower() else "🚛" if "truck" in str(row.category).lower() else "🏗️",
             })
