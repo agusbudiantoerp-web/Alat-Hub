@@ -154,6 +154,16 @@ def city_coordinates(location):
         coords = CITY_COORDS[city]
         if city.lower() in text:
             return coords
+    location_aliases = {
+        "kutai kartanegara":"Tenggarong", "kabupaten kutai kartanegara":"Tenggarong",
+        "lampung tengah":"Lampung", "indragiri hilir":"Pekanbaru",
+        "kutai timur":"Sangatta", "kabupaten kutai timur":"Sangatta",
+        "kota balikpapan":"Balikpapan", "kota samarinda":"Samarinda",
+        "jakarta utara":"Jakarta Utara", "kota bekasi":"Bekasi",
+    }
+    for alias, city in location_aliases.items():
+        if alias in text:
+            return CITY_COORDS[city]
     fallbacks = {"kalimantan timur":"Samarinda","kalimantan selatan":"Banjarmasin","jawa barat":"Bandung","jawa tengah":"Semarang","jawa timur":"Surabaya","sulawesi tengah":"Palu","sulawesi selatan":"Makassar","dki jakarta":"Jakarta"}
     for province, city in fallbacks.items():
         if province in text:
@@ -456,9 +466,11 @@ def render_page(items: list[dict], total: int, verified: int, demo: bool) -> Non
         selected = [x for x in market_items if (not keyword or keyword.lower() in " ".join(str(x.get(k,"")) for k in ("title","category","brand","description","supplier")).lower()) and (category == "Semua" or x.get("category") == category) and (not location or location.lower() in str(x.get("location","")).lower())]
         if near_enabled:
             origin = CITY_COORDS[buyer_city]
-            for item in selected:
-                item["distance_km"] = distance_km(origin, city_coordinates(item.get("location", "")))
-            selected = [x for x in selected if x.get("distance_km") is not None and x["distance_km"] <= radius]
+            selected = [
+                {**item, "distance_km": distance_km(origin, city_coordinates(item.get("location", "")))}
+                for item in selected
+            ]
+            selected = [x for x in selected if x["distance_km"] is not None and x["distance_km"] <= radius]
             selected.sort(key=lambda x: x["distance_km"])
     else:
         f1, f2, f3, f4, f5 = st.columns([2.1, 1.2, 1.3, 1.2, 1.0])
@@ -496,9 +508,11 @@ def render_page(items: list[dict], total: int, verified: int, demo: bool) -> Non
             selected.append(item)
         if near_enabled:
             origin = CITY_COORDS[buyer_city]
-            for item in selected:
-                item["distance_km"] = distance_km(origin, city_coordinates(item.get("location", "")))
-            selected = [x for x in selected if x.get("distance_km") is not None and x["distance_km"] <= radius]
+            selected = [
+                {**item, "distance_km": distance_km(origin, city_coordinates(item.get("location", "")))}
+                for item in selected
+            ]
+            selected = [x for x in selected if x["distance_km"] is not None and x["distance_km"] <= radius]
             selected.sort(key=lambda x: x["distance_km"])
     st.caption(f"{len(selected)} penawaran ditemukan · Data simulasi ditandai DEMO." + (" · Diurutkan berdasarkan jarak garis lurus dari lokasi buyer." if near_enabled else ""))
     if not selected:
