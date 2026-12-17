@@ -221,7 +221,7 @@ def seed_demo_accounts() -> dict:
     if "demo_accounts" not in st.session_state:
         st.session_state.demo_accounts = {
             "buyer@alathub.demo": {"password": "BuyerDemo123!", "name": "Demo Buyer", "role": "buyer", "company": "PT Pembeli Demo"},
-            "supplier@alathub.demo": {"password": "SupplierDemo123!", "name": "Demo Supplier", "role": "supplier", "company": "PT Supplier Demo"},
+            "supplier@alathub.demo": {"password": "SupplierDemo123!", "name": "Demo Supplier", "role": "supplier", "company": "PT Demo Alat"},
             "admin@alathub.demo": {"password": "AdminDemo123!", "name": "Demo Admin", "role": "admin", "company": "AlatHub"},
         }
     return st.session_state.demo_accounts
