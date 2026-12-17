@@ -269,3 +269,39 @@ def test_payment_proof_link_downgrade_preserves_existing_document_link():
         assert "proof_document_id" in columns
         assert connection.execute(sa.text("SELECT proof_document_id FROM payment_record WHERE id=1")).scalar_one() == 7
     engine.dispose()
+
+def test_unique_payment_reference_downgrade_preserves_ledger_integrity_indexes():
+    engine = sa.create_engine("sqlite://")
+    metadata = sa.MetaData()
+    sa.Table(
+        "payment_record",
+        metadata,
+        sa.Column("id", sa.Integer(), primary_key=True),
+        sa.Column("transaction_reference", sa.String(120), nullable=False),
+        sa.Column("order_id", sa.Integer(), nullable=False),
+        sa.Column("status", sa.String(20), nullable=False),
+    )
+    metadata.create_all(engine)
+    migration = _load_migration(
+        "0005_unique_payment_reference.py",
+        "migration_0005_payment_reference_rollback_test",
+    )
+
+    with engine.begin() as connection:
+        connection.execute(sa.text(
+            "INSERT INTO payment_record (id, transaction_reference, order_id, status) "
+            "VALUES (1, 'PAY-001', 10, 'submitted')"
+        ))
+        _run(migration, connection, "upgrade")
+        _run(migration, connection, "downgrade")
+        indexes = {
+            row[0]
+            for row in connection.execute(sa.text(
+                "SELECT name FROM sqlite_master "
+                "WHERE type='index' AND tbl_name='payment_record'"
+            )).fetchall()
+        }
+        assert "uq_payment_record_transaction_reference_normalized" in indexes
+        assert "uq_payment_record_active_order" in indexes
+
+    engine.dispose()
