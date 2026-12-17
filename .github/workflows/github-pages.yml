@@ -28,6 +28,7 @@ jobs:
           test -s frontend/index.html
           test -s frontend/assets/styles.css
           test -s frontend/assets/app.js
+          node --check frontend/assets/app.js
           python - <<'PY'
           from pathlib import Path
           html = Path("frontend/index.html").read_text()
