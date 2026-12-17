@@ -56,10 +56,9 @@ def upgrade():
 
 
 def downgrade():
-    bind = op.get_bind()
-    inspector = sa.inspect(bind)
-    if inspector.has_table(TABLE):
-        indexes = {item["name"] for item in inspector.get_indexes(TABLE)}
-        if INDEX in indexes:
-            op.drop_index(INDEX, table_name=TABLE)
-        op.drop_table(TABLE)
+    # This ledger may pre-date Alembic revision 0037 on existing installations.
+    # We cannot safely infer whether this revision created the table or adopted
+    # a table that already contains financial reconciliation history. Retain
+    # the table and its unique index on downgrade rather than risk data loss.
+    # A future explicit archival migration can remove it after a reviewed backup.
+    pass
