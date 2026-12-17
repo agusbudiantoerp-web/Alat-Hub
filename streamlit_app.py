@@ -412,6 +412,8 @@ if not database_url or not secret_key:
         {"title":"Motor Grader","business_type":"sale","category":"Motor Grader","brand":"XCMG","model":"GR180","year":2020,"location":"Banjarmasin, Kalimantan Selatan","province":"Kalimantan Selatan","price":"Rp 1.250.000.000","supplier":"PT Contoh Machinery","icon":"🚜"},
         {"title":"Genset 500 kVA","business_type":"rental","category":"Genset","brand":"Perkins","model":"500 kVA","year":2024,"location":"Bekasi, Jawa Barat","province":"Jawa Barat","price":"Rp 2.000.000","supplier":"CV Demo Energi","icon":"⚙️"},
         {"title":"Bulldozer D6","business_type":"sale","category":"Bulldozer","brand":"Caterpillar","model":"D6","year":2022,"location":"Balikpapan, Kalimantan Timur","province":"Kalimantan Timur","price":"Rp 2.100.000.000","supplier":"PT Demo Alat","icon":"🚜"},
+        {"title":"Hydraulic Filter Excavator","business_type":"sale","market_type":"equipment","category":"Spare Part","brand":"Komatsu","model":"PC200 Hydraulic Filter","year":2024,"location":"Jakarta Utara, DKI Jakarta","province":"DKI Jakarta","price":"Rp 450.000","supplier":"PT Demo Parts","icon":"⚙️"},
+        {"title":"Undercarriage Track Shoe","business_type":"sale","market_type":"equipment","category":"Spare Part","brand":"Caterpillar","model":"D6 Track Shoe","year":2023,"location":"Balikpapan, Kalimantan Timur","province":"Kalimantan Timur","price":"Rp 8.500.000","supplier":"CV Part Tambang","icon":"⚙️"},
     ]
     demo_rows.extend([
         {"title":"Batu Bara GAR 4.200","business_type":"sale","market_type":"commodity","category":"Batu Bara","brand":"Tambang Demo","model":"GAR 4.200","year":None,"location":"Samarinda, Kalimantan Timur","price":"Hubungi pemasok","supplier":"PT Komoditas Demo","icon":"⛏️"},
