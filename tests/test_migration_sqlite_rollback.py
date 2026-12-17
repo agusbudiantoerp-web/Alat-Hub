@@ -137,3 +137,52 @@ def test_midtrans_adjustment_ledger_downgrade_preserves_preexisting_financial_ro
         }
 
     engine.dispose()
+
+
+def test_listing_metadata_downgrade_preserves_preexisting_columns_and_values():
+    engine = sa.create_engine("sqlite://")
+    metadata = sa.MetaData()
+    sa.Table(
+        "listing",
+        metadata,
+        sa.Column("id", sa.Integer(), primary_key=True),
+        sa.Column("listing_type", sa.String(20), nullable=False),
+        sa.Column("business_type", sa.String(12), nullable=False),
+        sa.Column("unit_year", sa.Integer(), nullable=True),
+    )
+    metadata.create_all(engine)
+    migration = _load_migration(
+        "0038_listing_unit_year_business_type.py",
+        "migration_0038_listing_metadata_sqlite_test",
+    )
+
+    with engine.begin() as connection:
+        connection.execute(
+            sa.text(
+                "INSERT INTO listing (id, listing_type, business_type, unit_year) "
+                "VALUES (1, 'rental', 'sale', 2018)"
+            )
+        )
+        _run(migration, connection, "upgrade")
+        row = connection.execute(
+            sa.text(
+                "SELECT listing_type, business_type, unit_year FROM listing WHERE id = 1"
+            )
+        ).one()
+        assert row.listing_type == "rental"
+        assert row.business_type == "rental"
+        assert row.unit_year == 2018
+
+        _run(migration, connection, "downgrade")
+        columns = {item["name"] for item in sa.inspect(connection).get_columns("listing")}
+        assert {"business_type", "unit_year"}.issubset(columns)
+        row = connection.execute(
+            sa.text(
+                "SELECT listing_type, business_type, unit_year FROM listing WHERE id = 1"
+            )
+        ).one()
+        assert row.listing_type == "rental"
+        assert row.business_type == "rental"
+        assert row.unit_year == 2018
+
+    engine.dispose()
