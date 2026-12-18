@@ -36,12 +36,14 @@
 <button class="admin-tab active" data-view="queue">Antrean verifikasi</button>
 <button class="admin-tab" data-view="companies">Semua perusahaan</button>
 <button class="admin-tab" data-view="audit">Audit aktivitas</button>
+<button class="admin-tab" data-view="digital">Produk digital</button>
 <div class="admin-sidebar-note"><b>Kontrol keamanan</b><p>Perubahan status hanya dapat dilakukan melalui fungsi database yang memeriksa role Admin.</p></div>
 </aside>
 <section class="admin-content">
 <div id="viewQueue" class="admin-view"><div class="admin-view-head"><div><h2>Antrean Supplier</h2><p>Perusahaan Supplier yang membutuhkan pemeriksaan.</p></div><select id="queueFilter" aria-label="Filter antrean"><option value="pending">Menunggu verifikasi</option><option value="all">Semua status</option><option value="rejected">Ditolak</option><option value="suspended">Ditangguhkan</option><option value="verified">Terverifikasi</option></select></div><div id="companyQueue" class="admin-table-wrap"><div class="admin-loading">Memuat data perusahaan…</div></div></div>
 <div id="viewCompanies" class="admin-view" hidden><div class="admin-view-head"><div><h2>Data Perusahaan</h2><p>Daftar perusahaan yang terdaftar pada AlatHub.</p></div></div><div id="allCompanies" class="admin-table-wrap"></div></div>
 <div id="viewAudit" class="admin-view" hidden><div class="admin-view-head"><div><h2>Audit Aktivitas Admin</h2><p>Riwayat keputusan verifikasi yang tercatat di database.</p></div></div><div id="auditTrail" class="admin-table-wrap"></div></div>
+<div id="viewDigital" class="admin-view" hidden><div class="admin-view-head"><div><h2>Moderasi Produk Digital</h2><p>Periksa file Excel, HTML, PDF, dan template sebelum dipublikasikan.</p></div><button id="refreshDigital" class="admin-action">Perbarui antrean</button></div><div id="digitalQueue" class="admin-table-wrap"><div class="admin-loading">Memuat produk digital…</div></div></div>
 <div id="companyInspector" class="company-inspector" hidden></div>
 </section></div>
 </section>
