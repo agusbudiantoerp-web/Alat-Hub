@@ -609,12 +609,19 @@ async function submitQuote(e){
 async function acceptQuote(quoteId){if(!confirm('Pilih penawaran ini? RFQ akan ditandai awarded dan penawaran supplier lain otomatis ditolak.'))return;const {data,error}=await alathubDb.rpc('accept_rfq_quote',{p_quote_id:quoteId});if(error){alert('Penawaran tidak dapat dipilih: '+error.message);return}if(!data?.success){alert('Penawaran belum berhasil dipilih.');return}alert('Penawaran berhasil dipilih. RFQ telah ditutup sebagai awarded dan penawaran lain ditolak.');loadWorkspace()}
 async function handleAlatHubAuth(form){
   if(!alathubDb){alert('Koneksi backend belum tersedia.');return}
-  const register=location.hash==='#register',email=form.querySelector('[name="email"]').value.trim(),password=form.querySelector('[name="password"]').value,submit=form.querySelector('button[type="submit"]');
+  const register=location.hash==='#register',email=form.querySelector('[name="email"]').value.trim().toLowerCase(),password=form.querySelector('[name="password"]').value,submit=form.querySelector('button[type="submit"]');
+  const fullName=register?form.querySelector('[name="full_name"]').value.trim():'';
+  const companyName=register?form.querySelector('[name="company_name"]').value.trim():'';
+  const phone=register?form.querySelector('[name="phone"]').value.trim():'';
+  const role=register?form.querySelector('[name="role"]').value:'';
+  if(register&&(!fullName||!companyName||!phone)){alert('Nama lengkap, nama perusahaan, dan nomor telepon wajib diisi.');return}
+  if(register&&!['buyer','supplier'].includes(role)){alert('Jenis akun tidak valid. Pilih Buyer atau Supplier.');return}
+  if(register&&password.length<8){alert('Password minimal 8 karakter.');return}
+  if(submit.disabled)return;
   submit.disabled=true;submit.textContent='Memproses...';
   try{
     if(register){
-      const role=form.querySelector('[name="role"]').value;
-      const {data,error}=await alathubDb.auth.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname+'#login',data:{full_name:form.querySelector('[name="full_name"]').value.trim(),company_name:form.querySelector('[name="company_name"]').value.trim(),phone:form.querySelector('[name="phone"]').value.trim(),role}}});
+      const {data,error}=await alathubDb.auth.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname+'#login',data:{full_name:fullName,company_name:companyName,phone,role}}});
       if(error)throw error;
       alert(data.session?'Akun berhasil dibuat. Silakan masuk.':'Pendaftaran berhasil. Silakan verifikasi email sebelum login.');
       location.hash='#login';
