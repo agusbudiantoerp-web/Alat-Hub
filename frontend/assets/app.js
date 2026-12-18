@@ -508,7 +508,7 @@ async function createListing(e){
     const {data:{user},error:userError}=await alathubDb.auth.getUser();if(userError||!user)throw new Error('Sesi login berakhir. Silakan login kembali.');
     const isVerified=alathubCompany?.verification_status==='verified';const listingStatus=isVerified?'published':'draft';
     const externalImage=String(v.image_url||'').trim();
-    if(externalImage){const u=new URL(externalImage);if(u.protocol!=='https:'||!\.(?:jpe?g|png|webp|gif|avif)(?:$|[?#])/i.test(u.pathname+u.search))throw new Error('URL foto eksternal harus berupa tautan langsung ke file gambar JPG, PNG, WEBP, GIF, atau AVIF; gunakan pilihan unggah foto jika tautannya berupa halaman website.');}
+    if(externalImage){const u=new URL(externalImage);if(u.protocol!=='https:'||!/\.(?:jpe?g|png|webp|gif|avif)(?:$|[?#])/i.test(u.pathname+u.search))throw new Error('URL foto eksternal harus berupa tautan langsung ke file gambar JPG, PNG, WEBP, GIF, atau AVIF; gunakan pilihan unggah foto jika tautannya berupa halaman website.');}
     const payload={title:String(v.title||'').trim(),category:v.category,listing_type:v.listing_type,brand:v.brand,unit_type:v.unit_type,unit_year:v.unit_year?Number(v.unit_year):null,price:v.price?Number(v.price):null,price_unit:'IDR',location_city:v.location_city,location_province:v.location_province,description:v.description,image_url:'',image_urls:[],company_id:alathubCompany.id,status:listingStatus};
     const {data:created,error:createError}=await alathubDb.from('listings').insert(payload).select('id').single();if(createError)throw createError;
     const listingId=created.id;
