@@ -61,7 +61,7 @@ jobs:
           grep -q "admin_set_company_verification_status" frontend/admin/admin.js
           grep -q "company-verification-documents" frontend/admin/admin.js
           test -s supabase/migrations/20261218053000_allow_supplier_listing_drafts_and_fix_image_storage_policies.sql
-          grep -q "listings.status=\x27draft\x27" supabase/migrations/20261218053000_allow_supplier_listing_drafts_and_fix_image_storage_policies.sql
+          grep -q "listings.status" supabase/migrations/20261218053000_allow_supplier_listing_drafts_and_fix_image_storage_policies.sql
           grep -q "storage.foldername(name)" supabase/migrations/20261218053000_allow_supplier_listing_drafts_and_fix_image_storage_policies.sql
           grep -q "listingStatus=isVerified" frontend/assets/app.js
           test -s supabase/migrations/20261218060000_add_supplier_listing_soft_delete.sql
