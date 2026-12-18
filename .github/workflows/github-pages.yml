@@ -56,6 +56,8 @@ jobs:
           grep -q "grant update (status) on table public.rfq_quotes to authenticated" supabase/migrations/20261218113000_restrict_buyer_quote_updates_to_status.sql
           test -s supabase/migrations/20261218143000_require_atomic_rpc_for_quote_awards.sql
           grep -q "revoke update (status) on table public.rfq_quotes from authenticated" supabase/migrations/20261218143000_require_atomic_rpc_for_quote_awards.sql
+          test -s supabase/migrations/20261218144000_remove_legacy_direct_quote_award_policy.sql
+          grep -q "drop policy if exists quotes_update_buyer_award on public.rfq_quotes" supabase/migrations/20261218144000_remove_legacy_direct_quote_award_policy.sql
           test -s supabase/migrations/20261218120000_atomic_rfq_quote_award.sql
           grep -q "create or replace function public.accept_rfq_quote" supabase/migrations/20261218120000_atomic_rfq_quote_award.sql
           grep -q "grant execute on function public.accept_rfq_quote(uuid) to authenticated" supabase/migrations/20261218120000_atomic_rfq_quote_award.sql
