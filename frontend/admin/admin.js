@@ -1,0 +1,109 @@
+(() => {
+  const supabaseUrl = window.ALATHUB_SUPABASE_URL;
+  const supabaseKey = window.ALATHUB_SUPABASE_KEY;
+  const db = window.supabase && supabaseUrl && supabaseKey ? window.supabase.createClient(supabaseUrl, supabaseKey) : null;
+  const $ = (id) => document.getElementById(id);
+  const state = { user: null, companies: [], selectedCompany: null, view: "queue" };
+  const statusLabel = {pending:"Menunggu",verified:"Terverifikasi",rejected:"Ditolak",suspended:"Ditangguhkan"};
+  const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const date = (v) => v ? new Date(v).toLocaleString("id-ID",{dateStyle:"medium",timeStyle:"short"}) : "—";
+  const status = (s) => '<span class="admin-status '+esc(s)+'">'+esc(statusLabel[s] || s)+'</span>';
+  function alertBox(message){ $("adminAlert").hidden=false; $("adminAlert").textContent=message; }
+  function clearAlert(){ $("adminAlert").hidden=true; $("adminAlert").textContent=""; }
+  function showLogin(message=""){ $("adminLogin").hidden=false; $("adminWorkspace").hidden=true; $("adminIdentity").textContent="Akses Admin"; $("adminSignOut").hidden=true; $("loginMessage").textContent=message; }
+  function showWorkspace(){ $("adminLogin").hidden=true; $("adminWorkspace").hidden=false; $("adminIdentity").textContent=state.user.email || "Admin AlatHub"; $("adminSignOut").hidden=false; }
+  async function requireAdmin(){
+    if(!db){showLogin("Konfigurasi Supabase belum tersedia.");return false;}
+    const {data:{user},error}=await db.auth.getUser();
+    if(error || !user){showLogin();return false;}
+    const {data:profile,error:profileError}=await db.from("profiles").select("id,full_name,role").eq("id",user.id).maybeSingle();
+    if(profileError || !profile || profile.role!=="admin"){
+      await db.auth.signOut();
+      showLogin("Akun ini tidak memiliki hak akses Admin. Hubungi pengelola AlatHub untuk pemberian role secara resmi.");
+      return false;
+    }
+    state.user=user; showWorkspace(); await loadAll(); return true;
+  }
+  async function loadAll(){
+    clearAlert();
+    const {data,error}=await db.from("companies").select("id,owner_id,name,business_type,phone,city,province,address,description,verification_status,created_at,updated_at").in("business_type",["supplier","both"]).order("created_at",{ascending:false});
+    if(error){alertBox("Gagal memuat perusahaan: "+error.message);return;}
+    state.companies=data||[];
+    $("countVerified").textContent=state.companies.filter(x=>x.verification_status==="verified").length;
+    $("countPending").textContent=state.companies.filter(x=>x.verification_status==="pending").length;
+    $("countRejected").textContent=state.companies.filter(x=>x.verification_status==="rejected").length;
+    $("countSuspended").textContent=state.companies.filter(x=>x.verification_status==="suspended").length;
+    renderCompanies(); if(state.selectedCompany) await inspectCompany(state.selectedCompany,true);
+    if(state.view==="audit") await loadAudit();
+  }
+  function companyRows(items){
+    if(!items.length)return '<div class="admin-empty">Belum ada data perusahaan untuk status ini.</div>';
+    return '<table class="admin-table"><thead><tr><th>Perusahaan</th><th>Lokasi</th><th>Kontak</th><th>Status</th><th>Terdaftar</th><th></th></tr></thead><tbody>'+items.map(c=>'<tr><td><div class="admin-company-name">'+esc(c.name)+'</div><div class="admin-subline">'+esc(c.business_type)+'</div></td><td>'+esc([c.city,c.province].filter(Boolean).join(", ")||"—")+'</td><td>'+esc(c.phone||"—")+'</td><td>'+status(c.verification_status)+'</td><td>'+date(c.created_at)+'</td><td><button class="admin-action" data-inspect="'+esc(c.id)+'">Periksa</button></td></tr>').join("")+'</tbody></table>';
+  }
+  function renderCompanies(){
+    const filter=$("queueFilter").value;
+    const queue=state.companies.filter(c=>filter==="all"||c.verification_status===filter);
+    $("companyQueue").innerHTML=companyRows(queue);
+    $("allCompanies").innerHTML=companyRows(state.companies);
+  }
+  async function inspectCompany(id,quiet=false){
+    const c=state.companies.find(x=>x.id===id); if(!c)return;
+    state.selectedCompany=id;
+    const panel=$("companyInspector");panel.hidden=false;
+    panel.innerHTML='<div class="admin-loading">Memuat detail perusahaan dan dokumen…</div>';
+    const {data:docs,error}=await db.from("company_verification_documents").select("id,document_type,file_name,storage_path,review_status,review_note,created_at").eq("company_id",id).order("created_at",{ascending:false});
+    if(error){panel.innerHTML='<div class="admin-empty">Gagal memuat dokumen: '+esc(error.message)+'</div>';return;}
+    const docHtml=await Promise.all((docs||[]).map(async d=>{
+      const {data:signed,error:signError}=await db.storage.from("company-verification-documents").createSignedUrl(d.storage_path,300);
+      const link=!signError&&signed?.signedUrl?'<a class="admin-action" target="_blank" rel="noopener" href="'+esc(signed.signedUrl)+'">Buka dokumen</a>':'<span class="admin-subline">File tidak tersedia</span>';
+      return '<div class="document-item"><div><b>'+esc(d.file_name)+'</b><small>'+esc(d.document_type.toUpperCase())+' · '+date(d.created_at)+' · '+esc(d.review_status)+'</small></div><div class="document-actions">'+link+'</div></div>';
+    }));
+    panel.innerHTML='<div class="inspector-head"><div><h3>'+esc(c.name)+'</h3><div class="admin-subline">'+esc([c.city,c.province].filter(Boolean).join(", ")||"Lokasi belum diisi")+' · '+status(c.verification_status)+'</div></div><button id="closeInspector" class="admin-action">Tutup</button></div>'+
+      '<div class="inspector-grid"><div class="inspector-field"><span>JENIS PERUSAHAAN</span><b>'+esc(c.business_type)+'</b></div><div class="inspector-field"><span>TELEPON</span><b>'+esc(c.phone||"—")+'</b></div><div class="inspector-field"><span>ALAMAT</span><b>'+esc(c.address||"—")+'</b></div><div class="inspector-field"><span>TANGGAL DAFTAR</span><b>'+date(c.created_at)+'</b></div><div class="inspector-field" style="grid-column:1/-1"><span>DESKRIPSI USAHA</span><b>'+esc(c.description||"Belum ada deskripsi")+'</b></div></div>'+
+      '<h3>Dokumen Legalitas ('+(docs||[]).length+')</h3><div class="document-list">'+(docHtml.length?docHtml.join(""):'<div class="admin-empty">Belum ada dokumen yang diunggah Supplier.</div>')+'</div>'+
+      '<div class="decision-panel"><label for="decisionReason">Catatan / alasan keputusan</label><textarea id="decisionReason" placeholder="Tuliskan catatan pemeriksaan. Alasan wajib untuk penolakan atau penangguhan."></textarea><div class="decision-buttons"><button class="admin-action approve" data-decision="verified" data-company="'+esc(c.id)+'">Setujui Supplier</button><button class="admin-action reject" data-decision="rejected" data-company="'+esc(c.id)+'">Tolak</button><button class="admin-action suspend" data-decision="suspended" data-company="'+esc(c.id)+'">Tangguhkan</button><button class="admin-action" data-decision="pending" data-company="'+esc(c.id)+'">Kembalikan ke antrean</button></div></div>';
+    $("closeInspector").addEventListener("click",()=>{panel.hidden=true;state.selectedCompany=null;});
+    if(!quiet)panel.scrollIntoView({behavior:"smooth",block:"start"});
+  }
+  async function decide(id,nextStatus){
+    const reason=$("decisionReason")?.value.trim()||"";
+    if(["rejected","suspended"].includes(nextStatus)&&reason.length<5){alert("Alasan penolakan atau penangguhan minimal 5 karakter.");return;}
+    const label=statusLabel[nextStatus]||nextStatus;
+    if(!confirm("Konfirmasi perubahan status Supplier menjadi: "+label+"?"))return;
+    const {data,error}=await db.rpc("admin_set_company_verification_status",{p_company_id:id,p_status:nextStatus,p_reason:reason});
+    if(error){alertBox("Keputusan gagal disimpan: "+error.message);return;}
+    alertBox("Status Supplier berhasil diperbarui menjadi "+label+". Keputusan sudah dicatat dalam audit log.");
+    await loadAll();
+  }
+  async function loadAudit(){
+    const target=$("auditTrail");target.innerHTML='<div class="admin-loading">Memuat audit log…</div>';
+    const {data,error}=await db.from("admin_audit_logs").select("id,actor_id,company_id,action,previous_status,new_status,reason,created_at,metadata").order("created_at",{ascending:false}).limit(100);
+    if(error){target.innerHTML='<div class="admin-empty">Gagal memuat audit log: '+esc(error.message)+'</div>';return;}
+    if(!data?.length){target.innerHTML='<div class="admin-empty">Belum ada keputusan Admin yang tercatat.</div>';return;}
+    const names=new Map(state.companies.map(c=>[c.id,c.name]));
+    target.innerHTML='<table class="admin-table"><thead><tr><th>Waktu</th><th>Perusahaan</th><th>Perubahan</th><th>Alasan</th><th>Admin ID</th></tr></thead><tbody>'+data.map(x=>'<tr><td>'+date(x.created_at)+'</td><td>'+esc(names.get(x.company_id)||x.metadata?.company_name||"Perusahaan")+'</td><td>'+status(x.previous_status)+' → '+status(x.new_status)+'</td><td><div class="admin-audit-reason">'+esc(x.reason||"—")+'</div></td><td>'+esc(x.actor_id)+'</td></tr>').join("")+'</tbody></table>';
+  }
+  function setView(view){
+    state.view=view;
+    document.querySelectorAll(".admin-tab").forEach(b=>b.classList.toggle("active",b.dataset.view===view));
+    ["queue","companies","audit"].forEach(v=>$("view"+v[0].toUpperCase()+v.slice(1)).hidden=v!==view);
+    if(view==="audit")loadAudit();
+  }
+  $("adminLoginForm").addEventListener("submit",async e=>{
+    e.preventDefault();const form=e.currentTarget;const btn=form.querySelector("button[type=submit]");btn.disabled=true;btn.textContent="Memeriksa akses…";
+    const {error}=await db.auth.signInWithPassword({email:form.email.value.trim(),password:form.password.value});
+    btn.disabled=false;btn.textContent="Masuk ke Admin";
+    if(error){$("loginMessage").textContent="Login gagal: "+error.message;return;}
+    await requireAdmin();
+  });
+  $("adminSignOut").addEventListener("click",async()=>{await db.auth.signOut();state.user=null;state.companies=[];showLogin("Anda telah keluar dari Admin Control Center.");});
+  $("refreshAdmin").addEventListener("click",loadAll);
+  $("queueFilter").addEventListener("change",renderCompanies);
+  document.querySelectorAll(".admin-tab").forEach(b=>b.addEventListener("click",()=>setView(b.dataset.view)));
+  document.addEventListener("click",e=>{
+    const inspect=e.target.closest("[data-inspect]");if(inspect)inspectCompany(inspect.dataset.inspect);
+    const decision=e.target.closest("[data-decision]");if(decision)decide(decision.dataset.company,decision.dataset.decision);
+  });
+  if(db) db.auth.onAuthStateChange((event)=>{if(event==="SIGNED_OUT"){state.user=null;showLogin();}});
+  requireAdmin();
+})();
