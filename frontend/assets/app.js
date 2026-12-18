@@ -119,7 +119,18 @@ async function createDigitalCheckout(listingId){
     if(!data?.success||!data.redirect_url)throw new Error(data?.error||'Halaman pembayaran belum tersedia.');
     location.assign(data.redirect_url);
   }catch(err){
-    alert('Pembayaran belum dapat dimulai: '+(err.message||err));
+    let detail=err?.message||String(err||'Kesalahan tidak diketahui');
+    try{
+      const response=err?.context;
+      if(response && typeof response.clone==='function'){
+        const payload=await response.clone().json();
+        detail=payload?.error||payload?.message||payload?.msg||detail;
+        if(payload?.detail)detail+=' — '+payload.detail;
+        if(payload?.code)detail+=' ('+payload.code+')';
+      }
+    }catch(_){}
+    console.error('AlatHub digital payment error',err);
+    alert('Pembayaran belum dapat dimulai: '+detail);
     if(button){button.disabled=false;button.textContent='Beli & Bayar';}
   }
 }
