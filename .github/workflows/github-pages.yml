@@ -69,6 +69,9 @@ jobs:
           grep -q "listings.status.*archived" supabase/migrations/20261218060000_add_supplier_listing_soft_delete.sql
           grep -q "archiveSupplierListing" frontend/assets/app.js
           grep -q "data-archive-listing" frontend/assets/app.js
+          grep -q "function openEditSupplierListing" frontend/assets/app.js
+          grep -q "function saveSupplierListingEdits" frontend/assets/app.js
+          grep -q "data-edit-listing" frontend/assets/app.js
           grep -q "ALATHUB_SUPABASE_URL" frontend/assets/supabase-config.js
           grep -q "sb_publishable_" frontend/assets/supabase-config.js
           if grep -Eq "service_role|sb_secret_" frontend/assets/supabase-config.js; then
