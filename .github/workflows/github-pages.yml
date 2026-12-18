@@ -6,6 +6,7 @@ on:
     paths:
       - "frontend/**"
       - ".github/workflows/github-pages.yml"
+      - "supabase/**"
   workflow_dispatch:
 
 permissions:
@@ -35,6 +36,8 @@ jobs:
           test -s frontend/admin/admin.css
           node --check frontend/admin/admin.js
           echo "Admin Control Center syntax checks completed"
+          test -s supabase/migrations/20261218044234_correct_verification_storage_company_path_reference.sql
+          grep -q "storage.objects.name" supabase/migrations/20261218044234_correct_verification_storage_company_path_reference.sql
           grep -q "admin_set_company_verification_status" frontend/admin/admin.js
           grep -q "company-verification-documents" frontend/admin/admin.js
           grep -q "ALATHUB_SUPABASE_URL" frontend/assets/supabase-config.js
