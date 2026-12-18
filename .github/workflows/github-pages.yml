@@ -24,6 +24,10 @@ jobs:
     steps:
       - name: Checkout AlatHub repository
         uses: actions/checkout@v4
+      - name: Setup Deno for Edge Function checks
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
       - name: Validate frontend files
         run: |
           test -s frontend/index.html
@@ -35,6 +39,15 @@ jobs:
           test -s frontend/admin/admin.js
           test -s frontend/admin/admin.css
           node --check frontend/admin/admin.js
+          node --check frontend/assets/app.js
+          deno check --no-lock supabase/functions/digital-create-payment/index.ts
+          deno check --no-lock supabase/functions/midtrans-digital-webhook/index.ts
+          deno check --no-lock supabase/functions/digital-download/index.ts
+          test -s supabase/migrations/20261218051000_create_digital_orders_and_download_entitlements.sql
+          grep -q "digital_orders" supabase/migrations/20261218051000_create_digital_orders_and_download_entitlements.sql
+          grep -q "midtrans_notification_events" supabase/migrations/20261218051000_create_digital_orders_and_download_entitlements.sql
+          grep -q "digital-create-payment" frontend/assets/app.js
+          grep -q "digital-download" frontend/assets/app.js
           grep -q "digitalUploadPanel" frontend/assets/app.js
           grep -q "createDigitalProduct" frontend/assets/app.js
           grep -q "admin_review_digital_product" frontend/admin/admin.js
