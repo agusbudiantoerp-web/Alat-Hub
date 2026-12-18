@@ -386,7 +386,7 @@ async function createListing(e){
   let uploaded=[];
   try{
     const {data:{user},error:userError}=await alathubDb.auth.getUser();if(userError||!user)throw new Error('Sesi login berakhir. Silakan login kembali.');
-    const payload={title:String(v.title||'').trim(),category:v.category,listing_type:v.listing_type,brand:v.brand,unit_type:v.unit_type,unit_year:v.unit_year?Number(v.unit_year):null,price:v.price?Number(v.price):null,price_unit:'IDR',location_city:v.location_city,location_province:v.location_province,description:v.description,image_url:v.image_url||'',image_urls:[],company_id:alathubCompany.id,status:'published'};
+    const isVerified=alathubCompany?.verification_status==='verified';const listingStatus=isVerified?'published':'draft';const payload={title:String(v.title||'').trim(),category:v.category,listing_type:v.listing_type,brand:v.brand,unit_type:v.unit_type,unit_year:v.unit_year?Number(v.unit_year):null,price:v.price?Number(v.price):null,price_unit:'IDR',location_city:v.location_city,location_province:v.location_province,description:v.description,image_url:v.image_url||'',image_urls:[],company_id:alathubCompany.id,status:listingStatus};
     const {data:created,error:createError}=await alathubDb.from('listings').insert(payload).select('id').single();if(createError)throw createError;
     const listingId=created.id;
     for(let i=0;i<files.length;i++){
@@ -398,10 +398,10 @@ async function createListing(e){
     const urls=uploaded.map(path=>alathubDb.storage.from('listing-images').getPublicUrl(path).data.publicUrl);
     const imageUrl=urls[0]||payload.image_url;
     const {error:updateError}=await alathubDb.from('listings').update({image_url:imageUrl,image_urls:urls}).eq('id',listingId);if(updateError)throw updateError;
-    alert('Listing berhasil diterbitkan'+(urls.length?' dengan '+urls.length+' foto.':'.'));f.reset();loadWorkspace();
+    alert(isVerified?'Listing berhasil diterbitkan'+(urls.length?' dengan '+urls.length+' foto.':'.'):'Listing dan foto berhasil disimpan sebagai DRAFT. Listing akan dapat ditampilkan ke publik setelah perusahaan diverifikasi.');f.reset();loadWorkspace();
   }catch(err){
     if(uploaded.length)await alathubDb.storage.from('listing-images').remove(uploaded);
-    alert('Listing/foto gagal disimpan: '+(err.message||err));
+    const message=err.message||err;console.error('AlatHub listing save failed:',err);alert('Listing belum berhasil disimpan. Detail: '+message);
   }finally{button.disabled=false;button.textContent='Terbitkan Listing';}
 }
 async function createRfq(e){e.preventDefault();const f=e.currentTarget,v=Object.fromEntries(new FormData(f).entries());const payload={...v,buyer_company_id:alathubCompany.id,quantity:v.quantity?Number(v.quantity):null,deadline:v.deadline||null,status:'open'};const {error}=await alathubDb.from('rfqs').insert(payload);if(error){alert('RFQ gagal dibuat: '+error.message);return}alert('RFQ berhasil dipublikasikan.');f.reset();loadWorkspace()}
