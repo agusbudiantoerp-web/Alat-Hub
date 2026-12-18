@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
-const cors = { "Access-Control-Allow-Origin": "https://agusbudiantoerp-web.github.io", "Access-Control-Allow-Headers": "authorization, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS", "Content-Type": "application/json" };
+const cors = { "Access-Control-Allow-Origin": "https://agusbudiantoerp-web.github.io", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-api-version", "Access-Control-Allow-Methods": "POST, OPTIONS", "Content-Type": "application/json" };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: cors });
 const env = (name: string) => Deno.env.get(name) ?? "";
 const base = () => env("SUPABASE_URL").replace(/\/$/, "");
