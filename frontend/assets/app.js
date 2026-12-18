@@ -292,7 +292,8 @@ async function loadWorkspace(){
     (buyer?'<div class="activity" style="padding:18px;margin-top:20px"><h3>Penawaran masuk dari supplier</h3>'+((receivedQuotes.data||[]).map(x=>'<div style="padding:12px 0;border-bottom:1px solid #e7edf3"><b>'+ahEscape(x.rfqs?.title||'RFQ')+'</b><p>'+ahEscape(x.companies?.name||'Supplier')+' · '+ahEscape(ahMoney(x.price))+' · '+ahEscape(x.lead_time_days||'—')+' hari · '+ahEscape(x.status)+'</p>'+(x.status==='submitted'&&myRfqs.data?.some(r=>r.status==='open'&&r.id===x.rfq_id)?'<button class="btn btn-outline" type="button" data-accept-quote="'+x.id+'">Pilih penawaran ini</button>':'')+'</div>').join('')||'<p>Belum ada penawaran masuk.</p>')+'</div>':'')+
     (supplier?'<div class="activity" style="padding:18px;margin-top:20px"><h3>RFQ terbuka dari buyer</h3>'+((openRfqs.data||[]).map(x=>'<form class="quoteForm" data-rfq="'+x.id+'" style="padding:12px 0;border-bottom:1px solid #e7edf3"><b>'+ahEscape(x.title)+'</b><p>'+ahEscape(x.description)+' · '+ahEscape(x.delivery_city||'')+' '+ahEscape(x.delivery_province||'')+'</p><div class="field"><label>HARGA PENAWARAN (IDR)</label><input name="price" type="number" min="0" required></div><div class="field"><label>ESTIMASI (HARI)</label><input name="lead_time_days" type="number" min="1"></div><div class="field"><label>CATATAN</label><input name="notes"></div><button class="btn btn-outline" type="submit">Kirim Penawaran</button></form>').join('')||'<p>Belum ada RFQ terbuka.</p>')+'</div>':'')+
     '<div class="activity" style="padding:18px;margin-top:20px"><h3>Penawaran saya</h3>'+ahTable((myQuotes.data||[]).map(x=>[x.rfqs?.title||x.rfq_id,ahMoney(x.price),x.status]))+'</div></div></div>';
-    root.querySelectorAll('[data-archive-listing]').forEach(button=>button.addEventListener('click',()=>archiveSupplierListing(button.dataset.archiveListing,c.id,button)));\n    root.querySelector('#companyProfileForm')?.addEventListener('submit',saveCompanyProfile);
+    root.querySelectorAll('[data-archive-listing]').forEach(button=>button.addEventListener('click',()=>archiveSupplierListing(button.dataset.archiveListing,c.id,button)));
+    root.querySelector('#companyProfileForm')?.addEventListener('submit',saveCompanyProfile);
     const verificationForm=root.querySelector('#verificationDocumentForm');
     verificationForm?.addEventListener('submit',uploadSupplierVerificationDocument);
     if(supplier)loadSupplierVerificationDocuments(root,c.id);
@@ -352,7 +353,30 @@ async function loadWorkspace(){
     root.querySelectorAll('[data-accept-quote]').forEach(button=>button.addEventListener('click',()=>acceptQuote(button.dataset.acceptQuote)));
   }catch(e){root.innerHTML='<div class="notice">Gagal memuat dashboard: '+ahEscape(e.message||e)+'</div>';console.error(e);}
 }
-function supplierListingsTable(rows){\n  if(!rows.length)return '<p>Belum ada iklan yang dibuat.</p>';\n  const statusLabel={draft:'Draft',published:'Terbit',archived:'Dihapus'};\n  return '<div style="overflow:auto"><table><thead><tr><th>Nama iklan</th><th>Keterangan</th><th>Status</th><th>Aksi</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+ahEscape(x.title)+'</td><td>'+ahEscape([x.category,x.listing_type==='rental'?'Rental':x.listing_type==='service'?'Jasa':'Jual',[x.brand,x.unit_type,x.unit_year].filter(Boolean).join(' · ')].filter(Boolean).join(' — '))+'</td><td>'+ahEscape(statusLabel[x.status]||x.status)+'</td><td>'+(x.status==='archived'?'<span class="muted">—</span>':'<button class="btn btn-outline btn-sm" type="button" data-archive-listing="'+ahEscape(x.id)+'" style="border-color:#dc6b6b;color:#b42318">Hapus iklan</button>')+'</td></tr>').join('')+'</tbody></table></div>';\n}\nasync function archiveSupplierListing(listingId,companyId,button){\n  if(!listingId||!companyId)return;\n  const approved=window.confirm('Hapus iklan ini dari marketplace? Iklan akan langsung disembunyikan, tetapi riwayat transaksi dan RFQ tetap disimpan.');\n  if(!approved)return;\n  const original=button?.textContent;\n  if(button){button.disabled=true;button.textContent='Menghapus...';}\n  try{\n    const {data,error}=await alathubDb.from('listings').update({status:'archived',archived_at:new Date().toISOString()}).eq('id',listingId).eq('company_id',companyId).select('id').maybeSingle();\n    if(error)throw error;\n    if(!data)throw new Error('Iklan tidak ditemukan atau Anda tidak memiliki izin untuk menghapusnya.');\n    alert('Iklan berhasil dihapus dari marketplace. Riwayat tetap tersimpan.');\n    await loadWorkspace();\n    await loadLiveListings();\n  }catch(error){\n    alert('Iklan gagal dihapus: '+(error.message||error));\n    if(button){button.disabled=false;button.textContent=original||'Hapus iklan';}\n  }\n}\nfunction ahTable(rows){return rows.length?'<div style="overflow:auto"><table><thead><tr><th>Nama</th><th>Keterangan</th><th>Status</th></tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(v=>'<td>'+ahEscape(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>':'<p>Belum ada data.</p>'}
+function supplierListingsTable(rows){
+  if(!rows.length)return '<p>Belum ada iklan yang dibuat.</p>';
+  const statusLabel={draft:'Draft',published:'Terbit',archived:'Dihapus'};
+  return '<div style="overflow:auto"><table><thead><tr><th>Nama iklan</th><th>Keterangan</th><th>Status</th><th>Aksi</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+ahEscape(x.title)+'</td><td>'+ahEscape([x.category,x.listing_type==='rental'?'Rental':x.listing_type==='service'?'Jasa':'Jual',[x.brand,x.unit_type,x.unit_year].filter(Boolean).join(' · ')].filter(Boolean).join(' — '))+'</td><td>'+ahEscape(statusLabel[x.status]||x.status)+'</td><td>'+(x.status==='archived'?'<span class="muted">—</span>':'<button class="btn btn-outline btn-sm" type="button" data-archive-listing="'+ahEscape(x.id)+'" style="border-color:#dc6b6b;color:#b42318">Hapus iklan</button>')+'</td></tr>').join('')+'</tbody></table></div>';
+}
+async function archiveSupplierListing(listingId,companyId,button){
+  if(!listingId||!companyId)return;
+  const approved=window.confirm('Hapus iklan ini dari marketplace? Iklan akan langsung disembunyikan, tetapi riwayat transaksi dan RFQ tetap disimpan.');
+  if(!approved)return;
+  const original=button?.textContent;
+  if(button){button.disabled=true;button.textContent='Menghapus...';}
+  try{
+    const {data,error}=await alathubDb.from('listings').update({status:'archived',archived_at:new Date().toISOString()}).eq('id',listingId).eq('company_id',companyId).select('id').maybeSingle();
+    if(error)throw error;
+    if(!data)throw new Error('Iklan tidak ditemukan atau Anda tidak memiliki izin untuk menghapusnya.');
+    alert('Iklan berhasil dihapus dari marketplace. Riwayat tetap tersimpan.');
+    await loadWorkspace();
+    await loadLiveListings();
+  }catch(error){
+    alert('Iklan gagal dihapus: '+(error.message||error));
+    if(button){button.disabled=false;button.textContent=original||'Hapus iklan';}
+  }
+}
+function ahTable(rows){return rows.length?'<div style="overflow:auto"><table><thead><tr><th>Nama</th><th>Keterangan</th><th>Status</th></tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(v=>'<td>'+ahEscape(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>':'<p>Belum ada data.</p>'}
 async function loadSupplierVerificationDocuments(root,companyId){
   const target=root.querySelector('#supplierDocumentList');if(!target)return;
   const {data,error}=await alathubDb.from('company_verification_documents').select('id,document_type,file_name,review_status,review_note,created_at').eq('company_id',companyId).order('created_at',{ascending:false});
