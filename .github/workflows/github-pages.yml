@@ -34,6 +34,7 @@ jobs:
           test -s frontend/admin/admin.js
           test -s frontend/admin/admin.css
           node --check frontend/admin/admin.js
+          echo "Admin Control Center syntax checks completed"
           grep -q "admin_set_company_verification_status" frontend/admin/admin.js
           grep -q "company-verification-documents" frontend/admin/admin.js
           grep -q "ALATHUB_SUPABASE_URL" frontend/assets/supabase-config.js
