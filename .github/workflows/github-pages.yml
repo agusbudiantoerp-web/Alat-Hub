@@ -43,6 +43,11 @@ jobs:
           deno check --no-lock supabase/functions/digital-create-payment/index.ts
           deno check --no-lock supabase/functions/midtrans-digital-webhook/index.ts
           deno check --no-lock supabase/functions/digital-download/index.ts
+          test -s supabase/migrations/20261218090000_complete_buyer_supplier_table_privileges.sql
+          grep -q "grant insert, update on table public.rfqs to authenticated" supabase/migrations/20261218090000_complete_buyer_supplier_table_privileges.sql
+          grep -q "grant insert, update on table public.rfq_quotes to authenticated" supabase/migrations/20261218090000_complete_buyer_supplier_table_privileges.sql
+          grep -q "grant select, insert, update on table public.companies to authenticated" supabase/migrations/20261218090000_complete_buyer_supplier_table_privileges.sql
+          grep -q "revoke all on table public.digital_orders from anon, authenticated" supabase/migrations/20261218090000_complete_buyer_supplier_table_privileges.sql
           test -s supabase/migrations/20261218051000_create_digital_orders_and_download_entitlements.sql
           grep -q "digital_orders" supabase/migrations/20261218051000_create_digital_orders_and_download_entitlements.sql
           grep -q "midtrans_notification_events" supabase/migrations/20261218051000_create_digital_orders_and_download_entitlements.sql
