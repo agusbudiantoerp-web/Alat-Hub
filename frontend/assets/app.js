@@ -16,9 +16,14 @@ const catKey={equipment:'Alat Berat',parts:'Spare Part',rental:'Rental',commodit
 function distanceKm(a,b){const rad=x=>x*Math.PI/180, dLat=rad(b[0]-a[0]),dLon=rad(b[1]-a[1]),lat1=rad(a[0]),lat2=rad(b[0]);const h=Math.sin(dLat/2)**2+Math.cos(lat1)*Math.cos(lat2)*Math.sin(dLon/2)**2;return 6371*2*Math.atan2(Math.sqrt(h),Math.sqrt(1-h))}
 function locateUser(onSuccess){if(!navigator.geolocation){alert('Browser ini tidak mendukung akses lokasi.');return}navigator.geolocation.getCurrentPosition(pos=>{userPosition=[pos.coords.latitude,pos.coords.longitude];onSuccess()},()=>alert('Lokasi tidak dapat diakses. Aktifkan izin lokasi pada browser dan coba kembali.'),{enableHighAccuracy:true,timeout:12000,maximumAge:60000})}
 function sparePartMetadata(description){
-  const source=String(description||'');
+  const parts=String(description||'').split(/[|\n]/).map(x=>x.trim());
   const get=label=>{
-    const escaped=label.replace(/[.*+?^${}()|[\]\\]/g,'\\function productCard(p){');
+    const entry=parts.find(x=>x.toLowerCase().startsWith(label.toLowerCase()+':'));
+    return entry?entry.slice(label.length+1).trim():'';
+  };
+  return {partNumber:get('Part Number'),authenticity:get('Keaslian'),equivalent:get('Persamaan / substitusi')};
+}
+function productCard(p){');
     const match=source.match(new RegExp('(?:^|[|\\n])\\s*'+escaped+'\\s*:\\s*([^|\\n]+)','i'));
     return match?match[1].trim():'';
   };
