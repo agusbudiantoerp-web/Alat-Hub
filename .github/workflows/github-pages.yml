@@ -89,6 +89,12 @@ jobs:
           grep -q "const accessNote=user&&!canBuy" frontend/assets/app.js
           grep -q "Khusus Buyer/Supplier" frontend/assets/app.js
           grep -q "accountRole=profile?.role" frontend/assets/app.js
+          grep -q "auth.signUp" frontend/assets/app.js
+          grep -q "auth.signInWithPassword" frontend/assets/app.js
+          if grep -q "Login dan registrasi belum tersambung" frontend/assets/app.js; then
+            echo "Outdated authentication placeholder must not be shown"
+            exit 1
+          fi
           grep -q "digitalUploadPanel" frontend/assets/app.js
           grep -q "createDigitalProduct" frontend/assets/app.js
           grep -q "admin_review_digital_product" frontend/admin/admin.js
