@@ -34,8 +34,8 @@ function catalog(key){
     '<div class="catalog-tools category-tools"><div class="field"><label>'+cfg.keyword.toUpperCase()+'</label><input id="qFilter" placeholder="'+cfg.placeholder+'"></div>'+
     '<div class="field"><label>LOKASI SUPPLIER</label><input id="locFilter" placeholder="Kota / provinsi"></div>'+
     '<div class="field"><label>'+cfg.detailLabel+'</label><input id="detailFilter" placeholder="'+cfg.detailPlaceholder+'"></div>'+
-    (cfg.brand?'<div class="field"><label>MEREK</label><select id="brandFilter"><option value="">Semua merek</option>'+brandOptions.map(b=>'<option value="'+ahEscape(b)+'">'+ahEscape(b)+'</option>').join('')+'</select></div>':'')+
-    (cfg.year?'<div class="field"><label>TAHUN UNIT</label><select id="yearFilter"><option value="">Semua tahun</option>'+yearOptions.map(y=>'<option>'+y+'</option>').join('')+'</select></div>':'')+
+    (cfg.brand?'<div class="field"><label>MEREK</label><input id="brandFilter" placeholder="Contoh: Caterpillar, Komatsu"></div>':'')+
+    (cfg.year?'<div class="field"><label>TAHUN UNIT</label><input id="yearFilter" type="number" min="1950" max="2100" placeholder="Contoh: 2020"></div>':'')+
     (cfg.type?'<div class="field"><label>JENIS TRANSAKSI</label><select id="typeFilter"><option value="">Jual / Rental</option><option>Jual</option><option>Rental</option></select></div>':'')+
     '<button type="button" class="btn btn-outline" id="nearbySearch">⌖ Gunakan lokasi saya</button></div>'+
     '<p class="results-note" id="count"></p><div class="product-grid" id="catalogGrid">'+list.map(productCard).join('')+'</div>'+
@@ -161,7 +161,7 @@ function applyCatalogFilters(){
   let list=source.filter(p=>{
     const searchable=[p.title,p.meta,p.unit_type,p.description,p.brand,p.year,p.tag].filter(Boolean).join(' ').toLowerCase();
     return (!q||searchable.includes(q))&&(!detail||searchable.includes(detail))&&
-      (!loc||(p.loc||'').toLowerCase().includes(loc))&&(!brand||p.brand===brand)&&
+      (!loc||(p.loc||'').toLowerCase().includes(loc))&&(!brand||(p.brand||'').toLowerCase().includes(brand.toLowerCase()))&&
       (!year||String(p.year)===year)&&(!type||p.type===type);
   });
   const hasCoordinates=list.some(p=>Array.isArray(p.coords)&&p.coords.length===2&&p.coords.every(Number.isFinite));
