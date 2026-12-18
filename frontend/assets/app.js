@@ -203,7 +203,7 @@ async function loadWorkspace(){
       };
       category.addEventListener('change',refreshListingChoices);
       listingForm.addEventListener('submit',()=>{
-        if(category.value==='Spare Part'){const details=[['Part Number',listingForm.querySelector('#listingPartNumber')?.value],['Keaslian',listingForm.querySelector('#listingAuthenticity')?.value],['Persamaan / substitusi',listingForm.querySelector('#listingEquivalent')?.value]].filter(x=>x[1]?.trim()).map(x=>x[0]+': '+x[1].trim()).join('\\n');const description=listingForm.querySelector('[name="description"]');if(details)description.value=(description.value.trim()?description.value.trim()+'\\n\\n':'')+details;}
+        if(category.value==='Spare Part'){const details=[['Part Number',listingForm.querySelector('#listingPartNumber')?.value],['Keaslian',listingForm.querySelector('#listingAuthenticity')?.value],['Persamaan / substitusi',listingForm.querySelector('#listingEquivalent')?.value]].filter(x=>x[1]?.trim()).map(x=>x[0]+': '+x[1].trim()).join(' | ');const description=listingForm.querySelector('[name="description"]');if(details)description.value=(description.value.trim()?description.value.trim()+' | ':'')+details;}
         listingForm.querySelector('#listingBrandValue').value=brandCustom.value.trim()||(brandSelect.value==='__custom__'?'':brandSelect.value);
         listingForm.querySelector('#listingModelValue').value=modelCustom.value.trim()||(modelSelect.value==='__custom__'?'':modelSelect.value);
       });
