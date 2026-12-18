@@ -73,6 +73,7 @@ jobs:
           grep -q "data-archive-listing" frontend/assets/app.js
           grep -q "function openEditSupplierListing" frontend/assets/app.js
           grep -q "function saveSupplierListingEdits" frontend/assets/app.js
+          grep -q "Array.isArray(p.images)?p.images" frontend/assets/app.js
           grep -q "data-edit-listing" frontend/assets/app.js
           grep -q "ALATHUB_SUPABASE_URL" frontend/assets/supabase-config.js
           grep -q "sb_publishable_" frontend/assets/supabase-config.js
