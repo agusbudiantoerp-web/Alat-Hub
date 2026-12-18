@@ -51,6 +51,9 @@ jobs:
           grep -q "Buyer membuat RFQ" frontend/admin/admin.js
           grep -q "Supplier mengirim penawaran" frontend/admin/admin.js
           grep -q "Buyer menerima penawaran" frontend/admin/admin.js
+          test -s supabase/migrations/20261218113000_restrict_buyer_quote_updates_to_status.sql
+          grep -q "revoke update on table public.rfq_quotes from authenticated" supabase/migrations/20261218113000_restrict_buyer_quote_updates_to_status.sql
+          grep -q "grant update (status) on table public.rfq_quotes to authenticated" supabase/migrations/20261218113000_restrict_buyer_quote_updates_to_status.sql
           grep -q "grant insert, update on table public.rfqs to authenticated" supabase/migrations/20261218090000_complete_buyer_supplier_table_privileges.sql
           grep -q "grant insert, update on table public.rfq_quotes to authenticated" supabase/migrations/20261218090000_complete_buyer_supplier_table_privileges.sql
           grep -q "grant select, insert, update on table public.companies to authenticated" supabase/migrations/20261218090000_complete_buyer_supplier_table_privileges.sql
