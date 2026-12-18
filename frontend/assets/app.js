@@ -71,13 +71,13 @@ async function loadListingDetail(id){
   if(!p&&alathubDb){
     const {data,error}=await alathubDb.from('listings').select('id,title,category,listing_type,brand,unit_type,unit_year,price,price_unit,location_city,location_province,description,image_url,companies(name)').eq('id',id).eq('status','published').maybeSingle();
     if(error){console.error('Detail listing:',error.message)}
-    if(data){p={id:data.id,title:data.title,cat:data.category,type:data.listing_type==='rental'?'Rental':data.listing_type==='service'?'Jasa':'Jual',brand:data.brand||'',year:data.unit_year||'',loc:[data.location_city,data.location_province].filter(Boolean).join(', '),price:ahMoney(data.price),meta:[data.unit_type,data.price_unit].filter(Boolean).join(' · '),img:data.image_url||'',tag:data.listing_type==='rental'?'Rental':data.listing_type==='service'?'Jasa':'Listing',description:data.description||''};supplier=data.companies?.name||supplier}
+    if(data){p={id:data.id,title:data.title,cat:data.category,type:data.listing_type==='rental'?'Rental':data.listing_type==='service'?'Jasa':'Jual',brand:data.brand||'',year:data.unit_year||'',loc:[data.location_city,data.location_province].filter(Boolean).join(', '),price:ahMoney(data.price),meta:data.unit_type||'',unit_type:data.unit_type||'',price_unit:data.price_unit||'',img:data.image_url||'',tag:data.listing_type==='rental'?'Rental':data.listing_type==='service'?'Jasa':'Listing',description:data.description||''};supplier=data.companies?.name||supplier}
   }
   if(location.hash!=='#listing/'+encodeURIComponent(id)||!root.isConnected)return;
   if(!p){root.innerHTML='<div class="empty">Iklan tidak ditemukan, sudah tidak dipublikasikan, atau tidak dapat diakses. <a href="#equipment">Kembali ke marketplace</a>.</div>';return}
   description=p.description||p.meta||'Supplier belum menambahkan deskripsi lebih lanjut.';
   const image=p.img||'https://images.unsplash.com/photo-1504307651254-35680f356dfd?auto=format&fit=crop&w=1200&q=85';
-  const fields=[['Kategori',p.cat],['Jenis transaksi',p.type],['Merek / brand',p.brand],['Tahun unit',p.year],['Lokasi supplier',p.loc],['Spesifikasi / kapasitas',p.unit_type||p.meta],['Supplier',supplier]];
+  const fields=[['Kategori',p.cat],['Jenis transaksi',p.type],['Merek / brand',p.brand],['Tahun unit',p.year],['Lokasi supplier',p.loc],['Model / spesifikasi',p.unit_type||p.meta],['Satuan harga',p.price_unit],['Supplier',supplier]];
   root.innerHTML='<a class="back-market-link" href="#'+(Object.keys(catKey).find(k=>catKey[k]===p.cat)||'equipment')+'">← Kembali ke hasil marketplace</a><div class="listing-detail-layout"><div class="listing-detail-main"><div class="listing-detail-photo"><img src="'+ahEscape(image)+'" alt="'+ahEscape(p.title)+'"></div><div class="listing-detail-content"><div class="section-kicker">INFORMASI IKLAN</div><h2>'+ahEscape(p.title)+'</h2><div class="listing-detail-description">'+ahEscape(description)+'</div><h3>Spesifikasi dan informasi</h3><div class="listing-spec-grid">'+fields.filter(x=>x[1]!==undefined&&x[1]!==null&&String(x[1]).trim()!=='').map(x=>'<div class="listing-spec"><span>'+ahEscape(x[0])+'</span><b>'+ahEscape(x[1])+'</b></div>').join('')+'</div></div></div><aside class="listing-detail-aside"><span class="tag-static">'+ahEscape(p.tag||'Listing AlatHub')+'</span><div class="listing-detail-price">'+ahEscape(p.price||'Minta penawaran')+'</div><p class="listing-detail-location">⌖ '+ahEscape(p.loc||'Lokasi belum dicantumkan')+'</p><div class="notice">Hubungi supplier melalui proses permintaan penawaran AlatHub agar kebutuhan dan komunikasi tercatat.</div><a class="btn btn-primary detail-quote-button" href="#login">Masuk untuk meminta penawaran</a><a class="btn btn-outline detail-quote-button" href="#register">Daftar sebagai buyer</a></aside></div>';
 }
 function auth(register){
@@ -96,8 +96,8 @@ async function loadLiveListings(){
   if(error){console.error('AlatHub listing fetch:',error.message);liveCatalogItems=null;applyCatalogFilters();return;}
   const published=(data||[]).map(x=>({
     id:x.id,title:x.title,cat:x.category,type:x.listing_type==='rental'?'Rental':x.listing_type==='service'?'Jasa':'Jual',
-    brand:x.brand||x.unit_type||'—',year:x.unit_year||'—',loc:[x.location_city,x.location_province].filter(Boolean).join(', '),
-    coords:null,price:ahMoney(x.price),meta:x.companies?.name||'Supplier AlatHub',unit_type:x.unit_type||'',description:x.description||'',
+    brand:x.brand||'',year:x.unit_year||'—',loc:[x.location_city,x.location_province].filter(Boolean).join(', '),
+    coords:null,price:ahMoney(x.price),meta:[x.unit_type,x.price_unit,x.companies?.name||'Supplier AlatHub'].filter(Boolean).join(' · '),unit_type:x.unit_type||'',price_unit:x.price_unit||'',description:x.description||'',
     img:x.image_url||'https://images.unsplash.com/photo-1504307651254-35680f356dfd?auto=format&fit=crop&w=900&q=85',
     tag:x.listing_type==='rental'?'Rental':x.listing_type==='service'?'Jasa':'Listing'
   }));
