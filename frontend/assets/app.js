@@ -561,8 +561,51 @@ async function createListing(e){
     const message=err.message||err;console.error('AlatHub listing save failed:',err);alert('Listing belum berhasil disimpan. Detail: '+message);
   }finally{button.disabled=false;button.textContent='Terbitkan Listing';}
 }
-async function createRfq(e){e.preventDefault();const f=e.currentTarget,v=Object.fromEntries(new FormData(f).entries());const payload={...v,buyer_company_id:alathubCompany.id,quantity:v.quantity?Number(v.quantity):null,deadline:v.deadline||null,status:'open'};const {error}=await alathubDb.from('rfqs').insert(payload);if(error){alert('RFQ gagal dibuat: '+error.message);return}alert('RFQ berhasil dipublikasikan.');f.reset();loadWorkspace()}
-async function submitQuote(e){e.preventDefault();const f=e.currentTarget,v=Object.fromEntries(new FormData(f).entries());const {error}=await alathubDb.from('rfq_quotes').insert({rfq_id:f.dataset.rfq,supplier_company_id:alathubCompany.id,price:Number(v.price),lead_time_days:v.lead_time_days?Number(v.lead_time_days):null,notes:v.notes||'',status:'submitted'});if(error){alert('Penawaran gagal dikirim: '+error.message);return}alert('Penawaran berhasil dikirim.');f.reset();loadWorkspace()}
+async function createRfq(e){
+  e.preventDefault();
+  const f=e.currentTarget,button=f.querySelector('button[type="submit"]');
+  if(!alathubCompany?.id){alert('Profil perusahaan Buyer belum siap. Silakan muat ulang dashboard.');return}
+  const v=Object.fromEntries(new FormData(f).entries());
+  const quantity=v.quantity===''?null:Number(v.quantity);
+  if(quantity!==null&&(!Number.isFinite(quantity)||quantity<=0)){alert('Jumlah kebutuhan harus lebih besar dari nol.');return}
+  if(v.deadline){
+    const selected=new Date(v.deadline+'T00:00:00');
+    const today=new Date();today.setHours(0,0,0,0);
+    if(Number.isNaN(selected.getTime())||selected<today){alert('Batas penawaran tidak boleh sebelum hari ini.');return}
+  }
+  if(button?.disabled)return;
+  const original=button?.textContent;
+  if(button){button.disabled=true;button.textContent='Menerbitkan RFQ...'}
+  try{
+    const payload={...v,buyer_company_id:alathubCompany.id,quantity,deadline:v.deadline||null,status:'open'};
+    const {error}=await alathubDb.from('rfqs').insert(payload);
+    if(error)throw error;
+    alert('RFQ berhasil dipublikasikan.');
+    f.reset();
+    await loadWorkspace();
+  }catch(error){alert('RFQ gagal dibuat: '+(error.message||error))}
+  finally{if(button){button.disabled=false;button.textContent=original||'Publikasikan RFQ'}}
+}
+async function submitQuote(e){
+  e.preventDefault();
+  const f=e.currentTarget,button=f.querySelector('button[type="submit"]');
+  const v=Object.fromEntries(new FormData(f).entries());
+  const price=Number(v.price),leadTime=v.lead_time_days===''?null:Number(v.lead_time_days);
+  if(!Number.isFinite(price)||price<=0){alert('Harga penawaran harus lebih besar dari nol.');return}
+  if(leadTime!==null&&(!Number.isInteger(leadTime)||leadTime<=0)){alert('Estimasi pengerjaan harus berupa jumlah hari lebih besar dari nol.');return}
+  if(!alathubCompany?.id){alert('Profil perusahaan Supplier belum siap. Silakan muat ulang dashboard.');return}
+  if(button?.disabled)return;
+  const original=button?.textContent;
+  if(button){button.disabled=true;button.textContent='Mengirim penawaran...'}
+  try{
+    const {error}=await alathubDb.from('rfq_quotes').insert({rfq_id:f.dataset.rfq,supplier_company_id:alathubCompany.id,price,lead_time_days:leadTime,notes:v.notes||'',status:'submitted'});
+    if(error)throw error;
+    alert('Penawaran berhasil dikirim.');
+    f.reset();
+    await loadWorkspace();
+  }catch(error){alert('Penawaran gagal dikirim: '+(error.message||error))}
+  finally{if(button){button.disabled=false;button.textContent=original||'Kirim Penawaran'}}
+}
 async function acceptQuote(quoteId){if(!confirm('Pilih penawaran ini? RFQ akan ditandai awarded dan penawaran supplier lain otomatis ditolak.'))return;const {data,error}=await alathubDb.rpc('accept_rfq_quote',{p_quote_id:quoteId});if(error){alert('Penawaran tidak dapat dipilih: '+error.message);return}if(!data?.success){alert('Penawaran belum berhasil dipilih.');return}alert('Penawaran berhasil dipilih. RFQ telah ditutup sebagai awarded dan penawaran lain ditolak.');loadWorkspace()}
 async function handleAlatHubAuth(form){
   if(!alathubDb){alert('Koneksi backend belum tersedia.');return}
