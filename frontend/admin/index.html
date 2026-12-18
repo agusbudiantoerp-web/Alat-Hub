@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#10243b"><meta name="description" content="AlatHub Admin Control Center — verifikasi supplier dan audit aktivitas.">
+<title>Admin Control Center | AlatHub</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/styles.css"><link rel="stylesheet" href="./admin.css">
+</head>
+<body class="admin-body">
+<header class="admin-top"><div class="container admin-top-inner">
+<a class="brand" href="../"><span class="brand-symbol">A</span><span class="brand-word">Alat<span>Hub</span><small>ADMIN CONTROL CENTER</small></span></a>
+<div class="admin-top-actions"><span id="adminIdentity" class="admin-identity">Akses Admin</span><button id="adminSignOut" class="btn btn-outline btn-sm" hidden>Keluar</button></div>
+</div></header>
+<main class="container admin-main">
+<section id="adminLogin" class="admin-login">
+<div class="admin-login-copy"><div class="eyebrow">ALATHUB · SECURE ADMINISTRATION</div><h1>Admin Control Center</h1><p>Pusat verifikasi perusahaan Supplier, pemeriksaan dokumen legalitas, dan pengawasan aktivitas platform.</p><div class="admin-login-points"><span>✓ Akses berbasis peran</span><span>✓ Keputusan tercatat dalam audit log</span><span>✓ Dokumen disimpan secara privat</span></div></div>
+<form id="adminLoginForm" class="admin-login-card"><h2>Masuk Admin</h2><p>Gunakan akun yang telah diberi role Admin oleh pengelola sistem.</p>
+<label>Email<input name="email" type="email" autocomplete="username" required></label>
+<label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+<button class="btn btn-primary" type="submit">Masuk ke Admin</button><div id="loginMessage" class="admin-message" role="status"></div>
+<a class="admin-back" href="../">← Kembali ke AlatHub</a></form>
+</section>
+<section id="adminWorkspace" hidden>
+<div class="admin-heading"><div><div class="section-kicker">ADMINISTRATION WORKSPACE</div><h1>Dashboard Verifikasi Supplier</h1><p>Kelola pemeriksaan perusahaan dan dokumentasikan setiap keputusan.</p></div><button id="refreshAdmin" class="btn btn-outline">↻ Perbarui data</button></div>
+<div id="adminAlert" class="admin-alert" hidden></div>
+<div class="admin-stats">
+<article class="admin-stat"><span>Supplier terverifikasi</span><strong id="countVerified">—</strong><small>Memenuhi persyaratan verifikasi</small></article>
+<article class="admin-stat pending"><span>Menunggu pemeriksaan</span><strong id="countPending">—</strong><small>Perlu ditinjau Admin</small></article>
+<article class="admin-stat rejected"><span>Ditolak</span><strong id="countRejected">—</strong><small>Pengajuan tidak disetujui</small></article>
+<article class="admin-stat suspended"><span>Ditangguhkan</span><strong id="countSuspended">—</strong><small>Akses Supplier ditangguhkan</small></article>
+</div>
+<div class="admin-layout">
+<aside class="admin-sidebar">
+<button class="admin-tab active" data-view="queue">Antrean verifikasi</button>
+<button class="admin-tab" data-view="companies">Semua perusahaan</button>
+<button class="admin-tab" data-view="audit">Audit aktivitas</button>
+<div class="admin-sidebar-note"><b>Kontrol keamanan</b><p>Perubahan status hanya dapat dilakukan melalui fungsi database yang memeriksa role Admin.</p></div>
+</aside>
+<section class="admin-content">
+<div id="viewQueue" class="admin-view"><div class="admin-view-head"><div><h2>Antrean Supplier</h2><p>Perusahaan Supplier yang membutuhkan pemeriksaan.</p></div><select id="queueFilter" aria-label="Filter antrean"><option value="pending">Menunggu verifikasi</option><option value="all">Semua status</option><option value="rejected">Ditolak</option><option value="suspended">Ditangguhkan</option><option value="verified">Terverifikasi</option></select></div><div id="companyQueue" class="admin-table-wrap"><div class="admin-loading">Memuat data perusahaan…</div></div></div>
+<div id="viewCompanies" class="admin-view" hidden><div class="admin-view-head"><div><h2>Data Perusahaan</h2><p>Daftar perusahaan yang terdaftar pada AlatHub.</p></div></div><div id="allCompanies" class="admin-table-wrap"></div></div>
+<div id="viewAudit" class="admin-view" hidden><div class="admin-view-head"><div><h2>Audit Aktivitas Admin</h2><p>Riwayat keputusan verifikasi yang tercatat di database.</p></div></div><div id="auditTrail" class="admin-table-wrap"></div></div>
+<div id="companyInspector" class="company-inspector" hidden></div>
+</section></div>
+</section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="../assets/supabase-config.js"></script><script src="./admin.js" defer></script>
+</body></html>
