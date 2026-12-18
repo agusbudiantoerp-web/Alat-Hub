@@ -93,14 +93,53 @@ async function loadDigitalSellerStatus(target){
   target.innerHTML=data?.length?'<h4>Produk digital saya</h4><div style="overflow:auto"><table><thead><tr><th>Produk</th><th>File</th><th>Harga</th><th>Status</th><th>Catatan Admin</th></tr></thead><tbody>'+data.map(x=>'<tr><td>'+ahEscape(x.listings?.title||'Produk')+'</td><td>'+ahEscape(x.original_filename)+' · '+ahEscape(x.file_format.toUpperCase())+'</td><td>'+ahEscape(ahMoney(x.listings?.price||0))+'</td><td>'+ahEscape(labels[x.review_status]||x.review_status)+'</td><td>'+ahEscape(x.review_note||'—')+'</td></tr>').join('')+'</tbody></table></div>':'<p>Belum ada produk digital yang dikirim.</p>';
 }
 function digitalMarketplacePage(){
-  return '<section class="page-hero"><div class="container"><div class="eyebrow">ALATHUB · DIGITAL MARKETPLACE</div><h1>Produk Digital & Template Bisnis</h1><p>Temukan template Excel, file HTML, e-book, dokumen, dan perangkat kerja digital untuk operasional bisnis.</p></div></section><section class="section"><div class="container"><div class="catalog-intro"><div><div class="section-kicker">PRODUK DIGITAL TERKURASI</div><h2>File dan template dari supplier AlatHub</h2><p>Produk ditampilkan setelah pemeriksaan Admin. File sumber tidak dapat diakses langsung dari halaman publik.</p></div><a class="btn btn-primary" href="#register">Daftar sebagai Penjual</a></div><div id="digitalMarketplaceGrid" class="product-grid"><div class="notice">Memuat produk digital…</div></div><p class="notice" style="margin-top:18px">Pembayaran dan unduh otomatis akan diaktifkan setelah integrasi pembayaran terverifikasi. Saat ini tidak ada file berbayar yang dibuka secara publik.</p></div></section>';
+  return '<section class="page-hero"><div class="container"><div class="eyebrow">ALATHUB · DIGITAL MARKETPLACE</div><h1>Produk Digital & Template Bisnis</h1><p>Temukan template Excel, file HTML, e-book, dokumen, dan perangkat kerja digital untuk operasional bisnis.</p></div></section><section class="section"><div class="container"><div class="catalog-intro"><div><div class="section-kicker">PRODUK DIGITAL TERKURASI</div><h2>File dan template dari supplier AlatHub</h2><p>Produk ditampilkan setelah pemeriksaan Admin. File sumber tetap privat dan hanya diberikan setelah pembayaran terkonfirmasi.</p></div><a class="btn btn-primary" href="#register">Daftar sebagai Penjual</a></div><div id="digitalMarketplaceGrid" class="product-grid"><div class="notice">Memuat produk digital…</div></div><div class="activity" style="padding:20px;margin-top:32px"><div class="section-kicker">AREA PEMBELI</div><h2 style="font:800 22px Manrope">Pesanan & Unduhan Saya</h2><div id="digitalMyOrders"><div class="notice">Memuat pesanan…</div></div></div><p class="notice" style="margin-top:18px">Pembayaran menggunakan Midtrans. Status lunas hanya diperbarui melalui notifikasi pembayaran yang telah diverifikasi di server.</p></div></section>';
 }
 async function loadDigitalMarketplace(){
   const grid=document.getElementById('digitalMarketplaceGrid');if(!grid||!alathubDb)return;
   const {data,error}=await alathubDb.from('digital_product_assets').select('id,file_format,short_contents,created_at,listings!inner(id,title,price,location_city,location_province,description,status)').eq('review_status','approved').eq('listings.status','published').order('created_at',{ascending:false});
   if(error){grid.innerHTML='<div class="notice">Produk digital belum dapat dimuat. '+ahEscape(error.message)+'</div>';return;}
   if(!data?.length){grid.innerHTML='<div class="empty" style="grid-column:1/-1">Belum ada produk digital yang disetujui. Supplier terverifikasi dapat mengirim template melalui Dashboard.</div>';return;}
-  grid.innerHTML=data.map(x=>{const l=x.listings||{};return '<article class="product"><div class="product-photo" style="background:linear-gradient(135deg,#10243b,#285b78);display:grid;place-items:center;color:white;font-size:40px;font-weight:800">'+ahEscape(x.file_format.toUpperCase())+'</div><div class="product-body"><span class="tag">Produk digital terverifikasi</span><h3>'+ahEscape(l.title||'Produk Digital')+'</h3><div class="meta">'+ahEscape([l.location_city,l.location_province].filter(Boolean).join(', ')||'Supplier AlatHub')+'</div><p>'+ahEscape(x.short_contents||l.description||'')+'</p><div class="price">'+ahEscape(ahMoney(l.price||0))+'</div><div class="product-foot"><span class="verified">✓ Lolos pemeriksaan</span><a class="quote-link" href="#login">Masuk untuk informasi pembelian →</a></div></div></article>';}).join('');
+  grid.innerHTML=data.map(x=>{const l=x.listings||{};return '<article class="product"><div class="product-photo" style="background:linear-gradient(135deg,#10243b,#285b78);display:grid;place-items:center;color:white;font-size:40px;font-weight:800">'+ahEscape(x.file_format.toUpperCase())+'</div><div class="product-body"><span class="tag">Produk digital terverifikasi</span><h3>'+ahEscape(l.title||'Produk Digital')+'</h3><div class="meta">'+ahEscape([l.location_city,l.location_province].filter(Boolean).join(', ')||'Supplier AlatHub')+'</div><p>'+ahEscape(x.short_contents||l.description||'')+'</p><div class="price">'+ahEscape(ahMoney(l.price||0))+'</div><div class="product-foot"><span class="verified">✓ Lolos pemeriksaan</span><button class="btn btn-primary btn-sm" type="button" data-digital-buy="'+ahEscape(l.id)+'">Beli & Bayar</button></div></div></article>';}).join('');
+}
+async function createDigitalCheckout(listingId){
+  if(!alathubDb){alert('Layanan akun belum tersedia.');return;}
+  const {data:{user},error:authError}=await alathubDb.auth.getUser();
+  if(authError||!user){location.hash='login';return;}
+  const button=document.querySelector('[data-digital-buy="'+CSS.escape(listingId)+'"]');
+  if(button){button.disabled=true;button.textContent='Menyiapkan pembayaran…';}
+  try{
+    const {data,error}=await alathubDb.functions.invoke('digital-create-payment',{body:{listing_id:listingId}});
+    if(error)throw error;
+    if(!data?.success||!data.redirect_url)throw new Error(data?.error||'Halaman pembayaran belum tersedia.');
+    location.assign(data.redirect_url);
+  }catch(err){
+    alert('Pembayaran belum dapat dimulai: '+(err.message||err));
+    if(button){button.disabled=false;button.textContent='Beli & Bayar';}
+  }
+}
+async function downloadDigitalOrder(orderId){
+  try{
+    const {data,error}=await alathubDb.functions.invoke('digital-download',{body:{order_id:orderId}});
+    if(error)throw error;
+    if(!data?.download_url)throw new Error(data?.error||'Tautan unduhan tidak tersedia.');
+    window.open(data.download_url,'_blank','noopener');
+  }catch(err){alert('Unduhan belum dapat diberikan: '+(err.message||err));}
+}
+async function loadMyDigitalOrders(){
+  const target=document.getElementById('digitalMyOrders');if(!target)return;
+  if(!alathubDb){target.innerHTML='<p>Silakan login untuk melihat pesanan.</p>';return;}
+  const {data:{user},error:authError}=await alathubDb.auth.getUser();
+  if(authError||!user){target.innerHTML='<p><a href="#login">Masuk</a> untuk melihat riwayat pembelian dan unduhan Anda.</p>';return;}
+  const {data,error}=await alathubDb.from('digital_orders').select('id,provider_order_id,amount,payment_status,redirect_url,created_at,listings(title)').eq('buyer_user_id',user.id).order('created_at',{ascending:false}).limit(30);
+  if(error){target.innerHTML='<p class="notice">Riwayat pesanan belum dapat dimuat: '+ahEscape(error.message)+'</p>';return;}
+  const labels={pending:'Menunggu pembayaran',paid:'Lunas',failed:'Gagal',expired:'Kedaluwarsa',cancelled:'Dibatalkan',refunded:'Dikembalikan',review:'Perlu pemeriksaan'};
+  if(!data?.length){target.innerHTML='<p>Belum ada pembelian produk digital.</p>';return;}
+  target.innerHTML='<div style="overflow:auto"><table><thead><tr><th>Produk</th><th>Nomor pesanan</th><th>Total</th><th>Status</th><th>Aksi</th></tr></thead><tbody>'+data.map(o=>{
+    const action=o.payment_status==='paid'?'<button class="btn btn-primary btn-sm" data-digital-download="'+ahEscape(o.id)+'">Unduh file</button>':o.payment_status==='pending'&&o.redirect_url?'<a class="btn btn-outline btn-sm" href="'+ahEscape(o.redirect_url)+'" target="_blank" rel="noopener">Lanjutkan bayar</a>':'—';
+    return '<tr><td>'+ahEscape(o.listings?.title||'Produk Digital')+'</td><td>'+ahEscape(o.provider_order_id)+'</td><td>'+ahEscape(ahMoney(o.amount))+'</td><td>'+ahEscape(labels[o.payment_status]||o.payment_status)+'</td><td>'+action+'</td></tr>';
+  }).join('')+'</tbody></table></div><button class="btn btn-outline btn-sm" type="button" id="refreshDigitalOrders" style="margin-top:12px">Perbarui status pesanan</button>';
+  document.getElementById('refreshDigitalOrders')?.addEventListener('click',loadMyDigitalOrders);
 }
 function dashboard(){return '<section class="page-hero"><div class="container"><div class="eyebrow">AREA PENGGUNA</div><h1>Dashboard AlatHub</h1><p>Ringkasan aktivitas pengadaan, penawaran, dan transaksi bisnis Anda.</p></div></section><section class="section"><div class="container dashboard"><aside class="side-menu"><a class="active" href="#dashboard">Ringkasan</a><a href="#dashboard">RFQ Saya</a><a href="#dashboard">Penawaran</a><a href="#dashboard">Purchase Order</a><a href="#dashboard">Pembayaran</a><a href="#dashboard">Profil Perusahaan</a></aside><div><h2 style="font:800 22px Manrope;margin-top:0">Ringkasan aktivitas</h2><div class="notice">Dashboard ini merupakan preview UI. Data akun dan transaksi akan ditampilkan setelah API backend terhubung.</div><div class="stats"><div class="stat"><span>RFQ aktif</span><strong>0</strong></div><div class="stat"><span>Penawaran diterima</span><strong>0</strong></div><div class="stat"><span>Purchase Order</span><strong>0</strong></div></div><div class="activity"><table><thead><tr><th>Aktivitas</th><th>Status</th><th>Pembaruan</th></tr></thead><tbody><tr><td>Belum ada aktivitas</td><td>—</td><td>—</td></tr></tbody></table></div></div></div></section>'}
 function applyCatalogFilters(){const key=location.hash.slice(1),cat=catKey[key];let list=products.filter(p=>p.cat===cat);const q=(document.getElementById('qFilter')?.value||'').toLowerCase(),loc=(document.getElementById('locFilter')?.value||'').toLowerCase(),brand=document.getElementById('brandFilter')?.value||'',year=document.getElementById('yearFilter')?.value||'',type=document.getElementById('typeFilter')?.value||'';list=list.filter(p=>(p.title+' '+p.meta).toLowerCase().includes(q)&&(!loc||p.loc.toLowerCase().includes(loc))&&(!brand||p.brand===brand)&&(!year||String(p.year)===year)&&(!type||p.type===type));if(userPosition)list.sort((a,b)=>distanceKm(userPosition,a.coords)-distanceKm(userPosition,b.coords));document.getElementById('catalogGrid').innerHTML=list.map(p=>productCard(userPosition?{...p,meta:p.meta+' · '+Math.round(distanceKm(userPosition,p.coords))+' km dari Anda'}:p)).join('')||'<div class="empty">Tidak ada listing yang cocok. Ubah kata kunci atau filter pencarian.</div>';document.getElementById('count').textContent='Menampilkan '+list.length+' listing'+(userPosition?' · Diurutkan berdasarkan jarak terdekat':'')}
@@ -396,10 +435,14 @@ function render(){
   ['qFilter','locFilter','detailFilter','brandFilter','brandCustom','modelFilter','modelCustom','yearFilter','typeFilter','partNumberFilter','authenticityFilter','equivalentFilter'].forEach(id=>{const el=document.getElementById(id);el?.addEventListener(el.tagName==='SELECT'?'change':'input',applyCatalogFilters)});
   if(isListingDetail)setTimeout(()=>loadListingDetail(listingId),0);
   if(key==='dashboard')setTimeout(loadWorkspace,0);
-  if(key==='digital')setTimeout(loadDigitalMarketplace,0);
+  if(key==='digital')setTimeout(loadDigitalMarketplace,0);\n  if(key==='digital')setTimeout(loadMyDigitalOrders,0);
 }
 document.getElementById('menuToggle')?.addEventListener('click',()=>{const nav=document.getElementById('mainNav');if(!nav)return;const open=nav.classList.toggle('open');document.getElementById('menuToggle')?.setAttribute('aria-expanded',String(open))});
 document.addEventListener('submit',e=>{if(e.target?.id==='authForm'){e.preventDefault();handleAlatHubAuth(e.target)}});
+document.addEventListener('click',e=>{
+  const buy=e.target.closest('[data-digital-buy]');if(buy){e.preventDefault();createDigitalCheckout(buy.dataset.digitalBuy);return;}
+  const download=e.target.closest('[data-digital-download]');if(download){e.preventDefault();downloadDigitalOrder(download.dataset.digitalDownload);}
+});
 window.addEventListener('hashchange',()=>{render();refreshSessionUI();loadLiveListings();});
 if(alathubDb)alathubDb.auth.onAuthStateChange(()=>{refreshSessionUI();if(location.hash==='#dashboard')loadWorkspace()});
 render();
