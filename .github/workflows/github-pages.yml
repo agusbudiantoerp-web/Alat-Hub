@@ -30,6 +30,12 @@ jobs:
           test -s frontend/assets/app.js
           test -s frontend/assets/supabase-config.js
           node --check frontend/assets/app.js
+          test -s frontend/admin/index.html
+          test -s frontend/admin/admin.js
+          test -s frontend/admin/admin.css
+          node --check frontend/admin/admin.js
+          grep -q "admin_set_company_verification_status" frontend/admin/admin.js
+          grep -q "company-verification-documents" frontend/admin/admin.js
           grep -q "ALATHUB_SUPABASE_URL" frontend/assets/supabase-config.js
           grep -q "sb_publishable_" frontend/assets/supabase-config.js
           if grep -Eq "service_role|sb_secret_" frontend/assets/supabase-config.js; then
@@ -41,7 +47,7 @@ jobs:
           html = Path("frontend/index.html").read_text()
           js = Path("frontend/assets/app.js").read_text()
           css = Path("frontend/assets/styles.css").read_text()
-          required = ["AlatHub", "Marketplace", "authForm", "handleAlatHubAuth", "loadWorkspace", "createListing", "createRfq", "submitQuote", "acceptQuote"]
+          required = ["AlatHub", "Marketplace", "authForm", "handleAlatHubAuth", "loadWorkspace", "createListing", "createRfq", "submitQuote", "acceptQuote", "verificationDocumentForm", "uploadSupplierVerificationDocument"]
           missing = [item for item in required if item not in html + js + css]
           if missing:
               raise SystemExit(f"Missing required frontend content: {missing}")
