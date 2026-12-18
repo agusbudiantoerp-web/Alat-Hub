@@ -54,6 +54,10 @@ jobs:
           test -s supabase/migrations/20261218113000_restrict_buyer_quote_updates_to_status.sql
           grep -q "revoke update on table public.rfq_quotes from authenticated" supabase/migrations/20261218113000_restrict_buyer_quote_updates_to_status.sql
           grep -q "grant update (status) on table public.rfq_quotes to authenticated" supabase/migrations/20261218113000_restrict_buyer_quote_updates_to_status.sql
+          test -s supabase/migrations/20261218120000_atomic_rfq_quote_award.sql
+          grep -q "create or replace function public.accept_rfq_quote" supabase/migrations/20261218120000_atomic_rfq_quote_award.sql
+          grep -q "grant execute on function public.accept_rfq_quote(uuid) to authenticated" supabase/migrations/20261218120000_atomic_rfq_quote_award.sql
+          grep -q "rpc(\x27accept_rfq_quote\x27" frontend/assets/app.js
           grep -q "grant insert, update on table public.rfqs to authenticated" supabase/migrations/20261218090000_complete_buyer_supplier_table_privileges.sql
           grep -q "grant insert, update on table public.rfq_quotes to authenticated" supabase/migrations/20261218090000_complete_buyer_supplier_table_privileges.sql
           grep -q "grant select, insert, update on table public.companies to authenticated" supabase/migrations/20261218090000_complete_buyer_supplier_table_privileges.sql
