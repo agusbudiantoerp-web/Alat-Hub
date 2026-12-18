@@ -93,3 +93,4 @@ async function handleAlatHubAuth(form) {
 }
 
 document.addEventListener('submit',e=>{if(e.target && e.target.id==='authForm'){e.preventDefault();handleAlatHubAuth(e.target);}});
+window.addEventListener('hashchange',()=>setTimeout(()=>{refreshSessionUI();loadLiveListings();},0));
