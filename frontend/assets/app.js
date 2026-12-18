@@ -157,7 +157,8 @@ const ahMoney = value => value == null ? 'Minta penawaran' : new Intl.NumberForm
 function listingKey(p){return String(p.id||('demo-'+(p.title||'listing').toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')))}
 function productCard(p){
   let image='https://images.unsplash.com/photo-1504307651254-35680f356dfd?auto=format&fit=crop&w=900&q=85';
-  try{const u=new URL(p.img||image,location.href);if(u.protocol==='https:')image=u.href}catch(_){}
+  const candidate=(Array.isArray(p.images)&&p.images.length?p.images[0]:p.img)||image;
+  try{const u=new URL(candidate,location.href);if(u.protocol==='https:'&&/\\.(?:jpe?g|png|webp|gif|avif)(?:$|[?#])/i.test(u.pathname+u.search))image=u.href}catch(_){}
   const href='#listing/'+encodeURIComponent(listingKey(p));
   return '<article class="product"><a class="product-detail-image" href="'+href+'" aria-label="Lihat detail '+ahEscape(p.title)+'"><div class="product-photo"><img loading="lazy" src="'+ahEscape(image)+'" alt="'+ahEscape(p.title)+'"><span class="tag">'+ahEscape(p.tag||'Listing')+'</span></div></a><div class="product-body"><h3><a class="product-title-link" href="'+href+'">'+ahEscape(p.title)+'</a></h3><div class="meta"><span>⌖ '+ahEscape(p.loc||'Lokasi belum dicantumkan')+'</span><span>'+ahEscape(p.brand||'')+' · '+ahEscape(p.year||'')+' · '+ahEscape(p.meta||'')+'</span></div>'+(p.cat==='Spare Part'?(()=>{const m=sparePartMetadata(p.description);return '<div class="meta"><span>Part Number: '+ahEscape(m.partNumber||'—')+'</span><span>'+ahEscape(m.authenticity||'Jenis belum dicantumkan')+(m.equivalent?' · Persamaan: '+ahEscape(m.equivalent):'')+'</span></div>'})():'')+'<div class="price">'+ahEscape(p.price||'Minta penawaran')+' <small>'+(p.type==='Rental'?'/ hari':'')+'</small></div><div class="product-foot"><span class="verified">'+(p.id?'✓ Supplier terdaftar':'Contoh listing')+'</span><a class="quote-link" href="'+href+'">Lihat detail →</a></div></div></article>';
 }
@@ -176,10 +177,14 @@ async function loadListingDetail(id){
   if(location.hash!=='#listing/'+encodeURIComponent(id)||!root.isConnected)return;
   if(!p){root.innerHTML='<div class="empty">Iklan tidak ditemukan, sudah tidak dipublikasikan, atau tidak dapat diakses. <a href="#equipment">Kembali ke marketplace</a>.</div>';return}
   description=p.description||p.meta||'Supplier belum menambahkan deskripsi lebih lanjut.';
-  const image=p.img||'https://images.unsplash.com/photo-1504307651254-35680f356dfd?auto=format&fit=crop&w=1200&q=85';
+  const fallbackImage='https://images.unsplash.com/photo-1504307651254-35680f356dfd?auto=format&fit=crop&w=1200&q=85';
+  const imageCandidates=[...(Array.isArray(p.images)?p.images:[]),p.img].filter(Boolean);
+  const validImages=imageCandidates.filter(url=>{try{const u=new URL(url,location.href);return u.protocol==='https:'&&/\\.(?:jpe?g|png|webp|gif|avif)(?:$|[?#])/i.test(u.pathname+u.search)}catch(_){return false}});
+  const image=validImages[0]||fallbackImage;
   const partMeta=p.cat==='Spare Part'?sparePartMetadata(description):{};
   const fields=[['Kategori',p.cat],['Jenis transaksi',p.type],['Merek unit',p.brand],['Tahun unit',p.year],['Lokasi supplier',p.loc],['Model / spesifikasi',p.unit_type||p.meta],...(p.cat==='Spare Part'?[['Part Number',partMeta.partNumber],['Keaslian',partMeta.authenticity],['Persamaan / substitusi',partMeta.equivalent]]:[]),['Satuan harga',p.price_unit],['Supplier',supplier]];
-  root.innerHTML='<a class="back-market-link" href="#'+(Object.keys(catKey).find(k=>catKey[k]===p.cat)||'equipment')+'">← Kembali ke hasil marketplace</a><div class="listing-detail-layout"><div class="listing-detail-main"><div class="listing-detail-photo"><img src="'+ahEscape(image)+'" alt="'+ahEscape(p.title)+'"></div>'+(p.images?.length>1?'<div class="listing-photo-gallery">'+p.images.slice(1,8).map((url,i)=>'<img src="'+ahEscape(url)+'" alt="Foto '+(i+2)+' '+ahEscape(p.title)+'">').join('')+'</div>':'')+'<div class="listing-detail-content"><div class="section-kicker">INFORMASI IKLAN</div><h2>'+ahEscape(p.title)+'</h2><div class="listing-detail-description">'+ahEscape(description)+'</div><h3>Spesifikasi dan informasi</h3><div class="listing-spec-grid">'+fields.filter(x=>x[1]!==undefined&&x[1]!==null&&String(x[1]).trim()!=='').map(x=>'<div class="listing-spec"><span>'+ahEscape(x[0])+'</span><b>'+ahEscape(x[1])+'</b></div>').join('')+'</div></div></div><aside class="listing-detail-aside"><span class="tag-static">'+ahEscape(p.tag||'Listing AlatHub')+'</span><div class="listing-detail-price">'+ahEscape(p.price||'Minta penawaran')+'</div><p class="listing-detail-location">⌖ '+ahEscape(p.loc||'Lokasi belum dicantumkan')+'</p><div class="notice">Hubungi supplier melalui proses permintaan penawaran AlatHub agar kebutuhan dan komunikasi tercatat.</div><a class="btn btn-primary detail-quote-button" href="#login">Masuk untuk meminta penawaran</a><a class="btn btn-outline detail-quote-button" href="#register">Daftar sebagai buyer</a></aside></div>';
+  const gallery=validImages.length>1?'<div class="listing-photo-gallery">'+validImages.slice(1,8).map((url,i)=>'<img loading="lazy" src="'+ahEscape(url)+'" alt="Foto '+(i+2)+' '+ahEscape(p.title)+'">').join('')+'</div>':'';
+  root.innerHTML='<a class="back-market-link" href="#'+(Object.keys(catKey).find(k=>catKey[k]===p.cat)||'equipment')+'">← Kembali ke hasil marketplace</a><div class="listing-detail-layout"><div class="listing-detail-main"><div class="listing-detail-photo"><img src="'+ahEscape(image)+'" alt="'+ahEscape(p.title)+'" onerror="this.src=\''+fallbackImage+'\'"></div>'+gallery+'<div class="listing-detail-content"><div class="section-kicker">INFORMASI IKLAN</div><h2>'+ahEscape(p.title)+'</h2><div class="listing-detail-description">'+ahEscape(description)+'</div><h3>Spesifikasi dan informasi</h3><div class="listing-spec-grid">'+fields.filter(x=>x[1]!==undefined&&x[1]!==null&&String(x[1]).trim()!=='').map(x=>'<div class="listing-spec"><span>'+ahEscape(x[0])+'</span><b>'+ahEscape(x[1])+'</b></div>').join('')+'</div></div></div><aside class="listing-detail-aside"><span class="tag-static">'+ahEscape(p.tag||'Listing AlatHub')+'</span><div class="listing-detail-price">'+ahEscape(p.price||'Minta penawaran')+'</div><p class="listing-detail-location">⌖ '+ahEscape(p.loc||'Lokasi belum dicantumkan')+'</p><div class="notice">Hubungi supplier melalui proses permintaan penawaran AlatHub agar kebutuhan dan komunikasi tercatat.</div><a class="btn btn-primary detail-quote-button" href="#login">Masuk untuk meminta penawaran</a><a class="btn btn-outline detail-quote-button" href="#register">Daftar sebagai buyer</a></aside></div>';
 }
 function auth(register){
   return '<section class="auth-wrap"><aside class="auth-aside"><div class="eyebrow">ALATHUB BUSINESS NETWORK</div><h2>'+(register?'Bangun peluang bisnis Anda bersama AlatHub.':'Selamat datang kembali di AlatHub.')+'</h2><p>'+(register?'Buat akun buyer atau supplier untuk mulai menggunakan jaringan pengadaan AlatHub.':'Masuk untuk mengelola perusahaan, listing, RFQ, dan penawaran.')+'</p><div class="notice">Akun baru mungkin perlu verifikasi email sebelum dapat masuk. Profil perusahaan supplier akan berstatus menunggu verifikasi admin.</div></aside><form class="auth-form" id="authForm"><h2>'+(register?'Daftar akun bisnis':'Masuk ke akun')+'</h2><p>'+(register?'Gunakan email aktif perusahaan Anda.':'Masukkan email dan password akun AlatHub.')+'</p>'+(register?'<div class="form-row"><label>Nama lengkap</label><input name="full_name" autocomplete="name" required placeholder="Nama Anda"></div><div class="form-row"><label>Nama perusahaan</label><input name="company_name" required placeholder="PT Nama Perusahaan"></div><div class="form-row"><label>Nomor telepon</label><input name="phone" autocomplete="tel" required placeholder="+62"></div><div class="form-row"><label>Jenis akun</label><select name="role"><option value="buyer">Buyer / Pembeli</option><option value="supplier">Supplier / Penjual</option></select></div>':'')+'<div class="form-row"><label>Email perusahaan</label><input name="email" type="email" autocomplete="email" required placeholder="nama@perusahaan.com"></div><div class="form-row"><label>Password</label><input name="password" type="password" autocomplete="'+(register?'new-password':'current-password')+'" minlength="8" required placeholder="Minimal 8 karakter"></div><button class="btn btn-primary" type="submit" style="width:100%">'+(register?'Buat Akun':'Masuk')+'</button><p style="margin-top:18px">'+(register?'Sudah punya akun? <a href="#login">Masuk</a>':'Belum punya akun? <a href="#register">Daftar gratis</a>')+'</p></form></section>';
@@ -199,7 +204,7 @@ async function loadLiveListings(){
     id:x.id,title:x.title,cat:x.category,type:x.listing_type==='rental'?'Rental':x.listing_type==='service'?'Jasa':'Jual',
     brand:x.brand||'',year:x.unit_year||'—',loc:[x.location_city,x.location_province].filter(Boolean).join(', '),
     coords:null,price:ahMoney(x.price),meta:[x.unit_type,x.price_unit,x.companies?.name||'Supplier AlatHub'].filter(Boolean).join(' · '),unit_type:x.unit_type||'',price_unit:x.price_unit||'',description:x.description||'',
-    img:x.image_url||'https://images.unsplash.com/photo-1504307651254-35680f356dfd?auto=format&fit=crop&w=900&q=85',images:x.image_urls||[],
+    img:x.image_url||'',images:Array.isArray(x.image_urls)?x.image_urls:[],
     tag:x.listing_type==='rental'?'Rental':x.listing_type==='service'?'Jasa':'Listing'
   }));
   // Keep clearly identified sample listings visible until suppliers publish real listings.
@@ -379,6 +384,7 @@ async function saveCompanyProfile(e){e.preventDefault();const f=e.currentTarget;
 async function createListing(e){
   e.preventDefault();
   const f=e.currentTarget, files=Array.from(f.querySelector('[name="listing_photos"]')?.files||[]);
+  if(files.length===0){alert('Pilih minimal satu foto JPG, PNG, atau WEBP sebelum menerbitkan listing.');return;}
   if(files.length>8){alert('Maksimal 8 foto untuk setiap listing.');return;}
   if(files.some(file=>!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>8*1024*1024)){alert('Setiap foto harus JPG, PNG, atau WEBP dan maksimal 8 MB.');return;}
   const v=Object.fromEntries(new FormData(f).entries());
@@ -386,7 +392,10 @@ async function createListing(e){
   let uploaded=[];
   try{
     const {data:{user},error:userError}=await alathubDb.auth.getUser();if(userError||!user)throw new Error('Sesi login berakhir. Silakan login kembali.');
-    const isVerified=alathubCompany?.verification_status==='verified';const listingStatus=isVerified?'published':'draft';const payload={title:String(v.title||'').trim(),category:v.category,listing_type:v.listing_type,brand:v.brand,unit_type:v.unit_type,unit_year:v.unit_year?Number(v.unit_year):null,price:v.price?Number(v.price):null,price_unit:'IDR',location_city:v.location_city,location_province:v.location_province,description:v.description,image_url:v.image_url||'',image_urls:[],company_id:alathubCompany.id,status:listingStatus};
+    const isVerified=alathubCompany?.verification_status==='verified';const listingStatus=isVerified?'published':'draft';
+    const externalImage=String(v.image_url||'').trim();
+    if(externalImage){const u=new URL(externalImage);if(u.protocol!=='https:'||!\\.(?:jpe?g|png|webp|gif|avif)(?:$|[?#])/i.test(u.pathname+u.search))throw new Error('URL foto eksternal harus berupa tautan langsung ke file gambar JPG, PNG, WEBP, GIF, atau AVIF; gunakan pilihan unggah foto jika tautannya berupa halaman website.');}
+    const payload={title:String(v.title||'').trim(),category:v.category,listing_type:v.listing_type,brand:v.brand,unit_type:v.unit_type,unit_year:v.unit_year?Number(v.unit_year):null,price:v.price?Number(v.price):null,price_unit:'IDR',location_city:v.location_city,location_province:v.location_province,description:v.description,image_url:'',image_urls:[],company_id:alathubCompany.id,status:listingStatus};
     const {data:created,error:createError}=await alathubDb.from('listings').insert(payload).select('id').single();if(createError)throw createError;
     const listingId=created.id;
     for(let i=0;i<files.length;i++){
@@ -396,7 +405,7 @@ async function createListing(e){
       uploaded.push(path);
     }
     const urls=uploaded.map(path=>alathubDb.storage.from('listing-images').getPublicUrl(path).data.publicUrl);
-    const imageUrl=urls[0]||payload.image_url;
+    const imageUrl=urls[0]||externalImage;
     const {error:updateError}=await alathubDb.from('listings').update({image_url:imageUrl,image_urls:urls}).eq('id',listingId);if(updateError)throw updateError;
     alert(isVerified?'Listing berhasil diterbitkan'+(urls.length?' dengan '+urls.length+' foto.':'.'):'Listing dan foto berhasil disimpan sebagai DRAFT. Listing akan dapat ditampilkan ke publik setelah perusahaan diverifikasi.');f.reset();loadWorkspace();
   }catch(err){
