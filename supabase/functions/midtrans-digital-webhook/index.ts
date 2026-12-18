@@ -8,7 +8,7 @@ function secretKey(): string {
   catch { /* use legacy key below */ }
   return env("SUPABASE_SERVICE_ROLE_KEY");
 }
-function serviceHeaders() {
+function serviceHeaders(): Record<string, string> {
   const modernSecret = (() => { try { const p = JSON.parse(env("SUPABASE_SECRET_KEYS") || "{}"); return typeof p.default === "string" ? p.default : ""; } catch { return ""; } })();
   const key = modernSecret || env("SUPABASE_SERVICE_ROLE_KEY");
   return modernSecret ? { apikey: key, "Content-Type": "application/json" } : { apikey: key, Authorization: "Bearer " + key, "Content-Type": "application/json" };
