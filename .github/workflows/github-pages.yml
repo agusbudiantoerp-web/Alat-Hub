@@ -35,6 +35,12 @@ jobs:
           test -s frontend/admin/admin.js
           test -s frontend/admin/admin.css
           node --check frontend/admin/admin.js
+          grep -q "digitalUploadPanel" frontend/assets/app.js
+          grep -q "createDigitalProduct" frontend/assets/app.js
+          grep -q "admin_review_digital_product" frontend/admin/admin.js
+          test -s supabase/migrations/20261218050000_create_private_digital_products_foundation.sql
+          test -s supabase/migrations/20261218050100_add_admin_digital_product_review_rpc.sql
+          grep -q "digital-products-private" supabase/migrations/20261218050000_create_private_digital_products_foundation.sql
           echo "Admin Control Center syntax checks completed"
           test -s supabase/migrations/20261218044234_correct_verification_storage_company_path_reference.sql
           grep -q "storage.objects.name" supabase/migrations/20261218044234_correct_verification_storage_company_path_reference.sql
