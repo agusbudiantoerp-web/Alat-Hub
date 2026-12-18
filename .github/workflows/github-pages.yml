@@ -43,6 +43,10 @@ jobs:
           deno check --no-lock supabase/functions/digital-create-payment/index.ts
           deno check --no-lock supabase/functions/midtrans-digital-webhook/index.ts
           deno check --no-lock supabase/functions/digital-download/index.ts
+          grep -q "SUPABASE_PUBLISHABLE_KEYS" supabase/functions/digital-create-payment/index.ts
+          grep -q "SUPABASE_SECRET_KEYS" supabase/functions/digital-create-payment/index.ts
+          grep -q "SUPABASE_SECRET_KEYS" supabase/functions/digital-download/index.ts
+          grep -q "SUPABASE_SECRET_KEYS" supabase/functions/midtrans-digital-webhook/index.ts
           test -s supabase/migrations/20261218090000_complete_buyer_supplier_table_privileges.sql
           test -s supabase/migrations/20261218100000_audit_rfq_and_supplier_quote_activity.sql
           grep -q "rfq_quote_submitted" supabase/migrations/20261218100000_audit_rfq_and_supplier_quote_activity.sql
