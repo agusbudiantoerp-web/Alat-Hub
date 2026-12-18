@@ -223,7 +223,7 @@ async function loadWorkspace(){
         const model=modelCustom.value.trim()||(modelSelect.value==='__custom__'?'':modelSelect.value);
         const description=rfqForm.querySelector('[name="description"]');
         const details=[brand?'Merek / jenis: '+brand:'',model?'Model / spesifikasi: '+model:''].filter(Boolean).join(' | ');
-        if(details)description.value=description.value+'\\n\\n'+details;
+        if(details)description.value=description.value+'\n\n'+details;
       });
     }
     rfqForm?.addEventListener('submit',createRfq);
