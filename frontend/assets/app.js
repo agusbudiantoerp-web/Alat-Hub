@@ -279,7 +279,7 @@ function render(){
     form.addEventListener('submit',e=>{
       e.preventDefault();const nearby=form.loc.value==='Lokasi terdekat';
       const go=()=>{
-        location.hash=form.cat.value?Object.keys(catKey).find(k=>catKey[k]===form.cat.value)||'equipment':'equipment';
+        const selectedBrand=form.brandCustom.value.trim()||form.brand.value,selectedModel=form.modelCustom.value.trim()||form.model.value;const inferredCategory=Object.keys(catalogConfig).find(k=>catalogConfig[k].brandOptions.includes(selectedBrand)||catalogConfig[k].modelOptions.includes(selectedModel));const targetCategory=form.cat.value||catKey[inferredCategory]||'Alat Berat';location.hash=Object.keys(catKey).find(k=>catKey[k]===targetCategory)||'equipment';
         setTimeout(()=>{
           const q=document.getElementById('qFilter'),l=document.getElementById('locFilter'),b=document.getElementById('brandFilter'),bc=document.getElementById('brandCustom'),m=document.getElementById('modelFilter'),mc=document.getElementById('modelCustom'),y=document.getElementById('yearFilter'),t=document.getElementById('typeFilter');
           if(q)q.value=form.q.value;if(l)l.value=nearby?'':form.loc.value;
