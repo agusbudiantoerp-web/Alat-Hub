@@ -33,8 +33,18 @@ Deno.serve(async (req: Request) => {
   const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
   if (!token) return json({ error: "Login diperlukan" }, 401);
   const supabaseUrl = base(), anonKey = env("SUPABASE_ANON_KEY"), serverKey = env("MIDTRANS_SERVER_KEY");
-  if (!supabaseUrl || !anonKey || !env("SUPABASE_SERVICE_ROLE_KEY") || !serverKey) {
-    return json({ error: "Payment service belum dikonfigurasi. Hubungi Admin." }, 503);
+  const missingConfig = [
+    !supabaseUrl ? "SUPABASE_URL" : "",
+    !anonKey ? "SUPABASE_ANON_KEY" : "",
+    !env("SUPABASE_SERVICE_ROLE_KEY") ? "SUPABASE_SERVICE_ROLE_KEY" : "",
+    !serverKey ? "MIDTRANS_SERVER_KEY" : "",
+  ].filter(Boolean);
+  if (missingConfig.length) {
+    return json({
+      error: "Konfigurasi pembayaran belum lengkap.",
+      detail: "Secret yang belum tersedia: " + missingConfig.join(", "),
+      missing_config: missingConfig,
+    }, 503);
   }
   try {
     const authRes = await fetch(supabaseUrl + "/auth/v1/user", { headers: { apikey: anonKey, Authorization: "Bearer " + token } });
