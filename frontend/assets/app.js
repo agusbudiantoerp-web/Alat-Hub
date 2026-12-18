@@ -92,8 +92,7 @@ async function handleAlatHubAuth(form) {
   finally { if(submit){submit.disabled=false;submit.textContent=register?'Buat Akun':'Masuk';} }
 }
 
-document.addEventListener('submit',e=>{if(e.target && e.target.id==='authForm'){e.preventDefault();handleAlatHubAuth(e.target);}});
-window.addEventListener('hashchange',()=>setTimeout(()=>{refreshSessionUI();loadLiveListings();},0));
+
 
 
 // --- AlatHub authenticated MVP workspace ---
@@ -222,3 +221,19 @@ window.addEventListener('hashchange',()=>setTimeout(()=>{refreshSessionUI();load
 if(alathubDb)alathubDb.auth.onAuthStateChange(()=>{refreshSessionUI();if(location.hash==='#dashboard')loadWorkspace()});
 render();
 setTimeout(()=>{refreshSessionUI();loadLiveListings();},0);
+
+async function refreshSessionUI(){
+  if(!alathubDb)return;
+  const {data:{user},error}=await alathubDb.auth.getUser();
+  const actions=document.querySelector('.header-actions');if(!actions)return;
+  if(error||!user){
+    actions.innerHTML='<a class="signin" href="#login">Masuk</a><a class="btn btn-primary btn-sm" href="#register">Daftar Gratis</a>';
+    return;
+  }
+  actions.innerHTML='<a class="signin" href="#dashboard">Akun Saya</a><button class="btn btn-outline btn-sm" id="logoutButton" type="button">Keluar</button>';
+  document.getElementById('logoutButton')?.addEventListener('click',async()=>{
+    const {error:signOutError}=await alathubDb.auth.signOut();
+    if(signOutError){alert('Gagal keluar: '+signOutError.message);return}
+    location.hash='#home';render();refreshSessionUI();
+  });
+}
