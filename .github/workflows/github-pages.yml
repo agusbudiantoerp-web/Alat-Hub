@@ -86,6 +86,9 @@ jobs:
           grep -q "revoke all privileges on table public.midtrans_notification_events from anon, authenticated" supabase/migrations/20261218140000_lock_down_midtrans_notification_events.sql
           grep -q "digital-create-payment" frontend/assets/app.js
           grep -q "digital-download" frontend/assets/app.js
+          grep -q "const accessNote=user&&!canBuy" frontend/assets/app.js
+          grep -q "Khusus Buyer/Supplier" frontend/assets/app.js
+          grep -q "accountRole=profile?.role" frontend/assets/app.js
           grep -q "digitalUploadPanel" frontend/assets/app.js
           grep -q "createDigitalProduct" frontend/assets/app.js
           grep -q "admin_review_digital_product" frontend/admin/admin.js
