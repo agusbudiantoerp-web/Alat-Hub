@@ -102,10 +102,19 @@ function digitalMarketplacePage(){
 }
 async function loadDigitalMarketplace(){
   const grid=document.getElementById('digitalMarketplaceGrid');if(!grid||!alathubDb)return;
+  const {data:{user}}=await alathubDb.auth.getUser();
+  let canBuy=!user;
+  let accountRole='';
+  if(user){
+    const {data:profile}=await alathubDb.from('profiles').select('role').eq('id',user.id).maybeSingle();
+    accountRole=profile?.role||'';
+    canBuy=['buyer','supplier'].includes(accountRole);
+  }
   const {data,error}=await alathubDb.from('digital_product_assets').select('id,file_format,short_contents,created_at,listings!inner(id,title,price,location_city,location_province,description,status)').eq('review_status','approved').eq('listings.status','published').order('created_at',{ascending:false});
   if(error){grid.innerHTML='<div class="notice">Produk digital belum dapat dimuat. '+ahEscape(error.message)+'</div>';return;}
   if(!data?.length){grid.innerHTML='<div class="empty" style="grid-column:1/-1">Belum ada produk digital yang disetujui. Supplier terverifikasi dapat mengirim template melalui Dashboard.</div>';return;}
-  grid.innerHTML=data.map(x=>{const l=x.listings||{};return '<article class="product"><div class="product-photo" style="background:linear-gradient(135deg,#10243b,#285b78);display:grid;place-items:center;color:white;font-size:40px;font-weight:800">'+ahEscape(x.file_format.toUpperCase())+'</div><div class="product-body"><span class="tag">Produk digital terverifikasi</span><h3>'+ahEscape(l.title||'Produk Digital')+'</h3><div class="meta">'+ahEscape([l.location_city,l.location_province].filter(Boolean).join(', ')||'Supplier AlatHub')+'</div><p>'+ahEscape(x.short_contents||l.description||'')+'</p><div class="price">'+ahEscape(ahMoney(l.price||0))+'</div><div class="product-foot"><span class="verified">✓ Lolos pemeriksaan</span><button class="btn btn-primary btn-sm" type="button" data-digital-buy="'+ahEscape(l.id)+'">Beli & Bayar</button></div></div></article>';}).join('');
+  const accessNote=user&&!canBuy?'<div class="notice" style="grid-column:1/-1">Akun '+ahEscape(accountRole||'ini')+' tidak memiliki akses pembelian. Silakan gunakan akun Buyer atau Supplier.</div>':'';
+  grid.innerHTML=accessNote+data.map(x=>{const l=x.listings||{};const action=canBuy?'<button class="btn btn-primary btn-sm" type="button" data-digital-buy="'+ahEscape(l.id)+'">Beli & Bayar</button>':user?'<button class="btn btn-outline btn-sm" type="button" disabled title="Akun tidak memiliki akses pembelian">Khusus Buyer/Supplier</button>':'<button class="btn btn-primary btn-sm" type="button" data-digital-buy="'+ahEscape(l.id)+'">Login untuk membeli</button>';return '<article class="product"><div class="product-photo" style="background:linear-gradient(135deg,#10243b,#285b78);display:grid;place-items:center;color:white;font-size:40px;font-weight:800">'+ahEscape(x.file_format.toUpperCase())+'</div><div class="product-body"><span class="tag">Produk digital terverifikasi</span><h3>'+ahEscape(l.title||'Produk Digital')+'</h3><div class="meta">'+ahEscape([l.location_city,l.location_province].filter(Boolean).join(', ')||'Supplier AlatHub')+'</div><p>'+ahEscape(x.short_contents||l.description||'')+'</p><div class="price">'+ahEscape(ahMoney(l.price||0))+'</div><div class="product-foot"><span class="verified">✓ Lolos pemeriksaan</span>'+action+'</div></div></article>';}).join('');
 }
 async function createDigitalCheckout(listingId){
   if(!alathubDb){alert('Layanan akun belum tersedia.');return;}
