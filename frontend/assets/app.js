@@ -65,7 +65,7 @@ function productCard(p){
 function listingDetailPage(){
   return '<section class="page-hero"><div class="container"><div class="eyebrow">ALATHUB · DETAIL LISTING</div><h1>Detail iklan</h1><p>Informasi lengkap produk, unit, komoditas, rental, atau jasa dari supplier.</p></div></section><section class="section"><div class="container" id="listingDetailRoot"><div class="notice">Memuat detail iklan...</div></div></section>';
 }
-async function loadListingDetail(id){
+async async function loadListingDetail(id){
   const root=document.getElementById('listingDetailRoot');if(!root)return;
   let p=products.find(x=>listingKey(x)===id);
   let supplier='Contoh data AlatHub — bukan penawaran supplier aktif',description='';
