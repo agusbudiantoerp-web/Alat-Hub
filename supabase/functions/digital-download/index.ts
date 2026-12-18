@@ -10,7 +10,7 @@ function keyFromMap(name: string): string {
 }
 const publishableKey = () => keyFromMap("SUPABASE_PUBLISHABLE_KEYS") || env("SUPABASE_ANON_KEY");
 const secretKey = () => keyFromMap("SUPABASE_SECRET_KEYS") || env("SUPABASE_SERVICE_ROLE_KEY");
-function headers() {
+function headers(): Record<string, string> {
   const modernSecret = keyFromMap("SUPABASE_SECRET_KEYS");
   const key = modernSecret || env("SUPABASE_SERVICE_ROLE_KEY");
   return modernSecret ? { apikey: key, "Content-Type": "application/json" } : { apikey: key, Authorization: "Bearer " + key, "Content-Type": "application/json" };
