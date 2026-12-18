@@ -192,12 +192,12 @@ function render(){
   const form=document.getElementById('heroSearch');
   if(form)form.addEventListener('submit',e=>{e.preventDefault();const nearby=form.loc.value==='Lokasi terdekat';const go=()=>{location.hash=form.cat.value?Object.keys(catKey).find(k=>catKey[k]===form.cat.value)||'equipment':'equipment';setTimeout(()=>{const q=document.getElementById('qFilter'),l=document.getElementById('locFilter'),b=document.getElementById('brandFilter'),y=document.getElementById('yearFilter'),t=document.getElementById('typeFilter');if(q)q.value=form.q.value;if(l)l.value=nearby?'':form.loc.value;if(b)b.value=form.brand.value;if(y)y.value=form.year.value;if(t)t.value=form.type.value;applyCatalogFilters();if(nearby&&userPosition)document.getElementById('count').textContent+=' · jarak lokasi contoh';},0)};if(nearby)locateUser(go);else go()});
   document.getElementById('nearbySearch')?.addEventListener('click',()=>locateUser(()=>{document.getElementById('locFilter').value='';applyCatalogFilters();if(liveCatalogItems)document.getElementById('count').textContent+=' · lokasi supplier belum memiliki koordinat'}));
-  ['qFilter','locFilter','brandFilter','yearFilter','typeFilter'].forEach(id=>document.getElementById(id)?.addEventListener('input',applyCatalogFilters));
+  ['qFilter','locFilter','detailFilter','brandFilter','yearFilter','typeFilter'].forEach(id=>document.getElementById(id)?.addEventListener('input',applyCatalogFilters));
   if(key==='dashboard')setTimeout(loadWorkspace,0);
 }
 document.getElementById('menuToggle')?.addEventListener('click',()=>{const nav=document.getElementById('mainNav');if(!nav)return;const open=nav.classList.toggle('open');document.getElementById('menuToggle')?.setAttribute('aria-expanded',String(open))});
 document.addEventListener('submit',e=>{if(e.target?.id==='authForm'){e.preventDefault();handleAlatHubAuth(e.target)}});
-window.addEventListener('hashchange',()=>setTimeout(()=>{refreshSessionUI();loadLiveListings();},0));
+window.addEventListener('hashchange',()=>{render();refreshSessionUI();loadLiveListings();});
 if(alathubDb)alathubDb.auth.onAuthStateChange(()=>{refreshSessionUI();if(location.hash==='#dashboard')loadWorkspace()});
 render();
 setTimeout(()=>{refreshSessionUI();loadLiveListings();},0);
