@@ -40,7 +40,8 @@
     $("countRejected").textContent=state.companies.filter(x=>x.verification_status==="rejected").length;
     $("countSuspended").textContent=state.companies.filter(x=>x.verification_status==="suspended").length;
     renderCompanies(); if(state.selectedCompany) await inspectCompany(state.selectedCompany,true);
-    if(state.view==="audit") await loadAudit();\n    if(state.view==="digital") await loadDigitalProducts();
+    if(state.view==="audit") await loadAudit();
+    if(state.view==="digital") await loadDigitalProducts();
   }
   function companyRows(items){
     if(!items.length)return '<div class="admin-empty">Belum ada data perusahaan untuk status ini.</div>';
@@ -124,7 +125,8 @@
     state.view=view;
     document.querySelectorAll(".admin-tab").forEach(b=>b.classList.toggle("active",b.dataset.view===view));
     ["queue","companies","audit","digital"].forEach(v=>$("view"+v[0].toUpperCase()+v.slice(1)).hidden=v!==view);
-    if(view==="audit")loadAudit();\n    if(view==="digital")loadDigitalProducts();
+    if(view==="audit")loadAudit();
+    if(view==="digital")loadDigitalProducts();
   }
   $("adminLoginForm").addEventListener("submit",async e=>{
     e.preventDefault();const form=e.currentTarget;const btn=form.querySelector("button[type=submit]");btn.disabled=true;btn.textContent="Memeriksa akses…";
@@ -146,7 +148,8 @@
     }finally{button.disabled=false;button.textContent="Aktifkan Admin Utama";}
   });
   $("adminSignOut").addEventListener("click",async()=>{await db.auth.signOut();state.user=null;state.companies=[];showLogin("Anda telah keluar dari Admin Control Center.");});
-  $("refreshAdmin").addEventListener("click",loadAll);\n  $("refreshDigital")?.addEventListener("click",loadDigitalProducts);
+  $("refreshAdmin").addEventListener("click",loadAll);
+  $("refreshDigital")?.addEventListener("click",loadDigitalProducts);
   $("queueFilter").addEventListener("change",renderCompanies);
   document.querySelectorAll(".admin-tab").forEach(b=>b.addEventListener("click",()=>setView(b.dataset.view)));
   document.addEventListener("click",e=>{
