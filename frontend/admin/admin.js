@@ -110,7 +110,8 @@
   document.querySelectorAll(".admin-tab").forEach(b=>b.addEventListener("click",()=>setView(b.dataset.view)));
   document.addEventListener("click",e=>{
     const inspect=e.target.closest("[data-inspect]");if(inspect)inspectCompany(inspect.dataset.inspect);
-    const decision=e.target.closest("[data-decision]");if(decision)decide(decision.dataset.company,decision.dataset.decision);\n    const docReview=e.target.closest("[data-doc-review]");if(docReview)reviewDocument(docReview.dataset.document,docReview.dataset.company,docReview.dataset.docReview);
+    const decision=e.target.closest("[data-decision]");if(decision)decide(decision.dataset.company,decision.dataset.decision);
+    const docReview=e.target.closest("[data-doc-review]");if(docReview)reviewDocument(docReview.dataset.document,docReview.dataset.company,docReview.dataset.docReview);
   });
   if(db) db.auth.onAuthStateChange((event)=>{if(event==="SIGNED_OUT"){state.user=null;showLogin();}});
   requireAdmin();
