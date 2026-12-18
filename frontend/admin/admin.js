@@ -114,12 +114,30 @@
     await loadDigitalProducts();if(state.view==="audit")await loadAudit();
   }
   async function loadAudit(){
-    const target=$("auditTrail");target.innerHTML='<div class="admin-loading">Memuat audit log…</div>';
-    const {data,error}=await db.from("admin_audit_logs").select("id,actor_id,company_id,action,previous_status,new_status,reason,created_at,metadata").order("created_at",{ascending:false}).limit(100);
-    if(error){target.innerHTML='<div class="admin-empty">Gagal memuat audit log: '+esc(error.message)+'</div>';return;}
-    if(!data?.length){target.innerHTML='<div class="admin-empty">Belum ada keputusan Admin yang tercatat.</div>';return;}
+    const target=$("auditTrail");target.innerHTML='<div class="admin-loading">Memuat aktivitas AlatHub…</div>';
+    const {data,error}=await db.from("admin_audit_logs").select("id,actor_id,company_id,action,previous_status,new_status,reason,created_at,metadata").order("created_at",{ascending:false}).limit(150);
+    if(error){target.innerHTML='<div class="admin-empty">Gagal memuat aktivitas: '+esc(error.message)+'</div>';return;}
+    if(!data?.length){target.innerHTML='<div class="admin-empty">Belum ada aktivitas yang tercatat.</div>';return;}
     const names=new Map(state.companies.map(c=>[c.id,c.name]));
-    target.innerHTML='<table class="admin-table"><thead><tr><th>Waktu</th><th>Perusahaan</th><th>Perubahan</th><th>Alasan</th><th>Admin ID</th></tr></thead><tbody>'+data.map(x=>'<tr><td>'+date(x.created_at)+'</td><td>'+esc(names.get(x.company_id)||x.metadata?.company_name||"Perusahaan")+'</td><td>'+status(x.previous_status)+' → '+status(x.new_status)+'</td><td><div class="admin-audit-reason">'+esc(x.reason||"—")+'</div></td><td>'+esc(x.actor_id)+'</td></tr>').join("")+'</tbody></table>';
+    const labels={
+      primary_admin_activated:"Aktivasi Admin utama",
+      supplier_verification_status_changed:"Perubahan verifikasi supplier",
+      company_document_reviewed:"Pemeriksaan dokumen perusahaan",
+      digital_product_approved:"Persetujuan produk digital",
+      digital_product_rejected:"Penolakan produk digital",
+      rfq_created:"Buyer membuat RFQ",
+      rfq_status_changed:"Perubahan status RFQ",
+      rfq_quote_submitted:"Supplier mengirim penawaran",
+      rfq_quote_accepted:"Buyer menerima penawaran",
+      rfq_quote_status_changed:"Perubahan status penawaran"
+    };
+    target.innerHTML='<table class="admin-table"><thead><tr><th>Waktu</th><th>Perusahaan</th><th>Aktivitas</th><th>Detail</th><th>Alasan</th><th>Aktor ID</th></tr></thead><tbody>'+data.map(x=>{
+      const detail=x.metadata?.title||x.metadata?.rfq_title||x.metadata?.company_name||x.metadata?.document_type||"—";
+      const transition=x.previous_status||x.new_status?status(x.previous_status)+" → "+status(x.new_status):"";
+      const price=x.metadata?.price!=null?" · Rp "+Number(x.metadata.price).toLocaleString("id-ID"):"";
+      const category=x.metadata?.category?" · "+x.metadata.category:"";
+      return '<tr><td>'+date(x.created_at)+'</td><td>'+esc(names.get(x.company_id)||x.metadata?.company_name||"Perusahaan")+'</td><td><b>'+esc(labels[x.action]||x.action||"Aktivitas")+'</b><div class="admin-subline">'+esc(transition)+'</div></td><td>'+esc(detail+category+price)+'</td><td><div class="admin-audit-reason">'+esc(x.reason||"—")+'</div></td><td>'+esc(x.actor_id)+'</td></tr>';
+    }).join("")+'</tbody></table>';
   }
   function setView(view){
     state.view=view;
