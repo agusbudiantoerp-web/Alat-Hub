@@ -40,7 +40,7 @@
     $("countRejected").textContent=state.companies.filter(x=>x.verification_status==="rejected").length;
     $("countSuspended").textContent=state.companies.filter(x=>x.verification_status==="suspended").length;
     renderCompanies(); if(state.selectedCompany) await inspectCompany(state.selectedCompany,true);
-    if(state.view==="audit") await loadAudit();
+    if(state.view==="audit") await loadAudit();\n    if(state.view==="digital") await loadDigitalProducts();
   }
   function companyRows(items){
     if(!items.length)return '<div class="admin-empty">Belum ada data perusahaan untuk status ini.</div>';
@@ -89,6 +89,29 @@
     alertBox("Status dokumen berhasil diperbarui dan dicatat dalam audit log.");
     await inspectCompany(companyId,true); if(state.view==="audit")await loadAudit();
   }
+  async function loadDigitalProducts(){
+    const target=$("digitalQueue");if(!target)return;
+    target.innerHTML='<div class="admin-loading">Memuat antrean produk digital…</div>';
+    const {data,error}=await db.from("digital_product_assets").select("id,company_id,storage_path,original_filename,mime_type,file_format,file_size_bytes,short_contents,review_status,review_note,created_at,listings(title,price,description),companies(name,city,province)").eq("review_status","pending").order("created_at",{ascending:true});
+    if(error){target.innerHTML='<div class="admin-empty">Gagal memuat antrean: '+esc(error.message)+'</div>';return;}
+    if(!data?.length){target.innerHTML='<div class="admin-empty">Tidak ada produk digital yang menunggu pemeriksaan.</div>';return;}
+    const rows=await Promise.all(data.map(async x=>{
+      const {data:signed,error:signError}=await db.storage.from("digital-products-private").createSignedUrl(x.storage_path,300);
+      const fileLink=!signError&&signed?.signedUrl?'<a class="admin-action" target="_blank" rel="noopener" href="'+esc(signed.signedUrl)+'">Periksa file</a>':'<span class="admin-subline">File tidak tersedia</span>';
+      const size=(x.file_size_bytes/1024/1024).toFixed(2)+" MB";
+      return '<tr><td><b>'+esc(x.listings?.title||"Produk digital")+'</b><div class="admin-subline">'+esc(x.companies?.name||"Supplier")+' · '+esc([x.companies?.city,x.companies?.province].filter(Boolean).join(", "))+'</div><div class="admin-subline">'+esc(x.short_contents||"")+'</div></td><td>'+esc(x.original_filename)+'<div class="admin-subline">'+esc(x.file_format.toUpperCase())+' · '+size+'</div>'+fileLink+'</td><td>'+esc(x.listings?.price??"—")+'</td><td>'+date(x.created_at)+'</td><td><button class="admin-action approve" data-digital-review="approved" data-asset="'+esc(x.id)+'">Setujui & publikasikan</button> <button class="admin-action reject" data-digital-review="rejected" data-asset="'+esc(x.id)+'">Tolak</button></td></tr>';
+    }));
+    target.innerHTML='<table class="admin-table"><thead><tr><th>Produk & Supplier</th><th>File</th><th>Harga IDR</th><th>Dikirim</th><th>Keputusan</th></tr></thead><tbody>'+rows.join("")+'</tbody></table>';
+  }
+  async function reviewDigitalProduct(assetId,decision){
+    const note=prompt(decision==="rejected"?"Alasan penolakan produk (wajib):":"Catatan pemeriksaan (opsional):","")||"";
+    if(decision==="rejected"&&note.trim().length<5){alert("Alasan penolakan minimal 5 karakter.");return;}
+    if(!confirm(decision==="approved"?"Setujui produk dan publikasikan di AlatHub Digital?":"Tolak produk digital ini?"))return;
+    const {error}=await db.rpc("admin_review_digital_product",{p_asset_id:assetId,p_decision:decision,p_note:note});
+    if(error){alertBox("Moderasi produk digital gagal: "+error.message);return;}
+    alertBox(decision==="approved"?"Produk disetujui dan dipublikasikan.":"Produk ditolak dan tetap tidak tampil di marketplace.");
+    await loadDigitalProducts();if(state.view==="audit")await loadAudit();
+  }
   async function loadAudit(){
     const target=$("auditTrail");target.innerHTML='<div class="admin-loading">Memuat audit log…</div>';
     const {data,error}=await db.from("admin_audit_logs").select("id,actor_id,company_id,action,previous_status,new_status,reason,created_at,metadata").order("created_at",{ascending:false}).limit(100);
@@ -100,8 +123,8 @@
   function setView(view){
     state.view=view;
     document.querySelectorAll(".admin-tab").forEach(b=>b.classList.toggle("active",b.dataset.view===view));
-    ["queue","companies","audit"].forEach(v=>$("view"+v[0].toUpperCase()+v.slice(1)).hidden=v!==view);
-    if(view==="audit")loadAudit();
+    ["queue","companies","audit","digital"].forEach(v=>$("view"+v[0].toUpperCase()+v.slice(1)).hidden=v!==view);
+    if(view==="audit")loadAudit();\n    if(view==="digital")loadDigitalProducts();
   }
   $("adminLoginForm").addEventListener("submit",async e=>{
     e.preventDefault();const form=e.currentTarget;const btn=form.querySelector("button[type=submit]");btn.disabled=true;btn.textContent="Memeriksa akses…";
@@ -123,13 +146,14 @@
     }finally{button.disabled=false;button.textContent="Aktifkan Admin Utama";}
   });
   $("adminSignOut").addEventListener("click",async()=>{await db.auth.signOut();state.user=null;state.companies=[];showLogin("Anda telah keluar dari Admin Control Center.");});
-  $("refreshAdmin").addEventListener("click",loadAll);
+  $("refreshAdmin").addEventListener("click",loadAll);\n  $("refreshDigital")?.addEventListener("click",loadDigitalProducts);
   $("queueFilter").addEventListener("change",renderCompanies);
   document.querySelectorAll(".admin-tab").forEach(b=>b.addEventListener("click",()=>setView(b.dataset.view)));
   document.addEventListener("click",e=>{
     const inspect=e.target.closest("[data-inspect]");if(inspect)inspectCompany(inspect.dataset.inspect);
     const decision=e.target.closest("[data-decision]");if(decision)decide(decision.dataset.company,decision.dataset.decision);
     const docReview=e.target.closest("[data-doc-review]");if(docReview)reviewDocument(docReview.dataset.document,docReview.dataset.company,docReview.dataset.docReview);
+    const digitalReview=e.target.closest("[data-digital-review]");if(digitalReview)reviewDigitalProduct(digitalReview.dataset.asset,digitalReview.dataset.digitalReview);
   });
   if(db) db.auth.onAuthStateChange((event)=>{if(event==="SIGNED_OUT"){state.user=null;showLogin();}});
   requireAdmin();
