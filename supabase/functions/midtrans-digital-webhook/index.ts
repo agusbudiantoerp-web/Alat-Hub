@@ -3,7 +3,16 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const env = (name: string) => Deno.env.get(name) ?? "";
 const base = () => env("SUPABASE_URL").replace(/\/$/, "");
-const serviceHeaders = () => ({ apikey: env("SUPABASE_SERVICE_ROLE_KEY"), Authorization: "Bearer " + env("SUPABASE_SERVICE_ROLE_KEY"), "Content-Type": "application/json" });
+function secretKey(): string {
+  try { const parsed = JSON.parse(env("SUPABASE_SECRET_KEYS") || "{}"); if (typeof parsed.default === "string") return parsed.default; }
+  catch { /* use legacy key below */ }
+  return env("SUPABASE_SERVICE_ROLE_KEY");
+}
+function serviceHeaders() {
+  const modernSecret = (() => { try { const p = JSON.parse(env("SUPABASE_SECRET_KEYS") || "{}"); return typeof p.default === "string" ? p.default : ""; } catch { return ""; } })();
+  const key = modernSecret || env("SUPABASE_SERVICE_ROLE_KEY");
+  return modernSecret ? { apikey: key, "Content-Type": "application/json" } : { apikey: key, Authorization: "Bearer " + key, "Content-Type": "application/json" };
+}
 async function rest(path: string, init: RequestInit = {}) {
   const response = await fetch(base() + "/rest/v1/" + path, { ...init, headers: { ...serviceHeaders(), ...(init.headers ?? {}) } });
   const body = await response.text(); let data: any = null;
@@ -23,8 +32,8 @@ function equal(a: string, b: string) {
 }
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
-  const serverKey = env("MIDTRANS_SERVER_KEY"), signatureSecret = env("MIDTRANS_SIGNATURE_KEY");
-  if (!serverKey || !signatureSecret || !env("SUPABASE_SERVICE_ROLE_KEY")) return json({ error: "Webhook belum dikonfigurasi" }, 503);
+  const serverKey = env("MIDTRANS_SERVER_KEY"), signatureSecret = env("MIDTRANS_SIGNATURE_KEY"), adminKey = secretKey();
+  if (!serverKey || !signatureSecret || !base() || !adminKey) return json({ error: "Webhook belum dikonfigurasi", missing_config: [!serverKey ? "MIDTRANS_SERVER_KEY" : "", !signatureSecret ? "MIDTRANS_SIGNATURE_KEY" : "", !base() ? "SUPABASE_URL" : "", !adminKey ? "SUPABASE_SECRET_KEYS/SUPABASE_SERVICE_ROLE_KEY" : ""].filter(Boolean) }, 503);
   try {
     const notice = await req.json();
     const required = ["order_id", "status_code", "gross_amount", "signature_key", "transaction_status"];
@@ -57,32 +66,22 @@ Deno.serve(async (req: Request) => {
     else if (transactionStatus === "pending") next = "pending";
 
     const eventPayload = {
-      transaction_status: transactionStatus,
-      payment_type: status.payment_type || null,
-      status_code: status.status_code || null,
-      gross_amount: status.gross_amount || null,
+      transaction_status: transactionStatus, payment_type: status.payment_type || null,
+      status_code: status.status_code || null, gross_amount: status.gross_amount || null,
       fraud_status: status.fraud_status || null,
     };
     await rest("midtrans_notification_events", {
-      method: "POST",
-      headers: { Prefer: "resolution=ignore-duplicates,return=minimal" },
+      method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=minimal" },
       body: JSON.stringify({
-        provider_order_id: notice.order_id,
-        transaction_id: status.transaction_id || null,
-        transaction_status: transactionStatus,
-        signature_valid: true,
-        payload: eventPayload,
+        provider_order_id: notice.order_id, transaction_id: status.transaction_id || null,
+        transaction_status: transactionStatus, signature_valid: true, payload: eventPayload,
       }),
     });
-
     if (order.payment_status === "paid" && ["pending", "failed", "expired", "cancelled"].includes(next)) next = "paid";
     const patch: Record<string, unknown> = {
-      payment_status: next,
-      midtrans_transaction_id: status.transaction_id || null,
-      midtrans_transaction_status: transactionStatus,
-      midtrans_payment_type: status.payment_type || null,
-      last_payment_event_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
+      payment_status: next, midtrans_transaction_id: status.transaction_id || null,
+      midtrans_transaction_status: transactionStatus, midtrans_payment_type: status.payment_type || null,
+      last_payment_event_at: new Date().toISOString(), updated_at: new Date().toISOString(),
     };
     if (next === "paid") patch.paid_at = new Date().toISOString();
     await rest("digital_orders?provider_order_id=eq." + encodeURIComponent(String(notice.order_id)), { method: "PATCH", body: JSON.stringify(patch) });
