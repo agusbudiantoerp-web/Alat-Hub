@@ -10,7 +10,7 @@
   const status = (s) => '<span class="admin-status '+esc(s)+'">'+esc(statusLabel[s] || s)+'</span>';
   function alertBox(message){ $("adminAlert").hidden=false; $("adminAlert").textContent=message; }
   function clearAlert(){ $("adminAlert").hidden=true; $("adminAlert").textContent=""; }
-  function showLogin(message=""){ $("adminLogin").hidden=false; $("adminWorkspace").hidden=true; $("adminIdentity").textContent="Akses Admin"; $("adminSignOut").hidden=true; $("loginMessage").textContent=message; }
+  function showLogin(message=""){ $("adminLogin").hidden=false; $("adminWorkspace").hidden=true; $("adminIdentity").textContent="Akses Admin"; $("adminSignOut").hidden=true; $("loginMessage").textContent=message; $("adminBootstrap").hidden=true; }
   function showWorkspace(){ $("adminLogin").hidden=true; $("adminWorkspace").hidden=false; $("adminIdentity").textContent=state.user.email || "Admin AlatHub"; $("adminSignOut").hidden=false; }
   async function requireAdmin(){
     if(!db){showLogin("Konfigurasi Supabase belum tersedia.");return false;}
@@ -18,8 +18,14 @@
     if(error || !user){showLogin();return false;}
     const {data:profile,error:profileError}=await db.from("profiles").select("id,full_name,role").eq("id",user.id).maybeSingle();
     if(profileError || !profile || profile.role!=="admin"){
-      await db.auth.signOut();
-      showLogin("Akun ini tidak memiliki hak akses Admin. Hubungi pengelola AlatHub untuk pemberian role secara resmi.");
+      showLogin("Akun ini belum memiliki hak akses Admin.");
+      if(user.email?.toLowerCase()==="agusbudiantoerp@gmail.com"){
+        $("adminBootstrap").hidden=false;
+        $("loginMessage").textContent="Identitas email Admin utama dikenali. Pastikan email sudah dikonfirmasi, lalu aktifkan akses Admin.";
+      }else{
+        await db.auth.signOut();
+        $("loginMessage").textContent="Akun ini tidak memiliki hak akses Admin. Hubungi pengelola AlatHub.";
+      }
       return false;
     }
     state.user=user; showWorkspace(); await loadAll(); return true;
@@ -103,6 +109,18 @@
     btn.disabled=false;btn.textContent="Masuk ke Admin";
     if(error){$("loginMessage").textContent="Login gagal: "+error.message;return;}
     await requireAdmin();
+  });
+  $("claimPrimaryAdmin").addEventListener("click",async()=>{
+    const button=$("claimPrimaryAdmin");button.disabled=true;button.textContent="Mengaktifkan…";
+    try{
+      const {data,error}=await db.rpc("alathub_claim_primary_admin");
+      if(error)throw error;
+      $("adminBootstrap").hidden=true;
+      $("loginMessage").textContent="Admin utama berhasil diaktifkan. Membuka dashboard…";
+      await requireAdmin();
+    }catch(err){
+      $("loginMessage").textContent="Aktivasi Admin gagal: "+(err.message||err);
+    }finally{button.disabled=false;button.textContent="Aktifkan Admin Utama";}
   });
   $("adminSignOut").addEventListener("click",async()=>{await db.auth.signOut();state.user=null;state.companies=[];showLogin("Anda telah keluar dari Admin Control Center.");});
   $("refreshAdmin").addEventListener("click",loadAll);
