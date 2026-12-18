@@ -45,6 +45,8 @@ jobs:
           deno check --no-lock supabase/functions/digital-download/index.ts
           grep -q "SUPABASE_PUBLISHABLE_KEYS" supabase/functions/digital-create-payment/index.ts
           grep -q "SUPABASE_SECRET_KEYS" supabase/functions/digital-create-payment/index.ts
+          grep -q "payment_status: 'failed'" supabase/functions/digital-create-payment/index.ts
+          grep -q "createdOrderId" supabase/functions/digital-create-payment/index.ts
           grep -q "SUPABASE_SECRET_KEYS" supabase/functions/digital-download/index.ts
           grep -q "SUPABASE_SECRET_KEYS" supabase/functions/midtrans-digital-webhook/index.ts
           test -s supabase/migrations/20261218090000_complete_buyer_supplier_table_privileges.sql
