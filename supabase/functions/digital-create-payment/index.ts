@@ -70,6 +70,7 @@ Deno.serve(async (req: Request) => {
     }, 503);
   }
 
+  let createdOrderId: string | null = null;
   try {
     const authRes = await fetch(supabaseUrl + "/auth/v1/user", {
       headers: { apikey: anonKey, Authorization: "Bearer " + token },
@@ -113,6 +114,7 @@ Deno.serve(async (req: Request) => {
     });
     const order = inserted?.[0];
     if (!order?.id) throw new Error("Order could not be created");
+    createdOrderId = String(order.id);
 
     const isProduction = env("MIDTRANS_IS_PRODUCTION").toLowerCase() === "true";
     const snapBase = isProduction ? "https://app.midtrans.com" : "https://app.sandbox.midtrans.com";
@@ -153,6 +155,17 @@ Deno.serve(async (req: Request) => {
     });
   } catch (error) {
     console.error("digital-create-payment", error);
+    // Do not leave a misleading pending order if Snap or a later DB update fails.
+    if (createdOrderId) {
+      try {
+        await rest("digital_orders?id=eq." + createdOrderId, {
+          method: "PATCH",
+          body: JSON.stringify({ payment_status: "failed", updated_at: new Date().toISOString() }),
+        });
+      } catch (cleanupError) {
+        console.error("digital-create-payment order cleanup failed", cleanupError);
+      }
+    }
     return json({ error: error instanceof Error ? error.message : "Payment creation failed" }, 500);
   }
 });
