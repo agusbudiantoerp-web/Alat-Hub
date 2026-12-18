@@ -56,7 +56,7 @@
     const docHtml=await Promise.all((docs||[]).map(async d=>{
       const {data:signed,error:signError}=await db.storage.from("company-verification-documents").createSignedUrl(d.storage_path,300);
       const link=!signError&&signed?.signedUrl?'<a class="admin-action" target="_blank" rel="noopener" href="'+esc(signed.signedUrl)+'">Buka dokumen</a>':'<span class="admin-subline">File tidak tersedia</span>';
-      return '<div class="document-item"><div><b>'+esc(d.file_name)+'</b><small>'+esc(d.document_type.toUpperCase())+' · '+date(d.created_at)+' · '+esc(d.review_status)+'</small></div><div class="document-actions">'+link+'</div></div>';
+      return '<div class="document-item"><div><b>'+esc(d.file_name)+'</b><small>'+esc(d.document_type.toUpperCase())+' · '+date(d.created_at)+' · '+esc(d.review_status)+(d.review_note?' · '+esc(d.review_note):'')+'</small></div><div class="document-actions">'+link+'<button class="admin-action" data-doc-review="accepted" data-document="'+esc(d.id)+'" data-company="'+esc(id)+'">Valid</button><button class="admin-action" data-doc-review="rejected" data-document="'+esc(d.id)+'" data-company="'+esc(id)+'">Tolak dokumen</button></div></div>';
     }));
     panel.innerHTML='<div class="inspector-head"><div><h3>'+esc(c.name)+'</h3><div class="admin-subline">'+esc([c.city,c.province].filter(Boolean).join(", ")||"Lokasi belum diisi")+' · '+status(c.verification_status)+'</div></div><button id="closeInspector" class="admin-action">Tutup</button></div>'+
       '<div class="inspector-grid"><div class="inspector-field"><span>JENIS PERUSAHAAN</span><b>'+esc(c.business_type)+'</b></div><div class="inspector-field"><span>TELEPON</span><b>'+esc(c.phone||"—")+'</b></div><div class="inspector-field"><span>ALAMAT</span><b>'+esc(c.address||"—")+'</b></div><div class="inspector-field"><span>TANGGAL DAFTAR</span><b>'+date(c.created_at)+'</b></div><div class="inspector-field" style="grid-column:1/-1"><span>DESKRIPSI USAHA</span><b>'+esc(c.description||"Belum ada deskripsi")+'</b></div></div>'+
@@ -74,6 +74,14 @@
     if(error){alertBox("Keputusan gagal disimpan: "+error.message);return;}
     alertBox("Status Supplier berhasil diperbarui menjadi "+label+". Keputusan sudah dicatat dalam audit log.");
     await loadAll();
+  }
+  async function reviewDocument(documentId,companyId,nextStatus){
+    const note=prompt(nextStatus==="rejected"?"Alasan penolakan dokumen:":"Catatan pemeriksaan dokumen (opsional):","")||"";
+    if(nextStatus==="rejected"&&note.trim().length<5){alert("Alasan penolakan dokumen minimal 5 karakter.");return;}
+    const {error}=await db.rpc("admin_review_company_document",{p_document_id:documentId,p_review_status:nextStatus,p_review_note:note});
+    if(error){alertBox("Pemeriksaan dokumen gagal: "+error.message);return;}
+    alertBox("Status dokumen berhasil diperbarui dan dicatat dalam audit log.");
+    await inspectCompany(companyId,true); if(state.view==="audit")await loadAudit();
   }
   async function loadAudit(){
     const target=$("auditTrail");target.innerHTML='<div class="admin-loading">Memuat audit log…</div>';
@@ -102,7 +110,7 @@
   document.querySelectorAll(".admin-tab").forEach(b=>b.addEventListener("click",()=>setView(b.dataset.view)));
   document.addEventListener("click",e=>{
     const inspect=e.target.closest("[data-inspect]");if(inspect)inspectCompany(inspect.dataset.inspect);
-    const decision=e.target.closest("[data-decision]");if(decision)decide(decision.dataset.company,decision.dataset.decision);
+    const decision=e.target.closest("[data-decision]");if(decision)decide(decision.dataset.company,decision.dataset.decision);\n    const docReview=e.target.closest("[data-doc-review]");if(docReview)reviewDocument(docReview.dataset.document,docReview.dataset.company,docReview.dataset.docReview);
   });
   if(db) db.auth.onAuthStateChange((event)=>{if(event==="SIGNED_OUT"){state.user=null;showLogin();}});
   requireAdmin();
