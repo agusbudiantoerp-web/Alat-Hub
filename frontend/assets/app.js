@@ -271,7 +271,7 @@ async function loadWorkspace(){
     if(!ctx.company){root.innerHTML='<div class="empty">Profil perusahaan belum tersedia. Silakan hubungi admin AlatHub untuk bantuan.</div>';return;}
     const c=ctx.company, supplier=['supplier','both'].includes(c.business_type), buyer=['buyer','both'].includes(c.business_type);
     const [myListings,myRfqs,openRfqs,myQuotes]=await Promise.all([
-      alathubDb.from('listings').select('id,title,status,category,listing_type,brand,unit_type,unit_year,created_at,archived_at').eq('company_id',c.id).order('created_at',{ascending:false}).limit(30),
+      alathubDb.from('listings').select('id,title,status,category,listing_type,brand,unit_type,unit_year,price,price_unit,location_city,location_province,description,image_url,image_urls,created_at,archived_at').eq('company_id',c.id).order('created_at',{ascending:false}).limit(30),
       alathubDb.from('rfqs').select('id,title,status,category,created_at').eq('buyer_company_id',c.id).order('created_at',{ascending:false}).limit(30),
       supplier?alathubDb.from('rfqs').select('id,title,category,description,quantity,unit,delivery_city,delivery_province,deadline').eq('status','open').order('created_at',{ascending:false}).limit(30):Promise.resolve({data:[],error:null}),
       alathubDb.from('rfq_quotes').select('id,rfq_id,price,status,created_at,rfqs(title)').eq('supplier_company_id',c.id).order('created_at',{ascending:false}).limit(30)
@@ -292,6 +292,12 @@ async function loadWorkspace(){
     (buyer?'<div class="activity" style="padding:18px;margin-top:20px"><h3>Penawaran masuk dari supplier</h3>'+((receivedQuotes.data||[]).map(x=>'<div style="padding:12px 0;border-bottom:1px solid #e7edf3"><b>'+ahEscape(x.rfqs?.title||'RFQ')+'</b><p>'+ahEscape(x.companies?.name||'Supplier')+' · '+ahEscape(ahMoney(x.price))+' · '+ahEscape(x.lead_time_days||'—')+' hari · '+ahEscape(x.status)+'</p>'+(x.status==='submitted'&&myRfqs.data?.some(r=>r.status==='open'&&r.id===x.rfq_id)?'<button class="btn btn-outline" type="button" data-accept-quote="'+x.id+'">Pilih penawaran ini</button>':'')+'</div>').join('')||'<p>Belum ada penawaran masuk.</p>')+'</div>':'')+
     (supplier?'<div class="activity" style="padding:18px;margin-top:20px"><h3>RFQ terbuka dari buyer</h3>'+((openRfqs.data||[]).map(x=>'<form class="quoteForm" data-rfq="'+x.id+'" style="padding:12px 0;border-bottom:1px solid #e7edf3"><b>'+ahEscape(x.title)+'</b><p>'+ahEscape(x.description)+' · '+ahEscape(x.delivery_city||'')+' '+ahEscape(x.delivery_province||'')+'</p><div class="field"><label>HARGA PENAWARAN (IDR)</label><input name="price" type="number" min="0" required></div><div class="field"><label>ESTIMASI (HARI)</label><input name="lead_time_days" type="number" min="1"></div><div class="field"><label>CATATAN</label><input name="notes"></div><button class="btn btn-outline" type="submit">Kirim Penawaran</button></form>').join('')||'<p>Belum ada RFQ terbuka.</p>')+'</div>':'')+
     '<div class="activity" style="padding:18px;margin-top:20px"><h3>Penawaran saya</h3>'+ahTable((myQuotes.data||[]).map(x=>[x.rfqs?.title||x.rfq_id,ahMoney(x.price),x.status]))+'</div></div></div>';
+    root.querySelectorAll('[data-edit-listing]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const listing=(myListings.data||[]).find(item=>item.id===button.dataset.editListing);
+        if(listing)openEditSupplierListing(listing,c.id);
+      });
+    });
     root.querySelectorAll('[data-archive-listing]').forEach((button) => {
       button.addEventListener('click', () => {
         archiveSupplierListing(button.dataset.archiveListing, c.id, button);
@@ -360,7 +366,87 @@ async function loadWorkspace(){
 function supplierListingsTable(rows){
   if(!rows.length)return '<p>Belum ada iklan yang dibuat.</p>';
   const statusLabel={draft:'Draft',published:'Terbit',archived:'Dihapus'};
-  return '<div style="overflow:auto"><table><thead><tr><th>Nama iklan</th><th>Keterangan</th><th>Status</th><th>Aksi</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+ahEscape(x.title)+'</td><td>'+ahEscape([x.category,x.listing_type==='rental'?'Rental':x.listing_type==='service'?'Jasa':'Jual',[x.brand,x.unit_type,x.unit_year].filter(Boolean).join(' · ')].filter(Boolean).join(' — '))+'</td><td>'+ahEscape(statusLabel[x.status]||x.status)+'</td><td>'+(x.status==='archived'?'<span class="muted">—</span>':'<button class="btn btn-outline btn-sm" type="button" data-archive-listing="'+ahEscape(x.id)+'" style="border-color:#dc6b6b;color:#b42318">Hapus iklan</button>')+'</td></tr>').join('')+'</tbody></table></div>';
+  return '<div style="overflow:auto"><table><thead><tr><th>Nama iklan</th><th>Keterangan</th><th>Status</th><th>Aksi</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+ahEscape(x.title)+'</td><td>'+ahEscape([x.category,x.listing_type==='rental'?'Rental':x.listing_type==='service'?'Jasa':'Jual',[x.brand,x.unit_type,x.unit_year].filter(Boolean).join(' · ')].filter(Boolean).join(' — '))+'</td><td>'+ahEscape(statusLabel[x.status]||x.status)+'</td><td>'+(x.status==='archived'?'<span class="muted">—</span>':'<div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-outline btn-sm" type="button" data-edit-listing="'+ahEscape(x.id)+'">Modifikasi</button><button class="btn btn-outline btn-sm" type="button" data-archive-listing="'+ahEscape(x.id)+'" style="border-color:#dc6b6b;color:#b42318">Hapus</button></div>')+'</td></tr>').join('')+'</tbody></table></div>';
+}
+function isAlatHubDirectImageUrl(value){
+  if(!value)return false;
+  try{const u=new URL(value);return u.protocol==='https:'&&/\.(?:jpe?g|png|webp|gif|avif)(?:$|[?#])/i.test(u.pathname+u.search);}catch(_){return false;}
+}
+function closeSupplierListingEditor(){
+  document.getElementById('supplierListingEditModal')?.remove();
+}
+function openEditSupplierListing(listing,companyId){
+  if(!listing||listing.status==='archived')return;
+  closeSupplierListingEditor();
+  const photos=Array.isArray(listing.image_urls)?listing.image_urls.filter(Boolean):[];
+  const currentImage=listing.image_url||'';
+  const categoryOptions=['Alat Berat','Spare Part','Rental','Komoditas','Jasa Bisnis'];
+  const modal=document.createElement('div');
+  modal.id='supplierListingEditModal';
+  modal.style.cssText='position:fixed;inset:0;z-index:10050;background:rgba(12,25,42,.68);display:flex;align-items:center;justify-content:center;padding:18px;overflow:auto';
+  modal.innerHTML='<section style="background:#fff;color:#172b43;border-radius:16px;width:min(760px,100%);max-height:92vh;overflow:auto;padding:22px;box-shadow:0 24px 80px rgba(0,0,0,.25)"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div class="section-kicker">KELOLA IKLAN SUPPLIER</div><h2 style="margin:4px 0 14px">Modifikasi Iklan</h2></div><button type="button" class="btn btn-outline" data-close-edit aria-label="Tutup">Tutup</button></div><form id="supplierListingEditForm" class="catalog-tools" style="grid-template-columns:1fr 1fr"><div class="field" style="grid-column:1/-1"><label>NAMA PRODUK / UNIT / JASA</label><input name="title" required maxlength="180" value="'+ahEscape(listing.title||'')+'"></div><div class="field"><label>KATEGORI</label><select name="category" required>'+categoryOptions.map(x=>'<option value="'+ahEscape(x)+'"'+(listing.category===x?' selected':'')+'>'+ahEscape(x)+'</option>').join('')+'</select></div><div class="field"><label>JENIS TRANSAKSI</label><select name="listing_type" required><option value="sale"'+(listing.listing_type==='sale'?' selected':'')+'>Jual</option><option value="rental"'+(listing.listing_type==='rental'?' selected':'')+'>Rental</option><option value="service"'+(listing.listing_type==='service'?' selected':'')+'>Jasa</option></select></div><div class="field"><label>MEREK / PRODUSEN</label><input name="brand" required value="'+ahEscape(listing.brand||'')+'"></div><div class="field"><label>JENIS UNIT / MODEL</label><input name="unit_type" required value="'+ahEscape(listing.unit_type||'')+'"></div><div class="field"><label>TAHUN UNIT</label><input name="unit_year" type="number" min="1950" max="2100" value="'+ahEscape(listing.unit_year??'')+'"></div><div class="field"><label>HARGA (IDR)</label><input name="price" type="number" min="0" step="1" value="'+ahEscape(listing.price??'')+'"></div><div class="field"><label>KOTA</label><input name="location_city" required value="'+ahEscape(listing.location_city||'')+'"></div><div class="field"><label>PROVINSI</label><input name="location_province" required value="'+ahEscape(listing.location_province||'')+'"></div><div class="field" style="grid-column:1/-1"><label>DESKRIPSI</label><textarea name="description" rows="4" required style="width:100%">'+ahEscape(listing.description||'')+'</textarea></div><div class="field" style="grid-column:1/-1"><label>FOTO SAAT INI</label><div style="display:flex;gap:10px;flex-wrap:wrap">'+(photos.length?photos.map(url=>'<img src="'+ahEscape(url)+'" alt="Foto iklan" style="width:88px;height:70px;object-fit:cover;border-radius:8px">').join(''):(currentImage?'<img src="'+ahEscape(currentImage)+'" alt="Foto iklan" style="width:88px;height:70px;object-fit:cover;border-radius:8px">':'<span class="muted">Belum ada foto tersimpan.</span>'))+'</div><small>Foto lama tetap digunakan jika Anda tidak memilih foto baru.</small></div><div class="field" style="grid-column:1/-1"><label>GANTI / TAMBAH FOTO (OPSIONAL, MAKS. 8 FOTO)</label><input name="listing_photos" type="file" accept="image/jpeg,image/png,image/webp" multiple><small>JPG, PNG, WEBP · Maksimal 8 MB per foto. Jika memilih foto baru, foto baru akan menggantikan galeri lama.</small><div class="photo-upload-preview" data-edit-photo-preview></div></div><div class="field" style="grid-column:1/-1"><label>URL FOTO EKSTERNAL (OPSIONAL)</label><input name="image_url" type="url" value="'+ahEscape(isAlatHubDirectImageUrl(currentImage)?currentImage:'')+'" placeholder="https://.../foto.jpg"></div><div style="grid-column:1/-1;display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap"><button type="button" class="btn btn-outline" data-close-edit>Batal</button><button type="submit" class="btn btn-primary">Simpan Perubahan</button></div></form></section>';
+  document.body.appendChild(modal);
+  modal.querySelectorAll('[data-close-edit]').forEach(button=>button.addEventListener('click',closeSupplierListingEditor));
+  modal.addEventListener('click',event=>{if(event.target===modal)closeSupplierListingEditor();});
+  const photoInput=modal.querySelector('[name="listing_photos"]');
+  photoInput?.addEventListener('change',()=>{
+    const files=Array.from(photoInput.files||[]);
+    modal.querySelector('[data-edit-photo-preview]').innerHTML=files.slice(0,8).map(file=>'<div class="photo-preview-item"><span>'+ahEscape(file.name)+'</span></div>').join('');
+  });
+  modal.querySelector('#supplierListingEditForm')?.addEventListener('submit',event=>saveSupplierListingEdits(event,listing,companyId));
+}
+async function saveSupplierListingEdits(event,listing,companyId){
+  event.preventDefault();
+  const form=event.currentTarget,values=Object.fromEntries(new FormData(form).entries());
+  const files=Array.from(form.querySelector('[name="listing_photos"]')?.files||[]);
+  if(files.length>8){alert('Maksimal 8 foto untuk setiap iklan.');return;}
+  if(files.some(file=>!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>8*1024*1024)){alert('Foto harus JPG, PNG, WEBP dan maksimal 8 MB per file.');return;}
+  const externalImage=String(values.image_url||'').trim();
+  if(externalImage&&!isAlatHubDirectImageUrl(externalImage)){alert('URL foto harus berupa tautan langsung HTTPS ke file JPG, PNG, WEBP, GIF, atau AVIF.');return;}
+  const button=form.querySelector('button[type="submit"]');
+  button.disabled=true;button.textContent='Menyimpan perubahan…';
+  const uploaded=[];
+  try{
+    const {data:{user},error:userError}=await alathubDb.auth.getUser();
+    if(userError||!user)throw new Error('Sesi login berakhir. Silakan login kembali.');
+    let nextImageUrls=Array.isArray(listing.image_urls)?listing.image_urls:[];
+    let nextImageUrl=listing.image_url||'';
+    if(files.length){
+      const newPaths=[];
+      for(let i=0;i<files.length;i++){
+        const file=files[i],ext=file.type==='image/png'?'png':file.type==='image/webp'?'webp':'jpg';
+        const path=companyId+'/'+user.id+'/'+listing.id+'/'+String(i+1).padStart(2,'0')+'-'+crypto.randomUUID()+'.'+ext;
+        const {error:uploadError}=await alathubDb.storage.from('listing-images').upload(path,file,{contentType:file.type,upsert:false});
+        if(uploadError)throw uploadError;
+        uploaded.push(path);newPaths.push(path);
+      }
+      nextImageUrls=newPaths.map(path=>alathubDb.storage.from('listing-images').getPublicUrl(path).data.publicUrl);
+      nextImageUrl=nextImageUrls[0]||'';
+    }else if(externalImage){
+      nextImageUrl=externalImage;
+      nextImageUrls=[];
+    }
+    const payload={
+      title:String(values.title||'').trim(),category:values.category,listing_type:values.listing_type,
+      brand:String(values.brand||'').trim(),unit_type:String(values.unit_type||'').trim(),
+      unit_year:values.unit_year?Number(values.unit_year):null,price:values.price?Number(values.price):null,
+      price_unit:'IDR',location_city:String(values.location_city||'').trim(),
+      location_province:String(values.location_province||'').trim(),description:String(values.description||'').trim(),
+      image_url:nextImageUrl,image_urls:nextImageUrls
+    };
+    if(!payload.title||!payload.brand||!payload.unit_type||!payload.location_city||!payload.location_province||!payload.description)throw new Error('Lengkapi seluruh informasi wajib sebelum menyimpan.');
+    const {data,error}=await alathubDb.from('listings').update(payload).eq('id',listing.id).eq('company_id',companyId).neq('status','archived').select('id').maybeSingle();
+    if(error)throw error;
+    if(!data)throw new Error('Iklan tidak ditemukan atau Anda tidak memiliki izin untuk mengubahnya.');
+    alert('Perubahan iklan berhasil disimpan.');
+    closeSupplierListingEditor();
+    await loadWorkspace();
+    await loadLiveListings();
+  }catch(error){
+    if(uploaded.length)await alathubDb.storage.from('listing-images').remove(uploaded);
+    alert('Perubahan iklan gagal disimpan: '+(error.message||error));
+    button.disabled=false;button.textContent='Simpan Perubahan';
+  }
 }
 async function archiveSupplierListing(listingId,companyId,button){
   if(!listingId||!companyId)return;
@@ -422,7 +508,7 @@ async function createListing(e){
     const {data:{user},error:userError}=await alathubDb.auth.getUser();if(userError||!user)throw new Error('Sesi login berakhir. Silakan login kembali.');
     const isVerified=alathubCompany?.verification_status==='verified';const listingStatus=isVerified?'published':'draft';
     const externalImage=String(v.image_url||'').trim();
-    if(externalImage){const u=new URL(externalImage);if(u.protocol!=='https:'||!\\.(?:jpe?g|png|webp|gif|avif)(?:$|[?#])/i.test(u.pathname+u.search))throw new Error('URL foto eksternal harus berupa tautan langsung ke file gambar JPG, PNG, WEBP, GIF, atau AVIF; gunakan pilihan unggah foto jika tautannya berupa halaman website.');}
+    if(externalImage){const u=new URL(externalImage);if(u.protocol!=='https:'||!\.(?:jpe?g|png|webp|gif|avif)(?:$|[?#])/i.test(u.pathname+u.search))throw new Error('URL foto eksternal harus berupa tautan langsung ke file gambar JPG, PNG, WEBP, GIF, atau AVIF; gunakan pilihan unggah foto jika tautannya berupa halaman website.');}
     const payload={title:String(v.title||'').trim(),category:v.category,listing_type:v.listing_type,brand:v.brand,unit_type:v.unit_type,unit_year:v.unit_year?Number(v.unit_year):null,price:v.price?Number(v.price):null,price_unit:'IDR',location_city:v.location_city,location_province:v.location_province,description:v.description,image_url:'',image_urls:[],company_id:alathubCompany.id,status:listingStatus};
     const {data:created,error:createError}=await alathubDb.from('listings').insert(payload).select('id').single();if(createError)throw createError;
     const listingId=created.id;
