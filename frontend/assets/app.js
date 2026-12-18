@@ -292,7 +292,11 @@ async function loadWorkspace(){
     (buyer?'<div class="activity" style="padding:18px;margin-top:20px"><h3>Penawaran masuk dari supplier</h3>'+((receivedQuotes.data||[]).map(x=>'<div style="padding:12px 0;border-bottom:1px solid #e7edf3"><b>'+ahEscape(x.rfqs?.title||'RFQ')+'</b><p>'+ahEscape(x.companies?.name||'Supplier')+' · '+ahEscape(ahMoney(x.price))+' · '+ahEscape(x.lead_time_days||'—')+' hari · '+ahEscape(x.status)+'</p>'+(x.status==='submitted'&&myRfqs.data?.some(r=>r.status==='open'&&r.id===x.rfq_id)?'<button class="btn btn-outline" type="button" data-accept-quote="'+x.id+'">Pilih penawaran ini</button>':'')+'</div>').join('')||'<p>Belum ada penawaran masuk.</p>')+'</div>':'')+
     (supplier?'<div class="activity" style="padding:18px;margin-top:20px"><h3>RFQ terbuka dari buyer</h3>'+((openRfqs.data||[]).map(x=>'<form class="quoteForm" data-rfq="'+x.id+'" style="padding:12px 0;border-bottom:1px solid #e7edf3"><b>'+ahEscape(x.title)+'</b><p>'+ahEscape(x.description)+' · '+ahEscape(x.delivery_city||'')+' '+ahEscape(x.delivery_province||'')+'</p><div class="field"><label>HARGA PENAWARAN (IDR)</label><input name="price" type="number" min="0" required></div><div class="field"><label>ESTIMASI (HARI)</label><input name="lead_time_days" type="number" min="1"></div><div class="field"><label>CATATAN</label><input name="notes"></div><button class="btn btn-outline" type="submit">Kirim Penawaran</button></form>').join('')||'<p>Belum ada RFQ terbuka.</p>')+'</div>':'')+
     '<div class="activity" style="padding:18px;margin-top:20px"><h3>Penawaran saya</h3>'+ahTable((myQuotes.data||[]).map(x=>[x.rfqs?.title||x.rfq_id,ahMoney(x.price),x.status]))+'</div></div></div>';
-    root.querySelectorAll('[data-archive-listing]').forEach(button=>button.addEventListener('click',()=>archiveSupplierListing(button.dataset.archiveListing,c.id,button)));
+    root.querySelectorAll('[data-archive-listing]').forEach((button) => {
+      button.addEventListener('click', () => {
+        archiveSupplierListing(button.dataset.archiveListing, c.id, button);
+      });
+    });
     root.querySelector('#companyProfileForm')?.addEventListener('submit',saveCompanyProfile);
     const verificationForm=root.querySelector('#verificationDocumentForm');
     verificationForm?.addEventListener('submit',uploadSupplierVerificationDocument);
