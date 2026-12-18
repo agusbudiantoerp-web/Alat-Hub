@@ -21,7 +21,7 @@ function keyFromMap(name: string): string {
 const publishableKey = () => keyFromMap("SUPABASE_PUBLISHABLE_KEYS") || env("SUPABASE_ANON_KEY");
 const secretKey = () => keyFromMap("SUPABASE_SECRET_KEYS") || env("SUPABASE_SERVICE_ROLE_KEY");
 
-function serviceHeaders() {
+function serviceHeaders(): Record<string, string> {
   const modernSecret = keyFromMap("SUPABASE_SECRET_KEYS");
   const key = modernSecret || env("SUPABASE_SERVICE_ROLE_KEY");
   // New Supabase secret API keys are not JWTs: send them only as apikey.
