@@ -250,6 +250,7 @@ async function handleAlatHubAuth(form){
 }
 function render(){
   let key=location.hash.slice(1)||'home';
+  if(Object.keys(catKey).includes(key))liveCatalogItems=null;
   let html=key==='home'?hero():Object.keys(catKey).includes(key)?catalog(key):key==='login'?auth(false):key==='register'?auth(true):key==='dashboard'?dashboard():hero();
   app.innerHTML=html;
   document.querySelectorAll('[data-nav]').forEach(a=>a.classList.toggle('active',a.dataset.nav===key));
