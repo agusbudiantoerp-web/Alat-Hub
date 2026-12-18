@@ -22,7 +22,7 @@ function auth(register){return '<section class="auth-wrap"><aside class="auth-as
 function dashboard(){return '<section class="page-hero"><div class="container"><div class="eyebrow">AREA PENGGUNA</div><h1>Dashboard AlatHub</h1><p>Ringkasan aktivitas pengadaan, penawaran, dan transaksi bisnis Anda.</p></div></section><section class="section"><div class="container dashboard"><aside class="side-menu"><a class="active" href="#dashboard">Ringkasan</a><a href="#dashboard">RFQ Saya</a><a href="#dashboard">Penawaran</a><a href="#dashboard">Purchase Order</a><a href="#dashboard">Pembayaran</a><a href="#dashboard">Profil Perusahaan</a></aside><div><h2 style="font:800 22px Manrope;margin-top:0">Ringkasan aktivitas</h2><div class="notice">Dashboard ini merupakan preview UI. Data akun dan transaksi akan ditampilkan setelah API backend terhubung.</div><div class="stats"><div class="stat"><span>RFQ aktif</span><strong>0</strong></div><div class="stat"><span>Penawaran diterima</span><strong>0</strong></div><div class="stat"><span>Purchase Order</span><strong>0</strong></div></div><div class="activity"><table><thead><tr><th>Aktivitas</th><th>Status</th><th>Pembaruan</th></tr></thead><tbody><tr><td>Belum ada aktivitas</td><td>—</td><td>—</td></tr></tbody></table></div></div></div></section>'}
 function applyCatalogFilters(){const key=location.hash.slice(1),cat=catKey[key];let list=products.filter(p=>p.cat===cat);const q=(document.getElementById('qFilter')?.value||'').toLowerCase(),loc=(document.getElementById('locFilter')?.value||'').toLowerCase(),brand=document.getElementById('brandFilter')?.value||'',year=document.getElementById('yearFilter')?.value||'',type=document.getElementById('typeFilter')?.value||'';list=list.filter(p=>(p.title+' '+p.meta).toLowerCase().includes(q)&&(!loc||p.loc.toLowerCase().includes(loc))&&(!brand||p.brand===brand)&&(!year||String(p.year)===year)&&(!type||p.type===type));if(userPosition)list.sort((a,b)=>distanceKm(userPosition,a.coords)-distanceKm(userPosition,b.coords));document.getElementById('catalogGrid').innerHTML=list.map(p=>productCard(userPosition?{...p,meta:p.meta+' · '+Math.round(distanceKm(userPosition,p.coords))+' km dari Anda'}:p)).join('')||'<div class="empty">Tidak ada listing yang cocok. Ubah kata kunci atau filter pencarian.</div>';document.getElementById('count').textContent='Menampilkan '+list.length+' listing'+(userPosition?' · Diurutkan berdasarkan jarak terdekat':'')}
 function render(){let key=location.hash.slice(1)||'home';let html=key==='home'?hero():Object.keys(catKey).includes(key)?catalog(key):key==='login'?auth(false):key==='register'?auth(true):key==='dashboard'?dashboard():hero();app.innerHTML=html;document.querySelectorAll('[data-nav]').forEach(a=>a.classList.toggle('active',a.dataset.nav===key));document.getElementById('mainNav').classList.remove('open');document.getElementById('menuToggle').setAttribute('aria-expanded','false');window.scrollTo(0,0);const form=document.getElementById('heroSearch');if(form)form.addEventListener('submit',e=>{e.preventDefault();const nearby=form.loc.value==='Lokasi terdekat';const go=()=>{location.hash=form.cat.value?Object.keys(catKey).find(k=>catKey[k]===form.cat.value)||'equipment':'equipment';setTimeout(()=>{const q=document.getElementById('qFilter'),l=document.getElementById('locFilter'),b=document.getElementById('brandFilter'),y=document.getElementById('yearFilter'),t=document.getElementById('typeFilter');if(q)q.value=form.q.value;if(l)l.value=form.loc.value==='Lokasi terdekat'?'':form.loc.value;if(b)b.value=form.brand.value;if(y)y.value=form.year.value;if(t)t.value=form.type.value;if(nearby&&userPosition)document.getElementById('locFilter').value='';applyCatalogFilters()},0)};if(nearby)locateUser(go);else go()});document.getElementById('nearbySearch')?.addEventListener('click',()=>locateUser(()=>{document.getElementById('locFilter').value='';applyCatalogFilters()}));['qFilter','locFilter','brandFilter','yearFilter','typeFilter'].forEach(id=>document.getElementById(id)?.addEventListener('input',applyCatalogFilters));const authForm=document.getElementById('authForm');}
-document.getElementById('menuToggle').addEventListener('click',()=>{const nav=document.getElementById('mainNav'),open=nav.classList.toggle('open');document.getElementById('menuToggle').setAttribute('aria-expanded',String(open))});window.addEventListener('hashchange',render);render();setTimeout(()=>{refreshSessionUI();loadLiveListings();},0);
+document.getElementById('menuToggle').addEventListener('click',()=>{const nav=document.getElementById('mainNav'),open=nav.classList.toggle('open');document.getElementById('menuToggle').setAttribute('aria-expanded',String(open))});window.addEventListener('hashchange',render);
 
 /* Supabase integration: authentication, company profile, and live marketplace data. */
 const alathubDb = window.supabase && window.ALATHUB_SUPABASE_URL && window.ALATHUB_SUPABASE_KEY
@@ -94,3 +94,131 @@ async function handleAlatHubAuth(form) {
 
 document.addEventListener('submit',e=>{if(e.target && e.target.id==='authForm'){e.preventDefault();handleAlatHubAuth(e.target);}});
 window.addEventListener('hashchange',()=>setTimeout(()=>{refreshSessionUI();loadLiveListings();},0));
+
+
+// --- AlatHub authenticated MVP workspace ---
+let alathubCompany = null;
+let alathubProfile = null;
+let liveCatalogItems = null;
+const ahEscape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ahMoney = value => value == null ? 'Minta penawaran' : new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0}).format(Number(value));
+function auth(register){
+  return '<section class="auth-wrap"><aside class="auth-aside"><div class="eyebrow">ALATHUB BUSINESS NETWORK</div><h2>'+(register?'Bangun peluang bisnis Anda bersama AlatHub.':'Selamat datang kembali di AlatHub.')+'</h2><p>'+(register?'Buat akun buyer atau supplier untuk mulai menggunakan jaringan pengadaan AlatHub.':'Masuk untuk mengelola perusahaan, listing, RFQ, dan penawaran.')+'</p><div class="notice">Akun baru mungkin perlu verifikasi email sebelum dapat masuk. Profil perusahaan supplier akan berstatus menunggu verifikasi admin.</div></aside><form class="auth-form" id="authForm"><h2>'+(register?'Daftar akun bisnis':'Masuk ke akun')+'</h2><p>'+(register?'Gunakan email aktif perusahaan Anda.':'Masukkan email dan password akun AlatHub.')+'</p>'+(register?'<div class="form-row"><label>Nama lengkap</label><input name="full_name" autocomplete="name" required placeholder="Nama Anda"></div><div class="form-row"><label>Nama perusahaan</label><input name="company_name" required placeholder="PT Nama Perusahaan"></div><div class="form-row"><label>Nomor telepon</label><input name="phone" autocomplete="tel" required placeholder="+62"></div><div class="form-row"><label>Jenis akun</label><select name="role"><option value="buyer">Buyer / Pembeli</option><option value="supplier">Supplier / Penjual</option></select></div>':'')+'<div class="form-row"><label>Email perusahaan</label><input name="email" type="email" autocomplete="email" required placeholder="nama@perusahaan.com"></div><div class="form-row"><label>Password</label><input name="password" type="password" autocomplete="'+(register?'new-password':'current-password')+'" minlength="8" required placeholder="Minimal 8 karakter"></div><button class="btn btn-primary" type="submit" style="width:100%">'+(register?'Buat Akun':'Masuk')+'</button><p style="margin-top:18px">'+(register?'Sudah punya akun? <a href="#login">Masuk</a>':'Belum punya akun? <a href="#register">Daftar gratis</a>')+'</p></form></section>';
+}
+async function loadLiveListings(){
+  if(!alathubDb) return;
+  const grid=document.getElementById('catalogGrid');
+  if(!grid) return;
+  const category=catKey[location.hash.slice(1)];
+  const {data,error}=await alathubDb.from('listings')
+    .select('id,title,category,listing_type,brand,unit_type,unit_year,price,price_unit,location_city,location_province,description,image_url,companies(name)')
+    .eq('status','published').eq('category',category).order('created_at',{ascending:false}).limit(100);
+  if(error){console.error('AlatHub listing fetch:',error.message);return;}
+  liveCatalogItems=(data||[]).map(x=>({
+    id:x.id,title:x.title,cat:x.category,type:x.listing_type==='rental'?'Rental':x.listing_type==='service'?'Jasa':'Jual',
+    brand:x.brand||x.unit_type||'—',year:x.unit_year||'—',loc:[x.location_city,x.location_province].filter(Boolean).join(', '),
+    coords:null,price:ahMoney(x.price),meta:x.companies?.name||'Supplier AlatHub',
+    img:x.image_url||'https://images.unsplash.com/photo-1504307651254-35680f356dfd?auto=format&fit=crop&w=900&q=85',
+    tag:x.listing_type==='rental'?'Rental':x.listing_type==='service'?'Jasa':'Listing'
+  }));
+  applyCatalogFilters();
+  const notice=document.querySelector('.catalog-tools')?.parentElement?.querySelector('.notice');
+  if(notice) notice.textContent='Menampilkan listing aktif yang dipublikasikan supplier di database AlatHub.';
+}
+function applyCatalogFilters(){
+  const key=location.hash.slice(1),cat=catKey[key];
+  const source=liveCatalogItems || products.filter(p=>p.cat===cat);
+  const q=(document.getElementById('qFilter')?.value||'').toLowerCase();
+  const loc=(document.getElementById('locFilter')?.value||'').toLowerCase();
+  const brand=document.getElementById('brandFilter')?.value||'';
+  const year=document.getElementById('yearFilter')?.value||'';
+  const type=document.getElementById('typeFilter')?.value||'';
+  let list=source.filter(p=>(p.title+' '+(p.meta||'')+' '+(p.unit_type||'')).toLowerCase().includes(q)&&(!loc||(p.loc||'').toLowerCase().includes(loc))&&(!brand||p.brand===brand)&&(!year||String(p.year)===year)&&(!type||p.type===type));
+  if(userPosition && list.some(p=>p.coords)) list=list.slice().sort((a,b)=>distanceKm(userPosition,a.coords||userPosition)-distanceKm(userPosition,b.coords||userPosition));
+  const grid=document.getElementById('catalogGrid'); if(!grid)return;
+  grid.innerHTML=list.map(p=>productCard(p)).join('')||'<div class="empty">'+(liveCatalogItems?'Belum ada listing aktif yang sesuai. Supplier dapat membuat listing setelah verifikasi perusahaan.':'Tidak ada listing contoh yang cocok dengan filter.')+'</div>';
+  const count=document.getElementById('count'); if(count) count.textContent='Menampilkan '+list.length+(liveCatalogItems?' listing aktif dari database':' listing contoh');
+}
+async function getWorkspaceContext(){
+  const {data:{user},error}=await alathubDb.auth.getUser();
+  if(error||!user) return {user:null};
+  const [p,c]=await Promise.all([
+    alathubDb.from('profiles').select('id,full_name,phone,role').eq('id',user.id).maybeSingle(),
+    alathubDb.from('companies').select('id,name,business_type,phone,city,province,address,description,verification_status').eq('owner_id',user.id).limit(1).maybeSingle()
+  ]);
+  if(p.error) throw p.error; if(c.error) throw c.error;
+  alathubProfile=p.data; alathubCompany=c.data;
+  return {user,profile:p.data,company:c.data};
+}
+function dashboard(){
+  return '<section class="page-hero"><div class="container"><div class="eyebrow">AREA PENGGUNA</div><h1>Dashboard AlatHub</h1><p>Kelola profil perusahaan, listing, permintaan penawaran, dan aktivitas pengadaan.</p></div></section><section class="section"><div class="container" id="workspaceRoot"><div class="notice">Memuat data akun dan perusahaan...</div></div></section>';
+}
+async function loadWorkspace(){
+  const root=document.getElementById('workspaceRoot'); if(!root||!alathubDb)return;
+  try{
+    const ctx=await getWorkspaceContext();
+    if(!ctx.user){root.innerHTML='<div class="empty">Anda belum login. <a href="#login">Masuk ke akun AlatHub</a> untuk membuka dashboard.</div>';return;}
+    if(!ctx.company){root.innerHTML='<div class="empty">Profil perusahaan belum tersedia. Silakan hubungi admin AlatHub untuk bantuan.</div>';return;}
+    const c=ctx.company, supplier=['supplier','both'].includes(c.business_type), buyer=['buyer','both'].includes(c.business_type);
+    const [myListings,myRfqs,openRfqs,myQuotes]=await Promise.all([
+      alathubDb.from('listings').select('id,title,status,category,listing_type,created_at').eq('company_id',c.id).order('created_at',{ascending:false}).limit(30),
+      alathubDb.from('rfqs').select('id,title,status,category,created_at').eq('buyer_company_id',c.id).order('created_at',{ascending:false}).limit(30),
+      supplier?alathubDb.from('rfqs').select('id,title,category,description,quantity,unit,delivery_city,delivery_province,deadline').eq('status','open').order('created_at',{ascending:false}).limit(30):Promise.resolve({data:[],error:null}),
+      alathubDb.from('rfq_quotes').select('id,rfq_id,price,status,created_at,rfqs(title)').eq('supplier_company_id',c.id).order('created_at',{ascending:false}).limit(30)
+    ]);
+    for(const r of [myListings,myRfqs,openRfqs,myQuotes])if(r.error)throw r.error;
+    const status=c.verification_status==='verified'?'Terverifikasi':c.verification_status==='rejected'?'Ditolak':c.verification_status==='suspended'?'Ditangguhkan':'Menunggu verifikasi';
+    root.innerHTML='<div class="dashboard"><aside class="side-menu"><a class="active" href="#dashboard">Ringkasan</a><a href="#dashboard">Profil Perusahaan</a><a href="#equipment">Marketplace</a></aside><div><div class="section-head"><div><div class="section-kicker">AKUN '+ahEscape(ctx.profile?.role||'USER').toUpperCase()+'</div><h2>'+ahEscape(c.name)+'</h2><p>'+ahEscape([c.city,c.province].filter(Boolean).join(', ')||'Lokasi belum diisi')+' · Status: <b>'+status+'</b></p></div></div><div class="stats"><div class="stat"><span>Listing saya</span><strong>'+(myListings.data||[]).length+'</strong></div><div class="stat"><span>RFQ saya</span><strong>'+(myRfqs.data||[]).length+'</strong></div><div class="stat"><span>Penawaran saya</span><strong>'+(myQuotes.data||[]).length+'</strong></div></div><div class="activity" style="padding:18px;margin-top:20px"><h3>Profil perusahaan</h3><form id="companyProfileForm" class="catalog-tools" style="grid-template-columns:1fr 1fr"><div class="field"><label>NAMA PERUSAHAAN</label><input name="name" required value="'+ahEscape(c.name)+'"></div><div class="field"><label>TELEPON</label><input name="phone" value="'+ahEscape(c.phone)+'"></div><div class="field"><label>KOTA</label><input name="city" value="'+ahEscape(c.city)+'"></div><div class="field"><label>PROVINSI</label><input name="province" value="'+ahEscape(c.province)+'"></div><div class="field" style="grid-column:1/-1"><label>ALAMAT</label><input name="address" value="'+ahEscape(c.address)+'"></div><div class="field" style="grid-column:1/-1"><label>DESKRIPSI</label><input name="description" value="'+ahEscape(c.description)+'"></div><button class="btn btn-primary" type="submit">Simpan Profil</button></form></div>'+
+    (supplier?'<div class="activity" style="padding:18px;margin-top:20px"><h3>Buat listing supplier</h3>'+(c.verification_status!=='verified'?'<div class="notice">Perusahaan belum diverifikasi. Listing publik dan pengiriman penawaran belum dapat dilakukan.</div>':'')+'<form id="listingForm" class="catalog-tools" style="grid-template-columns:1fr 1fr"><div class="field"><label>NAMA PRODUK / UNIT / JASA</label><input name="title" required></div><div class="field"><label>KATEGORI</label><select name="category"><option>Alat Berat</option><option>Spare Part</option><option>Rental</option><option>Komoditas</option><option>Jasa Bisnis</option></select></div><div class="field"><label>JENIS TRANSAKSI</label><select name="listing_type"><option value="sale">Jual</option><option value="rental">Rental</option><option value="service">Jasa</option></select></div><div class="field"><label>MEREK</label><input name="brand"></div><div class="field"><label>JENIS UNIT</label><input name="unit_type"></div><div class="field"><label>TAHUN UNIT</label><input name="unit_year" type="number" min="1950" max="2100"></div><div class="field"><label>HARGA (IDR)</label><input name="price" type="number" min="0"></div><div class="field"><label>KOTA</label><input name="location_city"></div><div class="field"><label>PROVINSI</label><input name="location_province"></div><div class="field" style="grid-column:1/-1"><label>URL FOTO PRODUK (OPSIONAL)</label><input name="image_url" type="url"></div><div class="field" style="grid-column:1/-1"><label>DESKRIPSI</label><input name="description"></div><button class="btn btn-primary" type="submit" '+(c.verification_status!=='verified'?'disabled':'')+'>Terbitkan Listing</button></form></div>':'')+
+    (buyer?'<div class="activity" style="padding:18px;margin-top:20px"><h3>Buat permintaan penawaran (RFQ)</h3><form id="rfqForm" class="catalog-tools" style="grid-template-columns:1fr 1fr"><div class="field"><label>JUDUL KEBUTUHAN</label><input name="title" required></div><div class="field"><label>KATEGORI</label><input name="category" placeholder="Alat Berat / Komoditas / Jasa"></div><div class="field"><label>JUMLAH</label><input name="quantity" type="number" min="0" step="0.01"></div><div class="field"><label>SATUAN</label><input name="unit" placeholder="unit / ton / bulan"></div><div class="field"><label>KOTA PENGIRIMAN</label><input name="delivery_city"></div><div class="field"><label>PROVINSI PENGIRIMAN</label><input name="delivery_province"></div><div class="field"><label>BATAS PENAWARAN</label><input name="deadline" type="date"></div><div class="field" style="grid-column:1/-1"><label>SPESIFIKASI KEBUTUHAN</label><input name="description" required></div><button class="btn btn-primary" type="submit">Publikasikan RFQ</button></form></div>':'')+
+    '<div class="activity" style="padding:18px;margin-top:20px"><h3>Listing saya</h3>'+ahTable((myListings.data||[]).map(x=>[x.title,x.category,x.status]))+'</div>'+
+    '<div class="activity" style="padding:18px;margin-top:20px"><h3>RFQ saya</h3>'+ahTable((myRfqs.data||[]).map(x=>[x.title,x.category,x.status]))+'</div>'+
+    (supplier?'<div class="activity" style="padding:18px;margin-top:20px"><h3>RFQ terbuka dari buyer</h3>'+((openRfqs.data||[]).map(x=>'<form class="quoteForm" data-rfq="'+x.id+'" style="padding:12px 0;border-bottom:1px solid #e7edf3"><b>'+ahEscape(x.title)+'</b><p>'+ahEscape(x.description)+' · '+ahEscape(x.delivery_city||'')+' '+ahEscape(x.delivery_province||'')+'</p><div class="field"><label>HARGA PENAWARAN (IDR)</label><input name="price" type="number" min="0" required></div><div class="field"><label>ESTIMASI (HARI)</label><input name="lead_time_days" type="number" min="1"></div><div class="field"><label>CATATAN</label><input name="notes"></div><button class="btn btn-outline" type="submit">Kirim Penawaran</button></form>').join('')||'<p>Belum ada RFQ terbuka.</p>')+'</div>':'')+
+    '<div class="activity" style="padding:18px;margin-top:20px"><h3>Penawaran saya</h3>'+ahTable((myQuotes.data||[]).map(x=>[x.rfqs?.title||x.rfq_id,ahMoney(x.price),x.status]))+'</div></div></div>';
+    root.querySelector('#companyProfileForm')?.addEventListener('submit',saveCompanyProfile);
+    root.querySelector('#listingForm')?.addEventListener('submit',createListing);
+    root.querySelector('#rfqForm')?.addEventListener('submit',createRfq);
+    root.querySelectorAll('.quoteForm').forEach(form=>form.addEventListener('submit',submitQuote));
+  }catch(e){root.innerHTML='<div class="notice">Gagal memuat dashboard: '+ahEscape(e.message||e)+'</div>';console.error(e);}
+}
+function ahTable(rows){return rows.length?'<div style="overflow:auto"><table><thead><tr><th>Nama</th><th>Keterangan</th><th>Status</th></tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(v=>'<td>'+ahEscape(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>':'<p>Belum ada data.</p>'}
+async function saveCompanyProfile(e){e.preventDefault();const f=e.currentTarget;const v=Object.fromEntries(new FormData(f).entries());const {error}=await alathubDb.from('companies').update(v).eq('id',alathubCompany.id);if(error){alert('Profil gagal disimpan: '+error.message);return}alert('Profil perusahaan diperbarui.');loadWorkspace()}
+async function createListing(e){e.preventDefault();const f=e.currentTarget,v=Object.fromEntries(new FormData(f).entries());const payload={...v,company_id:alathubCompany.id,status:'published',unit_year:v.unit_year?Number(v.unit_year):null,price:v.price?Number(v.price):null};const {error}=await alathubDb.from('listings').insert(payload);if(error){alert('Listing gagal diterbitkan: '+error.message);return}alert('Listing berhasil diterbitkan.');f.reset();loadWorkspace()}
+async function createRfq(e){e.preventDefault();const f=e.currentTarget,v=Object.fromEntries(new FormData(f).entries());const payload={...v,buyer_company_id:alathubCompany.id,quantity:v.quantity?Number(v.quantity):null,deadline:v.deadline||null,status:'open'};const {error}=await alathubDb.from('rfqs').insert(payload);if(error){alert('RFQ gagal dibuat: '+error.message);return}alert('RFQ berhasil dipublikasikan.');f.reset();loadWorkspace()}
+async function submitQuote(e){e.preventDefault();const f=e.currentTarget,v=Object.fromEntries(new FormData(f).entries());const {error}=await alathubDb.from('rfq_quotes').insert({rfq_id:f.dataset.rfq,supplier_company_id:alathubCompany.id,price:Number(v.price),lead_time_days:v.lead_time_days?Number(v.lead_time_days):null,notes:v.notes||'',status:'submitted'});if(error){alert('Penawaran gagal dikirim: '+error.message);return}alert('Penawaran berhasil dikirim.');f.reset();loadWorkspace()}
+async function handleAlatHubAuth(form){
+  if(!alathubDb){alert('Koneksi backend belum tersedia.');return}
+  const register=location.hash==='#register',email=form.querySelector('[name="email"]').value.trim(),password=form.querySelector('[name="password"]').value,submit=form.querySelector('button[type="submit"]');
+  submit.disabled=true;submit.textContent='Memproses...';
+  try{
+    if(register){
+      const role=form.querySelector('[name="role"]').value;
+      const {data,error}=await alathubDb.auth.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname+'#login',data:{full_name:form.querySelector('[name="full_name"]').value.trim(),company_name:form.querySelector('[name="company_name"]').value.trim(),phone:form.querySelector('[name="phone"]').value.trim(),role}}});
+      if(error)throw error;
+      alert(data.session?'Akun berhasil dibuat. Silakan masuk.':'Pendaftaran berhasil. Silakan verifikasi email sebelum login.');
+      location.hash='#login';
+    }else{
+      const {error}=await alathubDb.auth.signInWithPassword({email,password});if(error)throw error;
+      alert('Login berhasil.');location.hash='#dashboard';
+    }
+  }catch(err){alert('Autentikasi gagal: '+(err.message||err))}
+  finally{submit.disabled=false;submit.textContent=register?'Buat Akun':'Masuk'}
+}
+function render(){
+  let key=location.hash.slice(1)||'home';
+  let html=key==='home'?hero():Object.keys(catKey).includes(key)?catalog(key):key==='login'?auth(false):key==='register'?auth(true):key==='dashboard'?dashboard():hero();
+  app.innerHTML=html;
+  document.querySelectorAll('[data-nav]').forEach(a=>a.classList.toggle('active',a.dataset.nav===key));
+  document.getElementById('mainNav').classList.remove('open');document.getElementById('menuToggle').setAttribute('aria-expanded','false');
+  window.scrollTo(0,0);
+  const form=document.getElementById('heroSearch');
+  if(form)form.addEventListener('submit',e=>{e.preventDefault();const nearby=form.loc.value==='Lokasi terdekat';const go=()=>{location.hash=form.cat.value?Object.keys(catKey).find(k=>catKey[k]===form.cat.value)||'equipment':'equipment';setTimeout(()=>{const q=document.getElementById('qFilter'),l=document.getElementById('locFilter'),b=document.getElementById('brandFilter'),y=document.getElementById('yearFilter'),t=document.getElementById('typeFilter');if(q)q.value=form.q.value;if(l)l.value=nearby?'':form.loc.value;if(b)b.value=form.brand.value;if(y)y.value=form.year.value;if(t)t.value=form.type.value;applyCatalogFilters();if(nearby&&userPosition)document.getElementById('count').textContent+=' · jarak lokasi contoh';},0)};if(nearby)locateUser(go);else go()});
+  document.getElementById('nearbySearch')?.addEventListener('click',()=>locateUser(()=>{document.getElementById('locFilter').value='';applyCatalogFilters();if(liveCatalogItems)document.getElementById('count').textContent+=' · lokasi supplier belum memiliki koordinat'}));
+  ['qFilter','locFilter','brandFilter','yearFilter','typeFilter'].forEach(id=>document.getElementById(id)?.addEventListener('input',applyCatalogFilters));
+  if(key==='dashboard')setTimeout(loadWorkspace,0);
+}
+document.addEventListener('submit',e=>{if(e.target?.id==='authForm'){e.preventDefault();handleAlatHubAuth(e.target)}});
+window.addEventListener('hashchange',()=>setTimeout(()=>{refreshSessionUI();loadLiveListings();},0));
+if(alathubDb)alathubDb.auth.onAuthStateChange(()=>{refreshSessionUI();if(location.hash==='#dashboard')loadWorkspace()});
+render();
+setTimeout(()=>{refreshSessionUI();loadLiveListings();},0);
