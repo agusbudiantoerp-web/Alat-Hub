@@ -94,17 +94,22 @@ async function loadLiveListings(){
     .select('id,title,category,listing_type,brand,unit_type,unit_year,price,price_unit,location_city,location_province,description,image_url,companies(name)')
     .eq('status','published').eq('category',category).order('created_at',{ascending:false}).limit(100);
   if(location.hash!==requestedHash||!grid.isConnected)return;
-  if(error){console.error('AlatHub listing fetch:',error.message);return;}
-  liveCatalogItems=(data||[]).map(x=>({
+  if(error){console.error('AlatHub listing fetch:',error.message);liveCatalogItems=null;applyCatalogFilters();return;}
+  const published=(data||[]).map(x=>({
     id:x.id,title:x.title,cat:x.category,type:x.listing_type==='rental'?'Rental':x.listing_type==='service'?'Jasa':'Jual',
     brand:x.brand||x.unit_type||'—',year:x.unit_year||'—',loc:[x.location_city,x.location_province].filter(Boolean).join(', '),
     coords:null,price:ahMoney(x.price),meta:x.companies?.name||'Supplier AlatHub',unit_type:x.unit_type||'',description:x.description||'',
     img:x.image_url||'https://images.unsplash.com/photo-1504307651254-35680f356dfd?auto=format&fit=crop&w=900&q=85',
     tag:x.listing_type==='rental'?'Rental':x.listing_type==='service'?'Jasa':'Listing'
   }));
+  // Keep clearly identified sample listings visible until suppliers publish real listings.
+  // Once live listings exist for a category, show those real listings instead of sample data.
+  liveCatalogItems=published.length?published:null;
   applyCatalogFilters();
   const notice=document.querySelector('.catalog-tools')?.parentElement?.querySelector('.notice');
-  if(notice) notice.textContent='Menampilkan listing aktif yang dipublikasikan supplier di database AlatHub.';
+  if(notice) notice.textContent=published.length
+    ?'Menampilkan listing aktif yang dipublikasikan supplier di database AlatHub.'
+    :'Belum ada listing supplier aktif pada kategori ini. Iklan contoh AlatHub ditampilkan sementara untuk preview; bukan penawaran supplier aktif.';
 }
 function applyCatalogFilters(){
   const key=location.hash.slice(1),cat=catKey[key];
