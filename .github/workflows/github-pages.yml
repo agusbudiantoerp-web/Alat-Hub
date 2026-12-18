@@ -67,6 +67,8 @@ jobs:
           test -s supabase/migrations/20261218051000_create_digital_orders_and_download_entitlements.sql
           grep -q "digital_orders" supabase/migrations/20261218051000_create_digital_orders_and_download_entitlements.sql
           grep -q "midtrans_notification_events" supabase/migrations/20261218051000_create_digital_orders_and_download_entitlements.sql
+          test -s supabase/migrations/20261218140000_lock_down_midtrans_notification_events.sql
+          grep -q "revoke all privileges on table public.midtrans_notification_events from anon, authenticated" supabase/migrations/20261218140000_lock_down_midtrans_notification_events.sql
           grep -q "digital-create-payment" frontend/assets/app.js
           grep -q "digital-download" frontend/assets/app.js
           grep -q "digitalUploadPanel" frontend/assets/app.js
