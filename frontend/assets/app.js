@@ -435,7 +435,8 @@ function render(){
   ['qFilter','locFilter','detailFilter','brandFilter','brandCustom','modelFilter','modelCustom','yearFilter','typeFilter','partNumberFilter','authenticityFilter','equivalentFilter'].forEach(id=>{const el=document.getElementById(id);el?.addEventListener(el.tagName==='SELECT'?'change':'input',applyCatalogFilters)});
   if(isListingDetail)setTimeout(()=>loadListingDetail(listingId),0);
   if(key==='dashboard')setTimeout(loadWorkspace,0);
-  if(key==='digital')setTimeout(loadDigitalMarketplace,0);\n  if(key==='digital')setTimeout(loadMyDigitalOrders,0);
+  if(key==='digital')setTimeout(loadDigitalMarketplace,0);
+  if(key==='digital')setTimeout(loadMyDigitalOrders,0);
 }
 document.getElementById('menuToggle')?.addEventListener('click',()=>{const nav=document.getElementById('mainNav');if(!nav)return;const open=nav.classList.toggle('open');document.getElementById('menuToggle')?.setAttribute('aria-expanded',String(open))});
 document.addEventListener('submit',e=>{if(e.target?.id==='authForm'){e.preventDefault();handleAlatHubAuth(e.target)}});
