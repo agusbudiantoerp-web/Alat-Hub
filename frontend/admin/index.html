@@ -19,8 +19,8 @@
 <form id="adminLoginForm" class="admin-login-card"><h2>Masuk Admin</h2><p>Gunakan akun yang telah diberi role Admin oleh pengelola sistem.</p>
 <label>Email<input name="email" type="email" autocomplete="username" required></label>
 <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
-<button class="btn btn-primary" type="submit">Masuk ke Admin</button><div id="loginMessage" class="admin-message" role="status"></div>
-<a class="admin-back" href="../">← Kembali ke AlatHub</a></form>
+<button class="btn btn-primary" type="submit">Masuk ke Admin</button><div id="loginMessage" class="admin-message" role="status"></div><div id="adminBootstrap" class="admin-bootstrap" hidden><b>Akun ini memenuhi identitas Admin utama.</b><p>Aktivasi hanya dapat dilakukan jika email sudah dikonfirmasi dan belum ada Admin sebelumnya.</p><button id="claimPrimaryAdmin" class="btn btn-primary" type="button">Aktifkan Admin Utama</button></div>
+<a class="admin-back" href="../#register">Belum punya akun? Daftar AlatHub</a><a class="admin-back" href="../">← Kembali ke AlatHub</a></form>
 </section>
 <section id="adminWorkspace" hidden>
 <div class="admin-heading"><div><div class="section-kicker">ADMINISTRATION WORKSPACE</div><h1>Dashboard Verifikasi Supplier</h1><p>Kelola pemeriksaan perusahaan dan dokumentasikan setiap keputusan.</p></div><button id="refreshAdmin" class="btn btn-outline">↻ Perbarui data</button></div>
