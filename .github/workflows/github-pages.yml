@@ -2,7 +2,7 @@ name: AlatHub GitHub Pages
 
 on:
   push:
-    branches: [streamlit-dev]
+    branches: [streamlit-dev, fix/digital-order-status-refresh]
     paths:
       - "frontend/**"
       - ".github/workflows/github-pages.yml"
