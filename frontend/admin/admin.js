@@ -126,7 +126,8 @@
     }
     const labels={
       primary_admin_activated:"Aktivasi Admin utama",
-      supplier_verification_status_changed:"Perubahan verifikasi supplier",\n      buyer_verification_status_changed:"Perubahan verifikasi buyer",
+      supplier_verification_status_changed:"Perubahan verifikasi supplier",
+      buyer_verification_status_changed:"Perubahan verifikasi buyer",
       company_document_reviewed:"Pemeriksaan dokumen perusahaan",
       digital_product_approved:"Persetujuan produk digital",
       digital_product_rejected:"Penolakan produk digital",
