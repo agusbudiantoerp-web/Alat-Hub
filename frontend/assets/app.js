@@ -254,7 +254,7 @@ async function getWorkspaceContext(){
   if(error||!user) return {user:null};
   const [p,c]=await Promise.all([
     alathubDb.from('profiles').select('id,full_name,phone,role').eq('id',user.id).maybeSingle(),
-    alathubDb.from('companies').select('id,name,business_type,phone,city,province,address,description,verification_status,created_at').eq('owner_id',user.id).order('created_at',{ascending:true})
+    alathubDb.from('companies').select('id,name,business_type,phone,city,province,address,description,latitude,longitude,verification_status,created_at').eq('owner_id',user.id).order('created_at',{ascending:true})
   ]);
   if(p.error) throw p.error; if(c.error) throw c.error;
   const companies=c.data||[];
