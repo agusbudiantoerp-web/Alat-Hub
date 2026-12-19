@@ -76,6 +76,7 @@ jobs:
           grep -q "grant execute on function public.accept_rfq_quote(uuid) to authenticated" supabase/migrations/20261218120000_atomic_rfq_quote_award.sql
           grep -q "accept_rfq_quote" frontend/assets/app.js
           grep -q "function companySwitcherMarkup" frontend/assets/app.js
+          grep -q 'id="workspaceRoot"' frontend/assets/app.js
           grep -q "alathub_active_company_id" frontend/assets/app.js
           grep -q "company:selectedCompany,companies" frontend/assets/app.js
           test -s supabase/migrations/20261218121000_restrict_direct_buyer_rfq_updates.sql
