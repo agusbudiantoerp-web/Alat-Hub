@@ -32,7 +32,7 @@
   }
   async function loadAll(){
     clearAlert();
-    const {data,error}=await db.from("companies").select("id,owner_id,name,business_type,phone,city,province,address,description,verification_status,created_at,updated_at").in("business_type",["supplier","both"]).order("created_at",{ascending:false});
+    const {data,error}=await db.from("companies").select("id,owner_id,name,business_type,phone,city,province,address,description,verification_status,created_at,updated_at").in("business_type",["buyer","supplier","both"]).order("created_at",{ascending:false});
     if(error){alertBox("Gagal memuat perusahaan: "+error.message);return;}
     state.companies=data||[];
     $("countVerified").textContent=state.companies.filter(x=>x.verification_status==="verified").length;
@@ -67,7 +67,7 @@
     }));
     panel.innerHTML='<div class="inspector-head"><div><h3>'+esc(c.name)+'</h3><div class="admin-subline">'+esc([c.city,c.province].filter(Boolean).join(", ")||"Lokasi belum diisi")+' · '+status(c.verification_status)+'</div></div><button id="closeInspector" class="admin-action">Tutup</button></div>'+
       '<div class="inspector-grid"><div class="inspector-field"><span>JENIS PERUSAHAAN</span><b>'+esc(c.business_type)+'</b></div><div class="inspector-field"><span>TELEPON</span><b>'+esc(c.phone||"—")+'</b></div><div class="inspector-field"><span>ALAMAT</span><b>'+esc(c.address||"—")+'</b></div><div class="inspector-field"><span>TANGGAL DAFTAR</span><b>'+date(c.created_at)+'</b></div><div class="inspector-field" style="grid-column:1/-1"><span>DESKRIPSI USAHA</span><b>'+esc(c.description||"Belum ada deskripsi")+'</b></div></div>'+
-      '<h3>Dokumen Legalitas ('+(docs||[]).length+')</h3><div class="document-list">'+(docHtml.length?docHtml.join(""):'<div class="admin-empty">Belum ada dokumen yang diunggah Supplier.</div>')+'</div>'+
+      '<h3>Dokumen Legalitas ('+(docs||[]).length+')</h3><div class="document-list">'+(docHtml.length?docHtml.join(""):'<div class="admin-empty">Belum ada dokumen verifikasi yang diunggah perusahaan.</div>')+'</div>'+
       '<div class="decision-panel"><label for="decisionReason">Catatan / alasan keputusan</label><textarea id="decisionReason" placeholder="Tuliskan catatan pemeriksaan. Alasan wajib untuk penolakan atau penangguhan."></textarea><div class="decision-buttons"><button class="admin-action approve" data-decision="verified" data-company="'+esc(c.id)+'">Setujui Supplier</button><button class="admin-action reject" data-decision="rejected" data-company="'+esc(c.id)+'">Tolak</button><button class="admin-action suspend" data-decision="suspended" data-company="'+esc(c.id)+'">Tangguhkan</button><button class="admin-action" data-decision="pending" data-company="'+esc(c.id)+'">Kembalikan ke antrean</button></div></div>';
     $("closeInspector").addEventListener("click",()=>{panel.hidden=true;state.selectedCompany=null;});
     if(!quiet)panel.scrollIntoView({behavior:"smooth",block:"start"});
@@ -76,10 +76,10 @@
     const reason=$("decisionReason")?.value.trim()||"";
     if(["rejected","suspended"].includes(nextStatus)&&reason.length<5){alert("Alasan penolakan atau penangguhan minimal 5 karakter.");return;}
     const label=statusLabel[nextStatus]||nextStatus;
-    if(!confirm("Konfirmasi perubahan status Supplier menjadi: "+label+"?"))return;
+    if(!confirm("Konfirmasi perubahan status perusahaan menjadi: "+label+"?"))return;
     const {data,error}=await db.rpc("admin_set_company_verification_status",{p_company_id:id,p_status:nextStatus,p_reason:reason});
     if(error){alertBox("Keputusan gagal disimpan: "+error.message);return;}
-    alertBox("Status Supplier berhasil diperbarui menjadi "+label+". Keputusan sudah dicatat dalam audit log.");
+    alertBox("Status perusahaan berhasil diperbarui menjadi "+label+". Keputusan sudah dicatat dalam audit log.");
     await loadAll();
   }
   async function reviewDocument(documentId,companyId,nextStatus){
@@ -126,7 +126,7 @@
     }
     const labels={
       primary_admin_activated:"Aktivasi Admin utama",
-      supplier_verification_status_changed:"Perubahan verifikasi supplier",
+      supplier_verification_status_changed:"Perubahan verifikasi supplier",\n      buyer_verification_status_changed:"Perubahan verifikasi buyer",
       company_document_reviewed:"Pemeriksaan dokumen perusahaan",
       digital_product_approved:"Persetujuan produk digital",
       digital_product_rejected:"Penolakan produk digital",
