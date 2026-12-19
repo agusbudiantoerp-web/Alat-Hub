@@ -666,13 +666,13 @@ function render(){
           if(m)m.value=form.model.value;if(mc)mc.value=form.modelCustom.value;
           if(y)y.value=form.year.value;if(t)t.value=form.type.value;
           applyCatalogFilters();
-          if(nearby&&userPosition)document.getElementById('count').textContent+=' · lokasi supplier belum memiliki koordinat akurat';
+          // applyCatalogFilters reports whether approximate supplier coordinates are available.
         },0)
       };
       if(nearby)locateUser(go);else go();
     });
   }
-  document.getElementById('nearbySearch')?.addEventListener('click',()=>locateUser(()=>{document.getElementById('locFilter').value='';applyCatalogFilters();if(liveCatalogItems)document.getElementById('count').textContent+=' · lokasi supplier belum memiliki koordinat'}));
+  document.getElementById('nearbySearch')?.addEventListener('click',()=>locateUser(()=>{document.getElementById('locFilter').value='';applyCatalogFilters()}));
   ['qFilter','locFilter','detailFilter','brandFilter','brandCustom','modelFilter','modelCustom','yearFilter','typeFilter','partNumberFilter','authenticityFilter','equivalentFilter'].forEach(id=>{const el=document.getElementById(id);el?.addEventListener(el.tagName==='SELECT'?'change':'input',applyCatalogFilters)});
   if(isListingDetail)setTimeout(()=>loadListingDetail(listingId),0);
   if(key==='dashboard')setTimeout(loadWorkspace,0);
