@@ -68,6 +68,9 @@ jobs:
           grep -q "r.buyer_company_id <> rfq_quotes.supplier_company_id" supabase/migrations/20261218145000_prevent_supplier_self_quoting_on_rfqs.sql
           test -s supabase/migrations/20261218150000_prevent_same_owner_rfq_self_quoting.sql
           grep -q "buyer.owner_id <> supplier.owner_id" supabase/migrations/20261218150000_prevent_same_owner_rfq_self_quoting.sql
+          test -s supabase/migrations/20261219100000_enforce_positive_rfq_quantities_and_quotes.sql
+          grep -q "quantity is null or quantity > 0" supabase/migrations/20261219100000_enforce_positive_rfq_quantities_and_quotes.sql
+          grep -q "check (price > 0)" supabase/migrations/20261219100000_enforce_positive_rfq_quantities_and_quotes.sql
           test -s supabase/migrations/20261218120000_atomic_rfq_quote_award.sql
           grep -q "create or replace function public.accept_rfq_quote" supabase/migrations/20261218120000_atomic_rfq_quote_award.sql
           grep -q "grant execute on function public.accept_rfq_quote(uuid) to authenticated" supabase/migrations/20261218120000_atomic_rfq_quote_award.sql
