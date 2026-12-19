@@ -31,13 +31,11 @@ function envKey(mapName: string): string {
 function serviceHeaders() {
   const modern = envKey("SUPABASE_SECRET_KEYS");
   const key = modern || env("SUPABASE_SERVICE_ROLE_KEY");
-  return modern
-    ? { apikey: key, "Content-Type": "application/json" }
-    : {
-      apikey: key,
-      Authorization: "Bearer " + key,
-      "Content-Type": "application/json",
-    };
+  return modern ? { apikey: key, "Content-Type": "application/json" } : {
+    apikey: key,
+    Authorization: "Bearer " + key,
+    "Content-Type": "application/json",
+  };
 }
 async function rest(path: string, init: RequestInit = {}) {
   const response = await fetch(base() + "/rest/v1/" + path, {
@@ -59,9 +57,7 @@ function mapStatus(status: any): string {
   const fraud = String(status.fraud_status || "").toLowerCase();
   if (state === "settlement") return "paid";
   if (state === "capture") {
-    return fraud && fraud !== "accept"
-      ? "review"
-      : "paid";
+    return fraud && fraud !== "accept" ? "review" : "paid";
   }
   if (["deny", "failure"].includes(state)) return "failed";
   if (state === "expire") return "expired";
