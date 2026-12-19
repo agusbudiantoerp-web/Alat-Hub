@@ -139,9 +139,13 @@
     target.innerHTML='<table class="admin-table"><thead><tr><th>Waktu</th><th>Perusahaan</th><th>Aktivitas</th><th>Detail</th><th>Alasan</th><th>Aktor ID</th></tr></thead><tbody>'+data.map(x=>{
       const detail=x.metadata?.title||x.metadata?.rfq_title||x.metadata?.company_name||x.metadata?.document_type||"—";
       const transition=x.previous_status||x.new_status?status(x.previous_status)+" → "+status(x.new_status):"";
-      const price=x.metadata?.price!=null?" · Rp "+Number(x.metadata.price).toLocaleString("id-ID"):"";
-      const category=x.metadata?.category?" · "+x.metadata.category:"";
-      return '<tr><td>'+date(x.created_at)+'</td><td>'+esc(names.get(x.company_id)||x.metadata?.company_name||"Perusahaan")+'</td><td><b>'+esc(labels[x.action]||x.action||"Aktivitas")+'</b><div class="admin-subline">'+esc(transition)+'</div></td><td>'+esc(detail+category+price)+'</td><td><div class="admin-audit-reason">'+esc(x.reason||"—")+'</div></td><td>'+esc(x.actor_id)+'</td></tr>';
+      const price=x.metadata?.price!=null?"Rp "+Number(x.metadata.price).toLocaleString("id-ID"):"";
+      const category=x.metadata?.category||"";
+      const quantity=x.metadata?.quantity!=null?"Jumlah: "+Number(x.metadata.quantity).toLocaleString("id-ID")+(x.metadata?.unit?" "+x.metadata.unit):"";
+      const delivery=[x.metadata?.delivery_city,x.metadata?.delivery_province].filter(Boolean).join(", ");
+      const leadTime=x.metadata?.lead_time_days!=null?"Estimasi: "+x.metadata.lead_time_days+" hari":"";
+      const extra=[category,quantity,delivery?"Kirim ke: "+delivery:"",price,leadTime].filter(Boolean).join(" · ");
+      return '<tr><td>'+date(x.created_at)+'</td><td>'+esc(names.get(x.company_id)||x.metadata?.company_name||"Perusahaan")+'</td><td><b>'+esc(labels[x.action]||x.action||"Aktivitas")+'</b><div class="admin-subline">'+esc(transition)+'</div></td><td><b>'+esc(detail)+'</b><div class="admin-subline">'+esc(extra||"—")+'</div></td><td><div class="admin-audit-reason">'+esc(x.reason||"—")+'</div></td><td>'+esc(x.actor_id)+'</td></tr>';
     }).join("")+'</tbody></table>';
   }
   function setView(view){
