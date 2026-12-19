@@ -119,6 +119,11 @@
     if(error){target.innerHTML='<div class="admin-empty">Gagal memuat aktivitas: '+esc(error.message)+'</div>';return;}
     if(!data?.length){target.innerHTML='<div class="admin-empty">Belum ada aktivitas yang tercatat.</div>';return;}
     const names=new Map(state.companies.map(c=>[c.id,c.name]));
+    const missingCompanyIds=[...new Set((data||[]).map(x=>x.company_id).filter(Boolean))].filter(id=>!names.has(id));
+    if(missingCompanyIds.length){
+      const {data:extraCompanies,error:companyError}=await db.from("companies").select("id,name").in("id",missingCompanyIds);
+      if(!companyError)for(const company of extraCompanies||[])names.set(company.id,company.name);
+    }
     const labels={
       primary_admin_activated:"Aktivasi Admin utama",
       supplier_verification_status_changed:"Perubahan verifikasi supplier",
