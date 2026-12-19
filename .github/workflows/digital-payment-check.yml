@@ -7,12 +7,14 @@ on:
       - "frontend/assets/app.js"
       - "supabase/functions/digital-refresh-order-status/**"
       - ".github/workflows/digital-payment-check.yml"
+      - ".github/workflows/github-pages.yml"
   pull_request:
     branches: [streamlit-dev]
     paths:
       - "frontend/assets/app.js"
       - "supabase/functions/digital-refresh-order-status/**"
       - ".github/workflows/digital-payment-check.yml"
+      - ".github/workflows/github-pages.yml"
 
 permissions:
   contents: read
