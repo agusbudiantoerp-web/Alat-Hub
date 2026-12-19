@@ -2,7 +2,7 @@ name: AlatHub GitHub Pages
 
 on:
   push:
-    branches: [streamlit-dev]
+    branches: [streamlit-dev, fix/digital-order-status-refresh]
     paths:
       - "frontend/**"
       - ".github/workflows/github-pages.yml"
@@ -43,6 +43,7 @@ jobs:
           deno check --no-lock supabase/functions/digital-create-payment/index.ts
           deno check --no-lock supabase/functions/midtrans-digital-webhook/index.ts
           deno check --no-lock supabase/functions/digital-download/index.ts
+          deno check --no-lock supabase/functions/digital-refresh-order-status/index.ts
           grep -q "SUPABASE_PUBLISHABLE_KEYS" supabase/functions/digital-create-payment/index.ts
           grep -q "SUPABASE_SECRET_KEYS" supabase/functions/digital-create-payment/index.ts
           grep -q 'payment_status: "failed"' supabase/functions/digital-create-payment/index.ts
@@ -92,6 +93,7 @@ jobs:
           grep -q "revoke all privileges on table public.midtrans_notification_events from anon, authenticated" supabase/migrations/20261218140000_lock_down_midtrans_notification_events.sql
           grep -q "digital-create-payment" frontend/assets/app.js
           grep -q "digital-download" frontend/assets/app.js
+          grep -q "digital-refresh-order-status" frontend/assets/app.js
           grep -q "const accessNote=user&&!canBuy" frontend/assets/app.js
           grep -q "Khusus Buyer/Supplier" frontend/assets/app.js
           grep -q "accountRole=profile?.role" frontend/assets/app.js

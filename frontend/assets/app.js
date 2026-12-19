@@ -135,6 +135,32 @@ async function downloadDigitalOrder(orderId){
     window.open(data.download_url,'_blank','noopener');
   }catch(err){alert('Unduhan belum dapat diberikan: '+(err.message||err));}
 }
+async function refreshMyDigitalOrders(button){
+  if(!alathubDb)return;
+  const original=button?.textContent||'Perbarui status pesanan';
+  if(button){button.disabled=true;button.textContent='Memeriksa Midtrans…';}
+  try{
+    const {data,error}=await alathubDb.functions.invoke('digital-refresh-order-status',{body:{}});
+    if(error)throw error;
+    if(!data?.success)throw new Error(data?.error||'Pemeriksaan status belum berhasil.');
+    await loadMyDigitalOrders();
+    const refreshed=document.getElementById('refreshDigitalOrders');
+    if(refreshed){
+      const note=document.createElement('p');
+      note.className='notice';
+      note.style.marginTop='10px';
+      note.textContent=data.message||'Pemeriksaan selesai.';
+      if(data.checked>0)note.textContent+=' Diperiksa: '+data.checked+' pesanan; Lunas: '+data.paid+'; Menunggu: '+data.pending+'.';
+      refreshed.insertAdjacentElement('afterend',note);
+    }
+  }catch(err){
+    if(button){button.disabled=false;button.textContent=original;}
+    const target=document.getElementById('digitalMyOrders');
+    let note=target?.querySelector('[data-digital-refresh-error]');
+    if(target&&!note){note=document.createElement('p');note.dataset.digitalRefreshError='1';note.className='notice';button?.insertAdjacentElement('afterend',note);}
+    if(note)note.textContent='Status belum dapat diperbarui: '+(err.message||err);
+  }
+}
 async function loadMyDigitalOrders(){
   const target=document.getElementById('digitalMyOrders');if(!target)return;
   if(!alathubDb){target.innerHTML='<p>Silakan login untuk melihat pesanan.</p>';return;}
@@ -148,7 +174,7 @@ async function loadMyDigitalOrders(){
     const action=o.payment_status==='paid'?'<button class="btn btn-primary btn-sm" data-digital-download="'+ahEscape(o.id)+'">Unduh file</button>':o.payment_status==='pending'&&o.redirect_url?'<a class="btn btn-outline btn-sm" href="'+ahEscape(o.redirect_url)+'" target="_blank" rel="noopener">Lanjutkan bayar</a>':'—';
     return '<tr><td>'+ahEscape(o.listings?.title||'Produk Digital')+'</td><td>'+ahEscape(o.provider_order_id)+'</td><td>'+ahEscape(ahMoney(o.amount))+'</td><td>'+ahEscape(labels[o.payment_status]||o.payment_status)+'</td><td>'+action+'</td></tr>';
   }).join('')+'</tbody></table></div><button class="btn btn-outline btn-sm" type="button" id="refreshDigitalOrders" style="margin-top:12px">Perbarui status pesanan</button>';
-  document.getElementById('refreshDigitalOrders')?.addEventListener('click',loadMyDigitalOrders);
+  document.getElementById('refreshDigitalOrders')?.addEventListener('click',function(){refreshMyDigitalOrders(this);});
 }
 function dashboard(){return '<section class="page-hero"><div class="container"><div class="eyebrow">AREA PENGGUNA</div><h1>Dashboard AlatHub</h1><p>Kelola profil perusahaan, listing, RFQ, penawaran, dan dokumen verifikasi.</p></div></section><section class="section"><div class="container"><div id="workspaceRoot"><div class="notice">Memuat data akun dan aktivitas perusahaan…</div></div></div></section>'}
 /* Supabase integration: authentication, company profile, and live marketplace data. */
