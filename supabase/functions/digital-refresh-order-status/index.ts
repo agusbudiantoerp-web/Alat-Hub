@@ -28,7 +28,7 @@ function envKey(mapName: string): string {
     return "";
   }
 }
-function serviceHeaders() {
+function serviceHeaders(): Record<string, string> {
   const modern = envKey("SUPABASE_SECRET_KEYS");
   const key = modern || env("SUPABASE_SERVICE_ROLE_KEY");
   return modern ? { apikey: key, "Content-Type": "application/json" } : {
