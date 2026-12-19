@@ -52,3 +52,7 @@
 .photo-preview-item span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:4px}
 .listing-photo-gallery{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px;margin-top:12px}
 .listing-photo-gallery img{width:100%;height:110px;object-fit:cover;border-radius:10px;border:1px solid #e2e8f0}
+
+
+/* Neutral placeholders prevent identical stock photos across unrelated listings. */
+.product-photo-empty,.listing-photo-empty{width:100%;height:100%;display:flex;align-items:center;justify-content:center;padding:18px;text-align:center;color:#64748b;background:linear-gradient(135deg,#edf2f7,#e2e8f0);font-size:12px;font-weight:700}
