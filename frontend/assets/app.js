@@ -205,7 +205,7 @@ async function loadLiveListings(){
   if(!grid) return;
   const category=catKey[location.hash.slice(1)];
   const {data,error}=await alathubDb.from('listings')
-    .select('id,title,category,listing_type,brand,unit_type,unit_year,price,price_unit,location_city,location_province,description,image_url,image_urls,companies(name)')
+    .select('id,title,category,listing_type,brand,unit_type,unit_year,price,price_unit,location_city,location_province,description,image_url,image_urls,companies(name,latitude,longitude)')
     .eq('status','published').eq('category',category).order('created_at',{ascending:false}).limit(100);
   if(location.hash!==requestedHash||!grid.isConnected)return;
   if(error){console.error('AlatHub listing fetch:',error.message);liveCatalogItems=[];applyCatalogFilters();return;}
