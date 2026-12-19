@@ -141,7 +141,7 @@
       const transition=x.previous_status||x.new_status?status(x.previous_status)+" → "+status(x.new_status):"";
       const price=x.metadata?.price!=null?"Rp "+Number(x.metadata.price).toLocaleString("id-ID"):"";
       const category=x.metadata?.category||"";
-      const quantity=x.metadata?.quantity!=null?"Jumlah: "+Number(x.metadata.quantity).toLocaleString("id-ID")+(x.metadata?.unit?" "+x.metadata.unit):"";
+      const quantity=x.metadata?.quantity!=null?"Jumlah: "+Number(x.metadata.quantity).toLocaleString("id-ID")+(x.metadata?.unit?" "+x.metadata.unit:""):"";
       const delivery=[x.metadata?.delivery_city,x.metadata?.delivery_province].filter(Boolean).join(", ");
       const leadTime=x.metadata?.lead_time_days!=null?"Estimasi: "+x.metadata.lead_time_days+" hari":"";
       const extra=[category,quantity,delivery?"Kirim ke: "+delivery:"",price,leadTime].filter(Boolean).join(" · ");
