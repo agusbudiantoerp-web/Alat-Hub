@@ -7706,11 +7706,19 @@ def test_public_seo_metadata_robots_and_sitemap_include_only_public_listing(clie
     assert b">Alat Berat</a>" in home.data
     assert b">Spare Part</a>" in home.data
     assert b">Rental</a>" in home.data
+    # Navigation destinations must preserve the intended marketplace filters.
+    assert b'href="/marketplace?type=equipment"' in home.data
+    assert b'href="/marketplace?type=part"' in home.data
+    assert b'href="/marketplace?business_type=rental"' in home.data
     marketplace = client.get("/marketplace")
     assert marketplace.status_code == 200
     assert b"Temukan peralatan proyek" in marketplace.data
     assert b'class="primary-nav"' in marketplace.data
     assert b'rel="canonical"' in marketplace.data
+    equipment_page = client.get("/marketplace?type=equipment")
+    assert equipment_page.status_code == 200
+    assert b"SEO Public Excavator" in equipment_page.data
+    assert b"SEO Hidden Listing" not in equipment_page.data
     robots = client.get("/robots.txt")
     assert robots.status_code == 200
     assert b"Disallow: /admin/" in robots.data
