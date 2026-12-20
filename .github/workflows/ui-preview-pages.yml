@@ -16,7 +16,7 @@ concurrency:
 jobs:
   deploy:
     environment:
-      name: github-pages
+      name: alathub-ui-preview
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-22.04
     steps:
