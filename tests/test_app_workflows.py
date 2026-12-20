@@ -7700,8 +7700,21 @@ def test_public_seo_metadata_robots_and_sitemap_include_only_public_listing(clie
     assert home.status_code == 200
     assert b'<meta name="robots" content="index,follow">' in home.data
     assert b'https://www.alathub.id/' in home.data
+    # Keep the original homepage behavior; the visual redesign belongs to the marketplace UI.
+    assert b"Pengadaan alat berat lebih terstruktur." in home.data
     marketplace = client.get("/marketplace")
+    assert marketplace.status_code == 200
+    assert b"Temukan peralatan proyek" in marketplace.data
+    assert b'class="primary-nav"' in marketplace.data
     assert b'rel="canonical"' in marketplace.data
+    rental_page = client.get("/marketplace?business_type=rental")
+    assert rental_page.status_code == 200
+    assert b'class="active" href="/marketplace?business_type=rental">Rental</a>' in rental_page.data
+    assert b'class="" href="/marketplace">Semua produk</a>' in rental_page.data
+    equipment_page = client.get("/marketplace?type=equipment")
+    assert equipment_page.status_code == 200
+    assert b"SEO Public Excavator" in equipment_page.data
+    assert b"SEO Hidden Listing" not in equipment_page.data
     robots = client.get("/robots.txt")
     assert robots.status_code == 200
     assert b"Disallow: /admin/" in robots.data
