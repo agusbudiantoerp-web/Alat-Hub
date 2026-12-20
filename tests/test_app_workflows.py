@@ -7715,6 +7715,10 @@ def test_public_seo_metadata_robots_and_sitemap_include_only_public_listing(clie
     assert b"Temukan peralatan proyek" in marketplace.data
     assert b'class="primary-nav"' in marketplace.data
     assert b'rel="canonical"' in marketplace.data
+    rental_page = client.get("/marketplace?business_type=rental")
+    assert rental_page.status_code == 200
+    assert b'class="active" href="/marketplace?business_type=rental">Rental</a>' in rental_page.data
+    assert b'class="" href="/marketplace">Semua produk</a>' in rental_page.data
     equipment_page = client.get("/marketplace?type=equipment")
     assert equipment_page.status_code == 200
     assert b"SEO Public Excavator" in equipment_page.data
