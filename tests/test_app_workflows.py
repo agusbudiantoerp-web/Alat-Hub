@@ -5443,7 +5443,7 @@ def test_company_invitation_expires_and_cannot_be_reused(client, app):
         assert CompanyInvitation.query.one().status == "expired"
 
 
-def test_company_invitation_cannot_be_accepted_after_company_suspension(client, app):
+def test_buyer_invitation_post_is_blocked_after_company_suspension(client, app):
     import re
 
     register(client, "buyer", "team-suspended-owner@company.test", "PT Team Suspended")
