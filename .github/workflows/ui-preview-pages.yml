@@ -1,0 +1,33 @@
+name: Publish AlatHub UI preview
+on:
+  push:
+    branches: [ui/homepage-reference-refresh]
+    paths:
+      - "preview/**"
+      - ".github/workflows/ui-preview-pages.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: alathub-ui-preview
+  cancel-in-progress: true
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout preview branch
+        uses: actions/checkout@v4
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+      - name: Upload static UI preview
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: preview
+      - name: Deploy GitHub Pages preview
+        id: deployment
+        uses: actions/deploy-pages@v4
