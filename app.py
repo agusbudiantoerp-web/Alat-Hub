@@ -1749,7 +1749,7 @@ def create_app(test_config=None):
 
         <div class="market-subnav">
           <nav class="market-tabs" aria-label="Kategori produk">
-            <a class="{{ 'active' if not kind else '' }}" href="{{ url_for('marketplace') }}">Semua produk</a>
+            <a class="{{ 'active' if not kind and business_type != 'rental' else '' }}" href="{{ url_for('marketplace') }}">Semua produk</a>
             <a class="{{ 'active' if kind == 'equipment' else '' }}" href="{{ url_for('marketplace', type='equipment') }}">Alat berat</a>
             <a class="{{ 'active' if business_type == 'rental' else '' }}" href="{{ url_for('marketplace', business_type='rental') }}">Rental</a>
             <a class="{{ 'active' if kind == 'truck' else '' }}" href="{{ url_for('marketplace', type='truck') }}">Dump truck</a>
