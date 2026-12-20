@@ -184,6 +184,15 @@ def test_registration_handles_concurrent_duplicate_email_without_partial_company
         assert AuditLog.query.filter_by(event="ACCOUNT_REGISTERED").count() == 0
 
 
+def test_home_renders_live_marketplace_at_canonical_root(client):
+    response = client.get("/")
+    assert response.status_code == 200
+    assert b"Temukan peralatan proyek" in response.data
+    assert b'name="q"' in response.data
+    assert b'<meta name="robots" content="index,follow">' in response.data
+    assert b'href="https://www.alathub' not in response.data
+
+
 def test_registration_and_role_scoped_dashboard(client):
     response = register(client, "buyer", "buyer@company.test", "PT Buyer")
     assert response.status_code == 200
@@ -5434,7 +5443,7 @@ def test_company_invitation_expires_and_cannot_be_reused(client, app):
         assert CompanyInvitation.query.one().status == "expired"
 
 
-def test_company_invitation_cannot_be_accepted_after_company_suspension(client, app):
+def test_buyer_invitation_post_is_blocked_after_company_suspension(client, app):
     import re
 
     register(client, "buyer", "team-suspended-owner@company.test", "PT Team Suspended")
