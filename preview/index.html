@@ -24,7 +24,7 @@ footer{background:var(--navy);color:#d4deea;padding:27px 0;font-size:11px}.foot{
 <body>
 <header><div class="wrap head">
 <a class="brand" href="#home"><span class="brandmark">A</span><span>Alat<em>Hub</em></span></a>
-<nav aria-label="Navigasi utama"><a href="#home">Beranda</a><a href="#kategori">Alat Berat</a><a href="#kategori">Spare Part</a><a href="#kategori">Rental</a><a href="#kategori">Komoditas</a><a href="#kategori">Jasa Bisnis</a></nav>
+<nav aria-label="Navigasi utama"><a href="#home">Beranda</a><a href="#alat-berat">Alat Berat</a><a href="#spare-part">Spare Part</a><a href="#rental">Rental</a><a href="#komoditas">Komoditas</a><a href="#jasa-bisnis">Jasa Bisnis</a></nav>
 <div class="actions"><a class="login" href="#akses">Masuk</a><a class="btn btn-gold" href="#akses">Daftar Perusahaan</a></div>
 </div></header>
 <section class="hero" id="home"><div class="wrap hero-inner">
@@ -34,15 +34,41 @@ footer{background:var(--navy);color:#d4deea;padding:27px 0;font-size:11px}.foot{
 <main class="wrap">
 <section id="kategori"><div class="section-head"><div><h2>Jelajahi Kategori Bisnis</h2><p>Pilih kebutuhan pengadaan atau layanan perusahaan Anda.</p></div></div>
 <div class="categories">
-<a class="cat" href="#katalog"><span class="cat-icon">🏗️</span><span><strong>Alat Berat</strong><small>Excavator, bulldozer, wheel loader</small></span></a>
-<a class="cat" href="#katalog"><span class="cat-icon">🔧</span><span><strong>Spare Part</strong><small>Original, OEM, dan equivalent</small></span></a>
-<a class="cat" href="#katalog"><span class="cat-icon">🚚</span><span><strong>Rental</strong><small>Sewa unit dan alat proyek</small></span></a>
-<a class="cat" href="#katalog"><span class="cat-icon">🌾</span><span><strong>Komoditas</strong><small>Produk dan material industri</small></span></a>
-<a class="cat" href="#katalog"><span class="cat-icon">⚙️</span><span><strong>Jasa Bisnis</strong><small>Jasa pendukung operasional</small></span></a>
+<a class="cat" id="alat-berat" href="#pencarian" data-category="Alat Berat"><span class="cat-icon">🏗️</span><span><strong>Alat Berat</strong><small>Excavator, bulldozer, wheel loader</small></span></a>
+<a class="cat" id="spare-part" href="#pencarian" data-category="Spare Part"><span class="cat-icon">🔧</span><span><strong>Spare Part</strong><small>Original, OEM, dan equivalent</small></span></a>
+<a class="cat" id="rental" href="#pencarian" data-category="Rental"><span class="cat-icon">🚚</span><span><strong>Rental</strong><small>Sewa unit dan alat proyek</small></span></a>
+<a class="cat" id="komoditas" href="#pencarian" data-category="Komoditas"><span class="cat-icon">🌾</span><span><strong>Komoditas</strong><small>Produk dan material industri</small></span></a>
+<a class="cat" id="jasa-bisnis" href="#pencarian" data-category="Jasa Bisnis"><span class="cat-icon">⚙️</span><span><strong>Jasa Bisnis</strong><small>Jasa pendukung operasional</small></span></a>
 </div></section>
-<section class="search-panel" aria-label="Pencarian marketplace"><p class="search-title">Cari kebutuhan bisnis Anda</p><form class="search-grid" action="#katalog" method="get"><input name="q" placeholder="Nama produk, merek, part number, atau layanan" aria-label="Kata kunci"><select name="category" aria-label="Kategori"><option value="">Semua kategori</option><option>Alat Berat</option><option>Spare Part</option><option>Rental</option><option>Komoditas</option><option>Jasa Bisnis</option></select><select name="brand" aria-label="Merek"><option value="">Semua merek</option><option>Komatsu</option><option>Caterpillar</option><option>Kobelco</option><option>Hitachi</option><option>Volvo</option><option>Sany</option></select><input name="location" placeholder="Lokasi supplier" aria-label="Lokasi supplier"><button class="btn btn-gold" type="submit">Cari</button></form></section>
-<section id="katalog"><div class="catalog-head"><h2>Marketplace AlatHub</h2><span style="font-size:11px;color:#6d7b8b">Katalog</span></div><div class="empty"><div class="empty-icon">⌕</div><h3>Katalog terhubung ke aplikasi AlatHub</h3><p>Halaman GitHub Pages ini menampilkan pemulihan tampilan. Data listing, akun, RFQ, penawaran, dan transaksi tetap dikelola oleh aplikasi backend; tidak ada produk atau transaksi contoh yang ditampilkan di sini.</p><a class="btn btn-outline" href="#akses">Lanjut ke akses aplikasi</a></div><p class="notice">Preview antarmuka GitHub Pages — bukan lingkungan transaksi produksi.</p></section>
+<section class="search-panel" id="pencarian" aria-label="Pencarian marketplace"><p class="search-title">Cari kebutuhan bisnis Anda</p><form class="search-grid" action="#katalog" method="get"><input name="q" placeholder="Nama produk, merek, part number, atau layanan" aria-label="Kata kunci"><select name="category" aria-label="Kategori"><option value="">Semua kategori</option><option>Alat Berat</option><option>Spare Part</option><option>Rental</option><option>Komoditas</option><option>Jasa Bisnis</option></select><select name="brand" aria-label="Merek"><option value="">Semua merek</option><option>Komatsu</option><option>Caterpillar</option><option>Kobelco</option><option>Hitachi</option><option>Volvo</option><option>Sany</option></select><input name="location" placeholder="Lokasi supplier" aria-label="Lokasi supplier"><button class="btn btn-gold" type="submit">Cari</button></form><p id="preview-feedback" role="status" aria-live="polite" style="font-size:11px;color:#6d7b8b;margin:9px 0 0">Pilih kategori atau isi pencarian. Hasil listing live membutuhkan koneksi backend.</p></section>
+<section id="katalog"><div class="catalog-head"><h2>Marketplace AlatHub</h2><span style="font-size:11px;color:#6d7b8b">Katalog</span></div><div class="empty"><div class="empty-icon">⌕</div><h3>Katalog terhubung ke aplikasi AlatHub</h3><p>Halaman GitHub Pages ini menampilkan pemulihan tampilan. Data listing, akun, RFQ, penawaran, dan transaksi tetap dikelola oleh aplikasi backend; tidak ada produk atau transaksi contoh yang ditampilkan di sini.</p><a class="btn btn-outline" href="#akses">Lihat status akses aplikasi</a></div><p class="notice">Preview antarmuka GitHub Pages — bukan lingkungan transaksi produksi.</p></section>
 <section id="akses" style="margin-top:25px"><div class="section-head"><div><h2>Akses AlatHub</h2><p>Gunakan aplikasi utama untuk masuk, mendaftar, mengelola listing, dan mengirim RFQ.</p></div></div><div class="empty"><h3>Fitur akun dan transaksi tidak dijalankan di halaman statis ini.</h3><p>GitHub Pages hanya menyajikan antarmuka statis. Integrasi backend akan tetap berada pada aplikasi AlatHub yang sudah ada.</p></div></section>
 </main>
+<script>
+(function(){
+ const categorySelect=document.querySelector('select[name="category"]');
+ const searchForm=document.querySelector(".search-grid");
+ const feedback=document.getElementById("preview-feedback");
+ document.querySelectorAll(".cat[data-category]").forEach(function(card){
+  card.addEventListener("click",function(){
+   if(categorySelect) categorySelect.value=card.dataset.category;
+   if(feedback) feedback.textContent="Kategori dipilih: "+card.dataset.category+". Tekan Cari setelah backend katalog dihubungkan untuk memperoleh hasil listing live.";
+  });
+ });
+ document.querySelectorAll('nav a[href^="#"]').forEach(function(link){
+  link.addEventListener("click",function(){
+   document.querySelectorAll("nav a").forEach(function(item){item.removeAttribute("aria-current");});
+   link.setAttribute("aria-current","page");
+  });
+ });
+ if(searchForm) searchForm.addEventListener("submit",function(event){
+  event.preventDefault();
+  const data=new FormData(searchForm);
+  const terms=[data.get("q"),data.get("category"),data.get("brand"),data.get("location")].filter(Boolean);
+  if(feedback) feedback.textContent=terms.length ? "Kriteria pencarian tersimpan di formulir ("+terms.join(" · ")+"). Hasil produk belum dapat dimuat karena endpoint backend belum dikonfigurasi pada GitHub Pages." : "Masukkan kata kunci atau pilih kategori terlebih dahulu.";
+  document.getElementById("katalog").scrollIntoView({behavior:"smooth",block:"start"});
+ });
+})();
+</script>
 <footer><div class="wrap foot"><div><strong>AlatHub</strong><br>Marketplace B2B industri dan pengadaan Indonesia.</div><div>GitHub Pages UI restoration · © AlatHub</div></div></footer>
 </body></html>
