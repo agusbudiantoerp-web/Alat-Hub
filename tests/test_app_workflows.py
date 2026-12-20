@@ -7700,7 +7700,16 @@ def test_public_seo_metadata_robots_and_sitemap_include_only_public_listing(clie
     assert home.status_code == 200
     assert b'<meta name="robots" content="index,follow">' in home.data
     assert b'https://www.alathub.id/' in home.data
+    # The root landing page must expose the same catalog experience as /marketplace.
+    assert b"Temukan peralatan proyek" in home.data
+    assert b'class="primary-nav"' in home.data
+    assert b">Alat Berat</a>" in home.data
+    assert b">Spare Part</a>" in home.data
+    assert b">Rental</a>" in home.data
     marketplace = client.get("/marketplace")
+    assert marketplace.status_code == 200
+    assert b"Temukan peralatan proyek" in marketplace.data
+    assert b'class="primary-nav"' in marketplace.data
     assert b'rel="canonical"' in marketplace.data
     robots = client.get("/robots.txt")
     assert robots.status_code == 200
