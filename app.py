@@ -1350,10 +1350,10 @@ def create_app(test_config=None):
 
     @app.get("/")
     def home():
-        # Keep the public root on the real marketplace experience. The
-        # marketplace route owns live verified listings and working filters;
-        # GitHub Pages' static preview must not pretend to run Flask features.
-        return redirect(url_for("marketplace"))
+        # Render the same live marketplace experience at the canonical root.
+        # Calling the view directly preserves the public 200 response and SEO
+        # metadata while keeping the catalog filters and listing query unified.
+        return marketplace()
 
     @app.route("/register", methods=["GET", "POST"])
     @limiter.limit("5 per hour", methods=["POST"])
