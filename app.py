@@ -992,14 +992,14 @@ BASE = """
 <style>
 :root{font-family:Inter,system-ui,sans-serif;color:#18212f;background:#f4f6f8}body{margin:0}
 header{background:#10243a;color:white;padding:16px max(20px,calc((100% - 1100px)/2));display:flex;gap:18px;align-items:center;flex-wrap:wrap}
-header a{color:white;text-decoration:none}.brand{font-weight:800;font-size:22px;margin-right:auto}
+header a{color:white;text-decoration:none}.brand{font-weight:800;font-size:22px;margin-right:auto}.brand-logo{display:block;height:64px;width:auto;max-width:160px;object-fit:contain}
 main{max-width:1100px;margin:28px auto;padding:0 18px}.panel,.item{background:white;border:1px solid #e3e8ee;border-radius:12px;padding:18px;margin:12px 0}
 input,textarea,select{box-sizing:border-box;width:100%;padding:11px;border:1px solid #cbd5df;border-radius:7px;margin:5px 0 13px}
 button,.btn{background:#1263a5;color:white;padding:10px 15px;border:0;border-radius:7px;text-decoration:none;cursor:pointer}
 small,.muted{color:#667586}.flash{background:#fff3cd;padding:10px;border-radius:8px;margin:8px 0}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
 label{font-weight:600}.pill{font-size:12px;background:#eaf2fa;padding:4px 8px;border-radius:20px}
-</style></head><body><header><a class="brand" href="/">AlatHub</a><a href="/marketplace">Marketplace</a>
+</style></head><body><header><a class="brand" href="/" aria-label="AlatHub"><img class="brand-logo" src="/static/alathub-logo.webp" alt="AlatHub - B2B Procurement Marketplace"></a><a href="/marketplace">Marketplace</a>
 {% if current_user.is_authenticated %}<a href="/dashboard">Dashboard</a><a href="/company/team">Tim perusahaan</a>{% if current_user.role == "admin" %}<a href="/admin/verifications">Verifikasi perusahaan</a><a href="/admin/payments">Verifikasi pembayaran</a><a href="/admin/email-outbox">Antrean email</a><a href="/admin/commission">Komisi AlatHub</a>{% endif %}{% if current_user.role == 'supplier' %}<a href="/supplier/service-areas">Cakupan layanan</a><a href="/supplier/rentals">Kelola rental</a>{% elif current_user.role == 'buyer' %}<a href="/rental-bookings">Rental saya</a>{% endif %}<a href="/notifications">Notifikasi{% if unread_notifications %} ({{ unread_notifications }}){% endif %}</a><form method="post" action="/logout" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Keluar</button></form>{% else %}<a href="/login">Masuk</a><a href="/register">Daftar</a>{% endif %}</header>
 <main>{% for message in get_flashed_messages() %}<div class="flash">{{ message }}</div>{% endfor %}{{ body|safe }}</main></body></html>
 """
