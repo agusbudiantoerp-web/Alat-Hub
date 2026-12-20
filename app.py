@@ -1350,18 +1350,10 @@ def create_app(test_config=None):
 
     @app.get("/")
     def home():
-        listings = Listing.query.join(Company).filter(
-            Listing.status == "published", Company.verification_status == "verified"
-        ).order_by(Listing.created_at.desc()).limit(8).all()
-        body = """
-        <section class="panel"><h1>Pengadaan alat berat lebih terstruktur.</h1>
-        <p>Temukan alat berat, dump truck, rental, dan spare part melalui RFQ serta penawaran supplier terverifikasi.</p>
-        <a class="btn" href="/marketplace">Jelajahi marketplace</a> <a class="btn" href="/register">Mulai sebagai perusahaan</a></section>
-        <h2>Listing terverifikasi</h2><div class="grid">{% for x in listings %}
-        <article class="item"><span class="pill">{{ x.listing_type }}</span><h3><a href="{{ url_for('marketplace_listing_detail', listing_id=x.id) }}">{{ x.title }}</a></h3>
-        <p>{{ x.category }} · {{ x.city }}, {{ x.province }}</p><small>{{ x.company.name }}</small></article>
-        {% else %}<p class="muted">Belum ada listing yang dipublikasikan.</p>{% endfor %}</div>"""
-        return page("Beranda", body, listings=listings)
+        # Keep the public root URL as the primary marketplace landing page.
+        # Reuse the same verified-listing query, filters, and responsive catalog
+        # rendered at /marketplace so visitors see one consistent experience.
+        return marketplace()
 
     @app.route("/register", methods=["GET", "POST"])
     @limiter.limit("5 per hour", methods=["POST"])
