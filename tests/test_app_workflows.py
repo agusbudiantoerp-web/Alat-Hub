@@ -184,15 +184,13 @@ def test_registration_handles_concurrent_duplicate_email_without_partial_company
         assert AuditLog.query.filter_by(event="ACCOUNT_REGISTERED").count() == 0
 
 
-def test_home_redirects_to_live_marketplace(client):
+def test_home_renders_live_marketplace_at_canonical_root(client):
     response = client.get("/")
-    assert response.status_code == 302
-    assert response.headers["Location"].endswith("/marketplace")
-
-    marketplace = client.get(response.headers["Location"])
-    assert marketplace.status_code == 200
-    assert b"Temukan peralatan proyek" in marketplace.data
-    assert b'name="q"' in marketplace.data
+    assert response.status_code == 200
+    assert b"Temukan peralatan proyek" in response.data
+    assert b'name="q"' in response.data
+    assert b'<meta name="robots" content="index,follow">' in response.data
+    assert b'href="https://www.alathub' not in response.data
 
 
 def test_registration_and_role_scoped_dashboard(client):
