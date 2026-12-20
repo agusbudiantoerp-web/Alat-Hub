@@ -7700,16 +7700,8 @@ def test_public_seo_metadata_robots_and_sitemap_include_only_public_listing(clie
     assert home.status_code == 200
     assert b'<meta name="robots" content="index,follow">' in home.data
     assert b'https://www.alathub.id/' in home.data
-    # The root landing page must expose the same catalog experience as /marketplace.
-    assert b"Temukan peralatan proyek" in home.data
-    assert b'class="primary-nav"' in home.data
-    assert b">Alat Berat</a>" in home.data
-    assert b">Spare Part</a>" in home.data
-    assert b">Rental</a>" in home.data
-    # Navigation destinations must preserve the intended marketplace filters.
-    assert b'href="/marketplace?type=equipment"' in home.data
-    assert b'href="/marketplace?type=part"' in home.data
-    assert b'href="/marketplace?business_type=rental"' in home.data
+    # Keep the original homepage behavior; the visual redesign belongs to the marketplace UI.
+    assert b"Pengadaan alat berat lebih terstruktur." in home.data
     marketplace = client.get("/marketplace")
     assert marketplace.status_code == 200
     assert b"Temukan peralatan proyek" in marketplace.data
