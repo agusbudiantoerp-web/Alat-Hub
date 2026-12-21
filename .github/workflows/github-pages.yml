@@ -1,0 +1,63 @@
+name: AlatHub GitHub Pages
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "Alat-Hub-streamlit-dev.zip"
+      - ".github/workflows/github-pages.yml"
+  push:
+    branches: [main]
+    paths:
+      - "Alat-Hub-streamlit-dev.zip"
+      - ".github/workflows/github-pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Extract the existing frontend only
+        run: |
+          mkdir -p site
+          unzip -q Alat-Hub-streamlit-dev.zip 'Alat-Hub-streamlit-dev/frontend/*' -d /tmp/alathub
+          cp -a /tmp/alathub/Alat-Hub-streamlit-dev/frontend/. site/
+      - name: Validate frontend assets
+        run: |
+          test -s site/index.html
+          test -s site/assets/styles.css
+          test -s site/assets/app.js
+          test -s site/assets/supabase-config.js
+          test -s site/admin/index.html
+          test -s site/admin/admin.js
+          test -s site/admin/admin.css
+          node --check site/assets/app.js
+          node --check site/admin/admin.js
+      - name: Upload Pages artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: validate
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
