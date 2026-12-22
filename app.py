@@ -3855,6 +3855,11 @@ def create_app(test_config=None):
         <p><a class="btn" href="/orders/{{ order.id }}/warranty">Kelola klaim garansi / purna jual</a></p>
         {% endif %}
         {% if payment %}<p>Status pembayaran terakhir: <b>{{ payment.status }}</b> · Referensi {{ payment.transaction_reference }}</p>{% endif %}
+        {% if current_user.role == 'buyer' and current_user.company_role in ['owner', 'admin', 'finance'] and payment and payment.method == 'midtrans_snap' and payment.status in ['submitted', 'rejected'] and midtrans_enabled %}
+        <form method="post" action="/orders/{{ order.id }}/payments/midtrans/refresh" class="item">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <p>Periksa ulang status pembayaran langsung ke Midtrans. AlatHub tidak menganggap redirect browser sebagai bukti pembayaran.</p>
+        <button>Perbarui status pembayaran</button></form>{% endif %}
         {% if inventory_reservations %}<h2>Reservasi stok spare part</h2>
         {% for reservation in inventory_reservations %}<article class="item"><b>{{ reservation.listing.title if reservation.listing else 'Listing #' ~ reservation.listing_id }}</b> · {{ reservation.quantity }} unit · {{ reservation.status }}{% if reservation.status == 'reserved' and reservation.expires_at %} · Batas pembayaran {{ reservation.expires_at }}{% endif %}</article>{% endfor %}
         <p class="muted">Stok dikurangi saat penawaran diterima menjadi order, dikembalikan jika order dibatalkan atau belum dibayar dalam 24 jam, dan difinalisasi saat order selesai. Reservasi tidak kedaluwarsa selama pembayaran sudah diajukan dan menunggu verifikasi.</p>{% endif %}
@@ -4284,6 +4289,106 @@ def create_app(test_config=None):
             event.processing_result = "ignored_terminal"
         db.session.commit()
         return {"ok": True, "paid": bool(paid and payment.status == "verified")}, 200
+
+
+    @app.post("/orders/<int:order_id>/payments/midtrans/refresh")
+    @login_required
+    @limiter.limit("10 per hour")
+    @company_role_required("owner", "admin", "finance")
+    def refresh_midtrans_payment(order_id):
+        """Reconcile the latest Midtrans payment directly against the provider API."""
+        if not app.config.get("MIDTRANS_SERVER_KEY"):
+            abort(503, description="Rekonsiliasi Midtrans belum dikonfigurasi.")
+
+        order = Order.query.filter_by(id=order_id).with_for_update().populate_existing().first_or_404()
+        if current_user.role != "buyer" or current_user.company_id != order.buyer_company_id:
+            abort(404)
+
+        payment = PaymentRecord.query.filter_by(
+            order_id=order.id, method="midtrans_snap"
+        ).order_by(PaymentRecord.created_at.desc(), PaymentRecord.id.desc()).with_for_update().first()
+        if payment is None:
+            abort(404)
+        if payment.status == "verified":
+            flash("Pembayaran order ini sudah terverifikasi.")
+            return redirect(url_for("order_detail", order_id=order.id))
+        if not payment.provider_order_id or payment.provider_order_id == "pending":
+            abort(409, description="ID transaksi Midtrans belum tersedia untuk pemeriksaan ulang.")
+
+        try:
+            canonical = payment_gateway.fetch_midtrans_status(
+                payment.provider_order_id, config=app.config
+            )
+        except payment_gateway.PaymentGatewayError:
+            abort(503, description="Status Midtrans belum dapat diperiksa. Silakan coba lagi beberapa saat.")
+        if canonical.get("order_id") != payment.provider_order_id:
+            abort(409, description="ID transaksi dari Midtrans tidak cocok dengan pembayaran AlatHub.")
+        try:
+            canonical_amount = Decimal(str(canonical.get("gross_amount")))
+        except (InvalidOperation, ValueError, TypeError):
+            abort(409, description="Nominal transaksi Midtrans tidak valid.")
+        if (not canonical_amount.is_finite() or canonical.get("currency") != "IDR"
+                or canonical_amount != Decimal(str(payment.amount))):
+            abort(409, description="Nominal atau mata uang Midtrans tidak cocok dengan pembayaran AlatHub.")
+
+        provider_status = str(canonical.get("transaction_status") or "unknown").lower()
+        paid = payment_gateway.provider_status_is_paid(canonical)
+        terminal_failure = provider_status in {"expire", "cancel", "deny", "failure"}
+        event_key = hashlib.sha256(
+            ("manual-refresh:" + json.dumps(canonical, sort_keys=True, separators=(",", ":"))).encode("utf-8")
+        ).hexdigest()
+        if PaymentGatewayEvent.query.filter_by(event_key=event_key).first():
+            flash("Status Midtrans sudah diperiksa sebelumnya. Status pembayaran AlatHub tidak berubah.")
+            return redirect(url_for("order_detail", order_id=order.id))
+
+        result = "paid" if paid else ("terminal_failure" if terminal_failure else "not_paid")
+        db.session.add(PaymentGatewayEvent(
+            event_key=event_key, payment_id=payment.id,
+            provider_order_id=payment.provider_order_id,
+            provider_status=provider_status[:40], processing_result=result,
+        ))
+        if paid and payment.status != "verified":
+            payment.status = "verified"
+            payment.paid_at = payment.paid_at or utcnow()
+            payment.reviewed_at = payment.paid_at
+            payment.admin_note = "Dikonfirmasi melalui pemeriksaan ulang status kanonis Midtrans oleh buyer."
+            db.session.add(AuditLog(actor_user_id=current_user.id, event="MIDTRANS_PAYMENT_VERIFIED",
+                object_type="order", object_id=order.id,
+                details=f"Pembayaran Midtrans #{payment.id} terkonfirmasi melalui pemeriksaan ulang status provider."))
+            notify_company(order.buyer_company_id, "Pembayaran berhasil",
+                f"Pembayaran order #{order.id} telah dikonfirmasi oleh Midtrans.",
+                url_for("order_detail", order_id=order.id))
+            notify_company(order.supplier_company_id, "Pembayaran order terkonfirmasi",
+                f"Pembayaran order #{order.id} telah dikonfirmasi oleh Midtrans.",
+                url_for("order_detail", order_id=order.id))
+            enqueue_company_email(order.buyer_company_id, f"midtrans-paid:{payment.id}:buyer",
+                f"Pembayaran berhasil · AlatHub #{order.id}",
+                f"Midtrans telah mengonfirmasi pembayaran order #{order.id}.",
+                url_for("order_detail", order_id=order.id))
+            enqueue_company_email(order.supplier_company_id, f"midtrans-paid:{payment.id}:supplier",
+                f"Pembayaran diterima · AlatHub #{order.id}",
+                f"Pembayaran order #{order.id} telah dikonfirmasi oleh Midtrans.",
+                url_for("order_detail", order_id=order.id))
+            flash("Pembayaran berhasil diverifikasi berdasarkan status langsung dari Midtrans.")
+        elif terminal_failure and payment.status == "submitted":
+            payment.status = "rejected"
+            payment.reviewed_at = utcnow()
+            payment.admin_note = f"Transaksi Midtrans berakhir dengan status {provider_status}."
+            db.session.add(AuditLog(actor_user_id=current_user.id, event="MIDTRANS_PAYMENT_NOT_COMPLETED",
+                object_type="order", object_id=order.id,
+                details=f"Pembayaran Midtrans #{payment.id} tidak selesai: {provider_status}."))
+            notify_company(order.buyer_company_id, "Pembayaran tidak selesai",
+                f"Checkout Midtrans order #{order.id} berakhir ({provider_status}).",
+                url_for("order_detail", order_id=order.id))
+            enqueue_company_email(order.buyer_company_id, f"midtrans-failed:{payment.id}",
+                f"Checkout tidak selesai · AlatHub #{order.id}",
+                f"Checkout Midtrans order #{order.id} berakhir dengan status {provider_status}.",
+                url_for("order_detail", order_id=order.id))
+            flash(f"Midtrans menyatakan transaksi berakhir dengan status {provider_status}.")
+        else:
+            flash(f"Status Midtrans saat ini: {provider_status}. Pembayaran belum dinyatakan berhasil.")
+        db.session.commit()
+        return redirect(url_for("order_detail", order_id=order.id))
 
 
     @app.post("/orders/<int:order_id>/payments")
