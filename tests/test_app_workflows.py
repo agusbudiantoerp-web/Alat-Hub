@@ -8062,3 +8062,54 @@ def test_transactional_email_worker_applies_backoff_and_dead_letter_limit(
             assert retry_at <= before + timedelta(minutes=expected_delay_minutes + 1)
         else:
             assert retry_at <= before
+
+def test_buyer_can_refresh_midtrans_status_from_provider(client, app, monkeypatch):
+    register(client, "buyer", "midtrans-refresh@company.test", "PT Midtrans Refresh Buyer")
+    with app.app_context():
+        buyer = User.query.filter_by(email="midtrans-refresh@company.test").one()
+        supplier = Company(name="PT Midtrans Refresh Supplier", province="DKI Jakarta",
+            city="Jakarta", verification_status="verified")
+        rfq = RFQ(buyer_company_id=buyer.company_id, title="Midtrans refresh order",
+            category="Spare Part", description="Manual provider reconciliation test", quantity=1,
+            unit="pcs", province="DKI Jakarta", city="Jakarta")
+        db.session.add_all([supplier, rfq])
+        db.session.flush()
+        quote = Quote(rfq_id=rfq.id, supplier_company_id=supplier.id,
+            unit_price=750000, lead_time="2 hari", valid_until=date.today()+timedelta(days=7))
+        db.session.add(quote)
+        db.session.flush()
+        order = Order(rfq_id=rfq.id, quote_id=quote.id, buyer_company_id=buyer.company_id,
+            supplier_company_id=supplier.id, status="created")
+        db.session.add(order)
+        db.session.flush()
+        payment = PaymentRecord(order_id=order.id, submitted_by_user_id=buyer.id,
+            amount=750000, method="midtrans_snap", transaction_reference="MIDTRANS-REFRESH-TEST",
+            status="submitted", provider_order_id=f"AH-{order.id}-P1", provider_mode="sandbox")
+        db.session.add(payment)
+        db.session.commit()
+        order_id, payment_id = order.id, payment.id
+        provider_order_id = payment.provider_order_id
+
+    app.config["MIDTRANS_SERVER_KEY"] = "refresh-test-secret"
+    app.config["MIDTRANS_MODE"] = "sandbox"
+    canonical = {"order_id": provider_order_id, "gross_amount": "750000.00",
+        "currency": "IDR", "status_code": "200", "transaction_status": "settlement"}
+    calls = []
+    def fetch_status(order_id, **kwargs):
+        calls.append(order_id)
+        return canonical
+    monkeypatch.setattr(app_module.payment_gateway, "fetch_midtrans_status", fetch_status)
+
+    first = client.post(f"/orders/{order_id}/payments/midtrans/refresh")
+    assert first.status_code == 302
+    with app.app_context():
+        payment = db.session.get(PaymentRecord, payment_id)
+        assert payment.status == "verified"
+        assert payment.paid_at is not None
+        assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 1
+
+    second = client.post(f"/orders/{order_id}/payments/midtrans/refresh")
+    assert second.status_code == 302
+    with app.app_context():
+        assert PaymentGatewayEvent.query.filter_by(payment_id=payment_id).count() == 1
+    assert calls == [provider_order_id]
